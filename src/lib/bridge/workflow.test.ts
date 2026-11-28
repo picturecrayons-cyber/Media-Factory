@@ -85,7 +85,11 @@ async function fixture() {
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
-    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);`);
+    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);
+    create table bridge_title_legal_evidence(
+      id text primary key, title_id text, evidence_type text,
+      upload_status text, review_status text, created_at timestamptz default now()
+    );`
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
@@ -182,6 +186,10 @@ test("real SQL services persist QC, independently approved license, lifecycle an
         note: "Playback and codec checked",
       }),
     );
+    await f.sql.query(`insert into bridge_title_legal_evidence(id,title_id,evidence_type,upload_status,review_status)
+      values
+      ('agreement-doc','title-123','DISTRIBUTION_AGREEMENT','VERIFIED','ACCEPTED'),
+      ('chain-doc','title-123','CHAIN_OF_TITLE','VERIFIED','ACCEPTED')`);
     await f.sql.transaction((tx) =>
       f.review(tx, legal, {
         titleId: "title-123",
