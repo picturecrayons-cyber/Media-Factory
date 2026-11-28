@@ -156,6 +156,7 @@ jobs:
             from public, anon, authenticated;
           grant select, insert, update on table public.bridge_rights_evidence
             to service_role;
+          revoke delete on table public.bridge_rights_evidence from service_role;
           SQL
 
           psql "postgresql://postgres:postgres@127.0.0.1:55432/postgres" -v ON_ERROR_STOP=1 -f "$migration_file"
