@@ -119,12 +119,6 @@ export const requestBridgeDeliveryJob = createServerFn({ method: "POST" })
     if (!canManage) throw new Error("Vendor job creation is restricted to authorized internal delivery staff; use Creator Services for customer enquiries");
     const title = await loadTitle(data.titleId);
     if (!title) throw new Error("Title not found");
-    if (!canManage && (!canReadTitle(actor, title) || actor.internalRole)) {
-      throw new Error("You can request delivery services only for titles you are authorized to access");
-    }
-    if (!canManage && !["independent_creator", "studio"].includes(actor.accountType)) {
-      throw new Error("Delivery requests are not enabled for this account type");
-    }
     const id = randomUUID();
     const sql = await getSql();
     await sql`
