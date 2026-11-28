@@ -12,6 +12,7 @@ import { assertNotDevUser } from "./guards";
 const TYPES = ["DISTRIBUTION_AGREEMENT","CHAIN_OF_TITLE","AUTHORIZATION_LETTER","RIGHTS_AGREEMENT","OTHER"] as const;
 const MIME = ["application/pdf","image/jpeg","image/png"] as const;
 const MAX_BYTES = 40 * 1024 * 1024;
+const UPLOADABLE_STATUSES = ["DRAFT", "UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"] as const;
 function safeName(value: string) {
   return value.normalize("NFKC").replace(/[^a-zA-Z0-9._-]+/g,"_").replace(/^\.+/,"").slice(0,80) || "evidence";
 }
@@ -28,7 +29,7 @@ export const requestTitleLegalEvidenceUpload = createServerFn({method:"POST"})
    const actor=await requireVerifiedActor(context.userId);
    const title=await loadTitle(data.titleId);
    if(!title || !canManageTitleLegalEvidence(actor,title)) throw new Error("Forbidden");
-   if(!["DRAFT","UPLOADING","PREPARING","QC_REVIEW","RIGHTS_REVIEW"].includes(title.status)) throw new Error("Legal evidence uploads are closed for this title status.");
+   if(!UPLOADABLE_STATUSES.includes(title.status as (typeof UPLOADABLE_STATUSES)[number])) throw new Error("Legal evidence uploads are closed for this title status.");
    const id=randomUUID(), fileName=safeName(data.fileName);
    const key=`bridge/private-legal-evidence/${title.id}/${id}-${fileName}`;
    const {signUpload}=await import("./oci-object-storage.server");
@@ -46,7 +47,8 @@ export const confirmTitleLegalEvidenceUpload=createServerFn({method:"POST"})
  .handler(async({context,data})=>{
    assertNotDevUser(context.userId);
    const actor=await requireVerifiedActor(context.userId), title=await loadTitle(data.titleId);
-   if(!title || !canManage(actor,title)) throw new Error("Forbidden");
+   if(!title || !canManageTitleLegalEvidence(actor,title)) throw new Error("Forbidden");
+   if(!UPLOADABLE_STATUSES.includes(title.status as (typeof UPLOADABLE_STATUSES)[number])) throw new Error("Evidence confirmation is closed for this title status.");
    const sql=await getSql();
    const rows=await sql<{id:string;object_key:string;content_type:string;byte_size:number;upload_status:string;uploaded_by:string}>`select id,object_key,content_type,byte_size,upload_status,uploaded_by from bridge_title_legal_evidence where id=${data.evidenceId} and title_id=${title.id} limit 1`;
    const row=rows[0];
@@ -69,6 +71,7 @@ export const listTitleLegalEvidence=createServerFn({method:"GET"})
  .middleware([authMiddleware])
  .validator(z.object({titleId:z.string().min(8)}))
  .handler(async({context,data})=>{
+   assertNotDevUser(context.userId);
    const actor=await requireVerifiedActor(context.userId),title=await loadTitle(data.titleId);
    if(!title || !canReadTitleLegalEvidence(actor,title)) throw new Error("Not found");
    const sql=await getSql();
@@ -79,8 +82,9 @@ export const downloadTitleLegalEvidence=createServerFn({method:"POST"})
  .middleware([authMiddleware])
  .validator(z.object({titleId:z.string().min(8),evidenceId:z.string().uuid()}))
  .handler(async({context,data})=>{
+   assertNotDevUser(context.userId);
    const actor=await requireVerifiedActor(context.userId),title=await loadTitle(data.titleId);
-   if(!title || !canReadEvidence(actor,title)) throw new Error("Not found");
+   if(!title || !canReadTitleLegalEvidence(actor,title)) throw new Error("Not found");
    const sql=await getSql();
    const rows=await sql<{object_key:string;upload_status:string}>`select object_key,upload_status from bridge_title_legal_evidence where id=${data.evidenceId} and title_id=${title.id} limit 1`;
    if(!rows[0] || rows[0].upload_status!=="VERIFIED") throw new Error("Evidence not available.");
@@ -101,9 +105,10 @@ export const reviewTitleLegalEvidence=createServerFn({method:"POST"})
    if(!title || title.status!=="RIGHTS_REVIEW") throw new Error("Title must be in Rights Review.");
    const sql=await getSql();
    await sql.transaction(async (tx) => {
-     const rows=await tx<{id:string;upload_status:string;review_status:string}>`select id,upload_status,review_status from bridge_title_legal_evidence where id=${data.evidenceId} and title_id=${title.id} for update`;
+     const rows=await tx<{id:string;upload_status:string;review_status:string;uploaded_by:string}>`select id,upload_status,review_status,uploaded_by from bridge_title_legal_evidence where id=${data.evidenceId} and title_id=${title.id} for update`;
      if(!rows[0] || rows[0].upload_status!=="VERIFIED") throw new Error("Only verified uploaded documents can be reviewed.");
      if(rows[0].review_status!=="PENDING_REVIEW") throw new Error("This document already has a Legal decision; request a new upload for reconsideration.");
+     if(rows[0].uploaded_by===actor.userId) throw new Error("A Legal Reviewer cannot review a document they uploaded.");
      await tx`update bridge_title_legal_evidence set review_status=${data.decision==="ACCEPT"?"ACCEPTED":"REJECTED"},reviewed_by=${actor.userId},reviewed_at=now(),review_note=${data.note},updated_at=now() where id=${data.evidenceId}`;
      await tx`insert into bridge_title_legal_evidence_events(evidence_id,title_id,actor_user_id,action,note)
        values(${data.evidenceId},${title.id},${actor.userId},${data.decision==="ACCEPT"?"DOCUMENT_ACCEPTED":"DOCUMENT_REJECTED"},${data.note})`;
