@@ -27,16 +27,8 @@ export async function saveLoopLicense(
     owner_organization_id: string | null;
     status: string;
   }>`select owner_user_id,owner_account_type,owner_organization_id,status from bridge_titles where id=${data.titleId} for update`;
-  if (
-    !title ||
-    !canOperateOnTitle(
-      actor,
-      { ownerUserId: title.owner_user_id, ownerAccountType: title.owner_account_type as "independent_creator" | "studio" | "buyer" | "investor", ownerOrganizationId: title.owner_organization_id },
-      "title.update_own",
-      "title.license",
-    )
-  )
-    throw new Error("Forbidden");
+  if (!title || !actor.emailVerified || actor.internalRole !== "super_admin")
+    throw new Error("Verified Super Admin access required to create Loop rights drafts.");
   if (new Date(data.windowEnd) <= new Date()) throw new Error("License window has expired");
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
@@ -75,6 +67,7 @@ const reviewInput = z.object({
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
   assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
+  if (data.stage === "LEGAL" && actor.internalRole !== "super_admin") throw new Error("Verified Super Admin access required to approve a rights grant.");
   const [title] = await tx<{
     status: string;
     master_key: string | null;
