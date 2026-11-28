@@ -14,6 +14,7 @@ import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
 import { publicOnboardingError } from "@/lib/bridge/onboarding-errors";
 import { BrandMark } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
+import { STORY_CONCEPT_ENABLED } from "@/lib/bridge/story-concept";
 
 export const Route = createFileRoute("/onboarding")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -101,6 +102,7 @@ function Onboarding() {
 
   const [displayName, setDisplayName] = useState("");
   const [accountType, setAccountType] = useState<PublicAccountType>("independent_creator");
+  const [submissionPath, setSubmissionPath] = useState<"finished_film" | "story_concept">("finished_film");
   const [organizationName, setOrganizationName] = useState("");
 
   const [titleName, setTitleName] = useState("");
@@ -285,6 +287,13 @@ function Onboarding() {
         return;
       }
 
+      if (submissionPath === "story_concept") {
+        if (!STORY_CONCEPT_ENABLED) throw new Error("Story / Concept submissions are not enabled in this environment.");
+        try { sessionStorage.removeItem("bridge-invite"); } catch { /* ignore */ }
+        void navigate({ to: "/submit-concept", replace: true });
+        return;
+      }
+
       if (!titleName.trim()) throw new Error("Title name is required");
       if (synopsis.trim().length < 20) throw new Error("Add a synopsis of at least 20 characters");
       if (!territories.length || !rightsLanguages.length || !media.length || !destinations.length) {
@@ -338,13 +347,13 @@ function Onboarding() {
 
   return (
     <main className="min-h-screen bg-bg p-5 sm:p-8">
-      <form onSubmit={(e) => void onSubmit(e)} className="mx-auto max-w-4xl space-y-6 rounded-2xl border border-line bg-surface p-6 sm:p-8">
+      <form aria-label="Bridge account and submission onboarding" onSubmit={(e) => void onSubmit(e)} className="mx-auto max-w-4xl space-y-6 rounded-2xl border border-line bg-surface p-6 sm:p-8">
         <div className="flex items-start justify-between gap-5">
           <div>
             <BrandMark />
-            <h1 className="mt-5 font-display text-3xl font-semibold tracking-tight">Submit a title to Crayons Bridge</h1>
+            <h1 className="mt-5 font-display text-3xl font-semibold tracking-tight">Start with the right submission</h1>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-              Upload → Prepare → License → Earn. This intake captures the minimum structured information needed to start rights review and buyer preparation.
+              Choose a finished film for rights and delivery review, or a Story / Concept for separate network curation.
             </p>
           </div>
           <span className="hidden rounded-full border border-line bg-elevated px-3 py-1 text-xs text-muted sm:inline-flex">StreamVista OPC Pvt Ltd.</span>
@@ -385,7 +394,25 @@ function Onboarding() {
         ) : (
           <>
             <section className="space-y-4 rounded-2xl border border-line p-5">
-              <div><h2 className="font-display text-xl font-semibold">2. Title</h2><p className="mt-1 text-xs text-muted">Use structured fields; only the title synopsis remains free text.</p></div>
+              <div>
+                <h2 className="font-display text-xl font-semibold">2. Choose submission type</h2>
+                <p className="mt-1 text-xs text-muted">Story / Concept is a separate workflow. It does not enter finished-film QC, rights licensing or Loop publication.</p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <button type="button" aria-pressed={submissionPath === "finished_film"} onClick={() => setSubmissionPath("finished_film")} className={"rounded-xl border p-4 text-left " + (submissionPath === "finished_film" ? "border-accent bg-accent/5" : "border-line hover:border-accent")}>
+                  <strong>Finished Film</strong>
+                  <p className="mt-1 text-xs text-muted">Metadata → QC → Rights → Licensing → authorized delivery</p>
+                </button>
+                <button type="button" aria-pressed={submissionPath === "story_concept"} disabled={!STORY_CONCEPT_ENABLED} onClick={() => setSubmissionPath("story_concept")} className={"rounded-xl border p-4 text-left disabled:cursor-not-allowed disabled:opacity-50 " + (submissionPath === "story_concept" ? "border-accent bg-accent/5" : "border-line hover:border-accent")}>
+                  <strong>Story / Concept</strong>
+                  <p className="mt-1 text-xs text-muted">{STORY_CONCEPT_ENABLED ? "Story details → Finance-certified fee check → Super Admin curation" : "Unavailable until the feature is enabled in this environment"}</p>
+                </button>
+              </div>
+            </section>
+            {submissionPath === "finished_film" ? (
+              <>
+            <section className="space-y-4 rounded-2xl border border-line p-5">
+              <div><h2 className="font-display text-xl font-semibold">3. Title</h2><p className="mt-1 text-xs text-muted">Use structured fields; only the title synopsis remains free text.</p></div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="text-sm font-medium">Title name *
                   <input required value={titleName} onChange={(e) => setTitleName(e.target.value)} className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5" />
@@ -487,6 +514,14 @@ function Onboarding() {
               </label>
               <CheckGroup label="Intended delivery destinations" values={DESTINATIONS} selected={destinations} onChange={(v, c) => toggle(setDestinations, destinations, v, c)} required />
             </section>
+              </>
+            ) : (
+              <section className="rounded-2xl border border-line bg-elevated p-5">
+                <h2 className="font-display text-xl font-semibold">Story / Concept submission</h2>
+                <p className="mt-2 text-sm text-muted">Continue to the dedicated Story / Concept form. The form checks the active Finance-certified fee and tax configuration before enabling Razorpay checkout. Only server-verified payment can enter the Super Admin curation queue.</p>
+                <p className="mt-2 text-xs text-muted">This route does not request finished-film runtime, rights windows, master files or QC assets. It does not publish to Loop or buyers automatically.</p>
+              </section>
+            )}
           </>
         )}
 
@@ -498,7 +533,7 @@ function Onboarding() {
               {busy ? "Creating…" : "Create workspace without submitting a title"}
             </Button>
           ) : null}
-          <Button type="submit" disabled={busy} className="h-11 rounded-full px-6 font-semibold">{busy ? "Submitting…" : accountType === "buyer" ? "Enter Bridge" : "Submit title for review"}</Button>
+          <Button type="submit" disabled={busy} className="h-11 rounded-full px-6 font-semibold">{busy ? "Submitting…" : accountType === "buyer" ? "Enter Bridge" : submissionPath === "story_concept" ? "Continue to Story / Concept" : "Submit finished film for review"}</Button>
         </div>
       </form>
     </main>
