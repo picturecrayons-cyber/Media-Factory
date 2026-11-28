@@ -169,6 +169,9 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
         order by created_at
         for update
       `;
+      const documentBlockers = titleLegalEvidenceBlockers(documents);
+      if (documentBlockers.length)
+        throw new Error(`Private legal documents incomplete: ${documentBlockers.join(" ")}`);
       const [submission] = await tx<{
         authority_type: string;
         authorization_evidence_type: string;
@@ -183,9 +186,6 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
         document.review_status === "ACCEPTED"
       ))
         throw new Error("The declared authorization evidence type must be verified and Legal-accepted for this rights grant.");
-      const documentBlockers = titleLegalEvidenceBlockers(documents);
-      if (documentBlockers.length)
-        throw new Error(`Private legal documents incomplete: ${documentBlockers.join(" ")}`);
       const acceptedEvidenceIds = documents
         .filter((document) => document.upload_status === "VERIFIED" && document.review_status === "ACCEPTED")
         .map((document) => document.id);
