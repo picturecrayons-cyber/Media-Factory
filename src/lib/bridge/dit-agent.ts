@@ -6,6 +6,7 @@ import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { ditManifestDigest, ditManifestTotals, normalizeDitFiles } from "./dit-manifest";
+import { DIT_MULTIPART_THRESHOLD, validateDitMultipartSize } from "./dit-upload";
 const loadDitOciStorage = createServerOnlyFn(async () => {
   const [{ bridgeEnv }, storage] = await Promise.all([
     import("./env"),
@@ -296,8 +297,8 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
     const manifestFile = manifestFiles[0];
     if (!manifestFile) throw new Error("File is not present in the registered camera-card manifest");
     const manifestByteSize = Number(manifestFile.byte_size);
-    if (manifestByteSize > 200 * 1024 * 1024 * 1024) throw new Error("A single DIT file cannot exceed 200 GiB");
-    if (manifestByteSize > 512 * 1024 * 1024) throw new Error("Use the OCI multipart upload path for files larger than 512 MiB");
+    validateDitMultipartSize(manifestByteSize);
+    if (manifestByteSize > DIT_MULTIPART_THRESHOLD) throw new Error("Use the OCI multipart upload path for files larger than 512 MiB");
 
     const prior = await sql<{ status: string }>`
       select status from bridge_dit_storage_objects
@@ -365,8 +366,8 @@ export const beginDitMultipartUpload = createServerFn({ method: "POST" })
     const manifestFile = files[0];
     if (!manifestFile) throw new Error("File is not present in the registered camera-card manifest");
     const byteSize = Number(manifestFile.byte_size);
-    if (byteSize <= 512 * 1024 * 1024) throw new Error("Multipart upload is reserved for files larger than 512 MiB");
-    if (byteSize > 200 * 1024 * 1024 * 1024) throw new Error("A single DIT file cannot exceed 200 GiB");
+    validateDitMultipartSize(byteSize);
+    if (byteSize <= DIT_MULTIPART_THRESHOLD) throw new Error("Multipart upload is reserved for files larger than 512 MiB");
 
     const objectKey = `bridge-dit/${actor.organizationId}/${data.sessionId}/PRIMARY/${data.relativePath}`;
     const prior = await sql<{ status: string }>`
