@@ -106,7 +106,7 @@ async function fixture() {
     await db.exec(`insert into bridge_rights_grants(
       title_id,territories,languages,media,window_start,window_end,exclusivity,evidence,created_by
     ) values (
-      'title-123','["IN"]'::jsonb,'["Malayalam"]'::jsonb,'["OTT / Streaming"]'::jsonb,
+      'title-123','["WORLDWIDE"]'::jsonb,'["Malayalam"]'::jsonb,'["OTT / Streaming","TVOD"]'::jsonb,
       now() - interval '1 day', now() + interval '365 days','NON_EXCLUSIVE',
       '[{"type":"RIGHTS_AGREEMENT","sublicensing":"NEGOTIABLE","promotionalRights":"LIMITED"}]'::jsonb,
       'owner'
