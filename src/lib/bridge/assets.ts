@@ -322,9 +322,14 @@ export const listTitleAssets = createServerFn({ method: "GET" })
       s3_key: string;
       content_type: string | null;
       byte_size: number | null;
+      sha256: string | null;
+      checksum_sha256: string | null;
       created_at: string | Date;
     }>`
-      select id, kind, s3_key, content_type, byte_size, created_at
+      select id, kind, s3_key, content_type, byte_size,
+        to_jsonb(bridge_assets)->>'sha256' as sha256,
+        to_jsonb(bridge_assets)->>'checksum_sha256' as checksum_sha256,
+        created_at
       from bridge_assets where title_id = ${title.id} and byte_size > 0 order by created_at desc
     `;
     return {
@@ -336,7 +341,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
           key: buyer ? null : r.s3_key,
           contentType: r.content_type,
           byteSize: r.byte_size,
-          verified: Number(r.byte_size) > 0,
+          verified: Number(r.byte_size) > 0 && /^[a-f0-9]{64}$/i.test(r.sha256 ?? "") && /^[a-f0-9]{64}$/i.test(r.checksum_sha256 ?? ""),
           createdAt:
             r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
         })),
