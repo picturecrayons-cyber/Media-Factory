@@ -36,6 +36,15 @@ export function validateLoopLicenseWindow(
   return null;
 }
 
+
+export function toLocalDateTimeInput(value: string | Date | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "";
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate()) + "T" + pad(date.getHours()) + ":" + pad(date.getMinutes());
+}
+
 export function formatLicenseDate(
   value: string | Date | null | undefined,
   locale = "en-IN",
