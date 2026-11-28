@@ -208,6 +208,10 @@ test("real SQL services persist QC, independently approved license, lifecycle an
         note: "Playback and codec checked",
       }),
     );
+    await f.sql.query(`update bridge_destination_packages
+      set rights_grant_id='${saved.grantId}',
+          qc_case_id=(select id from bridge_qc_cases where title_id='title-123' and status='PASSED' order by created_at desc limit 1)
+      where title_id='title-123'`);
     await f.sql.query(`insert into bridge_title_legal_evidence(id,title_id,rights_grant_id,evidence_type,upload_status,review_status)
       values
       ('agreement-doc','title-123','${saved.grantId}','DISTRIBUTION_AGREEMENT','VERIFIED','ACCEPTED'),
@@ -544,6 +548,10 @@ test("legal approval fails closed when documentary evidence is missing", async (
     await f.sql.transaction((tx) => f.review(tx, qc, {
       titleId: "title-123", stage: "QC", decision: "APPROVE", note: "Playback and technical checks completed",
     }));
+    await f.sql.query(`update bridge_destination_packages
+      set rights_grant_id='${saved.grantId}',
+          qc_case_id=(select id from bridge_qc_cases where title_id='title-123' and status='PASSED' order by created_at desc limit 1)
+      where title_id='title-123'`);
     await assert.rejects(
       f.sql.transaction((tx) => f.review(tx, superAdmin, {
         titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
