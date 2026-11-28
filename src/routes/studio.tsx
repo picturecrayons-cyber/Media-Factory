@@ -14,7 +14,7 @@ function Studio() {
   return <RequireBridge allow="studio">{(actor) => <BridgeShell actor={actor} title="Studio Home"><StudioHome actor={actor} /></BridgeShell>}</RequireBridge>;
 }
 
-function StudioHome({ actor }: { actor: { userId: string; organizationId?: string | null; organizationName?: string | null; displayName?: string } }) {
+function StudioHome({ actor }: { actor: { userId: string; organizationId?: string | null; organizationName?: string | null; displayName: string } }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles", actor.userId, actor.organizationId], queryFn: () => listTitles(), staleTime: 30_000, retry: 1 });
   const [filmFilter, setFilmFilter] = useState("ALL");
   const titles = titlesQ.data?.titles ?? [];
