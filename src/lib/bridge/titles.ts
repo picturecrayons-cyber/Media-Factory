@@ -549,11 +549,18 @@ export async function assertLicensingReady(titleId: string, grantId: string, sql
             where finding->>'masterKey' = t.master_key and finding->>'posterKey' = t.poster_key
           )
       ) as qc_ok,
-      exists (
-        select 1 from bridge_assets a
-        where a.title_id = t.id and a.kind = 'screener' and coalesce(a.byte_size, 0) > 0
-          and coalesce(to_jsonb(a)->>'sha256', '') ~ '^[a-f0-9]{64}$'
-          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}$'
+      (
+        exists (
+          select 1 from bridge_assets a
+          where a.title_id = t.id and a.kind = 'screener' and coalesce(a.byte_size, 0) > 0
+            and coalesce(to_jsonb(a)->>'sha256', '') ~ '^[a-f0-9]{64}$'
+            and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}$'
+        )
+        or exists (
+          select 1 from bridge_title_submission_intake i
+          where i.title_id = t.id and i.screener_mode = 'SECURE_EXTERNAL'
+            and lower(coalesce(i.screener_url, '')) like 'https://%'
+        )
       ) as screener_ok,
       exists (
         select 1 from bridge_assets a
