@@ -24,6 +24,7 @@ export type LoopTitle = {
   authorizationStatus?: string;
   windowStart?: string | null;
   windowEnd?: string | null;
+  publicationStatus?: "COMING_SOON" | "PUBLISHED" | string;
 };
 
 export type LoopProfile = {

@@ -117,8 +117,14 @@ test("new and existing publications emit the status accepted by the Loop catalog
       write.query.includes("insert into bridge_loop_publications"),
     );
     assert.ok(publication);
-    assert.equal(publication.values[3], "authorized");
-    assert.match(publication.query, /authorization_status = 'authorized'/);
+    assert.equal(publication.values[3], "AUTHORIZED");
+    assert.match(publication.query, /authorization_status = 'AUTHORIZED'/);
+    assert.match(publication.query, /destination/);
+    const loopTitle = h.writes.find(write => write.query.includes("insert into loop_titles"));
+    assert.ok(loopTitle);
+    assert.match(loopTitle.query, /COMING_SOON/);
+    assert.ok(!loopTitle.query.includes("playback_path"));
+    assert.ok(!loopTitle.values.includes("sealed/master"));
     assert.ok(publication.values.includes(data.territories));
     assert.ok(publication.values.includes(data.windowEnd));
   }
@@ -139,16 +145,17 @@ test("status alignment never bypasses operator, rights or commercial coverage", 
 });
 
 
-test("publication requires all four release certifications", async () => {
+test("poster-only Coming Soon does not fabricate or require full-film delivery certifications", async () => {
   const incompleteGateSets = [
-    { ott_preparation_status: "PENDING", packaging_status: "COMPLETE", curation_status: "APPROVED", delivery_status: "READY" },
-    { ott_preparation_status: "READY", packaging_status: "PENDING", curation_status: "APPROVED", delivery_status: "READY" },
-    { ott_preparation_status: "READY", packaging_status: "COMPLETE", curation_status: "PENDING", delivery_status: "READY" },
-    { ott_preparation_status: "READY", packaging_status: "COMPLETE", curation_status: "APPROVED", delivery_status: "PENDING" },
+    { ott_preparation_status: "PENDING", packaging_status: "PENDING", curation_status: "PENDING", delivery_status: "PENDING" },
+    { ott_preparation_status: "READY", packaging_status: "PENDING", curation_status: "PENDING", delivery_status: "PENDING" },
+    { ott_preparation_status: "READY", packaging_status: "COMPLETE", curation_status: "PENDING", delivery_status: "PENDING" },
   ];
   for (const gates of incompleteGateSets) {
     const h = harness([grant], true, false, gates);
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
-    assert.equal(h.writes.length, 0);
+    const result = await h.authorize({ context, data }) as { status: string };
+    assert.equal(result.status, "AUTHORIZED");
+    assert.ok(h.writes.some(write => write.query.includes("insert into loop_titles") && write.query.includes("COMING_SOON")));
+    assert.ok(!h.writes.some(write => write.query.includes("update bridge_title_gate_certifications")));
   }
 });
