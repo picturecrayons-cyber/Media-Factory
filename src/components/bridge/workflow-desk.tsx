@@ -5,6 +5,7 @@ import {
   getTitleRevenue,
   recordSettlementEvidence,
   submitLoopLicense,
+  updateLoopLicenseWindowAction,
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
 import { advanceTitle } from "@/lib/bridge/titles";
@@ -15,7 +16,7 @@ import {
   suspendLoopPublication,
 } from "@/lib/bridge/loop-publication";
 import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
-import { formatLicenseDate, loopLicenseReviewBlockers, publicationIsActive, validateLoopLicenseWindow } from "@/lib/bridge/workflow-policy";
+import { formatLicenseDate, loopLicenseReviewBlockers, publicationIsActive, toLocalDateTimeInput, validateLoopLicenseWindow } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -67,6 +68,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   const [ownership, setOwnership] = useState("");
   const [ownerShare, setOwnerShare] = useState("");
   const [selectedGrantByAgreement, setSelectedGrantByAgreement] = useState<Record<string, string>>({});
+  const [editingGrantId, setEditingGrantId] = useState<string | null>(null);
+  const [editStart, setEditStart] = useState("");
+  const [editEnd, setEditEnd] = useState("");
   function downloadStatement() {
     const safe = (v: string) =>
       '"' + (/^[=+@-]/.test(v) ? "'" : "") + v.replaceAll('"', '""') + '"';
@@ -308,6 +312,36 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           {formatLicenseDate(selectedGrant.window_start)} → {formatLicenseDate(selectedGrant.window_end)}
                         </p>
                         <p className="break-all text-xs text-muted">Grant record: {selectedGrant.id}</p>
+                        {selectedGrant.status === "DRAFT" && actor.internalRole === "super_admin" ? (
+                          <div className="space-y-2 rounded-lg border border-line p-3">
+                            {editingGrantId === selectedGrant.id ? (
+                              <form
+                                className="grid gap-2 sm:grid-cols-2"
+                                onSubmit={(event) => {
+                                  event.preventDefault();
+                                  const dateError = validateLoopLicenseWindow(editStart, editEnd);
+                                  if (dateError) { setError(dateError); return; }
+                                  action.mutate(() => updateLoopLicenseWindowAction({
+                                    data: { titleId: title.id, grantId: selectedGrant.id, windowStart: new Date(editStart).toISOString(), windowEnd: new Date(editEnd).toISOString() },
+                                  }));
+                                  setEditingGrantId(null);
+                                }}
+                              >
+                                {input("License starts", editStart, setEditStart, "datetime-local")}
+                                {input("License ends", editEnd, setEditEnd, "datetime-local")}
+                                <button type="submit" disabled={action.isPending || !editStart || !editEnd} className="rounded-lg border border-line px-3 py-2 text-sm">
+                                  {action.isPending ? "Saving dates…" : "Save existing grant dates"}
+                                </button>
+                                <button type="button" onClick={() => setEditingGrantId(null)} className="rounded-lg border border-line px-3 py-2 text-sm">Cancel</button>
+                              </form>
+                            ) : (
+                              <button type="button" onClick={() => { setEditStart(toLocalDateTimeInput(selectedGrant.window_start)); setEditEnd(toLocalDateTimeInput(selectedGrant.window_end)); setEditingGrantId(selectedGrant.id); setError(""); }} className="rounded-lg border border-line px-3 py-2 text-sm">
+                                Edit dates on this DRAFT grant
+                              </button>
+                            )}
+                            <p className="text-xs text-muted">Updates this grant ID only. VALID and REVOKED grants cannot be edited.</p>
+                          </div>
+                        ) : null}
                         <div className="space-y-2 rounded-lg border border-line bg-surface p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <h4 className="text-sm font-semibold">Rights review checklist</h4>
