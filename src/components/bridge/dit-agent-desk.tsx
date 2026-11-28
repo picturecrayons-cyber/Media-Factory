@@ -13,7 +13,6 @@ import {
   verifyDitFileUpload,
 } from "@/lib/bridge/dit-agent";
 import {
-  DIT_MAX_FILE_SIZE,
   DIT_MULTIPART_THRESHOLD,
   ditMultipartPartCount,
   ditMultipartPartSlice,
