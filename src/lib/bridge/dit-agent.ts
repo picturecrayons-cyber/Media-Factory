@@ -44,6 +44,11 @@ const uploadFileInput = z.object({
   sessionId: z.string().uuid(),
   relativePath: z.string().trim().min(1).max(1024),
 });
+const multipartCommitInput = z.object({
+  sessionId: z.string().uuid(),
+  relativePath: z.string().trim().min(1).max(1024),
+  partBaseUrl: z.string().url().max(2000),
+});
 const verifyFileInput = z.object({
   sessionId: z.string().uuid(),
   relativePath: z.string().trim().min(1).max(1024),
@@ -330,6 +335,109 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
         updated_at = now()
     `;
     return { alreadyUploaded: false as const, relativePath: data.relativePath, upload: signed };
+  });
+
+/** Start a bounded OCI multipart upload for large camera-card files. */
+export const beginDitMultipartUpload = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(uploadFileInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireDitOperator(context.userId);
+    const sql = await getSql();
+    const session = await requireSession(sql, data.sessionId, actor.organizationId!);
+    if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
+
+    const { bridgeEnv, beginMultipartUpload } = await loadDitOciStorage();
+    const primaryBucket = bridgeEnv.ociBucket();
+    const recoveryBucket = bridgeEnv.ociRecoveryBucket();
+    if (!primaryBucket || !recoveryBucket || primaryBucket === recoveryBucket) {
+      throw new Error("Separate OCI Primary and Recovery buckets are required for DIT uploads");
+    }
+    const files = await sql<{ byte_size: number | string; sha256: string }>`
+      select byte_size, sha256 from bridge_dit_ingest_files
+      where session_id = ${data.sessionId}::uuid and relative_path = ${data.relativePath}
+      limit 1
+    `;
+    const manifestFile = files[0];
+    if (!manifestFile) throw new Error("File is not present in the registered camera-card manifest");
+    const byteSize = Number(manifestFile.byte_size);
+    if (byteSize <= 512 * 1024 * 1024) throw new Error("Multipart upload is reserved for files larger than 512 MiB");
+    if (byteSize > 200 * 1024 * 1024 * 1024) throw new Error("A single DIT file cannot exceed 200 GiB");
+
+    const objectKey = `bridge-dit/${actor.organizationId}/${data.sessionId}/PRIMARY/${data.relativePath}`;
+    const prior = await sql<{ status: string }>`
+      select status from bridge_dit_storage_objects
+      where session_id = ${data.sessionId}::uuid
+        and relative_path = ${data.relativePath}
+        and copy_type = 'PRIMARY'
+      limit 1
+    `;
+    if (prior[0]?.status === "VERIFIED") {
+      return { alreadyUploaded: true as const, relativePath: data.relativePath };
+    }
+    const expiresIn = Math.min(12 * 3600, Math.ceil(byteSize / (1024 * 1024)) + 3600);
+    const started = await beginMultipartUpload({
+      key: objectKey,
+      contentType: "application/octet-stream",
+      expiresIn,
+    });
+    await sql`
+      insert into bridge_dit_storage_objects (
+        session_id, relative_path, copy_type, bucket_name, object_key,
+        sha256, byte_size, status, created_by, updated_at
+      ) values (
+        ${data.sessionId}::uuid, ${data.relativePath}, 'PRIMARY', ${primaryBucket},
+        ${objectKey}, ${manifestFile.sha256.toLowerCase()}, ${byteSize},
+        'UPLOAD_PENDING', ${actor.userId}, now()
+      )
+      on conflict (session_id, relative_path, copy_type) do update set
+        bucket_name = excluded.bucket_name,
+        object_key = excluded.object_key,
+        sha256 = excluded.sha256,
+        byte_size = excluded.byte_size,
+        etag = null,
+        status = 'UPLOAD_PENDING',
+        verified_at = null,
+        created_by = excluded.created_by,
+        updated_at = now()
+    `;
+    return {
+      alreadyUploaded: false as const,
+      relativePath: data.relativePath,
+      uploadId: started.uploadId,
+      partBaseUrl: started.partBaseUrl,
+      expiresAt: Date.now() + expiresIn * 1000,
+    };
+  });
+
+/** Commit multipart parts before the normal server-side read-back and SHA-256 verification. */
+export const commitDitMultipartUpload = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(multipartCommitInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireDitOperator(context.userId);
+    const sql = await getSql();
+    const session = await requireSession(sql, data.sessionId, actor.organizationId!);
+    if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
+    const { bridgeEnv, commitMultipartUpload } = await loadDitOciStorage();
+    const primaryBucket = bridgeEnv.ociBucket();
+    if (!primaryBucket) throw new Error("OCI Primary Vault is not configured");
+    const rows = await sql<{ object_key: string; status: string }>`
+      select object_key, status from bridge_dit_storage_objects
+      where session_id = ${data.sessionId}::uuid
+        and relative_path = ${data.relativePath}
+        and copy_type = 'PRIMARY'
+        and bucket_name = ${primaryBucket}
+      limit 1
+    `;
+    const object = rows[0];
+    if (!object || object.status !== "UPLOAD_PENDING") {
+      throw new Error("No pending Primary multipart upload exists for this manifest file");
+    }
+    await commitMultipartUpload(data.partBaseUrl, object.object_key);
+    return { committed: true as const, relativePath: data.relativePath };
   });
 
 /** Verify the uploaded Primary object from OCI, copy it to Recovery, and verify the bytes again. */
