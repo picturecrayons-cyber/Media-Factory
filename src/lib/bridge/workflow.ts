@@ -125,7 +125,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       const documents = await tx<{ id: string; evidence_type: string; upload_status: string; review_status: string }>`
         select id,evidence_type,upload_status,review_status
         from bridge_title_legal_evidence
-        where title_id=${data.titleId}
+        where title_id=${data.titleId} and rights_grant_id=${data.grantId}
         order by created_at
         for update
       `;
