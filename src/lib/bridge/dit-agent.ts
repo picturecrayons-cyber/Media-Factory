@@ -206,6 +206,10 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
           order by created_at desc
         `
       : [];
+    const hddCopies = ids.length ? await sql<{ session_id: string; copy_root: string; manifest_sha256: string; file_count: number; total_bytes: number; verified: boolean; created_at: string | Date }>`
+      select session_id, copy_root, manifest_sha256, file_count, total_bytes, verified, created_at
+      from bridge_dit_hdd_verifications where session_id = any(${ids}::uuid[])
+    ` : [];
     return {
       organizationId: actor.organizationId,
       titles,
@@ -217,7 +221,7 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
         signedOffAt: session.signed_off_at ? String(session.signed_off_at) : null,
         copies: copies.filter((copy) => copy.session_id === session.id).map((copy) => ({
           id: copy.id,
-          copyType: copy.copy_type as "PRIMARY" | "RECOVERY",
+          copyType: copy.copy_type as "PRIMARY",
           copyRoot: copy.copy_root,
           manifestSha256: copy.manifest_sha256,
           fileCount: Number(copy.file_count),
@@ -225,6 +229,11 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
           verified: Boolean(copy.verified),
           createdAt: copy.created_at instanceof Date ? copy.created_at.toISOString() : String(copy.created_at),
         })),
+        hdd: hddCopies.find((copy) => copy.session_id === session.id) ? {
+          ...hddCopies.find((copy) => copy.session_id === session.id)!,
+          fileCount: Number(hddCopies.find((copy) => copy.session_id === session.id)!.file_count),
+          totalBytes: Number(hddCopies.find((copy) => copy.session_id === session.id)!.total_bytes),
+        } : null,
       })),
     };
   });
