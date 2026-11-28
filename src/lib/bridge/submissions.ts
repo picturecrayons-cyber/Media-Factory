@@ -90,7 +90,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
         ${id}, 'DISTRIBUTION', ${JSON.stringify(data.territories)}::jsonb,
         ${JSON.stringify(data.rightsLanguages)}::jsonb, ${JSON.stringify(data.exploitation)}::jsonb,
         ${data.windowStart}, ${data.windowEnd}, ${data.exclusivity},
-        ${JSON.stringify([{ type: data.authorizationEvidenceType, status: "PENDING_REVIEW" }])}::jsonb,
+        ${JSON.stringify([{ type: data.authorizationEvidenceType, status: "PENDING_REVIEW", authorityType: data.authorityType, sublicensing: data.sublicensing, promotionalRights: data.promotionalRights }])}::jsonb,
         'DRAFT', ${actor.userId}
       )
       returning id::text
