@@ -112,7 +112,12 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       id: string;
       kind: string;
       s3_key: string;
-    }>`select id,kind,s3_key from bridge_assets where title_id=${data.titleId} and byte_size>0`;
+      sha256: string | null;
+      checksum_sha256: string | null;
+    }>`select id,kind,s3_key,
+      to_jsonb(bridge_assets)->>'sha256' as sha256,
+      to_jsonb(bridge_assets)->>'checksum_sha256' as checksum_sha256
+      from bridge_assets where title_id=${data.titleId} and byte_size>0`;
     if (
       data.decision === "APPROVE" &&
       !hasVerifiedMasterAndArtwork(assets, title.master_key, title.poster_key)
