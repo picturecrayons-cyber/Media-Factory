@@ -168,6 +168,20 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
         order by created_at
         for update
       `;
+      const [submission] = await tx<{
+        authority_type: string;
+        authorization_evidence_type: string;
+        authorization_confirmed: boolean;
+      }>`select authority_type,authorization_evidence_type,authorization_confirmed
+        from bridge_title_submission_intake where title_id=${data.titleId} limit 1`;
+      if (!submission?.authority_type || submission.authorization_confirmed !== true)
+        throw new Error("Verified authority declaration is required before Legal approval.");
+      if (!documents.some((document) =>
+        document.evidence_type === submission.authorization_evidence_type &&
+        document.upload_status === "VERIFIED" &&
+        document.review_status === "ACCEPTED"
+      ))
+        throw new Error("The declared authorization evidence type must be verified and Legal-accepted for this rights grant.");
       const documentBlockers = titleLegalEvidenceBlockers(documents);
       if (documentBlockers.length)
         throw new Error(`Private legal documents incomplete: ${documentBlockers.join(" ")}`);
