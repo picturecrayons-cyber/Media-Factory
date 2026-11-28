@@ -92,6 +92,7 @@ function RightsReadySubmission() {
     ["Buyer intent", buyers.length > 0],
     ["Screener", screenerMode !== "SECURE_EXTERNAL" || Boolean(screenerUrl)],
   ];
+  const allChecksPass = checks.every(([, ok]) => Boolean(ok));
 
   return (
     <main className="min-h-screen bg-bg p-6">
@@ -169,7 +170,7 @@ function RightsReadySubmission() {
         </section>
 
         {error ? <p role="alert" className="text-sm text-accent">{error}</p> : null}
-        <Button type="submit" disabled={busy || !confirmed} className="w-full rounded-full">{busy ? "Creating submission…" : "Submit for Bridge review"}</Button>
+        <Button type="submit" disabled={busy || !confirmed || !allChecksPass} className="w-full rounded-full">{busy ? "Creating submission…" : "Submit for Bridge review"}</Button>
         <p className="text-center text-xs text-muted">Crayons Bridge is operated by StreamVista OPC Pvt Ltd.</p>
       </form>
     </main>
