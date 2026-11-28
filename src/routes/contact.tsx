@@ -18,6 +18,7 @@ function Contact() {
   const [error, setError] = useState("");
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const formElement = event.currentTarget;
     setBusy(true);
     setError("");
     setMessage("");
@@ -34,7 +35,7 @@ function Contact() {
         website: String(form.get("website") ?? ""),
       }});
       setMessage(result.message);
-      event.currentTarget.reset();
+      formElement.reset();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Enquiry could not be submitted.");
     } finally {
