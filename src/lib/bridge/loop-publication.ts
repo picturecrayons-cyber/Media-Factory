@@ -398,7 +398,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
             playbackPath: r.playback_path,
           } : null,
         };
-      })),
+      }),
     };
   });
 
