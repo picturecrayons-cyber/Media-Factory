@@ -53,6 +53,9 @@ const submissionSchema = z.object({
   if (data.screenerMode === "SECURE_EXTERNAL" && !data.screenerUrl) {
     ctx.addIssue({ code: "custom", path: ["screenerUrl"], message: "Secure screener URL is required" });
   }
+  if (data.screenerMode === "SECURE_EXTERNAL" && data.screenerUrl && new URL(data.screenerUrl).protocol !== "https:") {
+    ctx.addIssue({ code: "custom", path: ["screenerUrl"], message: "External screener links must use HTTPS" });
+  }
 });
 
 export const createRightsReadySubmission = createServerFn({ method: "POST" })
