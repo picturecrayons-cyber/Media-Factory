@@ -71,10 +71,24 @@ export async function saveLoopLicense(
   )
     throw new Error("Loop license dates must remain within the submitted rights window.");
 
-  // Serialize on the title row above, then reject overlapping active Loop TVOD
-  // grants. A new draft must not silently duplicate or conflict with an
-  // existing DRAFT/VALID grant for the same title and worldwide Loop scope.
-  const [conflictingGrant] = await tx<{ id: string }>`select id
+  // The title row lock serializes all grant creation for this title. Treat an
+  // exact repeat as idempotent, but fail closed if any overlapping legacy draft
+  // is incomplete or if more than one candidate exists.
+  const conflictingGrants = await tx<{
+    id: string;
+    territories: string[];
+    languages: string[];
+    window_start: string | Date | null;
+    window_end: string | Date | null;
+    exclusivity: string;
+    evidence: Array<{
+      agreementReference?: string;
+      ownershipReference?: string;
+      commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number };
+      sublicensing?: string;
+      promotionalRights?: string;
+    }>;
+  }>`select id,territories,languages,window_start,window_end,exclusivity,evidence
     from bridge_rights_grants
     where title_id=${data.titleId}
       and grant_type='DISTRIBUTION'
@@ -88,13 +102,41 @@ export async function saveLoopLicense(
           select jsonb_array_elements_text(${JSON.stringify(data.languages)}::jsonb)
         )
       )
-      and window_start < ${data.windowEnd}
-      and window_end > ${data.windowStart}
+      and (
+        window_start is null or window_end is null
+        or (window_start < ${data.windowEnd} and window_end > ${data.windowStart})
+      )
     order by created_at desc
-    limit 1
     for update`;
-  if (conflictingGrant)
-    throw new Error(`An overlapping Loop TVOD license already exists (${conflictingGrant.id}). Update or resolve that draft before creating another.`);
+  if (conflictingGrants.length) {
+    if (conflictingGrants.length !== 1)
+      throw new Error(`Multiple overlapping Loop TVOD grants need manual reconciliation (${conflictingGrants.map((grant) => grant.id).join(", ")}).`);
+    const existing = conflictingGrants[0]!;
+    if (!existing.window_start || !existing.window_end)
+      throw new Error(`An incomplete legacy Loop TVOD draft needs manual reconciliation (${existing.id}); dates are missing.`);
+    const terms = existing.evidence?.find((item) =>
+      Boolean(item.agreementReference || item.ownershipReference || item.commercialTerms),
+    );
+    const sameLanguages =
+      [...(existing.languages ?? [])].sort().join("|") === [...data.languages].sort().join("|");
+    const sameTerritories =
+      [...(existing.territories ?? [])].sort().join("|") === [...data.territories].sort().join("|");
+    const sameWindow =
+      new Date(existing.window_start).getTime() === new Date(data.windowStart).getTime() &&
+      new Date(existing.window_end).getTime() === new Date(data.windowEnd).getTime();
+    const sameTerms =
+      terms?.agreementReference === data.agreementReference &&
+      terms?.ownershipReference === data.ownershipReference &&
+      terms?.commercialTerms?.rightsOwnerSharePct === data.rightsOwnerSharePct &&
+      terms?.commercialTerms?.distributorSharePct === data.distributorSharePct;
+    if (
+      existing.status === "DRAFT" && sameLanguages && sameTerritories && sameWindow &&
+      existing.exclusivity === data.exclusivity && sameTerms
+    ) {
+      return { grantId: existing.id, reused: true };
+    }
+    throw new Error(`An overlapping Loop TVOD license already exists (${existing.id}). Update or resolve that exact draft before creating another.`);
+  }
 
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
