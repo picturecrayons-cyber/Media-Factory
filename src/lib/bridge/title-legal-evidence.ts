@@ -105,6 +105,8 @@ export const reviewTitleLegalEvidence=createServerFn({method:"POST"})
    if(!title || title.status!=="RIGHTS_REVIEW") throw new Error("Title must be in Rights Review.");
    const sql=await getSql();
    await sql.transaction(async (tx) => {
+     const lockedTitle=await tx<{status:string}>`select status from bridge_titles where id=${title.id} for update`;
+     if(!lockedTitle[0] || lockedTitle[0].status!=="RIGHTS_REVIEW") throw new Error("Title is no longer in Rights Review.");
      const grants=await tx<{id:string;status:string}>`select id,status from bridge_rights_grants where id=${data.grantId} and title_id=${title.id} for update`;
      if(!grants[0] || grants[0].status!=="DRAFT") throw new Error("Select a current DRAFT rights grant for this document.");
      const rows=await tx<{id:string;upload_status:string;review_status:string;uploaded_by:string}>`select id,upload_status,review_status,uploaded_by from bridge_title_legal_evidence where id=${data.evidenceId} and title_id=${title.id} for update`;
