@@ -103,6 +103,14 @@ async function fixture() {
       ('master','title-123','master','sealed/master',100),
       ('legacy-poster','title-123','poster','older/unreferenced-poster',100),
       ('poster-vertical','title-123','poster_vertical','sealed/poster',100);`);
+    await db.exec(`insert into bridge_rights_grants(
+      title_id,territories,languages,media,window_start,window_end,exclusivity,evidence,created_by
+    ) values (
+      'title-123','["IN"]'::jsonb,'["Malayalam"]'::jsonb,'["OTT / Streaming"]'::jsonb,
+      now() - interval '1 day', now() + interval '365 days','NON_EXCLUSIVE',
+      '[{"type":"RIGHTS_AGREEMENT","sublicensing":"NEGOTIABLE","promotionalRights":"LIMITED"}]'::jsonb,
+      'owner'
+    )`);
     function adapter(query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>) {
       const sql = (async (strings: TemplateStringsArray, ...params: unknown[]) => {
         let text = strings[0];
@@ -206,7 +214,7 @@ test("real SQL services persist QC, independently approved license, lifecycle an
       "LICENSING_READY",
     );
     assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
+      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants order by created_at desc limit 1"))[0].status,
       "VALID",
     );
     assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
@@ -557,7 +565,7 @@ test("Creator and Studio owners cannot create or approve Loop rights drafts", as
       })),
       /Verified Super Admin access required/,
     );
-    assert.equal((await f.sql.query("select * from bridge_rights_grants")).length, 0);
+    assert.equal((await f.sql.query("select * from bridge_rights_grants")).length, 1);
     assert.equal((await f.sql.query("select * from bridge_legal_cases")).length, 0);
   } finally {
     await f.db.close();
