@@ -54,9 +54,9 @@ const names = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
 
-if (names.length !== EXPECTED_MIGRATIONS) {
+if (names.length < EXPECTED_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
+    `Expected at least ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
   );
 }
 if (new Set(names).size !== names.length) {
@@ -92,10 +92,23 @@ if (manifestRows.size !== EXPECTED_MIGRATIONS) {
   );
 }
 
+const missingLedgerMigrations = [...manifestRows.keys()].filter((name) => !names.includes(name));
+if (missingLedgerMigrations.length) {
+  throw new Error(`Recovered ledger migrations are missing from source: ${missingLedgerMigrations.join(", ")}`);
+}
+const additionalMigrations = names.filter((name) => !manifestRows.has(name));
+const latestLedgerMigration = [...manifestRows.keys()].sort((a, b) => a.localeCompare(b)).at(-1);
+if (additionalMigrations.some((name) => !latestLedgerMigration || name.localeCompare(latestLedgerMigration) <= 0)) {
+  throw new Error("Unmanifested migrations must be newer than the recovered Production ledger");
+}
+console.log(
+  `[migration-replay] verified ${manifestRows.size} recovered Production migrations and will replay ${additionalMigrations.length} newer branch migrations`,
+);
+
 for (const name of names) {
-  const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
-  if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
+  if (!expected) continue; // New branch migrations are replayed below, but are not part of the recovered Production hash manifest.
+  const contents = await readFile(join(MIGRATIONS_DIR, name));
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
   if (actualBytes !== expected.bytes || actualSha256 !== expected.sha256) {

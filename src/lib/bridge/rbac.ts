@@ -200,11 +200,11 @@ export function canReadTitle(
 
 export function canMutateTitle(
   actor: Actor,
-  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
+  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null; archivedAt?: string | null },
   ownerPermission: Permission,
   staffPermission: Permission,
 ): boolean {
-  if (!actor.emailVerified) return false;
+  if (!actor.emailVerified || title.archivedAt) return false;
   if (actor.internalRole) return hasPermission(actor, staffPermission);
   return (
     (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
@@ -214,11 +214,11 @@ export function canMutateTitle(
 
 export function canOperateOnTitle(
   actor: Actor,
-  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
+  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null; archivedAt?: string | null },
   ownerPermission: Permission,
   staffPermission: Permission | null = null,
 ): boolean {
-  if (!actor.emailVerified) return false;
+  if (!actor.emailVerified || title.archivedAt) return false;
   if (actor.internalRole) return staffPermission ? hasPermission(actor, staffPermission) : false;
   return (
     (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
