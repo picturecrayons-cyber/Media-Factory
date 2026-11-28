@@ -116,7 +116,7 @@ async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, title
       )
       and submission_type = 'finished_film'
       and merged_into_title_id is null
-      and coalesce(to_jsonb(bridge_titles)->>'record_classification', '') <> 'TEST'
+      and coalesce(to_jsonb(bridge_titles)->'external_ids'->>'record_classification', to_jsonb(bridge_titles)->>'record_classification', '') = 'PRODUCTION'
       and coalesce(to_jsonb(bridge_titles)->'external_ids'->>'test_only', 'false') <> 'true'
       and coalesce(to_jsonb(bridge_titles)->>'archived_at', '') = ''
     limit 1
@@ -169,7 +169,7 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
       )
         and submission_type = 'finished_film'
         and merged_into_title_id is null
-        and coalesce(to_jsonb(bridge_titles)->>'record_classification', '') <> 'TEST'
+        and coalesce(to_jsonb(bridge_titles)->'external_ids'->>'record_classification', to_jsonb(bridge_titles)->>'record_classification', '') = 'PRODUCTION'
         and coalesce(to_jsonb(bridge_titles)->'external_ids'->>'test_only', 'false') <> 'true'
         and coalesce(to_jsonb(bridge_titles)->>'archived_at', '') = ''
       order by updated_at desc
