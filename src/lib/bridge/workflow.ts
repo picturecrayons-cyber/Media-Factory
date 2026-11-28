@@ -5,7 +5,7 @@ import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
-import { loopLicenseInput, loopLicenseReviewBlockers, producerSharePaise } from "./workflow-policy";
+import { loopLicenseInput, loopLicenseReviewBlockers, titleLegalEvidenceBlockers, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 
@@ -122,10 +122,27 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       const blockers = loopLicenseReviewBlockers(grant);
       if (blockers.length)
         throw new Error(`License evidence incomplete: ${blockers.join(" ")}`);
+      const documents = await tx<{ id: string; evidence_type: string; upload_status: string; review_status: string }>`
+        select id,evidence_type,upload_status,review_status
+        from bridge_title_legal_evidence
+        where title_id=${data.titleId}
+        order by created_at
+        for update
+      `;
+      const documentBlockers = titleLegalEvidenceBlockers(documents);
+      if (documentBlockers.length)
+        throw new Error(`Private legal documents incomplete: ${documentBlockers.join(" ")}`);
+      const acceptedEvidenceIds = documents
+        .filter((document) => document.upload_status === "VERIFIED" && document.review_status === "ACCEPTED")
+        .map((document) => document.id);
+      await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
+        values (${data.titleId},"APPROVED",
+        ${JSON.stringify([{ grantId: data.grantId, note: data.note, acceptedEvidenceIds }])}::jsonb,${actor.userId},now())`;
+    } else {
+      await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
+        values (${data.titleId},"REJECTED",
+        ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
     }
-    await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
-      values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
-      ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
     await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
   }
   const next =
