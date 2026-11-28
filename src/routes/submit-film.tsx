@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 export const Route = createFileRoute("/submit-film")({ component: RightsReadySubmission });
 
 const LANGUAGES = ["Malayalam", "Tamil", "Telugu", "Kannada", "Hindi", "English"];
-const TERRITORIES = ["IN", "GCC", "US", "CA", "GB", "AU", "Worldwide"];
+const TERRITORIES = ["IN", "GCC", "US", "CA", "GB", "AU", "WORLDWIDE"];
 const EXPLOITATION = ["OTT / Streaming", "SVOD", "TVOD", "AVOD", "FAST", "Broadcast / TV", "Theatrical", "Educational", "Airline / Ancillary", "Festival / Screening"];
 const BUYERS = ["OTT platform", "Broadcaster", "Distributor", "Aggregator", "International buyer", "Educational buyer", "Festival / screening", "Crayons Loop", "Open to qualified buyers"];
 
