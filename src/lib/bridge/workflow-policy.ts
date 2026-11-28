@@ -22,6 +22,42 @@ export const loopLicenseInput = z
       ctx.addIssue({ code: "custom", message: "Revenue shares must total 100%" });
   });
 
+export function validateLoopLicenseWindow(
+  start: string,
+  end: string,
+): string | null {
+  if (!start || !end) return "Enter both license start and end dates.";
+  const startDate = new Date(start);
+  const endDate = new Date(end);
+  if (!Number.isFinite(startDate.getTime()) || !Number.isFinite(endDate.getTime())) {
+    return "Enter valid license start and end dates.";
+  }
+  if (endDate <= startDate) return "License end must be after the start date.";
+  return null;
+}
+
+
+export function toLocalDateTimeInput(value: string | Date | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "";
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate()) + "T" + pad(date.getHours()) + ":" + pad(date.getMinutes());
+}
+
+export function formatLicenseDate(
+  value: string | Date | null | undefined,
+  locale = "en-IN",
+): string {
+  if (value === null || value === undefined || value === "") return "Dates missing";
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return "Invalid date — legacy record";
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date);
+}
+
 export type LoopLicenseReviewGrant = {
   territories?: string[] | null;
   languages?: string[] | null;

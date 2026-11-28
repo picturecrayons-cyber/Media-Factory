@@ -177,7 +177,7 @@ async function fixture() {
         },
       },
     );
-    return { db, sql, save: exports.saveLoopLicense, review: exports.reviewWorkflow };
+    return { db, sql, save: exports.saveLoopLicense, updateWindow: exports.updateLoopLicenseWindow, review: exports.reviewWorkflow };
   } catch (error) {
     await db.close();
     throw error;
@@ -317,6 +317,27 @@ test("an audit failure rolls back review records and lifecycle", async () => {
     await f.db.close();
   }
 });
+test("license window validation rejects missing, malformed, equal and reversed dates", () => {
+  assert.equal(policy.validateLoopLicenseWindow("", ""), "Enter both license start and end dates.");
+  assert.equal(policy.validateLoopLicenseWindow("not-a-date", "2026-12-01T00:00"), "Enter valid license start and end dates.");
+  assert.equal(policy.validateLoopLicenseWindow("2026-12-01T10:00", "2026-12-01T10:00"), "License end must be after the start date.");
+  assert.equal(policy.validateLoopLicenseWindow("2026-12-02T10:00", "2026-12-01T10:00"), "License end must be after the start date.");
+  assert.equal(policy.validateLoopLicenseWindow("2026-12-01T10:00", "2026-12-02T10:00"), null);
+});
+
+test("datetime-local conversion preserves local wall-clock fields and handles legacy values", () => {
+  assert.equal(policy.toLocalDateTimeInput(null), "");
+  assert.equal(policy.toLocalDateTimeInput("not-a-date"), "");
+  const date = new Date(2026, 10, 29, 14, 35);
+  assert.equal(policy.toLocalDateTimeInput(date), "2026-11-29T14:35");
+});
+
+test("license date formatting handles missing, invalid legacy and valid timestamps", () => {
+  assert.equal(policy.formatLicenseDate(null), "Dates missing");
+  assert.equal(policy.formatLicenseDate("not-a-date"), "Invalid date — legacy record");
+  assert.match(policy.formatLicenseDate("2026-11-29T00:00:00.000Z"), /2026/);
+});
+
 test("license constraints reject unsupported territory, bad window and invalid share totals", () => {
   assert.equal(policy.loopLicenseInput.safeParse(license).success, true);
   for (const data of [
@@ -593,6 +614,68 @@ test("legal approval fails closed when documentary evidence is missing", async (
   }
 });
 
+
+test("updating an existing Loop DRAFT persists its dates on the same grant and audits the change", async () => {
+  const f = await fixture();
+  try {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as { grantId: string };
+    const start = "2026-12-05T10:30:00.000Z";
+    const end = "2027-02-05T10:30:00.000Z";
+    const updated = (await f.sql.transaction((tx) => f.updateWindow(tx, superAdmin, {
+      titleId: "title-123", grantId: saved.grantId, windowStart: start, windowEnd: end,
+    }))) as { grantId: string; windowStart: string; windowEnd: string };
+    assert.equal(updated.grantId, saved.grantId);
+    assert.equal(new Date(updated.windowStart).toISOString(), start);
+    assert.equal(new Date(updated.windowEnd).toISOString(), end);
+    const rows = await f.sql.query<{ id: string; window_start: string; window_end: string; status: string }>(
+      "select id,window_start,window_end,status from bridge_rights_grants where id=$1", [saved.grantId],
+    );
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]?.id, saved.grantId);
+    assert.equal(new Date(rows[0]!.window_start).toISOString(), start);
+    assert.equal(new Date(rows[0]!.window_end).toISOString(), end);
+    assert.equal(rows[0]?.status, "DRAFT");
+    const audit = await f.sql.query<{ action: string; metadata: string }>(
+      "select action,metadata from bridge_audit_logs where action='license.loop_draft_window_updated' and entity_id='title-123'",
+    );
+    assert.equal(audit.length, 1);
+    assert.match(audit[0]!.metadata, new RegExp(saved.grantId));
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("existing Loop grant date update rejects non-Super Admins and non-DRAFT grants", async () => {
+  const f = await fixture();
+  try {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as { grantId: string };
+    const change = { titleId: "title-123", grantId: saved.grantId, windowStart: "2026-12-05T10:30:00.000Z", windowEnd: "2027-02-05T10:30:00.000Z" };
+    await assert.rejects(f.sql.transaction((tx) => f.updateWindow(tx, owner, change)), /Verified Super Admin/);
+    await f.sql.query("update bridge_rights_grants set status='VALID' where id=$1", [saved.grantId]);
+    await assert.rejects(f.sql.transaction((tx) => f.updateWindow(tx, superAdmin, change)), /Only the selected DRAFT grant/);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("overlapping Loop TVOD license drafts cannot be duplicated for the same title", async () => {
+  const f = await fixture();
+  try {
+    const first = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as { grantId: string };
+    await assert.rejects(
+      f.sql.transaction((tx) => f.save(tx, superAdmin, license)),
+      /overlapping Loop TVOD license already exists/,
+    );
+    const grants = await f.sql.query<{ id: string; status: string }>(
+      "select id,status from bridge_rights_grants where grant_type='DISTRIBUTION' and media @> '[\"CRAYONS_LOOP\",\"TVOD\"]'::jsonb",
+    );
+    assert.equal(grants.length, 1);
+    assert.equal(grants[0]?.id, first.grantId);
+    assert.equal(grants[0]?.status, "DRAFT");
+  } finally {
+    await f.db.close();
+  }
+});
 
 test("Creator and Studio owners cannot create or approve Loop rights drafts", async () => {
   const f = await fixture();
