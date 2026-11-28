@@ -658,20 +658,41 @@ test("existing Loop grant date update rejects non-Super Admins and non-DRAFT gra
   }
 });
 
-test("overlapping Loop TVOD license drafts cannot be duplicated for the same title", async () => {
+test("repeated identical Loop TVOD submission is idempotent and reuses the exact DRAFT grant", async () => {
   const f = await fixture();
   try {
     const first = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as { grantId: string };
-    await assert.rejects(
-      f.sql.transaction((tx) => f.save(tx, superAdmin, license)),
-      /overlapping Loop TVOD license already exists/,
-    );
+    const repeated = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as { grantId: string; reused?: boolean };
+    assert.equal(repeated.grantId, first.grantId);
+    assert.equal(repeated.reused, true);
     const grants = await f.sql.query<{ id: string; status: string }>(
       "select id,status from bridge_rights_grants where grant_type='DISTRIBUTION' and media @> '[\"CRAYONS_LOOP\",\"TVOD\"]'::jsonb",
     );
     assert.equal(grants.length, 1);
     assert.equal(grants[0]?.id, first.grantId);
     assert.equal(grants[0]?.status, "DRAFT");
+    assert.equal((await f.sql.query("select * from bridge_audit_logs where action='license.loop_draft'")).length, 1);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("legacy Loop TVOD draft with NULL dates blocks new creation and is never silently bypassed", async () => {
+  const f = await fixture();
+  try {
+    await f.sql.query(`insert into bridge_rights_grants(
+      title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by
+    ) values (
+      'title-123','DISTRIBUTION','["WORLDWIDE"]'::jsonb,'["Malayalam"]'::jsonb,
+      '["CRAYONS_LOOP","TVOD"]'::jsonb,null,null,'NON_EXCLUSIVE',
+      '[{"agreementReference":"agreement-123","ownershipReference":"ownership-123","commercialTerms":{"rightsOwnerSharePct":80,"distributorSharePct":20}}]'::jsonb,
+      'DRAFT','super'
+    )`);
+    await assert.rejects(
+      f.sql.transaction((tx) => f.save(tx, superAdmin, license)),
+      /incomplete legacy Loop TVOD draft needs manual reconciliation/,
+    );
+    assert.equal((await f.sql.query("select * from bridge_rights_grants where grant_type='DISTRIBUTION'")).length, 1);
   } finally {
     await f.db.close();
   }
