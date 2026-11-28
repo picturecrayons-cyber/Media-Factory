@@ -474,7 +474,7 @@ export const abortDitMultipartUpload = createServerFn({ method: "POST" })
     return { aborted: true as const, relativePath: data.relativePath };
   });
 
-/** Verify the uploaded Primary object from OCI, copy it to Recovery, and verify the bytes again. */
+/** Verify the uploaded OCI Primary object by read-back and SHA-256. */
 export const verifyDitFileUpload = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(verifyFileInput)
@@ -506,7 +506,7 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
     return { verified: true as const, alreadyVerified: false as const, relativePath: data.relativePath, byteSize: hash.byteSize, sha256: hash.sha256, primaryBucket };
   });
 
-/** A copy manifest is accepted only when every file has matching server-verified OCI object evidence. */
+/** OCI Primary is accepted only when every file has matching server-verified object evidence. */
 export const recordDitCopyVerification = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(copyInput)
@@ -556,13 +556,8 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
           created_by = excluded.created_by,
           created_at = now()
       `;
-      const matches = await tx<{ count: number }>`
-        select count(*)::int as count from bridge_dit_copy_verifications
-        where session_id = ${data.sessionId}::uuid and verified = true
-      `;
       await tx`
-        update bridge_dit_ingest_sessions set status = ${Number(matches[0]?.count ?? 0) === 2 ? "READY_FOR_SIGNOFF" : "SOURCE_VERIFIED"},
-          updated_at = now()
+        update bridge_dit_ingest_sessions set status = 'SOURCE_VERIFIED', updated_at = now()
         where id = ${data.sessionId}::uuid and status <> 'SIGNED_OFF'
       `;
       await audit(tx, actor.userId, verified ? "dit.copy_verified" : "dit.copy_mismatch", data.sessionId, {
@@ -570,7 +565,7 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
         manifestSha256: digest, verified, verifiedObjects: Number(evidence[0]?.count ?? 0),
       });
     });
-    if (!verified) throw new Error("Copy verification is incomplete: every source file must exist in the configured OCI vault with matching size and SHA-256");
+    if (!verified) throw new Error("OCI Primary verification is incomplete: every source file must have matching size and SHA-256 read-back evidence");
     return { verified, copyType: data.copyType, fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest };
   });
 
@@ -593,8 +588,14 @@ export const recordDitHddVerification = createServerFn({ method: "POST" })
     if (!verified) throw new Error("Physical HDD verification failed: file paths, sizes or SHA-256 checksums do not match the registered source manifest");
     await sql.transaction(async (tx) => {
       await tx`insert into bridge_dit_hdd_verifications (session_id, copy_root, manifest_sha256, file_count, total_bytes, verified, created_by) values (${data.sessionId}::uuid, ${data.copyRoot}, ${digest}, ${totals.fileCount}, ${totals.totalBytes}, true, ${actor.userId}) on conflict (session_id) do update set copy_root=excluded.copy_root, manifest_sha256=excluded.manifest_sha256, file_count=excluded.file_count, total_bytes=excluded.total_bytes, verified=true, created_by=excluded.created_by, created_at=now()`;
-      await tx`update bridge_dit_ingest_sessions set status = 'READY_FOR_SIGNOFF', updated_at=now() where id=${data.sessionId}::uuid and status <> 'SIGNED_OFF'`;
-      await audit(tx, actor.userId, "dit.physical_hdd_verified", data.sessionId, { copyRoot: data.copyRoot, fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest, verificationMethod: "workstation_sha256_manifest" });
+      const primary = await tx<{ primary_count: number; source_count: number }>`
+        select
+          (select count(*)::int from bridge_dit_ingest_files f join bridge_dit_storage_objects o on o.session_id=f.session_id and o.relative_path=f.relative_path where f.session_id=${data.sessionId}::uuid and o.copy_type='PRIMARY' and o.status='VERIFIED' and o.sha256=f.sha256 and o.byte_size=f.byte_size) as primary_count,
+          (select count(*)::int from bridge_dit_ingest_files where session_id=${data.sessionId}::uuid) as source_count
+      `;
+      const ready = Number(primary[0]?.source_count ?? 0) > 0 && Number(primary[0]?.primary_count ?? 0) === Number(primary[0]?.source_count ?? 0);
+      await tx`update bridge_dit_ingest_sessions set status = ${ready ? "READY_FOR_SIGNOFF" : "SOURCE_VERIFIED"}, updated_at=now() where id=${data.sessionId}::uuid and status <> 'SIGNED_OFF'`;
+      await audit(tx, actor.userId, "dit.physical_hdd_verified", data.sessionId, { copyRoot: data.copyRoot, fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest, verificationMethod: "workstation_sha256_manifest", primaryObjectsVerified: ready });
     });
     return { verified: true as const, copyRoot: data.copyRoot, fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest };
   });
