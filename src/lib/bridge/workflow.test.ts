@@ -607,6 +607,7 @@ test("accepted legal documents linked to another rights grant cannot approve the
   const f = await fixture();
   try {
     const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as { grantId: string };
+    const [otherGrant] = await f.sql.query<{ id: string }>("select id from bridge_rights_grants where created_by='owner' limit 1");
     await f.sql.transaction((tx) => f.review(tx, qc, {
       titleId: "title-123", stage: "QC", decision: "APPROVE", note: "Playback and technical checks completed",
     }));
