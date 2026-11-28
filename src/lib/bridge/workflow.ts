@@ -45,7 +45,7 @@ export async function saveLoopLicense(
       sublicensing?: "ALLOWED" | "PROHIBITED" | "NEGOTIABLE";
       promotionalRights?: "INCLUDED" | "LIMITED" | "EXCLUDED";
     }>;
-  }>`select territories,languages,media,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at asc`;
+  }>`select territories,languages,media,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc`;
   const declarationRow = declarations.find((row) =>
     (Array.isArray(row.evidence) ? row.evidence : []).some(
       (item) => Boolean(item.type && item.sublicensing && item.promotionalRights),
