@@ -222,8 +222,8 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         agreementReference?: string;
         ownershipReference?: string;
         authorityType?: string;
-        sublicensing?: string;
-        promotionalRights?: string;
+        sublicensing?: "ALLOWED" | "PROHIBITED" | "NEGOTIABLE";
+        promotionalRights?: "INCLUDED" | "LIMITED" | "EXCLUDED";
         commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number };
       }>;
     }>`select id,status,territories,languages,media,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc`; : [];
