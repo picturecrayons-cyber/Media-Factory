@@ -19,8 +19,9 @@ const submissionSchema = z.object({
   rightsLanguages: z.array(z.string().trim().min(2).max(40)).min(1).max(30),
   territories: z.array(z.string().trim().min(2).max(80)).min(1).max(200),
   exploitation: z.array(z.string().trim().min(2).max(80)).min(1).max(30),
-  windowStart: z.string().datetime(),
-  windowEnd: z.string().datetime(),
+  windowStart: z.string().datetime().nullable().optional(),
+  windowEnd: z.string().datetime().nullable().optional(),
+  proposedLicenseTermYears: z.number().int().min(5).max(30).default(5),
   exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
   authorityType: z.enum([
     "RIGHTS_OWNER",
@@ -87,7 +88,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
       ) values (
         ${id}, 'DISTRIBUTION', ${JSON.stringify(data.territories)}::jsonb,
         ${JSON.stringify(data.rightsLanguages)}::jsonb, ${JSON.stringify(data.exploitation)}::jsonb,
-        ${data.windowStart}, ${data.windowEnd}, ${data.exclusivity},
+        ${data.windowStart ?? null}, ${data.windowEnd ?? null}, ${data.exclusivity},
         ${JSON.stringify([{ type: data.authorizationEvidenceType, status: "PENDING_REVIEW" }])}::jsonb,
         'DRAFT', ${actor.userId}
       )
