@@ -30,6 +30,9 @@ export async function saveLoopLicense(
   if (!title || !actor.emailVerified || actor.internalRole !== "super_admin")
     throw new Error("Verified Super Admin access required to create Loop rights drafts.");
   if (new Date(data.windowEnd) <= new Date()) throw new Error("License window has expired");
+  const [intake] = await tx<{ buyer_channels: string[] }>`select buyer_channels from bridge_title_submission_intake where title_id=${data.titleId} limit 1`;
+  if (!intake?.buyer_channels?.some((channel) => ["Crayons Loop", "Open to qualified buyers"].includes(channel)))
+    throw new Error("The submitted buyer-access scope does not include Crayons Loop.");
   const declarations = await tx<{
     territories: string[];
     languages: string[];
