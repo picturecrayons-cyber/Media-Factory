@@ -317,6 +317,14 @@ test("an audit failure rolls back review records and lifecycle", async () => {
     await f.db.close();
   }
 });
+test("license window validation rejects missing, malformed, equal and reversed dates", () => {
+  assert.equal(policy.validateLoopLicenseWindow("", ""), "Enter both license start and end dates.");
+  assert.equal(policy.validateLoopLicenseWindow("not-a-date", "2026-12-01T00:00"), "Enter valid license start and end dates.");
+  assert.equal(policy.validateLoopLicenseWindow("2026-12-01T10:00", "2026-12-01T10:00"), "License end must be after the start date.");
+  assert.equal(policy.validateLoopLicenseWindow("2026-12-02T10:00", "2026-12-01T10:00"), "License end must be after the start date.");
+  assert.equal(policy.validateLoopLicenseWindow("2026-12-01T10:00", "2026-12-02T10:00"), null);
+});
+
 test("license date formatting handles missing, invalid legacy and valid timestamps", () => {
   assert.equal(policy.formatLicenseDate(null), "Dates missing");
   assert.equal(policy.formatLicenseDate("not-a-date"), "Invalid date — legacy record");
