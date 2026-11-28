@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+import { hasVerifiedMasterAndArtwork } from "./asset-roles.ts";
 
 const verifiedChecksum = { sha256: "a".repeat(64), checksum_sha256: "a".repeat(64) };
 const exactVerticalArtwork = [
