@@ -31,17 +31,31 @@ export async function saveLoopLicense(
     throw new Error("Verified Super Admin access required to create Loop rights drafts.");
   if (new Date(data.windowEnd) <= new Date()) throw new Error("License window has expired");
   const declarations = await tx<{
+    territories: string[];
+    languages: string[];
+    media: string[];
     evidence: Array<{
       type?: string;
       sublicensing?: "ALLOWED" | "PROHIBITED" | "NEGOTIABLE";
       promotionalRights?: "INCLUDED" | "LIMITED" | "EXCLUDED";
     }>;
-  }>`select evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at asc`;
-  const declaredTerms = declarations
-    .flatMap((row) => Array.isArray(row.evidence) ? row.evidence : [])
-    .find((item) => Boolean(item.type && item.sublicensing && item.promotionalRights));
-  if (!declaredTerms)
+  }>`select territories,languages,media,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at asc`;
+  const declarationRow = declarations.find((row) =>
+    (Array.isArray(row.evidence) ? row.evidence : []).some(
+      (item) => Boolean(item.type && item.sublicensing && item.promotionalRights),
+    ),
+  );
+  const declaredTerms = declarationRow?.evidence?.find(
+    (item) => Boolean(item.type && item.sublicensing && item.promotionalRights),
+  );
+  if (!declarationRow || !declaredTerms)
     throw new Error("Complete the submitted sublicensing and promotional-rights declarations before creating a Loop license draft.");
+  if (!declarationRow.territories?.includes("WORLDWIDE"))
+    throw new Error("Loop TVOD requires the submitted rights scope to include WORLDWIDE territory.");
+  if (!data.languages.every((language) => declarationRow.languages?.includes(language)))
+    throw new Error("The Loop license language must be included in the submitted rights languages.");
+  if (!declarationRow.media?.includes("TVOD"))
+    throw new Error("Loop TVOD requires TVOD exploitation to be included in the submitted rights scope.");
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
