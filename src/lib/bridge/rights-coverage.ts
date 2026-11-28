@@ -71,7 +71,7 @@ export function findCoveringRightsGrants(grants: BridgeRightsGrant[], request: R
 
   return grants.filter((grant) => {
     if (grant.status.toUpperCase() !== "VALID") return false;
-    if (grant.grant_type && grant.grant_type !== "DISTRIBUTION") return false;
+    if (grant.grant_type !== "DISTRIBUTION") return false;
     const territories = asUpperStringSet(grant.territories);
     const languages = asUpperStringSet(grant.languages);
     const media = asUpperStringSet(grant.media);

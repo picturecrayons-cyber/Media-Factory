@@ -13,6 +13,7 @@ export async function assertLicensingReady(titleId: string, grantId: string, sql
     rights_evidence_ok: boolean;
     legal_ok: boolean;
     legal_evidence_ok: boolean;
+    legal_documents_ok: boolean;
     qc_ok: boolean;
     screener_ok: boolean;
     master_ok: boolean;
@@ -36,14 +37,13 @@ export async function assertLicensingReady(titleId: string, grantId: string, sql
       exists (
         select 1 from bridge_rights_grants r
         where r.title_id = t.id and r.id = ${grantId}
-          and r.status = 'VALID'
-          and jsonb_array_length(r.territories) > 0
-          and jsonb_array_length(r.languages) > 0
-          and jsonb_array_length(r.media) > 0
-          and r.window_start is not null
-          and r.window_end is not null
-          and r.window_start <= now()
-          and r.window_start < r.window_end
+          and r.grant_type = 'DISTRIBUTION' and r.status = 'VALID'
+          and r.exclusivity = 'NON_EXCLUSIVE'
+          and r.territories @> '["WORLDWIDE"]'::jsonb
+          and r.languages @> jsonb_build_array(t.master_language)
+          and r.media @> '["CRAYONS_LOOP","TVOD"]'::jsonb
+          and r.window_start is not null and r.window_end is not null
+          and r.window_start <= now() and r.window_start < r.window_end
           and r.window_end > now()
       ) as rights_ok,
       exists (
@@ -64,10 +64,15 @@ export async function assertLicensingReady(titleId: string, grantId: string, sql
       ) as rights_evidence_ok,
       exists (
         select 1 from bridge_legal_cases l
+        join bridge_profiles reviewer on reviewer.user_id = l.reviewed_by
         where l.title_id = t.id and l.status = 'APPROVED'
+          and reviewer.internal_role = 'super_admin'
+          and l.reviewed_by is not null and l.reviewed_at is not null
           and exists (
             select 1 from jsonb_array_elements(l.evidence) e
             where e->>'grantId' = ${grantId}
+              and jsonb_typeof(e->'acceptedEvidenceIds') = 'array'
+              and jsonb_array_length(e->'acceptedEvidenceIds') >= 2
           )
       ) as legal_ok,
       exists (
@@ -85,6 +90,12 @@ export async function assertLicensingReady(titleId: string, grantId: string, sql
             where coalesce(e->>'type', '') not in ('AUTHORIZATION_ATTESTATION', 'RIGHTS_BASIS')
           )
       ) as legal_evidence_ok,
+      (
+        exists (select 1 from bridge_title_legal_evidence e where e.title_id=t.id and e.rights_grant_id=${grantId}
+          and e.evidence_type in ('DISTRIBUTION_AGREEMENT','RIGHTS_AGREEMENT') and e.upload_status='VERIFIED' and e.review_status='ACCEPTED')
+        and exists (select 1 from bridge_title_legal_evidence e where e.title_id=t.id and e.rights_grant_id=${grantId}
+          and e.evidence_type in ('CHAIN_OF_TITLE','AUTHORIZATION_LETTER') and e.upload_status='VERIFIED' and e.review_status='ACCEPTED')
+      ) as legal_documents_ok,
       exists (
         select 1 from bridge_qc_cases q
         where q.title_id = t.id and q.status = 'PASSED'
@@ -146,6 +157,7 @@ export async function assertLicensingReady(titleId: string, grantId: string, sql
     ["rights evidence", row.rights_evidence_ok],
     ["legal approval", row.legal_ok],
     ["legal evidence", row.legal_evidence_ok],
+    ["verified agreement and chain-of-title documents", row.legal_documents_ok],
     ["QC pass", row.qc_ok],
     ["private screener", row.screener_ok],
     ["verified master", row.master_ok],

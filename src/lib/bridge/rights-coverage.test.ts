@@ -4,6 +4,7 @@ import { assertPublicationCanExtend, findCoveringRightsGrant, findCoveringRights
 
 const baseGrant: BridgeRightsGrant = {
   id: "grant-1",
+  grant_type: "DISTRIBUTION",
   status: "VALID",
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
