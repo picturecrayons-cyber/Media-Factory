@@ -73,12 +73,14 @@ function DashboardBody() {
     queryFn: () => listTitles(),
     enabled: dashboardQ.isSuccess,
     retry: 1,
+    refetchInterval: 30_000,
   });
 
   if (dashboardQ.isPending) return <p className="text-sm text-muted">Checking access…</p>;
   if (dashboardQ.isError) return <p role="alert" className="text-sm text-accent">Super admin access required.</p>;
 
   const titles = titlesQ.data?.titles ?? [];
+  const newSubmissions = titles.filter((title) => title.status === "DRAFT").sort((a,b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const actionItems = titles.filter((title) => title.status in ACTION_GUIDANCE);
   const liveOrCommercial = titles.filter((title) =>
     ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status),
@@ -130,6 +132,29 @@ function DashboardBody() {
         </div>
       </section>
 
+      <section aria-labelledby="new-submissions-title" className="overflow-hidden rounded-2xl border border-accent/30 bg-surface">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-widest text-accent">Live intake queue</p>
+            <h3 id="new-submissions-title" className="mt-1 font-display text-xl font-semibold">New submissions</h3>
+            <p className="mt-1 text-sm text-muted">New DRAFT records appear here as soon as they are created. Open a title to review its submission details.</p>
+          </div>
+          <span className="rounded-full border border-line px-3 py-1 text-sm font-semibold">{titlesQ.isPending || reportingUnavailable ? "—" : newSubmissions.length} pending intake</span>
+        </div>
+        {titlesQ.isPending ? <p className="px-5 py-5 text-sm text-muted">Checking new submissions…</p> : reportingUnavailable ? <p role="alert" className="px-5 py-5 text-sm text-accent">Submission queue unavailable. Retry after the title service recovers.</p> : newSubmissions.length ? (
+          <ul className="divide-y divide-line">
+            {newSubmissions.slice(0,8).map((title) => (
+              <li key={title.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+                <div className="min-w-0">
+                  <p className="font-semibold">{title.name}</p>
+                  <p className="mt-1 text-xs text-muted">{title.ownerAccountType === "studio" ? "Studio submission" : "Creator submission"} · {title.language}{title.year ? " · " + title.year : ""} · Received {new Date(title.createdAt).toLocaleString("en-IN")}</p>
+                </div>
+                <Link to="/title/$id" params={{id:title.id}} className="shrink-0 rounded-full bg-fg px-4 py-2 text-xs font-semibold text-bg">Review submission →</Link>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="px-5 py-6 text-sm text-muted">No new DRAFT submissions are waiting in the intake queue.</p>}
+      </section>
       <section aria-labelledby="today-title" className="rounded-sm border border-line">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4">
           <div>
