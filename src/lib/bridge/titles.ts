@@ -500,7 +500,7 @@ export async function assertLicensingReady(titleId: string, grantId: string, sql
       ) as metadata_ok,
       exists (
         select 1 from bridge_rights_grants r
-        where r.title_id = t.id
+        where r.title_id = t.id and r.id = ${grantId}
           and r.status = 'VALID'
           and jsonb_array_length(r.territories) > 0
           and jsonb_array_length(r.languages) > 0
@@ -511,7 +511,7 @@ export async function assertLicensingReady(titleId: string, grantId: string, sql
       ) as rights_ok,
       exists (
         select 1 from bridge_rights_grants r
-        where r.title_id = t.id
+        where r.title_id = t.id and r.id = ${grantId}
           and r.status = 'VALID'
           and exists (
             select 1 from jsonb_array_elements(r.evidence) e
@@ -521,11 +521,21 @@ export async function assertLicensingReady(titleId: string, grantId: string, sql
       exists (
         select 1 from bridge_legal_cases l
         where l.title_id = t.id and l.status = 'APPROVED'
+          and exists (
+            select 1 from jsonb_array_elements(l.evidence) e
+            where e->>'grantId' = ${grantId}
+          )
       ) as legal_ok,
       exists (
         select 1 from bridge_legal_cases l
         where l.title_id = t.id
           and l.status = 'APPROVED'
+          and exists (
+            select 1 from jsonb_array_elements(l.evidence) e
+            where e->>'grantId' = ${grantId}
+              and jsonb_typeof(e->'acceptedEvidenceIds') = 'array'
+              and jsonb_array_length(e->'acceptedEvidenceIds') >= 2
+          )
           and exists (
             select 1 from jsonb_array_elements(l.evidence) e
             where coalesce(e->>'type', '') not in ('AUTHORIZATION_ATTESTATION', 'RIGHTS_BASIS')
@@ -534,6 +544,10 @@ export async function assertLicensingReady(titleId: string, grantId: string, sql
       exists (
         select 1 from bridge_qc_cases q
         where q.title_id = t.id and q.status = 'PASSED'
+          and exists (
+            select 1 from jsonb_array_elements(q.reviewer_findings) finding
+            where finding->>'masterKey' = t.master_key and finding->>'posterKey' = t.poster_key
+          )
       ) as qc_ok,
       exists (
         select 1 from bridge_assets a
@@ -562,6 +576,10 @@ export async function assertLicensingReady(titleId: string, grantId: string, sql
           and exists (
             select 1 from bridge_qc_cases q
             where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+              and exists (
+                select 1 from jsonb_array_elements(q.reviewer_findings) finding
+                where finding->>'masterKey' = t.master_key and finding->>'posterKey' = t.poster_key
+              )
           )
       ) as package_ok
     from bridge_titles t
