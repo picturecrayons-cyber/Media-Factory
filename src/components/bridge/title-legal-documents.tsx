@@ -34,7 +34,7 @@ export function TitleLegalDocuments({
   const [note, setNote] = useState("");
   const [grantId, setGrantId] = useState("");
   const [error, setError] = useState("");
-  const legalReviewer = actor.internalRole === "legal_reviewer";
+  const legalReviewer = actor.internalRole === "legal_reviewer" || actor.internalRole === "super_admin";
   const canUpload =
     mode === "documents" &&
     (!actor.internalRole || actor.internalRole === "super_admin" || legalReviewer);
@@ -159,13 +159,13 @@ export function TitleLegalDocuments({
       {mode === "legal" && legalReviewer ? (
         <div className="rounded-xl border border-line p-3">
           <label className="grid gap-1 text-sm">
-            Rights grant supported by this evidence
+            Exact DRAFT rights grant supported by this evidence
             <select
               value={grantId}
               onChange={(e) => setGrantId(e.target.value)}
               className="h-10 rounded-lg border border-line bg-elevated px-3"
             >
-              <option value="">Select a DRAFT rights grant</option>
+              <option value="">Select the exact DRAFT rights grant</option>
               {reviewableGrants.map((grant) => (
                 <option key={grant.id} value={grant.id}>
                   {grant.id} · {grant.territories.join(", ")} · {grant.languages.join(", ")}
