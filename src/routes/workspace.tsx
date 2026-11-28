@@ -1,8 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { TitleList } from "@/components/bridge/title-desk";
+import { TitleGallery } from "@/components/bridge/title-gallery";
+import { listTitles } from "@/lib/bridge/titles";
 import { hasPermission } from "@/lib/bridge/rbac";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listArchivedTitles, restoreTitle } from "@/lib/bridge/titles";
@@ -12,6 +14,8 @@ export const Route = createFileRoute("/workspace")({ component: Workspace });
 function Workspace() {
   const [query,setQuery]=useState("");
   const search=useMemo(()=>query.trim(),[query]);
+  const titlesQ=useQuery({queryKey:["bridge-titles"],queryFn:()=>listTitles(),staleTime:30_000,retry:1});
+  const titles=(titlesQ.data?.titles??[]).filter((t)=>!search||`${t.name} ${t.language} ${t.year??""}`.toLowerCase().includes(search.toLowerCase()));
   return <RequireBridge allow="workspace">{(actor)=>{
     const canCreate=hasPermission(actor,"title.create");
     return <BridgeShell actor={actor} title="Titles">
@@ -26,7 +30,7 @@ function Workspace() {
           </div>
           <input aria-label="Search titles" value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="Search titles…" className="mt-5 h-10 w-full rounded-xl border border-line-strong bg-elevated px-3 text-sm sm:max-w-md" />
         </section>
-        <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6"><TitleList empty="No titles available for this workspace." query={search} /></section>
+        <section aria-label="Title gallery">{titlesQ.isPending?<p className="py-8 text-sm text-muted">Loading your titles…</p>:titlesQ.isError?<div role="alert" className="rounded-2xl border border-line p-5 text-sm">Titles could not be loaded. <button type="button" className="font-semibold text-accent underline" onClick={()=>void titlesQ.refetch()}>Retry</button></div>:<TitleGallery titles={titles} empty="Create your first title to see it here." />}</section>
         {actor.internalRole === "super_admin" ? <ArchivedTitles /> : null}
       </div>
     </BridgeShell>;
