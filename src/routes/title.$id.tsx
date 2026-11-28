@@ -1,4 +1,4 @@
-import { canOperateOnTitle, hasPermission } from "@/lib/bridge/rbac";
+import { canOperateOnTitle } from "@/lib/bridge/rbac";
 import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
@@ -133,7 +133,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const activeTab: WorkspaceTab = buyerView
     ? "Overview"
     : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
-  const canSeeRights = hasPermission(actor, "title.license") || hasPermission(actor, "title.rights_review");
+  const canSeeRights = actor.internalRole === "super_admin" || actor.internalRole === "legal_reviewer";
   const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS.filter((tab) => tab !== "Rights" || canSeeRights);
 
   if (titleQ.isPending) return <p className="text-sm text-muted">Loading title workspace…</p>;
