@@ -93,7 +93,7 @@ async function fixture() {
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint,sha256 text,checksum_sha256 text);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
     create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);
-    create table bridge_title_submission_intake(title_id text, buyer_channels jsonb, screener_mode text, screener_url text);
+    create table bridge_title_submission_intake(title_id text, buyer_channels jsonb, screener_mode text, screener_url text, authority_type text, authorization_evidence_type text, authorization_confirmed boolean);
     `);
     await db.exec(
       readFileSync(
@@ -131,8 +131,8 @@ async function fixture() {
       '[{"type":"RIGHTS_AGREEMENT","sublicensing":"NEGOTIABLE","promotionalRights":"LIMITED"}]'::jsonb,
       'owner'
     )`);
-    await db.exec(`insert into bridge_title_submission_intake(title_id,buyer_channels,screener_mode,screener_url)
-      values('title-123','["Crayons Loop"]'::jsonb,'PRIVATE_BRIDGE',null)`);
+    await db.exec(`insert into bridge_title_submission_intake(title_id,buyer_channels,screener_mode,screener_url,authority_type,authorization_evidence_type,authorization_confirmed)
+      values('title-123','["Crayons Loop"]'::jsonb,'PRIVATE_BRIDGE',null,'RIGHTS_OWNER','RIGHTS_AGREEMENT',true)`);
     function adapter(query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>) {
       const sql = (async (strings: TemplateStringsArray, ...params: unknown[]) => {
         let text = strings[0];
@@ -225,7 +225,7 @@ test("real SQL services persist QC, independently approved license, lifecycle an
     await f.sql.query(`insert into bridge_title_legal_evidence(
         id,title_id,rights_grant_id,evidence_type,file_name,content_type,byte_size,object_key,upload_status,review_status,uploaded_by
       ) values
-      ('00000000-0000-4000-8000-000000000011','title-123','${saved.grantId}','DISTRIBUTION_AGREEMENT','agreement.pdf','application/pdf',123,'private/agreement.pdf','VERIFIED','ACCEPTED','owner'),
+      ('00000000-0000-4000-8000-000000000011','title-123','${saved.grantId}','RIGHTS_AGREEMENT','agreement.pdf','application/pdf',123,'private/agreement.pdf','VERIFIED','ACCEPTED','owner'),
       ('00000000-0000-4000-8000-000000000012','title-123','${saved.grantId}','CHAIN_OF_TITLE','chain.pdf','application/pdf',123,'private/chain.pdf','VERIFIED','ACCEPTED','owner')`);
     await f.sql.transaction((tx) =>
       f.review(tx, superAdmin, {
@@ -621,7 +621,7 @@ test("accepted legal documents linked to another rights grant cannot approve the
     await f.sql.query(`insert into bridge_title_legal_evidence(
         id,title_id,rights_grant_id,evidence_type,file_name,content_type,byte_size,object_key,upload_status,review_status,uploaded_by
       ) values
-      ('00000000-0000-4000-8000-000000000013','title-123','${otherGrant.id}','DISTRIBUTION_AGREEMENT','other-agreement.pdf','application/pdf',123,'private/other-agreement.pdf','VERIFIED','ACCEPTED','owner'),
+      ('00000000-0000-4000-8000-000000000013','title-123','${otherGrant.id}','RIGHTS_AGREEMENT','other-agreement.pdf','application/pdf',123,'private/other-agreement.pdf','VERIFIED','ACCEPTED','owner'),
       ('00000000-0000-4000-8000-000000000014','title-123','${otherGrant.id}','CHAIN_OF_TITLE','other-chain.pdf','application/pdf',123,'private/other-chain.pdf','VERIFIED','ACCEPTED','owner')`);
     await assert.rejects(
       f.sql.transaction((tx) => f.review(tx, superAdmin, {
@@ -677,7 +677,7 @@ test("Licensing Ready is blocked until the Loop destination package is READY", a
     await f.sql.query(`insert into bridge_title_legal_evidence(
         id,title_id,rights_grant_id,evidence_type,file_name,content_type,byte_size,object_key,upload_status,review_status,uploaded_by
       ) values
-      ('00000000-0000-4000-8000-000000000015','title-123','${saved.grantId}','DISTRIBUTION_AGREEMENT','package-agreement.pdf','application/pdf',123,'private/package-agreement.pdf','VERIFIED','ACCEPTED','owner'),
+      ('00000000-0000-4000-8000-000000000015','title-123','${saved.grantId}','RIGHTS_AGREEMENT','package-agreement.pdf','application/pdf',123,'private/package-agreement.pdf','VERIFIED','ACCEPTED','owner'),
       ('00000000-0000-4000-8000-000000000016','title-123','${saved.grantId}','CHAIN_OF_TITLE','package-chain.pdf','application/pdf',123,'private/package-chain.pdf','VERIFIED','ACCEPTED','owner')`);
     await f.sql.query("update bridge_destination_packages set readiness_state='HOLD' where title_id='title-123'");
     await assert.rejects(
