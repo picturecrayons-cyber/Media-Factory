@@ -18,14 +18,14 @@ const TYPES = [
   ["OTHER", "Other supporting document"],
 ] as const;
 
-export function TitleLegalDocuments({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
+export function TitleLegalDocuments({ title, actor, mode = "documents" }: { title: BridgeTitle; actor: BridgeActor; mode?: "documents" | "legal" }) {
   const qc = useQueryClient();
   const [kind, setKind] = useState<(typeof TYPES)[number][0]>("DISTRIBUTION_AGREEMENT");
   const [file, setFile] = useState<File | null>(null);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const legalReviewer = actor.internalRole === "legal_reviewer";
-  const canUpload = !actor.internalRole || actor.internalRole === "super_admin" || legalReviewer;
+  const canUpload = mode === "documents" && (!actor.internalRole || actor.internalRole === "super_admin" || legalReviewer);
   const evidence = useQuery({
     queryKey: ["title-legal-evidence", title.id, actor.userId, actor.internalRole],
     queryFn: () => listTitleLegalEvidence({ data: { titleId: title.id } }),
@@ -93,7 +93,7 @@ export function TitleLegalDocuments({ title, actor }: { title: BridgeTitle; acto
               </div>
               <button type="button" disabled={item.upload_status !== "VERIFIED"} onClick={() => void download(item.id)} className="rounded-lg border border-line px-3 py-2 text-xs disabled:opacity-50">Open securely</button>
             </div>
-            {legalReviewer && item.upload_status === "VERIFIED" && item.review_status === "PENDING_REVIEW" ? (
+            {mode === "legal" && legalReviewer && item.upload_status === "VERIFIED" && item.review_status === "PENDING_REVIEW" ? (
               <div className="mt-3 space-y-2 border-t border-line pt-3">
                 <label className="grid gap-1 text-xs">Legal review note (minimum 8 characters)
                   <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} className="rounded-lg border border-line bg-elevated p-2 text-sm" />
