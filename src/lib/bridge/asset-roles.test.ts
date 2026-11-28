@@ -53,3 +53,29 @@ test("rejects an unreferenced legacy poster when the current pointer is vertical
 test("retains compatibility with a legacy poster when its pointer matches exactly", () => {
   assert.equal(hasVerifiedMasterAndArtwork([{ ...verifiedChecksum, kind: "master", s3_key: "verified/master" }, { ...verifiedChecksum, kind: "poster", s3_key: "verified/poster" }], "verified/master", "verified/poster"), true);
 });
+
+
+test("rejects master or artwork without independently persisted SHA-256 checksums", () => {
+  assert.equal(
+    hasVerifiedMasterAndArtwork(
+      [
+        { kind: "master", s3_key: "verified/master" },
+        { ...verifiedChecksum, kind: "poster_vertical", s3_key: "verified/current-vertical-poster" },
+      ],
+      "verified/master",
+      "verified/current-vertical-poster",
+    ),
+    false,
+  );
+  assert.equal(
+    hasVerifiedMasterAndArtwork(
+      [
+        { ...verifiedChecksum, kind: "master", s3_key: "verified/master" },
+        { kind: "poster_vertical", s3_key: "verified/current-vertical-poster" },
+      ],
+      "verified/master",
+      "verified/current-vertical-poster",
+    ),
+    false,
+  );
+});
