@@ -9,10 +9,10 @@ export type CatalogueRecordClassification = {
  * finished-film catalogue. Missing classification is deliberately fail-closed.
  */
 export function isFinishedFilmCatalogueRecord(record: CatalogueRecordClassification): boolean {
-  const classification = record.record_classification ??
+  const classification =
     (typeof record.external_ids?.record_classification === "string"
       ? record.external_ids.record_classification
-      : null);
+      : null) ?? record.record_classification;
 
   return classification === "PRODUCTION" &&
     record.submission_type !== "story_concept" &&
