@@ -4,6 +4,7 @@ import type { BridgeTitle } from "@/lib/bridge/types";
 import { listTitleAssets } from "@/lib/bridge/assets";
 import { AssetPosterSlot } from "@/components/bridge/asset-preview-gallery";
 import { StatusChip } from "@/components/bridge/status-rail";
+import { TitleServiceSuggestions } from "@/components/bridge/title-service-suggestions";
 
 function TitleCard({ title }: { title: BridgeTitle }) {
   const assetsQ = useQuery({
@@ -33,6 +34,7 @@ function TitleCard({ title }: { title: BridgeTitle }) {
         <span>{assetsQ.isError ? "Asset status unavailable" : assetsQ.isPending ? "Checking assets…" : `${assets.length} stored file(s)`}</span>
         <span>Updated {new Date(title.updatedAt).toLocaleDateString("en-IN")}</span>
       </div>
+      <TitleServiceSuggestions titleId={title.id} />
     </article>
   );
 }
