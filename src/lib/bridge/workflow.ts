@@ -30,6 +30,18 @@ export async function saveLoopLicense(
   if (!title || !actor.emailVerified || actor.internalRole !== "super_admin")
     throw new Error("Verified Super Admin access required to create Loop rights drafts.");
   if (new Date(data.windowEnd) <= new Date()) throw new Error("License window has expired");
+  const declarations = await tx<{
+    evidence: Array<{
+      type?: string;
+      sublicensing?: "ALLOWED" | "PROHIBITED" | "NEGOTIABLE";
+      promotionalRights?: "INCLUDED" | "LIMITED" | "EXCLUDED";
+    }>;
+  }>`select evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at asc`;
+  const declaredTerms = declarations
+    .flatMap((row) => Array.isArray(row.evidence) ? row.evidence : [])
+    .find((item) => Boolean(item.type && item.sublicensing && item.promotionalRights));
+  if (!declaredTerms)
+    throw new Error("Complete the submitted sublicensing and promotional-rights declarations before creating a Loop license draft.");
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
@@ -38,6 +50,8 @@ export async function saveLoopLicense(
         {
           agreementReference: data.agreementReference,
           ownershipReference: data.ownershipReference,
+          sublicensing: declaredTerms.sublicensing,
+          promotionalRights: declaredTerms.promotionalRights,
           commercialTerms: {
             rightsOwnerSharePct: data.rightsOwnerSharePct,
             distributorSharePct: data.distributorSharePct,
