@@ -10,6 +10,7 @@ import { z } from "zod";
 import * as policy from "./workflow-policy.ts";
 import * as rbac from "./rbac.ts";
 import * as assetRoles from "./asset-roles.ts";
+import * as legalEvidencePolicy from "./title-legal-evidence-policy.ts";
 import { submitTitleForQc } from "./title-submission.ts";
 import type { Sql } from "../db";
 
@@ -485,4 +486,29 @@ test("legal approval requires verified and independently accepted agreement plus
     { id: "unverified", evidence_type: "AUTHORIZATION_LETTER", upload_status: "PENDING_UPLOAD", review_status: "ACCEPTED" },
   ]);
   assert.deepEqual(accepted, []);
+});
+
+
+test("private title legal evidence is isolated to the title owner and designated legal roles", () => {
+  const title = { ownerUserId: "owner", ownerAccountType: "independent_creator" as const, status: "RIGHTS_REVIEW" as const };
+  const otherCreator = { ...owner, userId: "other" };
+  const buyer = { ...owner, userId: "buyer", accountType: "buyer" as const };
+  const legalReviewer = { ...owner, userId: "legal", internalRole: "legal_reviewer" as const };
+  const superAdmin = { ...owner, userId: "super", internalRole: "super_admin" as const };
+  const ordinaryAdmin = { ...owner, userId: "admin", internalRole: "admin" as const };
+  const unverifiedOwner = { ...owner, emailVerified: false };
+
+  assert.equal(legalEvidencePolicy.canManageTitleLegalEvidence(owner, title), true);
+  assert.equal(legalEvidencePolicy.canReadTitleLegalEvidence(owner, title), true);
+  assert.equal(legalEvidencePolicy.canManageTitleLegalEvidence(otherCreator, title), false);
+  assert.equal(legalEvidencePolicy.canReadTitleLegalEvidence(otherCreator, title), false);
+  assert.equal(legalEvidencePolicy.canReadTitleLegalEvidence(buyer, title), false);
+  assert.equal(legalEvidencePolicy.canManageTitleLegalEvidence(buyer, title), false);
+  assert.equal(legalEvidencePolicy.canReadTitleLegalEvidence(legalReviewer, title), true);
+  assert.equal(legalEvidencePolicy.canManageTitleLegalEvidence(legalReviewer, title), true);
+  assert.equal(legalEvidencePolicy.canReviewTitleLegalEvidence(legalReviewer), true);
+  assert.equal(legalEvidencePolicy.canReadTitleLegalEvidence(superAdmin, title), true);
+  assert.equal(legalEvidencePolicy.canReviewTitleLegalEvidence(superAdmin), false);
+  assert.equal(legalEvidencePolicy.canReadTitleLegalEvidence(ordinaryAdmin, title), false);
+  assert.equal(legalEvidencePolicy.canReadTitleLegalEvidence(unverifiedOwner, title), false);
 });
