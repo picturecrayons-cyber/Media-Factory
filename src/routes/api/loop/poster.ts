@@ -62,6 +62,8 @@ export const Route = createFileRoute("/api/loop/poster")({
                 select 1 from bridge_rights_grants rg
                 where rg.id::text = p.metadata->>'rightsGrantId'
                   and rg.title_id = t.id and rg.status = 'VALID'
+                  and (rg.window_start is null or rg.window_start <= p.window_start)
+                  and (rg.window_end is null or rg.window_end >= p.window_end)
               )
               and exists (
                 select 1 from bridge_title_gate_certifications g
