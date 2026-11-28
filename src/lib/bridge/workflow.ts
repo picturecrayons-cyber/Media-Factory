@@ -208,7 +208,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     )
       throw new Error("Not found");
     const sql = await getSql();
-    const canReadRights = actor.internalRole === "super_admin" || actor.internalRole === "legal_reviewer";
+    const canReadRights = actor.internalRole === "super_admin" || actor.internalRole === "legal_reviewer" || (!actor.internalRole && (actor.accountType === "independent_creator" || actor.accountType === "studio"));
     const grants = canReadRights ? await sql<{
       id: string;
       status: string;
