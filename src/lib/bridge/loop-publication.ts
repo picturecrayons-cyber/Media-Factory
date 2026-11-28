@@ -168,27 +168,9 @@ export async function verifyDistributionPreflight(
   if (!reviews[0]?.qc_ok) reasons.push("Recorded QC approval for the current assets is required.");
   if (!reviews[0]?.legal_ok) reasons.push("Recorded legal approval for this license is required.");
 
-  // Publication is blocked until every explicit consumer-release certification is recorded.
-  const gateRows = await sql<{
-    ott_preparation_status: string | null;
-    packaging_status: string | null;
-    curation_status: string | null;
-    delivery_status: string | null;
-  }>`
-    select ott_preparation_status, packaging_status, curation_status, delivery_status
-    from bridge_title_gate_certifications
-    where title_id = ${titleId}
-    limit 1
-  `;
-  const gates = gateRows[0];
-  if (gates?.ott_preparation_status !== "READY")
-    reasons.push("OTT preparation must be certified READY.");
-  if (gates?.packaging_status !== "COMPLETE")
-    reasons.push("Consumer packaging must be certified COMPLETE.");
-  if (gates?.curation_status !== "APPROVED")
-    reasons.push("Editorial curation must be APPROVED.");
-  if (gates?.delivery_status !== "READY")
-    reasons.push("Final delivery must be certified READY.");
+  // This publisher creates poster-only COMING_SOON rows. Full-film OTT packaging,
+  // curation and delivery certifications are deliberately not fabricated or required
+  // for this announcement state; QC, Legal and active rights remain mandatory.
 
   const licenses = rightsGrantId
     ? await sql<{ evidence: Array<{ commercialTerms?: CommercialTermsSummary }> }>`
