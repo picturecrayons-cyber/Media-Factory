@@ -317,6 +317,12 @@ test("an audit failure rolls back review records and lifecycle", async () => {
     await f.db.close();
   }
 });
+test("license date formatting handles missing, invalid legacy and valid timestamps", () => {
+  assert.equal(policy.formatLicenseDate(null), "Dates missing");
+  assert.equal(policy.formatLicenseDate("not-a-date"), "Invalid date — legacy record");
+  assert.match(policy.formatLicenseDate("2026-11-29T00:00:00.000Z"), /2026/);
+});
+
 test("license constraints reject unsupported territory, bad window and invalid share totals", () => {
   assert.equal(policy.loopLicenseInput.safeParse(license).success, true);
   for (const data of [
