@@ -47,6 +47,9 @@ const submissionSchema = z.object({
   if (new Date(data.windowEnd) <= new Date(data.windowStart)) {
     ctx.addIssue({ code: "custom", path: ["windowEnd"], message: "Rights end must be after rights start" });
   }
+  if (new Date(data.windowEnd) <= new Date()) {
+    ctx.addIssue({ code: "custom", path: ["windowEnd"], message: "Rights end must be in the future" });
+  }
   if (data.screenerMode === "SECURE_EXTERNAL" && !data.screenerUrl) {
     ctx.addIssue({ code: "custom", path: ["screenerUrl"], message: "Secure screener URL is required" });
   }
