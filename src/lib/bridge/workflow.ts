@@ -278,7 +278,9 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     status: string;
     master_key: string | null;
     poster_key: string | null;
-  }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
+    language: string;
+    master_language: string | null;
+  }>`select status,master_key,poster_key,language,master_language from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
@@ -320,6 +322,13 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     }>`select status,window_start,window_end,created_by,territories,languages,media,exclusivity,evidence
       from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
+    if (data.decision === "APPROVE") {
+      const masterLanguage = title.master_language?.trim();
+      if (!masterLanguage)
+        throw new Error("Master-language identity is not recorded. Verify the exact master version before approving rights.");
+      if (!grant.languages?.includes(masterLanguage))
+        throw new Error(`Rights grant language does not match the recorded master language (${masterLanguage}). Verify the master/version identity before approval.`);
+    }
     if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
       throw new Error("Only the verified Super Admin may approve their own license draft");
     if (data.decision === "APPROVE") {
@@ -442,6 +451,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         window_end: g.window_end ? new Date(g.window_end).toISOString() : "",
       })),
       qc: qc[0] ? { ...qc[0], reviewed_at: new Date(qc[0].reviewed_at).toISOString() } : null,
+      qcRecordState: qc[0] ? "RECORDED" as const : "NOT_RECORDED" as const,
       legal: legal[0]
         ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
         : null,
