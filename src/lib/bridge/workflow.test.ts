@@ -90,7 +90,8 @@ async function fixture() {
     create table bridge_title_legal_evidence(
       id text primary key, title_id text, rights_grant_id text, evidence_type text,
       upload_status text, review_status text, created_at timestamptz default now()
-    );`
+    );
+    create table bridge_title_submission_intake(title_id text, buyer_channels jsonb);`
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
