@@ -196,6 +196,9 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       evidence: Array<{
         agreementReference?: string;
         ownershipReference?: string;
+        authorityType?: string;
+        sublicensing?: string;
+        promotionalRights?: string;
         commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number };
       }>;
     }>`select id,status,territories,languages,media,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc`;
