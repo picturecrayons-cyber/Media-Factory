@@ -512,3 +512,26 @@ test("private title legal evidence is isolated to the title owner and designated
   assert.equal(legalEvidencePolicy.canReadTitleLegalEvidence(ordinaryAdmin, title), false);
   assert.equal(legalEvidencePolicy.canReadTitleLegalEvidence(unverifiedOwner, title), false);
 });
+
+
+test("legal approval fails closed when documentary evidence is missing", async () => {
+  const f = await fixture();
+  try {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, owner, license))) as { grantId: string };
+    await f.sql.transaction((tx) => f.review(tx, qc, {
+      titleId: "title-123", stage: "QC", decision: "APPROVE", note: "Playback and technical checks completed",
+    }));
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, legal, {
+        titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
+        note: "Reviewed the proposed rights and agreement scope", grantId: saved.grantId,
+      })),
+      /Private legal documents incomplete/,
+    );
+    assert.equal((await f.sql.query<{status:string}>("select status from bridge_titles"))[0].status,"RIGHTS_REVIEW");
+    assert.equal((await f.sql.query<{status:string}>("select status from bridge_rights_grants"))[0].status,"DRAFT");
+    assert.equal((await f.sql.query("select * from bridge_legal_cases")).length,0);
+  } finally {
+    await f.db.close();
+  }
+});
