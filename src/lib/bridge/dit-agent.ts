@@ -116,6 +116,9 @@ async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, title
       )
       and submission_type = 'finished_film'
       and merged_into_title_id is null
+      and coalesce(to_jsonb(bridge_titles)->>'record_classification', '') <> 'TEST'
+      and coalesce(to_jsonb(bridge_titles)->'external_ids'->>'test_only', 'false') <> 'true'
+      and coalesce(to_jsonb(bridge_titles)->>'archived_at', '') = ''
     limit 1
   `;
   if (!rows[0]) throw new Error("Finished film was not found in the active Studio organization");
@@ -166,6 +169,9 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
       )
         and submission_type = 'finished_film'
         and merged_into_title_id is null
+        and coalesce(to_jsonb(bridge_titles)->>'record_classification', '') <> 'TEST'
+        and coalesce(to_jsonb(bridge_titles)->'external_ids'->>'test_only', 'false') <> 'true'
+        and coalesce(to_jsonb(bridge_titles)->>'archived_at', '') = ''
       order by updated_at desc
       limit 200
     `;

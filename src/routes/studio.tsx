@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitleGallery } from "@/components/bridge/title-gallery";
@@ -13,10 +14,19 @@ function Studio() {
   return <RequireBridge allow="studio">{(actor) => <BridgeShell actor={actor} title="Studio Home"><StudioHome actor={actor} /></BridgeShell>}</RequireBridge>;
 }
 
-function StudioHome({ actor }: { actor: { userId: string; organizationId?: string | null; organizationName?: string | null; displayName?: string } }) {
+function StudioHome({ actor }: { actor: { userId: string; organizationId?: string | null; organizationName?: string | null; displayName: string } }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles", actor.userId, actor.organizationId], queryFn: () => listTitles(), staleTime: 30_000, retry: 1 });
+  const [filmFilter, setFilmFilter] = useState("ALL");
   const titles = titlesQ.data?.titles ?? [];
   const active = titles.filter((title) => !title.archivedAt);
+  const visibleFilms = active.filter((title) => {
+    if (filmFilter === "DRAFT") return title.status === "DRAFT";
+    if (filmFilter === "IN_PROGRESS") return ["UPLOADING", "PREPARING"].includes(title.status);
+    if (filmFilter === "QC") return title.status === "QC_REVIEW";
+    if (filmFilter === "RIGHTS") return title.status === "RIGHTS_REVIEW";
+    if (filmFilter === "LICENSED") return ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status);
+    return true;
+  });
   const inProgress = active.filter((title) => ["DRAFT","UPLOADING","PREPARING","QC_REVIEW","RIGHTS_REVIEW"].includes(title.status)).length;
   const ready = active.filter((title) => ["LICENSING_READY","LIVE_FOR_BUYERS","IN_NEGOTIATION","LICENSED","DELIVERED"].includes(title.status)).length;
 
@@ -44,10 +54,17 @@ function StudioHome({ actor }: { actor: { userId: string; organizationId?: strin
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div><h3 className="font-display text-xl font-semibold">My Films & Stories</h3><p className="mt-1 text-sm text-muted">Open any card to continue its workspace. Submission does not wait for Super Admin approval to open.</p></div>
-          <Link to="/workspace" className="text-sm font-semibold text-accent hover:underline">Open all titles →</Link>
+          <div><h3 className="font-display text-xl font-semibold">My Finished Films</h3><p className="mt-1 text-sm text-muted">Only films belonging to your Studio account are shown here. Open a card to continue its workspace.</p></div>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="text-xs font-medium text-muted">Filter films
+              <select aria-label="Filter my finished films" className="ml-2 h-9 rounded-lg border border-line bg-bg px-3 text-sm text-fg" value={filmFilter} onChange={(event) => setFilmFilter(event.target.value)}>
+                <option value="ALL">All films</option><option value="DRAFT">Draft</option><option value="IN_PROGRESS">In progress</option><option value="QC">QC</option><option value="RIGHTS">Rights</option><option value="LICENSED">Licensed / Live</option>
+              </select>
+            </label>
+            <Link to="/workspace" className="text-sm font-semibold text-accent hover:underline">Open all titles →</Link>
+          </div>
         </div>
-        {titlesQ.isPending ? <p className="py-5 text-sm text-muted">Loading your titles…</p> : titlesQ.isError ? <p role="alert" className="rounded-xl border border-line p-4 text-sm">Your title gallery is unavailable. <button type="button" className="font-semibold text-accent underline" onClick={()=>void titlesQ.refetch()}>Retry</button></p> : <TitleGallery titles={active} empty="Your submitted films and concepts will appear here." />}
+        {titlesQ.isPending ? <p className="py-5 text-sm text-muted">Loading your titles…</p> : titlesQ.isError ? <p role="alert" className="rounded-xl border border-line p-4 text-sm">Your title gallery is unavailable. <button type="button" className="font-semibold text-accent underline" onClick={()=>void titlesQ.refetch()}>Retry</button></p> : <TitleGallery titles={visibleFilms} empty="Your finished-film submissions will appear here." />}
       </section>
 
       <section className="grid gap-4 lg:grid-cols-2">
@@ -78,7 +95,7 @@ function StudioHome({ actor }: { actor: { userId: string; organizationId?: strin
       </section>
       <section className="rounded-2xl border border-line bg-surface p-5">
         <details>
-          <summary className="cursor-pointer text-sm font-semibold">Story / Concept submissions</summary>
+          <summary className="cursor-pointer text-sm font-semibold">My Stories &amp; Concepts</summary>
           <div className="mt-3"><MyStoryConcepts /></div>
         </details>
       </section>

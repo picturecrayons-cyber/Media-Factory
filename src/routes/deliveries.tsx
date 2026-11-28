@@ -13,6 +13,7 @@ import {
   completeBridgeDeliveryJob,
   listBridgeDeliveryJobs,
   requestBridgeDeliveryJob,
+  listMyBridgeDeliveryRequests,
 } from "@/lib/bridge/delivery-jobs";
 
 export const Route = createFileRoute("/deliveries")({ component: Deliveries });
@@ -30,7 +31,7 @@ function Deliveries() {
     <RequireBridge>
       {(actor) => (
         <BridgeShell actor={actor} title="Deliveries">
-          <VendorJobs actor={actor} />
+          {actor.internalRole === "admin" || actor.internalRole === "super_admin" ? <VendorJobs actor={actor} /> : actor.internalRole ? null : <CustomerDeliveryTracking />}
           <DeliveryList />
         </BridgeShell>
       )}
@@ -40,13 +41,14 @@ function Deliveries() {
 
 function VendorJobs({ actor }: { actor: Actor }) {
   const queryClient = useQueryClient();
-  const canRequest = hasPermission(actor, "title.deliver") || hasPermission(actor, "title.create");
+  const canRequest = Boolean(actor.internalRole && hasPermission(actor, "title.deliver"));
   const canManage = hasPermission(actor, "title.deliver");
   const canApprove = hasPermission(actor, "loop.publish");
   const [type, setType] = useState<VendorJobType>("human_qc");
   const [titleId, setTitleId] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const titlesQuery = useQuery({ queryKey: ["bridge-titles", actor.userId, actor.organizationId], queryFn: () => listTitles() });
 
   const jobsQuery = useQuery({
     queryKey: ["bridge-delivery-jobs"],
@@ -84,16 +86,11 @@ function VendorJobs({ actor }: { actor: Actor }) {
             </select>
           </label>
           <label className="space-y-1 text-xs text-muted">
-            <span>Title ID</span>
-            <input
-              id="vendor-job-title-id"
-              name="titleId"
-              aria-label="Title ID"
-              className="w-full rounded-lg border border-line bg-transparent px-3 py-2 text-sm text-fg"
-              placeholder="Title id"
-              value={titleId}
-              onChange={(e) => setTitleId(e.target.value)}
-            />
+            <span>Title</span>
+            <select id="vendor-job-title-id" name="titleId" aria-label="Select title" className="w-full rounded-lg border border-line bg-transparent px-3 py-2 text-sm text-fg" value={titleId} onChange={(e) => setTitleId(e.target.value)}>
+              <option value="">Select a title</option>
+              {(titlesQuery.data?.titles ?? []).map((title) => <option key={title.id} value={title.id}>{title.name}</option>)}
+            </select>
           </label>
           <label className="space-y-1 text-xs text-muted">
             <span>Instructions</span>
@@ -112,7 +109,7 @@ function VendorJobs({ actor }: { actor: Actor }) {
           </button>
         </div>
       ) : (
-        <p className="mt-3 text-sm text-muted">You can view delivery jobs. New requests require an authorized Creator, Studio or delivery operator account.</p>
+        <p className="mt-3 text-sm text-muted">Vendor job creation and fulfilment are restricted to authorized internal delivery operators.</p>
       )}
       {error ? <p className="mt-3 text-sm text-red-600" role="alert">{error}</p> : null}
       {jobsQuery.isError ? <p className="mt-3 text-sm text-red-600" role="alert">Delivery records could not be loaded.</p> : null}
@@ -202,6 +199,14 @@ function DeliveryJobActions({
   );
 }
 
+function CustomerDeliveryTracking() {
+  const q = useQuery({ queryKey: ["bridge-my-delivery-requests"], queryFn: () => listMyBridgeDeliveryRequests(), staleTime: 30_000, retry: 1 });
+  if (q.isPending) return <section className="rounded-2xl border border-line bg-surface p-5"><h2 className="font-display text-xl font-semibold">My delivery requests</h2><p className="mt-2 text-sm text-muted">Loading your delivery updates…</p></section>;
+  if (q.isError) return <section className="rounded-2xl border border-line bg-surface p-5"><h2 className="font-display text-xl font-semibold">My delivery requests</h2><p role="alert" className="mt-2 text-sm text-red-600">Delivery updates are unavailable. <button className="underline" onClick={() => void q.refetch()}>Retry</button></p></section>;
+  const requests = q.data?.requests ?? [];
+  return <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6"><h2 className="font-display text-xl font-semibold">My delivery requests</h2><p className="mt-1 text-sm text-muted">Only requests linked to your account or active Studio membership are shown. Vendor assignment and internal sign-off controls stay private.</p>{requests.length ? <ul className="mt-4 divide-y divide-line">{requests.map((request) => <li key={request.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="text-sm font-semibold">{request.titleName}</p><p className="mt-1 text-xs text-muted">{LABELS[request.type as VendorJobType] ?? request.type} · {new Date(request.createdAt).toLocaleString()}</p></div><span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{request.status.replaceAll("_", " ").toUpperCase()}</span></li>)}</ul> : <p className="mt-4 rounded-xl border border-dashed border-line p-4 text-sm text-muted">No delivery requests have been recorded for your titles.</p>}</section>;
+}
+
 function DeliveryList() {
   const q = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const titles = q.data?.titles ?? [];
@@ -209,9 +214,9 @@ function DeliveryList() {
   if (q.isPending) return <p className="text-sm text-muted">Loading deliveries…</p>;
   return (
     <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-      <h2 className="font-display text-xl font-semibold">Delivery desk</h2>
+      <h2 className="font-display text-xl font-semibold">My title workspaces</h2>
       <p className="mt-1 text-sm text-muted">
-        Open a title to review its canonical Delivery workspace. No rights or fulfilment rules are changed here.
+        Open one of your authorized titles to review its current delivery readiness and canonical workspace.
       </p>
       <div className="mt-5 divide-y divide-line rounded-xl border border-line">
         {titles.map((t) => (
