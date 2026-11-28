@@ -22,6 +22,20 @@ export const loopLicenseInput = z
       ctx.addIssue({ code: "custom", message: "Revenue shares must total 100%" });
   });
 
+export function validateLoopLicenseWindow(
+  start: string,
+  end: string,
+): string | null {
+  if (!start || !end) return "Enter both license start and end dates.";
+  const startDate = new Date(start);
+  const endDate = new Date(end);
+  if (!Number.isFinite(startDate.getTime()) || !Number.isFinite(endDate.getTime())) {
+    return "Enter valid license start and end dates.";
+  }
+  if (endDate <= startDate) return "License end must be after the start date.";
+  return null;
+}
+
 export function formatLicenseDate(
   value: string | Date | null | undefined,
   locale = "en-IN",
