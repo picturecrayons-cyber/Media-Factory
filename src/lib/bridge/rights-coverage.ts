@@ -30,10 +30,6 @@ function asUpperStringSet(value: unknown): Set<string> {
   );
 }
 
-function coversRequested(granted: Set<string>, requested: string[], wildcards: string[]) {
-  if (wildcards.some((token) => granted.has(token))) return true;
-  return requested.every((value) => granted.has(value.trim().toUpperCase()));
-}
 
 function mediaCovers(grantedMedia: Set<string>, destination: string, exploitationModels: string[]) {
   // Loop destination and access tier must be explicitly licensed. Generic OTT,

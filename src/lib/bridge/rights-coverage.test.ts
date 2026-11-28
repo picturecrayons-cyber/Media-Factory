@@ -136,3 +136,11 @@ test("rejects a future-only license grant even when the requested publication is
     windowEnd: "2090-03-01T00:00:00.000Z",
   }), null);
 });
+
+
+test("does not treat broad territory or language wildcards as exact Loop TVOD rights", () => {
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, territories: ["GLOBAL"] }], request), null);
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, territories: ["ALL"] }], request), null);
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, languages: ["ALL"] }], request), null);
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, languages: ["*"] }], request), null);
+});
