@@ -116,6 +116,99 @@ export async function saveLoopLicense(
   return { grantId: grant.id };
 }
 
+
+const updateLoopLicenseWindowInput = z.object({
+  titleId: z.string().min(8),
+  grantId: z.string().uuid(),
+  windowStart: z.string().datetime(),
+  windowEnd: z.string().datetime(),
+}).superRefine((value, ctx) => {
+  if (new Date(value.windowEnd) <= new Date(value.windowStart)) {
+    ctx.addIssue({ code: "custom", message: "License end must be after the start date." });
+  }
+});
+
+export async function updateLoopLicenseWindow(
+  tx: Sql,
+  actor: Actor,
+  input: z.infer<typeof updateLoopLicenseWindowInput>,
+) {
+  const data = updateLoopLicenseWindowInput.parse(input);
+  if (!actor.emailVerified || actor.internalRole !== "super_admin")
+    throw new Error("Verified Super Admin access required to update a Loop rights draft.");
+  const start = new Date(data.windowStart);
+  const end = new Date(data.windowEnd);
+  if (end <= new Date()) throw new Error("License window has expired.");
+
+  // Lock the title first to serialize edits against new-draft creation.
+  const [title] = await tx<{ id: string; status: string }>`select id,status from bridge_titles where id=${data.titleId} for update`;
+  if (!title) throw new Error("Title not found.");
+
+  const [grant] = await tx<{
+    id: string;
+    status: string;
+    media: string[];
+    territories: string[];
+    languages: string[];
+    window_start: string | Date | null;
+    window_end: string | Date | null;
+  }>`select id,status,media,territories,languages,window_start,window_end
+    from bridge_rights_grants
+    where id=${data.grantId} and title_id=${data.titleId}
+    for update`;
+  if (!grant || grant.status !== "DRAFT")
+    throw new Error("Only the selected DRAFT grant for this title can be updated.");
+  if (!grant.media?.includes("CRAYONS_LOOP") || !grant.media?.includes("TVOD"))
+    throw new Error("The selected grant is not a Crayons Loop TVOD draft.");
+  if (!grant.territories?.includes("WORLDWIDE") || !grant.languages?.length)
+    throw new Error("The selected grant must have a recorded WORLDWIDE territory and language.");
+
+  const [conflict] = await tx<{ id: string }>`select id from bridge_rights_grants
+    where title_id=${data.titleId}
+      and id <> ${data.grantId}
+      and grant_type='DISTRIBUTION'
+      and status in ('DRAFT','VALID')
+      and media @> '["CRAYONS_LOOP","TVOD"]'::jsonb
+      and territories @> '["WORLDWIDE"]'::jsonb
+      and exists (
+        select 1 from jsonb_array_elements_text(bridge_rights_grants.languages) as existing(language)
+        where existing.language in (
+          select jsonb_array_elements_text(${JSON.stringify(grant.languages)}::jsonb)
+        )
+      )
+      and window_start < ${data.windowEnd}
+      and window_end > ${data.windowStart}
+    limit 1 for update`;
+  if (conflict)
+    throw new Error(`The updated dates overlap another active Loop TVOD grant (${conflict.id}).`);
+
+  const [updated] = await tx<{ id: string; window_start: string | Date; window_end: string | Date }>`update bridge_rights_grants
+    set window_start=${data.windowStart},window_end=${data.windowEnd}
+    where id=${data.grantId} and title_id=${data.titleId} and status='DRAFT'
+    returning id,window_start,window_end`;
+  if (!updated) throw new Error("The selected draft changed before its dates could be saved.");
+  await audit(tx, actor.userId, data.titleId, "license.loop_draft_window_updated", {
+    grantId: updated.id,
+    previousWindowStart: grant.window_start ? new Date(grant.window_start).toISOString() : null,
+    previousWindowEnd: grant.window_end ? new Date(grant.window_end).toISOString() : null,
+    windowStart: new Date(updated.window_start).toISOString(),
+    windowEnd: new Date(updated.window_end).toISOString(),
+  });
+  return {
+    grantId: updated.id,
+    windowStart: new Date(updated.window_start).toISOString(),
+    windowEnd: new Date(updated.window_end).toISOString(),
+  };
+}
+
+export const updateLoopLicenseWindowAction = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(updateLoopLicenseWindowInput)
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    return (await getSql()).transaction((tx) => updateLoopLicenseWindow(tx, actor, data));
+  });
+
 export const submitLoopLicense = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(loopLicenseInput)
