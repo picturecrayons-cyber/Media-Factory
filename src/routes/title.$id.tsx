@@ -2,12 +2,12 @@ import { canOperateOnTitle } from "@/lib/bridge/rbac";
 import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { getTitle, updateTitle } from "@/lib/bridge/titles";
+import { getTitle, updateTitle, archiveTitle, restoreTitle } from "@/lib/bridge/titles";
 import { BRIDGE_LOOP_LANES, loopStageType } from "@/lib/bridge/loop-lanes";
 import {
   abortAssetMultipart,
@@ -46,7 +46,8 @@ export const Route = createFileRoute("/title/$id")({
   component: TitlePage,
 });
 
-const WORKSPACE_TABS = ["Overview", "Files", "Production"] as const;
+const WORKSPACE_TABS = ["Overview", "Files", "Production", "Status"] as const;
+const STUDIO_WORKSPACE_TABS = ["Overview", "Files", "Status"] as const;
 type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
 
 function LaneStore({ titleId, stored, locked }: { titleId: string; stored: string; locked: boolean }) {
@@ -97,6 +98,7 @@ function TitlePage() {
 function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const [chosenTab, setChosenTab] = useState<WorkspaceTab | null>(null);
   const buyerView = actor.accountType === "buyer" && !actor.internalRole;
+  const navigate = useNavigate();
 
   const titleQ = useQuery({
     // The same title has a redacted Buyer DTO and a full internal DTO.
@@ -124,6 +126,23 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     queryFn: () => getTitleWorkflow({ data: { titleId: id } }),
     enabled: !buyerView,
   });
+  const archiveAction = useMutation({
+    mutationFn: () => archiveTitle({ data: { id } }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["bridge-titles"] });
+      await navigate({ to: "/workspace" });
+    },
+  });
+  const restoreAction = useMutation({
+    mutationFn: () => restoreTitle({ data: { id } }),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["bridge-title", id] }),
+        qc.invalidateQueries({ queryKey: ["bridge-titles"] }),
+        qc.invalidateQueries({ queryKey: ["bridge-archived-titles"] }),
+      ]);
+    },
+  });
   const title = titleQ.data?.title;
   const assets = assetsQ.data?.assets ?? [];
   const productionAssets = productionAssetsQ.data?.assets ?? [];
@@ -131,7 +150,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const activeTab: WorkspaceTab = buyerView
     ? "Overview"
     : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
-  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS;
+  const visibleTabs = buyerView ? (["Overview"] as const) : actor.internalRole ? WORKSPACE_TABS : STUDIO_WORKSPACE_TABS;
 
   if (titleQ.isPending) return <p className="text-sm text-muted">Loading title workspace…</p>;
   if (titleQ.isError)
@@ -158,7 +177,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
 
   return (
     <div className="space-y-5">
-      <WorkflowDesk title={title} actor={actor} />
+      {actor.internalRole ? <WorkflowDesk title={title} actor={actor} /> : null}
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <div className="grid gap-5 md:grid-cols-[180px_1fr]">
@@ -207,15 +226,40 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             </div>
             {!buyerView ? (
               <div className="mt-5 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setChosenTab("Files")}
-                  className="rounded-full bg-fg px-5 py-2.5 text-sm font-semibold text-bg"
-                >
-                  Upload Files
-                </button>
-                
+                {!title.archivedAt ? (
+                  <button
+                    type="button"
+                    onClick={() => setChosenTab("Files")}
+                    className="rounded-full bg-fg px-5 py-2.5 text-sm font-semibold text-bg"
+                  >
+                    Upload Files
+                  </button>
+                ) : null}
+                {!title.archivedAt && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) &&
+                  (actor.internalRole === "super_admin" || canOperateOnTitle(actor, title, "title.update_own", "title.approve")) ? (
+                  <button
+                    type="button"
+                    disabled={archiveAction.isPending}
+                    onClick={() => archiveAction.mutate()}
+                    className="rounded-full border border-line px-4 py-2.5 text-sm font-semibold disabled:opacity-50"
+                  >
+                    {archiveAction.isPending ? "Archiving…" : "Archive title"}
+                  </button>
+                ) : null}
+                {title.archivedAt && actor.internalRole === "super_admin" ? (
+                  <button
+                    type="button"
+                    disabled={restoreAction.isPending}
+                    onClick={() => restoreAction.mutate()}
+                    className="rounded-full bg-fg px-4 py-2.5 text-sm font-semibold text-bg disabled:opacity-50"
+                  >
+                    {restoreAction.isPending ? "Restoring…" : "Restore title"}
+                  </button>
+                ) : null}
               </div>
+              {archiveAction.isError ? <p role="alert" className="mt-2 text-sm text-red-600">{archiveAction.error.message}</p> : null}
+              {restoreAction.isError ? <p role="alert" className="mt-2 text-sm text-red-600">{restoreAction.error.message}</p> : null}
+              {title.archivedAt ? <p className="mt-3 rounded-lg border border-line p-3 text-sm text-muted">Archived on {new Date(title.archivedAt).toLocaleString()}. Files and audit history are retained. Only Super Admin can restore this title.</p> : null}
             ) : null}
           </div>
         </div>
@@ -280,7 +324,20 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           assets={assets}
           onAssetsChanged={() => assetsQ.refetch()}
         />
-      ) : activeTab === "Production" && !buyerView ? (
+      ) : activeTab === "Status" && !buyerView ? (
+        <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Title status</p>
+          <h2 className="mt-1 font-display text-xl font-semibold">Progress and required actions</h2>
+          <p className="mt-2 text-sm text-muted">Bridge handles technical verification and review routing in the background. Human approvals remain with the authorized review team.</p>
+          <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Metric label="Overall status" value={title.status} />
+            <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
+            <Metric label="Rights / Legal" value={rightsReady ? "READY" : "PENDING"} />
+            <Metric label="Publication" value={distributionReady ? "LIVE" : "PENDING"} />
+          </div>
+          {title.archivedAt ? <p className="mt-4 text-sm text-muted">This title is archived. No further Studio edits are available.</p> : null}
+        </section>
+      ) : activeTab === "Production" && !buyerView && actor.internalRole ? (
         <ProductionAssetsPanel
           titleId={title.id}
           masterLanguage={title.masterLanguage ?? null}
