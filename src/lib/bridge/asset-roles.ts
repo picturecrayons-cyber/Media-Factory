@@ -22,9 +22,9 @@ export function hasVerifiedMasterAndArtwork(
 ): boolean {
   if (!masterKey || !posterKey) return false;
 
-  // Asset rows retain the source OCI key; title pointers identify the sealed
-  // copy as <source-key>.verified/<asset-id>. Reconcile both master and artwork
-  // pointers against the same source-key + asset-ID invariant.
+  // Accept an exact stored key or a sealed pointer derived from the source key
+  // and immutable asset ID. Both current master and artwork must carry persisted
+  // SHA-256 and checksum SHA-256 values before they can satisfy QC.
   const masterReady = assets.some(
     (asset) => asset.kind === "master" && hasVerifiedSha256(asset) && pointerMatchesAsset(masterKey, asset),
   );
