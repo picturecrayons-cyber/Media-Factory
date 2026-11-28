@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The Studio DIT Agent registers a camera-card source manifest, transfers original files to the OCI Primary Vault, creates a separate OCI Recovery Vault copy, and verifies both stored copies against the source SHA-256 manifest before sign-off.
+The Studio DIT Agent registers a camera-card source manifest, transfers exactly one cloud copy of original files to OCI Primary, and verifies a second independent copy on a physical HDD. The HDD copy is made and retained by the production/DIT team; Bridge does not create a second OCI copy.
 
 ## Prepare the camera-card manifest
 
@@ -12,50 +12,48 @@ On the DIT workstation, run:
 node scripts/dit-manifest.mjs "/path/to/camera-card" --camera A --card A001 --output ./A001-source.json
 ```
 
-Use camera A, B or C and a unique card label. The scanner reads the source card and hashes each file with SHA-256. It preserves relative paths in the manifest, rejects symlinks, rejects unsafe or duplicate paths, and limits a card to 10,000 files. It does not copy, move, rename or delete source footage.
+The scanner reads the source card and hashes each file with SHA-256. It preserves relative paths, rejects symlinks and unsafe or duplicate paths, and limits a card to 10,000 files. It does not copy, move, rename or delete source footage.
 
 Keep the original camera card and source folder intact. Do not edit the generated manifest.
 
-## Register and transfer
+## Create the two copies
 
-In Studio → Production & DIT tools:
-
-1. Select a finished-film record owned by the active Studio.
+1. In Studio → Production & DIT tools, select a finished-film record owned by the active Studio.
 2. Enter camera unit, camera label, card label, shoot date, source volume and source folder.
-3. Select the generated source JSON manifest.
-4. Select the matching original camera-card folder in the browser.
-5. Register and ingest the card.
+3. Select the generated source JSON manifest and the original camera-card folder.
+4. Independently copy the complete card contents to the designated physical HDD. Preserve relative folder paths and filenames.
+5. Enter the HDD/drive label and select the copied folder from that physical HDD in the DIT workstation browser.
+6. Register and ingest the card.
 
-Bridge checks the selected folder's relative paths and file sizes against the manifest before transfer. Files up to 512 MiB use a short-lived OCI Primary upload URL. Larger files use OCI multipart transfer in 64 MiB parts. A single file is limited to 200 GiB; split or repackage only through an approved DIT workflow if a source exceeds that limit. Do not modify original camera media merely to fit the uploader.
+Bridge checks selected source paths and sizes against the registered manifest before transfer. Files up to 512 MiB use a short-lived OCI Primary upload URL. Larger files use OCI multipart transfer in 64 MiB parts. A single file is limited to 200 GiB. Camera media is sent directly from the browser to OCI Primary, not through the Bridge application server.
 
-The browser sends media directly to OCI Primary. It does not send camera footage through the Bridge application server.
+## Verify OCI Primary and physical HDD
 
-## Primary and Recovery verification
+After upload, Bridge reads each OCI Primary object back and verifies its byte size and SHA-256 against the source manifest.
 
-After each Primary upload, Bridge reads the stored object back and verifies its byte size and SHA-256 against the registered source manifest. It then copies the verified object to the separately configured Recovery bucket, reads that object back, and verifies its byte size and SHA-256 independently.
+The browser then reads the selected physical HDD files locally and computes SHA-256 for every file. Only the resulting manifest metadata is sent to Bridge; the HDD footage itself is not uploaded. The server compares every relative path, byte size and SHA-256 value with the registered camera-card manifest. A matching file count or operator checkbox alone is not proof.
 
-Bridge records per-file object evidence and only marks each vault copy verified when every manifest file has a matching stored object. A successful browser PUT alone is not proof of a verified copy.
+Do not select the camera card as the HDD copy. The second copy must be independently stored on the designated physical HDD.
 
 ## DIT sign-off
 
 Sign-off is blocked unless:
-
-- every source manifest file exists in OCI Primary with matching size and SHA-256;
-- every source manifest file exists in the separate OCI Recovery bucket with matching size and SHA-256;
-- both vault-level manifests match the registered source manifest;
+- every source file exists in OCI Primary with matching size and SHA-256 read-back evidence;
+- the selected physical HDD folder has matching relative paths, sizes and SHA-256 values for every source file;
+- the HDD manifest digest, file count and total bytes match the registered source manifest;
 - the operator confirms folder structure and original filenames are preserved;
 - the operator confirms the original camera card is retained; and
 - the operator enters a sign-off note.
 
-Sign-off records the authenticated Studio DIT operator and a Bridge audit event. A signed-off session is locked against further DIT changes.
+An incomplete or mismatched HDD copy must remain pending. A signed-off session is locked against further DIT changes. The physical HDD itself remains under the production team's custody and physical protection procedures.
 
 ## Security and release boundaries
 
 - Only verified users with an active Studio organization membership and role owner, admin, producer or dit can access DIT operations.
 - The selected title must be a non-archived finished-film record owned by the active Studio organization. Story & Concept records are excluded.
-- OCI Primary and Recovery must be configured as distinct buckets. DIT transfer fails closed if either bucket is missing or both names are the same.
-- DIT sessions, source manifests and copy evidence are server-only tables with RLS enabled and browser Data API privileges revoked.
-- The browser receives short-lived upload capabilities only for the manifest object being transferred. OCI credentials remain server-side.
-- Every source registration, per-file Primary/Recovery verification, vault-level verification and sign-off writes a Bridge audit event.
+- OCI Primary is the only Bridge-managed cloud copy for this DIT workflow. No OCI Recovery bucket or second OCI object copy is required.
+- DIT sessions, source manifests and HDD verification evidence are server-only tables with RLS enabled and browser Data API privileges revoked.
+- OCI credentials remain server-side. The browser receives short-lived upload capabilities only for the manifest object being transferred.
+- Source registration, per-file Primary verification, physical HDD verification and sign-off write Bridge audit events.
 - DIT sign-off is an ingest record only. It does not approve QC, Rights, Legal, licensing, title publication or buyer delivery.
-- Preview/Testing verification must be completed with non-production OCI credentials and separate test buckets before any Production enablement. Production configuration and data are not changed by this Preview implementation.
+- Preview/Testing verification must use non-production OCI credentials and a real DIT workstation with a physical HDD before Production enablement. Production configuration and data are not changed by this Preview implementation.
