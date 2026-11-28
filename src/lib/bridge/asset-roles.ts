@@ -31,6 +31,7 @@ export function hasVerifiedMasterAndArtwork(
   const artworkReady = assets.some(
     (asset) =>
       (asset.kind === "poster" || asset.kind === "poster_vertical") &&
+      hasVerifiedSha256(asset) &&
       pointerMatchesAsset(posterKey, asset),
   );
   return masterReady && artworkReady;
