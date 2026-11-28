@@ -67,6 +67,8 @@ function RightsReadySubmission() {
           windowStart,
           windowEnd,
           exclusivity,
+          sublicensing,
+          promotionalRights,
           authorityType: authorityType as "RIGHTS_OWNER",
           authorizationEvidenceType: evidenceType as "RIGHTS_AGREEMENT",
           authorizationConfirmed: true,
