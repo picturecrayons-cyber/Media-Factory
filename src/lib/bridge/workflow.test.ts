@@ -687,3 +687,23 @@ test("Licensing Ready is blocked until the Loop destination package is READY", a
     await f.db.close();
   }
 });
+
+
+test("Loop rights draft cannot exceed submitted dates or exclusive scope", async () => {
+  const f = await fixture();
+  try {
+    await f.sql.query("update bridge_rights_grants set window_end='2026-12-01T00:00:00Z' where created_by='owner'");
+    await assert.rejects(
+      f.sql.transaction((tx) => f.save(tx, superAdmin, license)),
+      /dates must remain within the submitted rights window/,
+    );
+    await f.sql.query("update bridge_rights_grants set window_end=now() + interval '365 days', exclusivity='EXCLUSIVE' where created_by='owner'");
+    await assert.rejects(
+      f.sql.transaction((tx) => f.save(tx, superAdmin, license)),
+      /non-exclusive TVOD draft cannot exceed an exclusive-only submission/,
+    );
+    assert.equal((await f.sql.query("select * from bridge_rights_grants")).length, 1);
+  } finally {
+    await f.db.close();
+  }
+});
