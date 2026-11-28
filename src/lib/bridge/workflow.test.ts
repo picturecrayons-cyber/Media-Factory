@@ -221,10 +221,11 @@ test("real SQL services persist QC, independently approved license, lifecycle an
       set rights_grant_id='${saved.grantId}',
           qc_case_id=(select id from bridge_qc_cases where title_id='title-123' and status='PASSED' order by created_at desc limit 1)
       where title_id='title-123'`);
-    await f.sql.query(`insert into bridge_title_legal_evidence(id,title_id,rights_grant_id,evidence_type,upload_status,review_status)
-      values
-      ('agreement-doc','title-123','${saved.grantId}','DISTRIBUTION_AGREEMENT','VERIFIED','ACCEPTED'),
-      ('chain-doc','title-123','${saved.grantId}','CHAIN_OF_TITLE','VERIFIED','ACCEPTED')`);
+    await f.sql.query(`insert into bridge_title_legal_evidence(
+        id,title_id,rights_grant_id,evidence_type,file_name,content_type,byte_size,object_key,upload_status,review_status,uploaded_by
+      ) values
+      ('00000000-0000-4000-8000-000000000011','title-123','${saved.grantId}','DISTRIBUTION_AGREEMENT','agreement.pdf','application/pdf',123,'private/agreement.pdf','VERIFIED','ACCEPTED','owner'),
+      ('00000000-0000-4000-8000-000000000012','title-123','${saved.grantId}','CHAIN_OF_TITLE','chain.pdf','application/pdf',123,'private/chain.pdf','VERIFIED','ACCEPTED','owner')`);
     await f.sql.transaction((tx) =>
       f.review(tx, superAdmin, {
         titleId: "title-123",
@@ -609,10 +610,11 @@ test("accepted legal documents linked to another rights grant cannot approve the
     await f.sql.transaction((tx) => f.review(tx, qc, {
       titleId: "title-123", stage: "QC", decision: "APPROVE", note: "Playback and technical checks completed",
     }));
-    await f.sql.query(`insert into bridge_title_legal_evidence(id,title_id,rights_grant_id,evidence_type,upload_status,review_status)
-      values
-      ('other-agreement','title-123','00000000-0000-4000-8000-000000000002','DISTRIBUTION_AGREEMENT','VERIFIED','ACCEPTED'),
-      ('other-chain','title-123','00000000-0000-4000-8000-000000000002','CHAIN_OF_TITLE','VERIFIED','ACCEPTED')`);
+    await f.sql.query(`insert into bridge_title_legal_evidence(
+        id,title_id,rights_grant_id,evidence_type,file_name,content_type,byte_size,object_key,upload_status,review_status,uploaded_by
+      ) values
+      ('00000000-0000-4000-8000-000000000013','title-123','${otherGrant.id}','DISTRIBUTION_AGREEMENT','other-agreement.pdf','application/pdf',123,'private/other-agreement.pdf','VERIFIED','ACCEPTED','owner'),
+      ('00000000-0000-4000-8000-000000000014','title-123','${otherGrant.id}','CHAIN_OF_TITLE','other-chain.pdf','application/pdf',123,'private/other-chain.pdf','VERIFIED','ACCEPTED','owner')`);
     await assert.rejects(
       f.sql.transaction((tx) => f.review(tx, superAdmin, {
         titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
@@ -664,10 +666,11 @@ test("Licensing Ready is blocked until the Loop destination package is READY", a
     await f.sql.transaction((tx) => f.review(tx, qc, {
       titleId: "title-123", stage: "QC", decision: "APPROVE", note: "Playback and technical checks completed",
     }));
-    await f.sql.query(`insert into bridge_title_legal_evidence(id,title_id,rights_grant_id,evidence_type,upload_status,review_status)
-      values
-      ('package-agreement','title-123','${saved.grantId}','DISTRIBUTION_AGREEMENT','VERIFIED','ACCEPTED'),
-      ('package-chain','title-123','${saved.grantId}','CHAIN_OF_TITLE','VERIFIED','ACCEPTED')`);
+    await f.sql.query(`insert into bridge_title_legal_evidence(
+        id,title_id,rights_grant_id,evidence_type,file_name,content_type,byte_size,object_key,upload_status,review_status,uploaded_by
+      ) values
+      ('00000000-0000-4000-8000-000000000015','title-123','${saved.grantId}','DISTRIBUTION_AGREEMENT','package-agreement.pdf','application/pdf',123,'private/package-agreement.pdf','VERIFIED','ACCEPTED','owner'),
+      ('00000000-0000-4000-8000-000000000016','title-123','${saved.grantId}','CHAIN_OF_TITLE','package-chain.pdf','application/pdf',123,'private/package-chain.pdf','VERIFIED','ACCEPTED','owner')`);
     await f.sql.query("update bridge_destination_packages set readiness_state='HOLD' where title_id='title-123'");
     await assert.rejects(
       f.sql.transaction((tx) => f.review(tx, superAdmin, {
