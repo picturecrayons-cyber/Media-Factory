@@ -36,6 +36,34 @@ export const Route = createFileRoute("/api/loop/poster")({
              and g.title_id = t.id
              and g.status = 'VALID'
              and g.promotional_rights is true
+             and g.window_start is not null
+             and g.window_end is not null
+             and g.window_start <= p.window_start
+             and g.window_end >= p.window_end
+             and (
+               g.territories ? 'WORLDWIDE'
+               or g.territories ? 'GLOBAL'
+               or g.territories ? 'ALL'
+               or g.territories ? '*'
+             )
+             and (
+               g.languages ? upper(t.language)
+               or g.languages ? t.language
+               or g.languages ? 'ALL'
+               or g.languages ? '*'
+             )
+             and (
+               g.media ? 'CRAYONS_LOOP'
+               or g.media ? 'OTT'
+               or g.media ? 'STREAMING'
+               or g.media ? 'DIGITAL'
+               or g.media ? 'ALL'
+               or g.media ? '*'
+             )
+             and (
+               not (g.media ?| array['SVOD','TVOD','AVOD','FREE','PROMOTIONAL'])
+               or g.media ? 'PROMOTIONAL'
+             )
             join bridge_legal_cases l
               on l.title_id = t.id
              and l.status = 'APPROVED'
