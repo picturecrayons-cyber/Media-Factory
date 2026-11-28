@@ -205,14 +205,14 @@ export const authorizeLoopPromotionalPublication = createServerFn({ method: "POS
           territories, languages, exploitation_models, window_start, window_end,
           approved_by, approved_at, revoked_at, metadata, updated_at
         ) values (
-          ${publicationId}, ${title.id}, ${loopTitleId}, 'CRAYONS_LOOP', 'authorized',
+          ${publicationId}, ${title.id}, ${loopTitleId}, 'CRAYONS_LOOP', 'AUTHORIZED',
           ARRAY['WORLDWIDE']::text[], ARRAY[${title.language}]::text[],
           ARRAY['PROMOTIONAL']::text[], ${now.toISOString()}, ${windowEnd.toISOString()},
           ${actor.userId}, now(), null, ${JSON.stringify(metadata)}::jsonb, now()
         )
         on conflict (id) do update set
           loop_title_id = excluded.loop_title_id,
-          authorization_status = 'authorized',
+          authorization_status = 'AUTHORIZED',
           territories = excluded.territories,
           languages = excluded.languages,
           exploitation_models = excluded.exploitation_models,
@@ -256,7 +256,7 @@ export const revokeLoopPromotionalPublication = createServerFn({ method: "POST" 
       if (!publication) throw new Error("Promotional publication not found");
       await sql`
         update bridge_loop_publications
-        set authorization_status = 'revoked', revoked_at = now(), updated_at = now()
+        set authorization_status = 'REVOKED', revoked_at = now(), updated_at = now()
         where id = ${publication.id}
       `;
       if (publication.loop_title_id) {
