@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage.ts";
+import { assertPublicationCanExtend, findCoveringRightsGrant, findCoveringRightsGrants, type BridgeRightsGrant } from "./rights-coverage.ts";
 
 const baseGrant: BridgeRightsGrant = {
   id: "grant-1",
@@ -36,11 +36,11 @@ test("rejects omitted or null publication ends under a finite grant", () => {
   assert.equal(findCoveringRightsGrant([baseGrant], { ...request, windowEnd: null }), null);
 });
 
-test("allows an unbounded publication only under an unbounded grant", () => {
-  assert.equal(
-    findCoveringRightsGrant([{ ...baseGrant, window_end: null }], { ...request, windowEnd: null })?.id,
-    "grant-1"
-  );
+test("rejects missing grant and publication validity bounds", () => {
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, window_start: null }], request), null);
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, window_end: null }], request), null);
+  assert.equal(findCoveringRightsGrant([baseGrant], { ...request, windowStart: null }), null);
+  assert.equal(findCoveringRightsGrant([baseGrant], { ...request, windowEnd: null }), null);
 });
 
 test("accepts a publication ending exactly at the grant end", () => {
@@ -111,4 +111,14 @@ test("extension cannot restore suspended revoked expired or pending publications
   assert.throws(() => assertPublicationCanExtend("live", "2026-09-29T00:00:00.000Z"), /fresh authorization/);
   assert.doesNotThrow(() => assertPublicationCanExtend("live", null));
   assert.doesNotThrow(() => assertPublicationCanExtend("authorized", null));
+});
+
+test("ambiguous matching grants never select the first arbitrary candidate", () => {
+  const matches = [baseGrant, { ...baseGrant, id: "grant-2" }];
+  assert.equal(findCoveringRightsGrants(matches, request).length, 2);
+  assert.equal(findCoveringRightsGrant(matches, request), null);
+});
+
+test("only distribution grants can authorize Loop publication", () => {
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, grant_type: "LANGUAGE" }], request), null);
 });

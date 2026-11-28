@@ -8,6 +8,7 @@ import type { Sql } from "@/lib/db";
 export async function assertLicensingReady(titleId: string, grantId: string, sql: Sql) {
   const rows = await sql<{
     metadata_ok: boolean;
+    master_language_ok: boolean;
     rights_ok: boolean;
     rights_evidence_ok: boolean;
     legal_ok: boolean;
@@ -23,8 +24,15 @@ export async function assertLicensingReady(titleId: string, grantId: string, sql
         nullif(trim(t.name), '') is not null
         and nullif(trim(t.synopsis), '') is not null
         and nullif(trim(t.language), '') is not null
+        and nullif(trim(t.master_language), '') is not null
         and t.content_type is not null
       ) as metadata_ok,
+      exists (
+        select 1 from bridge_asset_versions v
+        where v.title_id=t.id and v.asset_group='VIDEO'
+          and v.s3_key=t.master_key and v.language=t.master_language
+          and v.processing_state='PASSED'
+      ) as master_language_ok,
       exists (
         select 1 from bridge_rights_grants r
         where r.title_id = t.id and r.id = ${grantId}
@@ -34,15 +42,23 @@ export async function assertLicensingReady(titleId: string, grantId: string, sql
           and jsonb_array_length(r.media) > 0
           and r.window_start is not null
           and r.window_end is not null
+          and r.window_start < r.window_end
           and r.window_end > now()
       ) as rights_ok,
       exists (
         select 1 from bridge_rights_grants r
         where r.title_id = t.id and r.id = ${grantId}
-          and r.status = 'VALID'
+          and r.status = 'VALID' and r.grant_type = 'DISTRIBUTION'
           and exists (
             select 1 from jsonb_array_elements(r.evidence) e
-            where coalesce(e->>'type', '') not in ('RIGHTS_BASIS', 'AUTHORIZATION_ATTESTATION')
+            where length(trim(coalesce(e->>'agreementReference',''))) >= 8
+              and length(trim(coalesce(e->>'ownershipReference',''))) >= 8
+              and jsonb_typeof(e->'commercialTerms'->'rightsOwnerSharePct') = 'number'
+              and jsonb_typeof(e->'commercialTerms'->'distributorSharePct') = 'number'
+              and (e->'commercialTerms'->>'rightsOwnerSharePct')::numeric between 0 and 100
+              and (e->'commercialTerms'->>'distributorSharePct')::numeric between 0 and 100
+              and (e->'commercialTerms'->>'rightsOwnerSharePct')::numeric
+                + (e->'commercialTerms'->>'distributorSharePct')::numeric = 100
           )
       ) as rights_evidence_ok,
       exists (
@@ -124,6 +140,7 @@ export async function assertLicensingReady(titleId: string, grantId: string, sql
   if (!row) throw new Error("Title not found");
   const missing = [
     ["metadata", row.metadata_ok],
+    ["master language and passed master version", row.master_language_ok],
     ["rights grant", row.rights_ok],
     ["rights evidence", row.rights_evidence_ok],
     ["legal approval", row.legal_ok],

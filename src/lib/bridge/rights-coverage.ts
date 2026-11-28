@@ -7,6 +7,7 @@ export type BridgeRightsGrant = {
   window_start: string | Date | null;
   window_end: string | Date | null;
   exclusivity: string;
+  grant_type?: string;
 };
 
 export type RightsCoverageRequest = {
@@ -51,42 +52,41 @@ function windowCovers(
   requestedEnd: string | null | undefined,
   now: Date
 ) {
-  const grantStart = grant.window_start ? new Date(grant.window_start) : null;
-  const grantEnd = grant.window_end ? new Date(grant.window_end) : null;
-  const effectiveStart = requestedStart ? new Date(requestedStart) : now;
-  const effectiveEnd = requestedEnd ? new Date(requestedEnd) : null;
+  if (!grant.window_start || !grant.window_end || !requestedStart || !requestedEnd) return false;
+  const grantStart = new Date(grant.window_start);
+  const grantEnd = new Date(grant.window_end);
+  const effectiveStart = new Date(requestedStart);
+  const effectiveEnd = new Date(requestedEnd);
 
-  if (![now, grantStart, grantEnd, effectiveStart, effectiveEnd].every((value) => value === null || Number.isFinite(value.getTime()))) return false;
-  if (grantEnd && grantEnd <= now) return false;
-  if (effectiveEnd && (effectiveEnd <= effectiveStart || effectiveEnd <= now)) return false;
-  if (grantStart && grantEnd && grantEnd <= grantStart) return false;
-  if (grantEnd && !effectiveEnd) return false;
-  if (grantStart && effectiveStart < grantStart) return false;
-  if (grantEnd && effectiveStart >= grantEnd) return false;
-  if (grantEnd && effectiveEnd && effectiveEnd > grantEnd) return false;
+  if (![now, grantStart, grantEnd, effectiveStart, effectiveEnd].every((value) => Number.isFinite(value.getTime()))) return false;
+  if (grantEnd <= grantStart || grantEnd <= now) return false;
+  if (effectiveEnd <= effectiveStart || effectiveEnd <= now) return false;
+  if (effectiveStart < grantStart || effectiveEnd > grantEnd) return false;
   return true;
 }
 
-export function findCoveringRightsGrant(grants: BridgeRightsGrant[], request: RightsCoverageRequest) {
+export function findCoveringRightsGrants(grants: BridgeRightsGrant[], request: RightsCoverageRequest) {
   const now = request.now ?? new Date();
-  if ([request.territories, request.languages, request.exploitationModels].some((values) => values.length === 0 || values.some((value) => !value.trim()))) return null;
+  if ([request.territories, request.languages, request.exploitationModels].some((values) => values.length === 0 || values.some((value) => !value.trim()))) return [];
 
-  return (
-    grants.find((grant) => {
-      if (grant.status.toUpperCase() !== "VALID") return false;
+  return grants.filter((grant) => {
+    if (grant.status.toUpperCase() !== "VALID") return false;
+    if (grant.grant_type && grant.grant_type !== "DISTRIBUTION") return false;
+    const territories = asUpperStringSet(grant.territories);
+    const languages = asUpperStringSet(grant.languages);
+    const media = asUpperStringSet(grant.media);
+    if (!coversRequested(territories, request.territories, ["WORLDWIDE", "GLOBAL", "ALL", "*"])) return false;
+    if (!coversRequested(languages, request.languages, ["ALL", "*"])) return false;
+    if (!mediaCovers(media, request.destination, request.exploitationModels)) return false;
+    if (!windowCovers(grant, request.windowStart, request.windowEnd, now)) return false;
+    return true;
+  });
+}
 
-      const territories = asUpperStringSet(grant.territories);
-      const languages = asUpperStringSet(grant.languages);
-      const media = asUpperStringSet(grant.media);
-
-      if (!coversRequested(territories, request.territories, ["WORLDWIDE", "GLOBAL", "ALL", "*"])) return false;
-      if (!coversRequested(languages, request.languages, ["ALL", "*"])) return false;
-      if (!mediaCovers(media, request.destination, request.exploitationModels)) return false;
-      if (!windowCovers(grant, request.windowStart, request.windowEnd, now)) return false;
-
-      return true;
-    }) ?? null
-  );
+/** A publication must never choose the first of several matching grants. */
+export function findCoveringRightsGrant(grants: BridgeRightsGrant[], request: RightsCoverageRequest) {
+  const matches = findCoveringRightsGrants(grants, request);
+  return matches.length === 1 ? matches[0] : null;
 }
 
 export function assertPublicationCanExtend(status: string, revokedAt: string | Date | null) {
