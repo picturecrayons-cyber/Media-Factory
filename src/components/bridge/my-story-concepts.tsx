@@ -25,15 +25,15 @@ export function MyStoryConcepts() {
   });
 
   if (!STORY_CONCEPT_ENABLED) return null;
-  if (query.isLoading) return <p className="text-sm text-muted">Loading concepts…</p>;
-  if (query.isError) return null;
+  if (query.isLoading) return <p className="text-sm text-muted">Loading your Story / Concept submissions…</p>;
+  if (query.isError) return <div className="rounded-xl border border-line p-4 text-sm" role="alert">Story / Concept history is unavailable. <button type="button" className="font-semibold text-accent underline" onClick={() => void query.refetch()}>Retry</button></div>;
 
   const concepts = query.data?.concepts ?? [];
-  if (!concepts.length) return null;
+  if (!concepts.length) return <div className="rounded-xl border border-dashed border-line p-5 text-sm"><p className="font-medium">No Story / Concept submissions yet.</p><p className="mt-1 text-muted">Your submitted concepts and their review progress will appear here.</p><Link to="/submit-concept" className="mt-3 inline-block font-semibold text-accent">Submit a Story / Concept →</Link></div>;
 
   return (
     <section>
-      <h2 className="mb-3 text-lg font-semibold">Story concepts</h2>
+      <h2 className="mb-3 text-lg font-semibold">My Stories &amp; Concepts</h2>
       <ul className="divide-y divide-line rounded-sm border border-line">
         {concepts.map((c) => {
           const logline = listLogline(c.logline);
