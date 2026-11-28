@@ -112,7 +112,7 @@ export const reviewTitleLegalEvidence=createServerFn({method:"POST"})
      const rows=await tx<{id:string;upload_status:string;review_status:string;uploaded_by:string}>`select id,upload_status,review_status,uploaded_by from bridge_title_legal_evidence where id=${data.evidenceId} and title_id=${title.id} for update`;
      if(!rows[0] || rows[0].upload_status!=="VERIFIED") throw new Error("Only verified uploaded documents can be reviewed.");
      if(rows[0].review_status!=="PENDING_REVIEW") throw new Error("This document already has a Legal decision; request a new upload for reconsideration.");
-     if(rows[0].uploaded_by===actor.userId) throw new Error("A Legal Reviewer cannot review a document they uploaded.");
+     if(rows[0].uploaded_by===actor.userId) throw new Error("A reviewer cannot review a document they uploaded. Use a different verified reviewer.");
      await tx`update bridge_title_legal_evidence set rights_grant_id=${data.grantId},review_status=${data.decision==="ACCEPT"?"ACCEPTED":"REJECTED"},reviewed_by=${actor.userId},reviewed_at=now(),review_note=${data.note},updated_at=now() where id=${data.evidenceId}`;
      await tx`insert into bridge_title_legal_evidence_events(evidence_id,title_id,actor_user_id,action,note)
        values(${data.evidenceId},${title.id},${actor.userId},${data.decision==="ACCEPT"?"DOCUMENT_ACCEPTED":"DOCUMENT_REJECTED"},${data.note})`;
