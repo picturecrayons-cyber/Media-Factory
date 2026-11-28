@@ -53,7 +53,7 @@ function ArchivedTitles() {
       <p className="mt-1 text-sm text-muted">Archived records and their files are retained. Only Super Admin can restore them.</p>
       {archivedQ.isPending ? <p className="mt-3 text-sm text-muted">Loading archive…</p> : null}
       {archivedQ.isError ? <p role="alert" className="mt-3 text-sm text-red-600">Archive unavailable: {archivedQ.error.message}</p> : null}
-      {!archivedQ.isPending && !archivedQ.isError && archivedQ.data.titles.length === 0 ? <p className="mt-3 text-sm text-muted">No archived titles.</p> : null}
+      {!archivedQ.isPending && !archivedQ.isError && (archivedQ.data?.titles.length ?? 0) === 0 ? <p className="mt-3 text-sm text-muted">No archived titles.</p> : null}
       <ul className="mt-3 divide-y divide-line">
         {(archivedQ.data?.titles ?? []).map((title) => (
           <li key={title.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
