@@ -101,8 +101,10 @@ export async function verifyDistributionPreflight(
     year: number | null;
     runtime_minutes: number | null;
     content_type: string | null;
+    record_classification: string | null;
   }>`
-    select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type
+    select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type,
+      coalesce(to_jsonb(bridge_titles)->>'record_classification', to_jsonb(bridge_titles)->'external_ids'->>'record_classification') as record_classification
     from bridge_titles
     where id = ${titleId}
     limit 1
@@ -113,6 +115,9 @@ export async function verifyDistributionPreflight(
   }
 
   const reasons: string[] = [];
+  if (title.record_classification !== "PRODUCTION") {
+    reasons.push("Super Admin classification review is required before buyer-facing publication. Unclassified and TEST records are blocked.");
+  }
   if (!rightsRequest || !rightsRequest.windowStart || !rightsRequest.windowEnd ||
       rightsRequest.territories.length!==1 || rightsRequest.territories[0]!=="WORLDWIDE" ||
       rightsRequest.exploitationModels.length!==1 || rightsRequest.exploitationModels[0]!=="TVOD")
