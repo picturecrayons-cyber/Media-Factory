@@ -67,10 +67,17 @@ export const requestTitleServiceEnquiry = createServerFn({ method: "POST" })
     );
     if (!service[0]) throw new Error("This service is not currently available for enquiries");
     const rows = await sql.query<{ id: string }>(
-      "insert into public.bridge_service_enquiries(title_id,requester_user_id,service_code,request_note) values($1,$2,$3,$4) returning id",
+      "insert into public.bridge_service_enquiries(title_id,requester_user_id,service_code,request_note) values($1,$2,$3,$4) on conflict (title_id,requester_user_id,service_code) where status in ('REQUESTED','QUOTED') do nothing returning id",
       [title.id, actor.userId, service[0].code, data.note],
     );
-    const enquiryId = rows[0]?.id;
+    let enquiryId = rows[0]?.id;
+    if (!enquiryId) {
+      const existing = await sql.query<{ id: string }>(
+        "select id from public.bridge_service_enquiries where title_id=$1 and requester_user_id=$2 and service_code=$3 and status in ('REQUESTED','QUOTED') limit 1",
+        [title.id, actor.userId, service[0].code],
+      );
+      enquiryId = existing[0]?.id;
+    }
     if (!enquiryId) throw new Error("Service enquiry could not be recorded");
     await writeAudit({
       actorUserId: actor.userId,
@@ -98,4 +105,17 @@ export const listAdminServiceEnquiries = createServerFn({ method: "GET" })
       [],
     );
     return { enquiries: rows.map((row) => ({ ...row, created_at: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at) })) };
+  });
+
+export const listMyTitleServiceEnquiries = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(titleInput)
+  .handler(async ({ context, data }) => {
+    const { actor, title } = await authorizedTitle(context.userId, data.titleId);
+    const sql = await getSql();
+    const rows = await sql.query<{ service_code: string; status: string; created_at: string | Date }>(
+      "select service_code,status,created_at from public.bridge_service_enquiries where title_id=$1 and requester_user_id=$2 order by created_at desc",
+      [title.id, actor.userId],
+    );
+    return { enquiries: rows.map((row) => ({ serviceCode: row.service_code, status: row.status, createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at) })) };
   });
