@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { listTitles } from "@/lib/bridge/titles";
+import { listTitles, listAuditLogs } from "@/lib/bridge/titles";
 import { BRIDGE_LOOP_LANES, loopStageType } from "@/lib/bridge/loop-lanes";
 import { getDashboardSession } from "@/lib/bridge/session";
 
@@ -75,12 +75,30 @@ function DashboardBody() {
     retry: 1,
     refetchInterval: 30_000,
   });
+  const submissionAuditQ = useQuery({
+    queryKey: ["bridge-submission-audit"],
+    queryFn: () => listAuditLogs(),
+    enabled: dashboardQ.isSuccess,
+    retry: 1,
+    refetchInterval: 30_000,
+  });
 
   if (dashboardQ.isPending) return <p className="text-sm text-muted">Checking access…</p>;
   if (dashboardQ.isError) return <p role="alert" className="text-sm text-accent">Super admin access required.</p>;
 
   const titles = titlesQ.data?.titles ?? [];
-  const newSubmissions = titles.filter((title) => title.status === "DRAFT").sort((a,b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const submissionLogs = (submissionAuditQ.data?.logs ?? []).filter((log) =>
+    log.action === "title.rights_ready_submission.create" || log.action === "story_concept.create"
+  );
+  const newSubmissionIds = new Set(submissionLogs.map((log) => {
+    if (log.action === "title.rights_ready_submission.create") return log.entityId;
+    try {
+      const metadata = typeof log.metadata === "string" ? JSON.parse(log.metadata) : log.metadata;
+      return metadata?.titleId ?? null;
+    } catch { return null; }
+  }).filter((id): id is string => typeof id === "string"));
+  const newSubmissions = titles.filter((title) => newSubmissionIds.has(title.id))
+    .sort((a,b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const actionItems = titles.filter((title) => title.status in ACTION_GUIDANCE);
   const liveOrCommercial = titles.filter((title) =>
     ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status),
@@ -141,7 +159,7 @@ function DashboardBody() {
           </div>
           <span className="rounded-full border border-line px-3 py-1 text-sm font-semibold">{titlesQ.isPending || reportingUnavailable ? "—" : newSubmissions.length} pending intake</span>
         </div>
-        {titlesQ.isPending ? <p className="px-5 py-5 text-sm text-muted">Checking new submissions…</p> : reportingUnavailable ? <p role="alert" className="px-5 py-5 text-sm text-accent">Submission queue unavailable. Retry after the title service recovers.</p> : newSubmissions.length ? (
+        {titlesQ.isPending || submissionAuditQ.isPending ? <p className="px-5 py-5 text-sm text-muted">Checking new submissions…</p> : reportingUnavailable || submissionAuditQ.isError ? <p role="alert" className="px-5 py-5 text-sm text-accent">Submission queue unavailable. Retry after the title or audit service recovers.</p> : newSubmissions.length ? (
           <ul className="divide-y divide-line">
             {newSubmissions.slice(0,8).map((title) => (
               <li key={title.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
