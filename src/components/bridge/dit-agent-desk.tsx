@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
+  abortDitMultipartUpload,
   beginDitMultipartUpload,
   commitDitMultipartUpload,
   createDitIngestSession,
@@ -11,9 +12,13 @@ import {
   signOffDitIngestSession,
   verifyDitFileUpload,
 } from "@/lib/bridge/dit-agent";
-
-const DIT_MULTIPART_THRESHOLD = 512 * 1024 * 1024;
-const DIT_MULTIPART_PART_SIZE = 64 * 1024 * 1024;
+import {
+  DIT_MAX_FILE_SIZE,
+  DIT_MULTIPART_THRESHOLD,
+  ditMultipartPartCount,
+  ditMultipartPartSlice,
+  validateDitMultipartSize,
+} from "@/lib/bridge/dit-upload";
 
 type StudioActor = {
   userId: string;
@@ -98,35 +103,45 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
           if (!entry) return;
           const file = mediaByPath.get(entry.relativePath);
           if (!file) throw new Error(`Camera file missing: ${entry.relativePath}`);
-          if (file.size > 200 * 1024 * 1024 * 1024) {
-            throw new Error(`DIT file exceeds the 200 GiB per-file limit: ${entry.relativePath}`);
-          }
+          validateDitMultipartSize(file.size);
           if (file.size > DIT_MULTIPART_THRESHOLD) {
             const started = await beginDitMultipartUpload({ data: {
               sessionId,
               relativePath: entry.relativePath,
             } });
             if (!started.alreadyUploaded) {
-              const totalParts = Math.ceil(file.size / DIT_MULTIPART_PART_SIZE);
-              for (let part = 1; part <= totalParts; part += 1) {
-                const start = (part - 1) * DIT_MULTIPART_PART_SIZE;
-                const end = Math.min(file.size, start + DIT_MULTIPART_PART_SIZE);
-                const response = await fetch(`${started.partBaseUrl}${part}`, {
-                  method: "PUT",
-                  headers: { "content-type": "application/octet-stream" },
-                  body: file.slice(start, end),
-                  redirect: "error",
-                  signal: AbortSignal.timeout(90_000),
-                });
-                if (!response.ok) {
-                  throw new Error(`OCI multipart part ${part}/${totalParts} failed for ${entry.relativePath} (${response.status})`);
+              const totalParts = ditMultipartPartCount(file.size);
+              try {
+                for (let part = 1; part <= totalParts; part += 1) {
+                  const { start, end } = ditMultipartPartSlice(file.size, part);
+                  const response = await fetch(`${started.partBaseUrl}${part}`, {
+                    method: "PUT",
+                    headers: { "content-type": "application/octet-stream" },
+                    body: file.slice(start, end),
+                    redirect: "error",
+                    signal: AbortSignal.timeout(90_000),
+                  });
+                  if (!response.ok) {
+                    throw new Error(`OCI multipart part ${part}/${totalParts} failed for ${entry.relativePath} (${response.status})`);
+                  }
                 }
+                await commitDitMultipartUpload({ data: {
+                  sessionId,
+                  relativePath: entry.relativePath,
+                  partBaseUrl: started.partBaseUrl,
+                } });
+              } catch (error) {
+                try {
+                  await abortDitMultipartUpload({ data: {
+                    sessionId,
+                    relativePath: entry.relativePath,
+                    partBaseUrl: started.partBaseUrl,
+                  } });
+                } catch {
+                  // Keep the original transfer error; OCI cleanup can be retried by operations.
+                }
+                throw error;
               }
-              await commitDitMultipartUpload({ data: {
-                sessionId,
-                relativePath: entry.relativePath,
-                partBaseUrl: started.partBaseUrl,
-              } });
               await verifyDitFileUpload({ data: {
                 sessionId,
                 relativePath: entry.relativePath,
