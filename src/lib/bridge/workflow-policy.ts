@@ -32,6 +32,8 @@ export type LoopLicenseReviewGrant = {
   evidence?: Array<{
     agreementReference?: string;
     ownershipReference?: string;
+    sublicensing?: "ALLOWED" | "PROHIBITED" | "NEGOTIABLE";
+    promotionalRights?: "INCLUDED" | "LIMITED" | "EXCLUDED";
     commercialTerms?: {
       rightsOwnerSharePct?: number;
       distributorSharePct?: number;
@@ -71,6 +73,11 @@ export function loopLicenseReviewBlockers(
     blockers.push("Agreement reference must contain at least 8 characters.");
   if ((evidence?.ownershipReference?.trim().length ?? 0) < 8)
     blockers.push("Ownership evidence reference must contain at least 8 characters.");
+
+  if (!["ALLOWED", "PROHIBITED", "NEGOTIABLE"].includes(evidence?.sublicensing ?? ""))
+    blockers.push("A sublicensing position must be recorded.");
+  if (!["INCLUDED", "LIMITED", "EXCLUDED"].includes(evidence?.promotionalRights ?? ""))
+    blockers.push("A promotional-rights position must be recorded.");
 
   const ownerShare = evidence?.commercialTerms?.rightsOwnerSharePct;
   const distributorShare = evidence?.commercialTerms?.distributorSharePct;
