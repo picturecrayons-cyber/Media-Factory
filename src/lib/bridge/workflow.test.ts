@@ -637,3 +637,31 @@ test("Loop rights draft requires Crayons Loop buyer access to be declared", asyn
     await f.db.close();
   }
 });
+
+
+test("Licensing Ready is blocked until the Loop destination package is READY", async () => {
+  const f = await fixture();
+  try {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as { grantId: string };
+    await f.sql.transaction((tx) => f.review(tx, qc, {
+      titleId: "title-123", stage: "QC", decision: "APPROVE", note: "Playback and technical checks completed",
+    }));
+    await f.sql.query(`insert into bridge_title_legal_evidence(id,title_id,rights_grant_id,evidence_type,upload_status,review_status)
+      values
+      ('package-agreement','title-123','${saved.grantId}','DISTRIBUTION_AGREEMENT','VERIFIED','ACCEPTED'),
+      ('package-chain','title-123','${saved.grantId}','CHAIN_OF_TITLE','VERIFIED','ACCEPTED')`);
+    await f.sql.query("update bridge_destination_packages set readiness_state='HOLD' where title_id='title-123'");
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, superAdmin, {
+        titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
+        note: "Approve rights only after destination package checks", grantId: saved.grantId,
+      })),
+      /LICENSING_READY blocked: destination package/,
+    );
+    assert.equal((await f.sql.query<{status:string}>("select status from bridge_titles"))[0].status,"RIGHTS_REVIEW");
+    assert.equal((await f.sql.query<{status:string}>("select status from bridge_rights_grants order by created_at desc limit 1"))[0].status,"DRAFT");
+    assert.equal((await f.sql.query("select * from bridge_legal_cases")).length,0);
+  } finally {
+    await f.db.close();
+  }
+});
