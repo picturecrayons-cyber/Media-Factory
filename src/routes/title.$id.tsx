@@ -226,6 +226,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               ) : null}
             </div>
             {!buyerView ? (
+              <>
               <div className="mt-5 flex flex-wrap items-center gap-3">
                 {!title.archivedAt ? (
                   <button
@@ -261,6 +262,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               {archiveAction.isError ? <p role="alert" className="mt-2 text-sm text-red-600">{archiveAction.error.message}</p> : null}
               {restoreAction.isError ? <p role="alert" className="mt-2 text-sm text-red-600">{restoreAction.error.message}</p> : null}
               {title.archivedAt ? <p className="mt-3 rounded-lg border border-line p-3 text-sm text-muted">Archived on {new Date(title.archivedAt).toLocaleString()}. Files and audit history are retained. Only Super Admin can restore this title.</p> : null}
+              </>
             ) : null}
           </div>
         </div>
