@@ -6,7 +6,7 @@ import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { ditManifestDigest, ditManifestTotals, normalizeDitFiles } from "./dit-manifest";
-import { DIT_MULTIPART_THRESHOLD, validateDitMultipartSize } from "./dit-upload";
+import { DIT_MAX_FILE_SIZE, DIT_MULTIPART_THRESHOLD, validateDitMultipartSize } from "./dit-upload";
 const loadDitOciStorage = createServerOnlyFn(async () => {
   const [{ bridgeEnv }, storage] = await Promise.all([
     import("./env"),
@@ -17,7 +17,7 @@ const loadDitOciStorage = createServerOnlyFn(async () => {
 
 const manifestFile = z.object({
   relativePath: z.string().min(1).max(1024),
-  byteSize: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  byteSize: z.number().int().min(0).max(DIT_MAX_FILE_SIZE),
   sha256: z.string().regex(/^[a-fA-F0-9]{64}$/),
 });
 const manifestInput = z.object({
