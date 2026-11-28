@@ -111,6 +111,8 @@ async function fixture() {
       '[{"type":"RIGHTS_AGREEMENT","sublicensing":"NEGOTIABLE","promotionalRights":"LIMITED"}]'::jsonb,
       'owner'
     )`);
+    await db.exec(`insert into bridge_title_submission_intake(title_id,buyer_channels)
+      values('title-123','["Crayons Loop"]'::jsonb)`);
     function adapter(query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>) {
       const sql = (async (strings: TemplateStringsArray, ...params: unknown[]) => {
         let text = strings[0];
