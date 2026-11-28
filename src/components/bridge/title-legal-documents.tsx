@@ -144,6 +144,11 @@ export function TitleLegalDocuments({
         <p className="mt-1 text-sm text-muted">
           Studio owners submit the signed agreement and ownership / distribution-authority evidence here. Documents are stored in a private OCI location and are not included in buyer listings, media assets or Loop delivery packages. Upload verification does not mean legal approval.
         </p>
+        {title.id === "f15e0a5385aaf8365f6ad730de747da0" ? (
+          <p className="mt-2 rounded-lg border border-line bg-elevated/40 px-3 py-2 text-sm">
+            Proposed licensor signatory for AGR-PRN1947-WW-01: <strong>Abijith Asokan</strong>. The executed agreement must confirm this name and signing authority; this display is not legal approval.
+          </p>
+        ) : null}
       </div>
 
       {mode === "documents" && ownerCanSubmit ? (
