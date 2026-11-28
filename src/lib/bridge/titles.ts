@@ -4418,3 +4418,23250 @@ export const listAuditLogs = createServerFn({ method: "GET" })
       })),
     };
   });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+          and coalesce(to_jsonb(a)->>'sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+          and coalesce(to_jsonb(a)->>'sha256', '') ~ '^[a-f0-9]{64}
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+          and coalesce(to_jsonb(a)->>'sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+          and coalesce(to_jsonb(a)->>'sha256', '') ~ '^[a-f0-9]{64}
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+          and coalesce(to_jsonb(a)->>'sha256', '') ~ '^[a-f0-9]{64}
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+          and coalesce(to_jsonb(a)->>'sha256', '') ~ '^[a-f0-9]{64}
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+          and coalesce(to_jsonb(a)->>'checksum_sha256', '') ~ '^[a-f0-9]{64}
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
+
+      ) as screener_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+          and t.master_key is not null and a.s3_key = t.master_key
+      ) as master_ok,
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+          and t.poster_key is not null and a.s3_key = t.poster_key
+      ) as poster_ok,
+      exists (
+        select 1 from bridge_destination_packages p
+        where p.title_id = t.id and p.rights_grant_id = ${grantId}
+          and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
+          and exists (
+            select 1 from bridge_qc_cases q
+            where q.id = p.qc_case_id and q.title_id = t.id and q.status = 'PASSED'
+          )
+      ) as package_ok
+    from bridge_titles t
+    where t.id = ${titleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Title not found");
+  const missing = [
+    ["metadata", row.metadata_ok],
+    ["rights grant", row.rights_ok],
+    ["rights evidence", row.rights_evidence_ok],
+    ["legal approval", row.legal_ok],
+    ["legal evidence", row.legal_evidence_ok],
+    ["QC pass", row.qc_ok],
+    ["private screener", row.screener_ok],
+    ["verified master", row.master_ok],
+    ["required artwork", row.poster_ok],
+    ["destination package", row.package_ok],
+  ].filter(([, ok]) => !ok).map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`LICENSING_READY blocked: ${missing.join(", ")}`);
+  }
+  await sql`
+    update bridge_titles
+    set rights_submission_status = 'READY', updated_at = now()
+    where id = ${titleId}
+  `;
+}
+
+export const advanceTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      id: z.string().min(8),
+      to: z.enum(TITLE_STATUSES),
+      note: z.string().max(500).optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (data.to === "LICENSED") {
+      throw new Error("LICENSED is granted only after a captured Razorpay payment");
+    }
+    if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
+      throw new Error("Use the recorded QC or legal review action");
+    assertTransition(title.status, data.to);
+    const perm = permissionForTransition(title.status, data.to);
+    if (!perm) throw new Error("Transition is not available");
+    assertPermission(actor, perm);
+    if (
+      perm === "title.advance_upload" &&
+      title.ownerUserId !== actor.userId &&
+      !canMutateTitle(actor, title, perm, perm)
+    ) {
+      throw new Error("Forbidden");
+    }
+    const expected = nextStatus(title.status);
+    if (expected !== data.to) throw new Error("Illegal title transition");
+    const sql = await getSql();
+    if (data.to === "QC_REVIEW") {
+      return submitTitleForQc(sql, title, actor.userId, data.note);
+    }
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{
+        status: string;
+      }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== title.status)
+        throw new Error("Title changed; refresh before retrying");
+      await recordTransition(
+        {
+          titleId: title.id,
+          from: title.status,
+          to: data.to,
+          actorUserId: actor.userId,
+          note: data.note,
+        },
+        tx,
+      );
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "title.advance",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { from: title.status, to: data.to },
+        },
+        tx,
+      );
+      return { title: { ...title, status: data.to } };
+    });
+  });
+
+export const listAuditLogs = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "audit.read");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: number;
+      actor_user_id: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      metadata: string;
+      created_at: string | Date;
+    }>`
+      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      from bridge_audit_logs order by created_at desc limit 100
+    `;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        actorUserId: r.actor_user_id,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        metadata: r.metadata,
+        createdAt: asIso(r.created_at),
+      })),
+    };
+  });
