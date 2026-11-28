@@ -538,3 +538,28 @@ test("legal approval fails closed when documentary evidence is missing", async (
     await f.db.close();
   }
 });
+
+
+test("Creator and Studio owners cannot create or approve Loop rights drafts", async () => {
+  const f = await fixture();
+  try {
+    await assert.rejects(
+      f.sql.transaction((tx) => f.save(tx, owner, license)),
+      /Verified Super Admin access required/,
+    );
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, legal, {
+        titleId: "title-123",
+        stage: "LEGAL",
+        decision: "APPROVE",
+        note: "Attempted direct grant approval",
+        grantId: "00000000-0000-4000-8000-000000000001",
+      })),
+      /Verified Super Admin access required/,
+    );
+    assert.equal((await f.sql.query("select * from bridge_rights_grants")).length, 0);
+    assert.equal((await f.sql.query("select * from bridge_legal_cases")).length, 0);
+  } finally {
+    await f.db.close();
+  }
+});
