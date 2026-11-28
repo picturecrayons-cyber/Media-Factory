@@ -93,7 +93,8 @@ async function fixture() {
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint,sha256 text,checksum_sha256 text);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
     create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);
-    create table bridge_title_submission_intake(title_id text, buyer_channels jsonb);`
+    create table bridge_title_submission_intake(title_id text, buyer_channels jsonb);
+    `);
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
@@ -101,11 +102,11 @@ async function fixture() {
       ).replaceAll("public.", `${schema}.`),
     );
     await db.exec(`
-      do $ begin
+      DO $ BEGIN
         if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
         if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
         if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin bypassrls; end if;
-      end $;
+      END $;
     `);
     await db.exec(
       readFileSync(
