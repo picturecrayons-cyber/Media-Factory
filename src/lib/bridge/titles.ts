@@ -37,8 +37,8 @@ type TitleRow = {
   credits: Array<{ role: string; name: string }>;
   created_at: string | Date;
   updated_at: string | Date;
-  archived_at: string | Date | null;
-  archived_by: string | null;
+  archived_at?: string | Date | null;
+  archived_by?: string | null;
 };
 
 function asIso(v: string | Date | null | undefined): string {
@@ -88,58 +88,98 @@ async function hasTitleMergeColumn(sql: Sql): Promise<boolean> {
   return Boolean(rows[0]?.exists);
 }
 
+async function hasTitleArchiveColumns(sql: Sql): Promise<boolean> {
+  const rows = await sql<{ exists: boolean }>`
+    select exists (
+      select 1 from information_schema.columns
+      where table_schema = 'public'
+        and table_name = 'bridge_titles'
+        and column_name = 'archived_at'
+    ) as exists
+  `;
+  return Boolean(rows[0]?.exists);
+}
+
 async function listCatalog(sql: Sql): Promise<TitleRow[]> {
-  if (!(await hasTitleMergeColumn(sql))) {
-    return sql<TitleRow>`select * from bridge_titles where archived_at is null order by updated_at desc limit 200`;
-  }
-  return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null and archived_at is null order by updated_at desc limit 200`;
+  const [mergeColumn, archiveColumn] = await Promise.all([
+    hasTitleMergeColumn(sql),
+    hasTitleArchiveColumns(sql),
+  ]);
+  if (mergeColumn && archiveColumn) return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null and archived_at is null order by updated_at desc limit 200`;
+  if (mergeColumn) return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
+  if (archiveColumn) return sql<TitleRow>`select * from bridge_titles where archived_at is null order by updated_at desc limit 200`;
+  return sql<TitleRow>`select * from bridge_titles order by updated_at desc limit 200`;
 }
 
 async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
   const orgId = organizationId || null;
-  const mergeColumnAvailable = await hasTitleMergeColumn(sql);
+  const [mergeColumn, archiveColumn] = await Promise.all([
+    hasTitleMergeColumn(sql),
+    hasTitleArchiveColumns(sql),
+  ]);
   if (!orgId) {
-    return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null and archived_at is null order by updated_at desc limit 200`
-      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and archived_at is null order by updated_at desc limit 200`;
+    if (mergeColumn && archiveColumn) return sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null and archived_at is null order by updated_at desc limit 200`;
+    if (mergeColumn) return sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null order by updated_at desc limit 200`;
+    if (archiveColumn) return sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and archived_at is null order by updated_at desc limit 200`;
+    return sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
   }
-  return mergeColumnAvailable
-    ? sql<TitleRow>`
-        select t.* from bridge_titles t
-        where t.merged_into_title_id is null
-          and t.archived_at is null
-          and (
-            t.owner_user_id = ${userId}
-            or (
-              t.owner_account_type = 'studio'
-              and t.owner_organization_id = ${orgId}
-              and exists (
-                select 1 from bridge_organization_memberships m
-                where m.organization_id = ${orgId}
-                  and m.user_id = ${userId}
-                  and m.status = 'active'
-              )
-            )
-          )
-        order by t.updated_at desc limit 200
-      `
-    : sql<TitleRow>`
-        select t.* from bridge_titles t
-        where t.archived_at is null
-          and (t.owner_user_id = ${userId}
-          or (
-            t.owner_account_type = 'studio'
-            and t.owner_organization_id = ${orgId}
-            and exists (
-              select 1 from bridge_organization_memberships m
-              where m.organization_id = ${orgId}
-                and m.user_id = ${userId}
-                and m.status = 'active'
-            )
+  if (mergeColumn && archiveColumn) return sql<TitleRow>`
+    select t.* from bridge_titles t
+    where t.merged_into_title_id is null and t.archived_at is null
+      and (
+        t.owner_user_id = ${userId}
+        or (
+          t.owner_account_type = 'studio' and t.owner_organization_id = ${orgId}
+          and exists (
+            select 1 from bridge_organization_memberships m
+            where m.organization_id = ${orgId} and m.user_id = ${userId} and m.status = 'active'
           )
         )
-        order by t.updated_at desc limit 200
-      `;
+      )
+    order by t.updated_at desc limit 200
+  `;
+  if (mergeColumn) return sql<TitleRow>`
+    select t.* from bridge_titles t
+    where t.merged_into_title_id is null
+      and (
+        t.owner_user_id = ${userId}
+        or (
+          t.owner_account_type = 'studio' and t.owner_organization_id = ${orgId}
+          and exists (
+            select 1 from bridge_organization_memberships m
+            where m.organization_id = ${orgId} and m.user_id = ${userId} and m.status = 'active'
+          )
+        )
+      )
+    order by t.updated_at desc limit 200
+  `;
+  if (archiveColumn) return sql<TitleRow>`
+    select t.* from bridge_titles t
+    where t.archived_at is null
+      and (
+        t.owner_user_id = ${userId}
+        or (
+          t.owner_account_type = 'studio' and t.owner_organization_id = ${orgId}
+          and exists (
+            select 1 from bridge_organization_memberships m
+            where m.organization_id = ${orgId} and m.user_id = ${userId} and m.status = 'active'
+          )
+        )
+      )
+    order by t.updated_at desc limit 200
+  `;
+  return sql<TitleRow>`
+    select t.* from bridge_titles t
+    where t.owner_user_id = ${userId}
+      or (
+        t.owner_account_type = 'studio' and t.owner_organization_id = ${orgId}
+        and exists (
+          select 1 from bridge_organization_memberships m
+          where m.organization_id = ${orgId} and m.user_id = ${userId} and m.status = 'active'
+        )
+      )
+    order by t.updated_at desc limit 200
+  `;
 }
 
 function slugify(name: string, id: string): string {
@@ -346,6 +386,7 @@ export const archiveTitle = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.id);
+    if (!(await hasTitleArchiveColumns(await getSql()))) throw new Error("Archive workflow is not installed in this environment");
     if (!title || title.archivedAt) throw new Error("Title not found or already archived");
     const isSuperAdmin = actor.internalRole === "super_admin";
     if (!isSuperAdmin && !canMutateTitle(actor, title, "title.update_own", "title.approve")) {
@@ -386,6 +427,7 @@ export const restoreTitle = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
     const sql = await getSql();
+    if (!(await hasTitleArchiveColumns(sql))) throw new Error("Archive workflow is not installed in this environment");
     await sql.transaction(async (tx) => {
       const [locked] = await tx<{ archived_at: string | null }>`
         select archived_at from bridge_titles where id = ${data.id} for update
@@ -414,6 +456,7 @@ export const listArchivedTitles = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
     const sql = await getSql();
+    if (!(await hasTitleArchiveColumns(sql))) throw new Error("Archive workflow is not installed in this environment");
     const rows = await sql<TitleRow>`
       select * from bridge_titles
       where archived_at is not null
@@ -434,11 +477,30 @@ export const listTitles = createServerFn({ method: "GET" })
       rows = await listCatalog(sql);
     } else if (actor.accountType === "buyer") {
       assertPermission(actor, "title.read_catalog");
-      if (await hasTitleMergeColumn(sql)) {
+      const [mergeColumn, archiveColumn] = await Promise.all([
+        hasTitleMergeColumn(sql),
+        hasTitleArchiveColumns(sql),
+      ]);
+      if (mergeColumn && archiveColumn) {
+        rows = await sql<TitleRow>`
+          select t.* from bridge_titles t
+          where t.merged_into_title_id is null and t.archived_at is null
+            and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+            and public.bridge_title_buyer_visibility(t.id)
+          order by t.updated_at desc limit 200
+        `;
+      } else if (mergeColumn) {
         rows = await sql<TitleRow>`
           select t.* from bridge_titles t
           where t.merged_into_title_id is null
-            and t.archived_at is null
+            and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+            and public.bridge_title_buyer_visibility(t.id)
+          order by t.updated_at desc limit 200
+        `;
+      } else if (archiveColumn) {
+        rows = await sql<TitleRow>`
+          select t.* from bridge_titles t
+          where t.archived_at is null
             and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
             and public.bridge_title_buyer_visibility(t.id)
           order by t.updated_at desc limit 200
@@ -446,8 +508,7 @@ export const listTitles = createServerFn({ method: "GET" })
       } else {
         rows = await sql<TitleRow>`
           select t.* from bridge_titles t
-          where t.archived_at is null
-            and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+          where t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
             and public.bridge_title_buyer_visibility(t.id)
           order by t.updated_at desc limit 200
         `;
