@@ -5,7 +5,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canReadTitle } from "./rbac";
+import { assertPermission } from "./rbac";
 import { loadTitle } from "./titles";
 import { writeAudit } from "./audit";
 
@@ -115,10 +115,10 @@ export const requestBridgeDeliveryJob = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }) => {
     const actor = await actorFor(context.userId);
-    const title = await loadTitle(data.titleId);
-    if (!title) throw new Error("Title not found");
     const canManage = Boolean(actor.internalRole && hasDeliveryPermission(actor));
     if (!canManage) throw new Error("Vendor job creation is restricted to authorized internal delivery staff; use Creator Services for customer enquiries");
+    const title = await loadTitle(data.titleId);
+    if (!title) throw new Error("Title not found");
     if (!canManage && (!canReadTitle(actor, title) || actor.internalRole)) {
       throw new Error("You can request delivery services only for titles you are authorized to access");
     }
