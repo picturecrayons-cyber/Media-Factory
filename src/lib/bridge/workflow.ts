@@ -81,6 +81,13 @@ export async function saveLoopLicense(
       and status in ('DRAFT','VALID')
       and media @> '["CRAYONS_LOOP","TVOD"]'::jsonb
       and territories @> '["WORLDWIDE"]'::jsonb
+      and exists (
+        select 1
+        from jsonb_array_elements_text(bridge_rights_grants.languages) as existing(language)
+        where existing.language in (
+          select jsonb_array_elements_text(${JSON.stringify(data.languages)}::jsonb)
+        )
+      )
       and window_start < ${data.windowEnd}
       and window_end > ${data.windowStart}
     order by created_at desc
