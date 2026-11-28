@@ -116,7 +116,7 @@ async function fixture() {
     );
     await db.exec(`insert into bridge_titles(id,name,synopsis,language,content_type,owner_user_id,status,master_key,poster_key,updated_at)
       values('title-123','Test Title','Test synopsis','Malayalam','FEATURE','owner','QC_REVIEW','sealed/master','sealed/poster',now());
-    insert into bridge_assets values
+    insert into bridge_assets(id,title_id,kind,s3_key,byte_size,sha256,checksum_sha256) values
       ('master','title-123','master','sealed/master',100,repeat('a',64),repeat('a',64)),
       ('legacy-poster','title-123','poster','older/unreferenced-poster',100,null,null),
       ('poster-vertical','title-123','poster_vertical','sealed/poster',100,repeat('b',64),repeat('b',64)),
