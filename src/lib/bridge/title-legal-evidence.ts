@@ -12,7 +12,6 @@ import { assertNotDevUser } from "./guards";
 const TYPES = ["DISTRIBUTION_AGREEMENT","CHAIN_OF_TITLE","AUTHORIZATION_LETTER","RIGHTS_AGREEMENT","OTHER"] as const;
 const MIME = ["application/pdf","image/jpeg","image/png"] as const;
 const MAX_BYTES = 40 * 1024 * 1024;
-type Actor = Awaited<ReturnType<typeof requireVerifiedActor>>;
 function safeName(value: string) {
   return value.normalize("NFKC").replace(/[^a-zA-Z0-9._-]+/g,"_").replace(/^\.+/,"").slice(0,80) || "evidence";
 }
