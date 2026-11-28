@@ -208,20 +208,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
     assertPermission(actor, "title.read_catalog");
     const sql = await getSql();
 
-    // Auto-reevaluate any expired distribution windows
-    await sql`
-      update bridge_loop_publications
-      set authorization_status = 'EXPIRED', updated_at = now()
-      where window_end is not null and window_end < now() and authorization_status = 'AUTHORIZED'
-    `.catch(() => {});
-
-    await sql`
-      update loop_titles
-      set status = 'ARCHIVED', is_published = false, is_listed = false, updated_at = now()
-      where bridge_title_id in (
-        select bridge_title_id from bridge_loop_publications where authorization_status = 'EXPIRED'
-      ) and is_published = true
-    `.catch(() => {});
+    // Read-only readiness: expiry is derived from the publication window in every
+    // query. A GET request must never mutate publication or catalogue state.
 
     const rows = await sql<{
       id: string;
