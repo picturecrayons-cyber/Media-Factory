@@ -160,6 +160,7 @@ const owner = {
 };
 const qc = { ...owner, userId: "qc", internalRole: "qc_reviewer" as const };
 const legal = { ...owner, userId: "legal", internalRole: "legal_reviewer" as const };
+const superAdmin = { ...owner, userId: "super", internalRole: "super_admin" as const };
 const license = {
   titleId: "title-123",
   territories: ["WORLDWIDE"],
@@ -176,7 +177,7 @@ const license = {
 test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
   const f = await fixture();
   try {
-    const saved = (await f.sql.transaction((tx) => f.save(tx, owner, license))) as {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
       grantId: string;
     };
     await f.sql.transaction((tx) =>
@@ -192,7 +193,7 @@ test("real SQL services persist QC, independently approved license, lifecycle an
       ('agreement-doc','title-123','${saved.grantId}','DISTRIBUTION_AGREEMENT','VERIFIED','ACCEPTED'),
       ('chain-doc','title-123','${saved.grantId}','CHAIN_OF_TITLE','VERIFIED','ACCEPTED')`);
     await f.sql.transaction((tx) =>
-      f.review(tx, legal, {
+      f.review(tx, superAdmin, {
         titleId: "title-123",
         stage: "LEGAL",
         decision: "APPROVE",
@@ -296,7 +297,7 @@ test("license constraints reject unsupported territory, bad window and invalid s
 test("legal approval rejects incomplete legacy rights evidence without advancing the title", async () => {
   const f = await fixture();
   try {
-    const saved = (await f.sql.transaction((tx) => f.save(tx, owner, license))) as {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
       grantId: string;
     };
     await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW' where id='title-123'");
@@ -306,7 +307,7 @@ test("legal approval rejects incomplete legacy rights evidence without advancing
     );
     await assert.rejects(
       f.sql.transaction((tx) =>
-        f.review(tx, legal, {
+        f.review(tx, superAdmin, {
           titleId: "title-123",
           stage: "LEGAL",
           decision: "APPROVE",
@@ -519,12 +520,12 @@ test("private title legal evidence is isolated to the title owner and designated
 test("legal approval fails closed when documentary evidence is missing", async () => {
   const f = await fixture();
   try {
-    const saved = (await f.sql.transaction((tx) => f.save(tx, owner, license))) as { grantId: string };
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as { grantId: string };
     await f.sql.transaction((tx) => f.review(tx, qc, {
       titleId: "title-123", stage: "QC", decision: "APPROVE", note: "Playback and technical checks completed",
     }));
     await assert.rejects(
-      f.sql.transaction((tx) => f.review(tx, legal, {
+      f.sql.transaction((tx) => f.review(tx, superAdmin, {
         titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
         note: "Reviewed the proposed rights and agreement scope", grantId: saved.grantId,
       })),
