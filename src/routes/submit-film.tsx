@@ -14,6 +14,7 @@ const TERRITORIES = ["IN", "GCC", "US", "CA", "GB", "AU", "Worldwide"];
 const EXPLOITATION = ["OTT / Streaming", "SVOD", "TVOD", "AVOD", "FAST", "Broadcast / TV", "Theatrical", "Educational", "Airline / Ancillary", "Festival / Screening"];
 const BUYERS = ["OTT platform", "Broadcaster", "Distributor", "Aggregator", "International buyer", "Educational buyer", "Festival / screening", "Crayons Loop", "Open to qualified buyers"];
 const STEPS = ["Title details", "Rights scope", "Authorization", "Buyer access", "Review"];
+const DEFAULT_PROPOSED_LICENSE_TERM_YEARS = 5;
 
 function RightsReadySubmission() {
   const { user, isPending } = useCurrentUserState();
@@ -30,6 +31,7 @@ function RightsReadySubmission() {
   const [exploitation, setExploitation] = useState<string[]>(["OTT / Streaming"]);
   const [windowStart, setWindowStart] = useState("");
   const [windowEnd, setWindowEnd] = useState("");
+  const [proposedLicenseTermYears] = useState(DEFAULT_PROPOSED_LICENSE_TERM_YEARS);
   const [exclusivity, setExclusivity] = useState<"EXCLUSIVE" | "NON_EXCLUSIVE">("NON_EXCLUSIVE");
   const [authorityType, setAuthorityType] = useState("RIGHTS_OWNER");
   const [evidenceType, setEvidenceType] = useState("RIGHTS_AGREEMENT");
@@ -48,7 +50,8 @@ function RightsReadySubmission() {
     setValues(values.includes(value) ? values.filter((item) => item !== value) : [...values, value]);
   };
 
-  const validRightsWindow = Boolean(windowStart && windowEnd && windowEnd.slice(0, 10) > windowStart.slice(0, 10));
+  const hasAnyRightsDate = Boolean(windowStart || windowEnd);
+  const validRightsWindow = !hasAnyRightsDate || Boolean(windowStart && windowEnd && windowEnd.slice(0, 10) > windowStart.slice(0, 10));
   const validScreener = screenerMode !== "SECURE_EXTERNAL" || /^https?:\/\//i.test(screenerUrl);
   const stepValid = [
     Boolean(name.trim() && synopsis.trim() && originalLanguage && country && Number(year) >= 1895 && Number(year) <= 2100 && Number(runtime) >= 1 && Number(runtime) <= 600),
@@ -76,8 +79,9 @@ function RightsReadySubmission() {
           rightsLanguages,
           territories,
           exploitation,
-          windowStart,
-          windowEnd,
+          windowStart: windowStart || null,
+          windowEnd: windowEnd || null,
+          proposedLicenseTermYears,
           exclusivity,
           authorityType: authorityType as "RIGHTS_OWNER",
           authorizationEvidenceType: evidenceType as "RIGHTS_AGREEMENT",
@@ -197,10 +201,10 @@ function RightsReadySubmission() {
             <div><p className="text-sm font-medium">Exploitation rights</p><div className="mt-2 flex flex-wrap gap-2">{EXPLOITATION.map((right) => <label key={right} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={exploitation.includes(right)} onChange={() => toggle(right, exploitation, setExploitation)} />{right}</label>)}</div></div>
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="text-sm">Rights start<input required type="date" value={windowStart.slice(0, 10)} onChange={(event) => setWindowStart(event.target.value ? event.target.value + "T00:00:00.000Z" : "")} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
-              <label className="text-sm">Rights end<input required type="date" min={windowStart.slice(0, 10) || undefined} value={windowEnd.slice(0, 10)} onChange={(event) => setWindowEnd(event.target.value ? event.target.value + "T23:59:59.999Z" : "")} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+              <label className="text-sm">Your existing rights end (optional)<input type="date" min={windowStart.slice(0, 10) || undefined} value={windowEnd.slice(0, 10)} onChange={(event) => setWindowEnd(event.target.value ? event.target.value + "T23:59:59.999Z" : "")} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
               <label className="text-sm">Exclusivity<select value={exclusivity} onChange={(event) => setExclusivity(event.target.value as typeof exclusivity)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"><option value="NON_EXCLUSIVE">Non-exclusive</option><option value="EXCLUSIVE">Exclusive</option></select></label>
             </div>
-            {!validRightsWindow && windowStart && windowEnd ? <p role="alert" className="text-xs text-accent">Rights end date must be after the start date.</p> : null}
+            {!validRightsWindow ? <p role="alert" className="text-xs text-accent">Enter both existing rights dates, and make sure the end date is after the start date.</p> : null}
           </section>
         ) : null}
 
@@ -243,7 +247,7 @@ function RightsReadySubmission() {
               <div><dt className="text-xs text-muted">Exclusivity</dt><dd className="font-medium">{exclusivity === "NON_EXCLUSIVE" ? "Non-exclusive" : "Exclusive"}</dd></div>
               <div className="sm:col-span-2"><dt className="text-xs text-muted">Synopsis</dt><dd className="whitespace-pre-wrap">{synopsis}</dd></div>
               <div className="sm:col-span-2"><dt className="text-xs text-muted">Rights scope</dt><dd>{rightsLanguages.join(", ")} · {territories.join(", ")} · {exploitation.join(", ")}</dd></div>
-              <div className="sm:col-span-2"><dt className="text-xs text-muted">Rights period</dt><dd>{windowStart.slice(0, 10)} to {windowEnd.slice(0, 10)}</dd></div>
+              <div className="sm:col-span-2"><dt className="text-xs text-muted">Existing rights period</dt><dd>{windowStart && windowEnd ? `${windowStart.slice(0, 10)} to ${windowEnd.slice(0, 10)}` : "Not supplied — to be verified during Rights review"}</dd></div>\n              <div className="sm:col-span-2"><dt className="text-xs text-muted">Bridge proposed license term</dt><dd>{proposedLicenseTermYears} years minimum; subject to agreement and Super Admin approval</dd></div>
               <div className="sm:col-span-2"><dt className="text-xs text-muted">Authority / evidence</dt><dd>{authorityType.replaceAll("_", " ")} · {evidenceType.replaceAll("_", " ")}</dd></div>
               <div className="sm:col-span-2"><dt className="text-xs text-muted">Buyer channels</dt><dd>{buyers.join(", ")}</dd></div>
               <div className="sm:col-span-2"><dt className="text-xs text-muted">Screener</dt><dd>{screenerMode === "PRIVATE_BRIDGE" ? "Private Bridge" : screenerMode === "SECURE_EXTERNAL" ? screenerUrl : "Not provided"}</dd></div>
