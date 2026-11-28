@@ -96,7 +96,7 @@ export const downloadTitleLegalEvidence=createServerFn({method:"POST"})
  });
 export const reviewTitleLegalEvidence=createServerFn({method:"POST"})
  .middleware([authMiddleware])
- .validator(z.object({titleId:z.string().min(8),evidenceId:z.string().uuid(),decision:z.enum(["ACCEPT","REJECT"]),note:z.string().trim().min(8).max(2000)}))
+ .validator(z.object({titleId:z.string().min(8),evidenceId:z.string().uuid(),grantId:z.string().uuid(),decision:z.enum(["ACCEPT","REJECT"]),note:z.string().trim().min(8).max(2000)}))
  .handler(async({context,data})=>{
    assertNotDevUser(context.userId);
    const actor=await requireVerifiedActor(context.userId);
@@ -105,15 +105,17 @@ export const reviewTitleLegalEvidence=createServerFn({method:"POST"})
    if(!title || title.status!=="RIGHTS_REVIEW") throw new Error("Title must be in Rights Review.");
    const sql=await getSql();
    await sql.transaction(async (tx) => {
+     const grants=await tx<{id:string;status:string}>`select id,status from bridge_rights_grants where id=${data.grantId} and title_id=${title.id} for update`;
+     if(!grants[0] || grants[0].status!=="DRAFT") throw new Error("Select a current DRAFT rights grant for this document.");
      const rows=await tx<{id:string;upload_status:string;review_status:string;uploaded_by:string}>`select id,upload_status,review_status,uploaded_by from bridge_title_legal_evidence where id=${data.evidenceId} and title_id=${title.id} for update`;
      if(!rows[0] || rows[0].upload_status!=="VERIFIED") throw new Error("Only verified uploaded documents can be reviewed.");
      if(rows[0].review_status!=="PENDING_REVIEW") throw new Error("This document already has a Legal decision; request a new upload for reconsideration.");
      if(rows[0].uploaded_by===actor.userId) throw new Error("A Legal Reviewer cannot review a document they uploaded.");
-     await tx`update bridge_title_legal_evidence set review_status=${data.decision==="ACCEPT"?"ACCEPTED":"REJECTED"},reviewed_by=${actor.userId},reviewed_at=now(),review_note=${data.note},updated_at=now() where id=${data.evidenceId}`;
+     await tx`update bridge_title_legal_evidence set rights_grant_id=${data.grantId},review_status=${data.decision==="ACCEPT"?"ACCEPTED":"REJECTED"},reviewed_by=${actor.userId},reviewed_at=now(),review_note=${data.note},updated_at=now() where id=${data.evidenceId}`;
      await tx`insert into bridge_title_legal_evidence_events(evidence_id,title_id,actor_user_id,action,note)
        values(${data.evidenceId},${title.id},${actor.userId},${data.decision==="ACCEPT"?"DOCUMENT_ACCEPTED":"DOCUMENT_REJECTED"},${data.note})`;
      await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
-       values(${actor.userId},${"title.legal_evidence."+data.decision.toLowerCase()},'bridge_title_legal_evidence',${data.evidenceId},${JSON.stringify({titleId:title.id})}::jsonb)`;
+       values(${actor.userId},${"title.legal_evidence."+data.decision.toLowerCase()},'bridge_title_legal_evidence',${data.evidenceId},${JSON.stringify({titleId:title.id,grantId:data.grantId})}::jsonb)`;
    });
    return {reviewStatus:data.decision==="ACCEPT"?"ACCEPTED" as const:"REJECTED" as const};
  });
