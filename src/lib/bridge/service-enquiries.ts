@@ -70,6 +70,7 @@ export const requestTitleServiceEnquiry = createServerFn({ method: "POST" })
       "insert into public.bridge_service_enquiries(title_id,requester_user_id,service_code,request_note) values($1,$2,$3,$4) on conflict (title_id,requester_user_id,service_code) where status in ('REQUESTED','QUOTED') do nothing returning id",
       [title.id, actor.userId, service[0].code, data.note],
     );
+    const created = Boolean(rows[0]?.id);
     let enquiryId = rows[0]?.id;
     if (!enquiryId) {
       const existing = await sql.query<{ id: string }>(
@@ -79,14 +80,16 @@ export const requestTitleServiceEnquiry = createServerFn({ method: "POST" })
       enquiryId = existing[0]?.id;
     }
     if (!enquiryId) throw new Error("Service enquiry could not be recorded");
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "service.enquiry_requested",
-      entityType: "bridge_service_enquiry",
-      entityId: enquiryId,
-      metadata: { titleId: title.id, serviceCode: service[0].code },
-    });
-    return { enquiryId, status: "REQUESTED" as const, serviceName: service[0].name };
+    if (created) {
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "service.enquiry_requested",
+        entityType: "bridge_service_enquiry",
+        entityId: enquiryId,
+        metadata: { titleId: title.id, serviceCode: service[0].code },
+      });
+    }
+    return { enquiryId, status: "REQUESTED" as const, serviceName: service[0].name, alreadyRequested: !created };
   });
 
 export const listAdminServiceEnquiries = createServerFn({ method: "GET" })
