@@ -208,6 +208,7 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
         )
           and coalesce(to_jsonb(t)->>'record_classification', '') <> 'TEST'
           and coalesce(to_jsonb(t)->'external_ids'->>'test_only', 'false') <> 'true'
+          and coalesce(to_jsonb(t)->>'archived_at', '') = ''
         order by c.created_at desc
         limit 100
       `;
@@ -241,6 +242,7 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
         where c.curation_status in ('PENDING', 'UNDER_REVIEW', 'APPROVED')
+          and coalesce(to_jsonb(t)->>'archived_at', '') = ''
         order by c.created_at asc
         limit 200
       `;
