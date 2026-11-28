@@ -29,7 +29,7 @@ export const requestTitleLegalEvidenceUpload = createServerFn({method:"POST"})
    const actor=await requireVerifiedActor(context.userId);
    const title=await loadTitle(data.titleId);
    if(!title || !canManageTitleLegalEvidence(actor,title)) throw new Error("Forbidden");
-   if(!["DRAFT","UPLOADING","PREPARING","RIGHTS_REVIEW"].includes(title.status)) throw new Error("Legal evidence uploads are closed for this title status.");
+   if(!["DRAFT","UPLOADING","PREPARING","QC_REVIEW","RIGHTS_REVIEW"].includes(title.status)) throw new Error("Legal evidence uploads are closed for this title status.");
    const id=randomUUID(), fileName=safeName(data.fileName);
    const key=`bridge/private-legal-evidence/${title.id}/${id}-${fileName}`;
    const {signUpload}=await import("./oci-object-storage.server");
@@ -108,7 +108,8 @@ export const reviewTitleLegalEvidence=createServerFn({method:"POST"})
      await tx`update bridge_title_legal_evidence set review_status=${data.decision==="ACCEPT"?"ACCEPTED":"REJECTED"},reviewed_by=${actor.userId},reviewed_at=now(),review_note=${data.note},updated_at=now() where id=${data.evidenceId}`;
      await tx`insert into bridge_title_legal_evidence_events(evidence_id,title_id,actor_user_id,action,note)
        values(${data.evidenceId},${title.id},${actor.userId},${data.decision==="ACCEPT"?"DOCUMENT_ACCEPTED":"DOCUMENT_REJECTED"},${data.note})`;
+     await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
+       values(${actor.userId},${"title.legal_evidence."+data.decision.toLowerCase()},'bridge_title_legal_evidence',${data.evidenceId},${JSON.stringify({titleId:title.id})}::jsonb)`;
    });
-   await writeAudit({actorUserId:actor.userId,action:`title.legal_evidence.${data.decision.toLowerCase()}`,entityType:"bridge_title_legal_evidence",entityId:data.evidenceId,metadata:{titleId:title.id}});
    return {reviewStatus:data.decision==="ACCEPT"?"ACCEPTED" as const:"REJECTED" as const};
  });
