@@ -137,7 +137,7 @@ function CaptionConverter() {
 
         <div className="mt-5 flex flex-wrap gap-3">
           {sccFile ? <Button type="button" onClick={validateScc} disabled={!source.trim()}>Validate SCC file</Button> : <Button type="button" onClick={convert} disabled={!source.trim()}>Convert captions</Button>}
-          <Button type="button" variant="outline" onClick={() => { setSource(""); setOutput(""); setFileName(""); setError(""); }}>Clear</Button>
+          <Button type="button" variant="outline" onClick={() => { setSource(""); setOutput(""); setFileName(""); setError(""); setSccFile(false); setSccReport(""); }}>Clear</Button>
         </div>
       </section>
 
