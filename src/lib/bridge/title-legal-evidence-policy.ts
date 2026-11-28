@@ -17,6 +17,7 @@ export function canManageTitleLegalEvidence(actor: Actor, title: TitleScope): bo
 export function canReadTitleLegalEvidence(actor: Actor, title: TitleScope): boolean {
   if (!actor.emailVerified) return false;
   if (actor.internalRole) return actor.internalRole === "legal_reviewer" || actor.internalRole === "super_admin";
+  if (actor.accountType !== "independent_creator" && actor.accountType !== "studio") return false;
   return canReadTitle(actor, title);
 }
 
