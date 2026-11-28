@@ -608,6 +608,25 @@ test("legal approval fails closed when documentary evidence is missing", async (
 });
 
 
+test("overlapping Loop TVOD license drafts cannot be duplicated for the same title", async () => {
+  const f = await fixture();
+  try {
+    const first = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as { grantId: string };
+    await assert.rejects(
+      f.sql.transaction((tx) => f.save(tx, superAdmin, license)),
+      /overlapping Loop TVOD license already exists/,
+    );
+    const grants = await f.sql.query<{ id: string; status: string }>(
+      "select id,status from bridge_rights_grants where grant_type='DISTRIBUTION' and media @> '[\"CRAYONS_LOOP\",\"TVOD\"]'::jsonb",
+    );
+    assert.equal(grants.length, 1);
+    assert.equal(grants[0]?.id, first.grantId);
+    assert.equal(grants[0]?.status, "DRAFT");
+  } finally {
+    await f.db.close();
+  }
+});
+
 test("Creator and Studio owners cannot create or approve Loop rights drafts", async () => {
   const f = await fixture();
   try {
