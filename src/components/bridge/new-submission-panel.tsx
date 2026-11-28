@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { StoryConceptForm } from "@/components/bridge/story-concept-form";
-import { Button } from "@/components/ui/button";
 import { STORY_CONCEPT_ENABLED } from "@/lib/bridge/story-concept";
 
 export function NewSubmissionPanel() {
@@ -12,11 +11,14 @@ export function NewSubmissionPanel() {
       <div className="rounded-xl border border-line p-4">
         <h3 className="font-semibold">Finished Film</h3>
         <p className="mt-1 text-xs leading-relaxed text-muted">
-          Complete the guided, page-by-page submission. Save a draft before final submission.
+          Complete the guided, page-by-page submission. Review your details before creating the draft.
         </p>
-        <Button asChild className="mt-4 w-full rounded-full">
-          <Link to="/submit-film">+ Add a title</Link>
-        </Button>
+        <Link
+          to="/submit-film"
+          className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-full bg-accent px-5 text-sm font-semibold text-accent-fg transition hover:bg-accent-strong"
+        >
+          + Add a title
+        </Link>
       </div>
 
       <div className="rounded-xl border border-line p-4">
@@ -25,14 +27,13 @@ export function NewSubmissionPanel() {
           Submit a story concept separately from a finished-film title.
         </p>
         {STORY_CONCEPT_ENABLED ? (
-          <Button
+          <button
             type="button"
-            variant="outline"
-            className="mt-4 w-full rounded-full"
+            className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-full border border-line-strong bg-surface px-5 text-sm font-semibold text-fg hover:bg-accent-soft"
             onClick={() => setShowStoryConcept((current) => !current)}
           >
             {showStoryConcept ? "Close story form" : "Submit a story / concept"}
-          </Button>
+          </button>
         ) : (
           <p className="mt-4 text-xs text-muted">Story / Concept submissions are not enabled yet.</p>
         )}
