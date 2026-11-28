@@ -31,8 +31,6 @@ type ManifestDraft = {
   files: Array<{ relativePath: string; byteSize: number; sha256: string }>;
 };
 type Attestations = { folders: boolean; names: boolean; card: boolean };
-async function hashLocalFolder(files: File[]): Promise<ManifestDraft> { const entries = []; for (const file of files) { const raw = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name; const parts = raw.replaceAll("\\", "/").split("/").filter(Boolean); const relativePath = parts.length > 1 ? parts.slice(1).join("/") : raw; const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer()); const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(""); entries.push({ relativePath, byteSize: file.size, sha256 }); } return { files: entries }; }
-
 async function readManifest(file: File): Promise<ManifestDraft> {
   const value = JSON.parse(await file.text()) as Partial<ManifestDraft>;
   if (!Array.isArray(value.files)) throw new Error("The selected JSON is not a DIT manifest");
@@ -58,9 +56,9 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   const [sourceRoot, setSourceRoot] = useState("");
   const [sourceManifest, setSourceManifest] = useState<ManifestDraft | null>(null);
   const [sourceMediaFiles, setSourceMediaFiles] = useState<File[]>([]);
-  const [hddMediaFiles, setHddMediaFiles] = useState<File[]>([]);
+  const [hddManifest, setHddManifest] = useState<ManifestDraft | null>(null);
   const [hddLabel, setHddLabel] = useState("");
-  const hddFolderInputRef = useRef<HTMLInputElement>(null);
+  const hddManifestInputRef = useRef<HTMLInputElement>(null);
   const [uploadProgress, setUploadProgress] = useState<{ completed: number; total: number } | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -73,7 +71,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
     mutationFn: async () => {
       if (!sourceManifest) throw new Error("Select the source-card manifest first");
       if (!sourceMediaFiles.length) throw new Error("Select the original camera-card folder");
-      if (!hddMediaFiles.length || !hddLabel.trim()) throw new Error("Select the independent physical HDD folder and enter its drive label");
+      if (!hddManifest || !hddLabel.trim()) throw new Error("Select the independently generated physical HDD manifest and enter its drive label");
       const mediaByPath = new Map<string, File>();
       for (const file of sourceMediaFiles) {
         const rawPath = file.webkitRelativePath || file.name;
@@ -179,15 +177,14 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
       await Promise.all(Array.from({ length: Math.min(2, sourceManifest.files.length) }, () => worker()));
 
       await recordDitCopyVerification({ data: { sessionId, copyType: "PRIMARY", copyRoot: "OCI Primary Vault", manifest: sourceManifest } });
-      const hddManifest = await hashLocalFolder(hddMediaFiles);
       await recordDitHddVerification({ data: { sessionId, copyRoot: hddLabel.trim(), manifest: hddManifest } });
       return { sessionId };
     },
     onSuccess: async () => {
       setSourceManifest(null);
       setSourceMediaFiles([]);
-      setHddMediaFiles([]);
-      if (hddFolderInputRef.current) hddFolderInputRef.current.value = "";
+      setHddManifest(null);
+      if (hddManifestInputRef.current) hddManifestInputRef.current.value = "";
       setActiveSessionId(null);
       setUploadProgress(null);
       setCardLabel("");
@@ -303,9 +300,9 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
 
       <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5 space-y-3">
         <h3 className="font-semibold">Physical HDD backup</h3>
-        <p className="text-sm text-muted">Select the independently copied camera-card folder from the physical HDD. Files are hashed locally in this DIT workstation browser and are not uploaded to OCI again.</p>
+        <p className="text-sm text-muted">After independently copying the original camera card to the physical HDD, generate a SHA-256 manifest from that HDD using the DIT workstation script. It hashes files incrementally without loading entire camera files into browser memory.</p>
         <label className="block space-y-1 text-sm"><span className="font-medium">HDD / drive label</span><input className="h-11 w-full rounded-lg border border-line bg-bg px-3" placeholder="DIT_BACKUP_01" value={hddLabel} onChange={(event) => setHddLabel(event.target.value)} /></label>
-        <label className="block space-y-1 text-sm"><span className="font-medium">Physical HDD backup folder</span><input ref={hddFolderInputRef} type="file" multiple className="block w-full text-sm text-muted" onChange={(event) => setHddMediaFiles(event.target.files ? Array.from(event.target.files) : [])} {...({ webkitdirectory: "", directory: "" } as Record<string, string>)} /><span className="text-xs text-muted">{hddMediaFiles.length} HDD files selected.</span></label>
+        <label className="block space-y-1 text-sm"><span className="font-medium">Physical HDD SHA-256 manifest (JSON)</span><input ref={hddManifestInputRef} type="file" accept="application/json,.json" className="block w-full text-sm text-muted file:mr-3 file:rounded-full file:border-0 file:bg-accent-soft file:px-4 file:py-2 file:font-semibold file:text-fg" onChange={(event) => { const file = event.target.files?.[0]; if (file) void readManifest(file).then(setHddManifest).catch((error) => setFileError(error instanceof Error ? error.message : "Could not read HDD manifest")); }} /><span className="text-xs text-muted">{hddManifest ? `${hddManifest.files.length} HDD manifest entries · ${formatBytes(hddManifest.files.reduce((total, file) => total + file.byteSize, 0))}` : "No HDD manifest selected."}</span></label>
       </section>
       <section className="space-y-3">
         <div className="flex items-end justify-between gap-3">
