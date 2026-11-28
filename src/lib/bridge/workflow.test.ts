@@ -515,6 +515,11 @@ test("legal approval requires verified and independently accepted agreement plus
     { id: "chain", evidence_type: "CHAIN_OF_TITLE", upload_status: "VERIFIED", review_status: "PENDING_REVIEW" },
   ]);
   assert.equal(uploadOnly.length, 2);
+  const rejected = policy.titleLegalEvidenceBlockers([
+    { id: "agreement-rejected", evidence_type: "DISTRIBUTION_AGREEMENT", upload_status: "VERIFIED", review_status: "REJECTED" },
+    { id: "chain-rejected", evidence_type: "CHAIN_OF_TITLE", upload_status: "VERIFIED", review_status: "REJECTED" },
+  ]);
+  assert.equal(rejected.length, 2);
   const accepted = policy.titleLegalEvidenceBlockers([
     { id: "agreement", evidence_type: "DISTRIBUTION_AGREEMENT", upload_status: "VERIFIED", review_status: "ACCEPTED" },
     { id: "chain", evidence_type: "CHAIN_OF_TITLE", upload_status: "VERIFIED", review_status: "ACCEPTED" },
