@@ -38,7 +38,9 @@ const submissionSchema = z.object({
     "OTHER",
   ]),
   authorizationConfirmed: z.literal(true),
-  buyerChannels: z.array(z.string().trim().min(2).max(80)).max(30),
+  buyerChannels: z.array(z.string().trim().min(2).max(80)).min(1).max(30),
+  sublicensing: z.enum(["ALLOWED", "PROHIBITED", "NEGOTIABLE"]),
+  promotionalRights: z.enum(["INCLUDED", "LIMITED", "EXCLUDED"]),
   screenerMode: z.enum(["NONE", "PRIVATE_BRIDGE", "SECURE_EXTERNAL"]),
   screenerUrl: z.string().url().max(2000).optional(),
 }).superRefine((data, ctx) => {
