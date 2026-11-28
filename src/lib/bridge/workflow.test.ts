@@ -88,7 +88,7 @@ async function fixture() {
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
     create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);
     create table bridge_title_legal_evidence(
-      id text primary key, title_id text, evidence_type text,
+      id text primary key, title_id text, rights_grant_id text, evidence_type text,
       upload_status text, review_status text, created_at timestamptz default now()
     );`
     await db.exec(
@@ -187,10 +187,10 @@ test("real SQL services persist QC, independently approved license, lifecycle an
         note: "Playback and codec checked",
       }),
     );
-    await f.sql.query(`insert into bridge_title_legal_evidence(id,title_id,evidence_type,upload_status,review_status)
+    await f.sql.query(`insert into bridge_title_legal_evidence(id,title_id,rights_grant_id,evidence_type,upload_status,review_status)
       values
-      ('agreement-doc','title-123','DISTRIBUTION_AGREEMENT','VERIFIED','ACCEPTED'),
-      ('chain-doc','title-123','CHAIN_OF_TITLE','VERIFIED','ACCEPTED')`);
+      ('agreement-doc','title-123','${saved.grantId}','DISTRIBUTION_AGREEMENT','VERIFIED','ACCEPTED'),
+      ('chain-doc','title-123','${saved.grantId}','CHAIN_OF_TITLE','VERIFIED','ACCEPTED')`);
     await f.sql.transaction((tx) =>
       f.review(tx, legal, {
         titleId: "title-123",
