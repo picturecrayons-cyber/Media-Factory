@@ -31,7 +31,7 @@ test("rejects sealed pointers with a different asset ID", () => {
   assert.equal(
     hasVerifiedMasterAndArtwork(
       [
-        { id: "asset-123", kind: "master", s3_key: "bridge/title/master/source.mov" },
+        { id: "asset-123", ...verifiedChecksum, kind: "master", s3_key: "bridge/title/master/source.mov" },
         { id: "poster-123", ...verifiedChecksum, kind: "poster", s3_key: "bridge/title/poster/current.jpg" },
       ],
       "bridge/title/master/source.mov.verified/asset-123",
