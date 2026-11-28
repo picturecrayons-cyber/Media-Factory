@@ -97,11 +97,16 @@ export const listMyBridgeDeliveryRequests = createServerFn({ method: "GET" })
     const rows = await sql<{ id: string; title_name: string; job_type: string; status: string; created_at: string | Date }>`
       select j.id, t.name as title_name, j.job_type, j.status, j.created_at
       from bridge_delivery_jobs j join bridge_titles t on t.id = j.title_id
-      where j.requested_by = ${actor.userId} or t.owner_user_id = ${actor.userId}
+      where (
+        j.requested_by = ${actor.userId} or t.owner_user_id = ${actor.userId}
         or (${actor.accountType === "studio" && Boolean(actor.organizationId)}
           and t.owner_account_type = 'studio' and t.owner_organization_id = ${actor.organizationId ?? null}::uuid
           and exists (select 1 from bridge_organization_memberships m
             where m.organization_id = t.owner_organization_id and m.user_id = ${actor.userId} and m.status = 'active'))
+      )
+        and coalesce(to_jsonb(t)->>'record_classification', '') <> 'TEST'
+        and coalesce(to_jsonb(t)->'external_ids'->>'test_only', 'false') <> 'true'
+        and coalesce(to_jsonb(t)->>'submission_type', '') <> 'story_concept'
       order by j.created_at desc limit 200
     `;
     return { requests: rows.map((row) => ({ id: row.id, titleName: row.title_name, type: uiType[row.job_type] ?? row.job_type, status: row.status, createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at) })) };
