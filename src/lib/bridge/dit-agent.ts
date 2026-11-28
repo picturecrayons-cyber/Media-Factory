@@ -444,6 +444,35 @@ export const commitDitMultipartUpload = createServerFn({ method: "POST" })
     return { committed: true as const, relativePath: data.relativePath };
   });
 
+/** Abort an incomplete multipart upload when the browser transfer is cancelled or fails. */
+export const abortDitMultipartUpload = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(multipartCommitInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireDitOperator(context.userId);
+    const sql = await getSql();
+    const session = await requireSession(sql, data.sessionId, actor.organizationId!);
+    if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
+    const { bridgeEnv, abortMultipartUpload } = await loadDitOciStorage();
+    const primaryBucket = bridgeEnv.ociBucket();
+    if (!primaryBucket) throw new Error("OCI Primary Vault is not configured");
+    const rows = await sql<{ object_key: string; status: string }>`
+      select object_key, status from bridge_dit_storage_objects
+      where session_id = ${data.sessionId}::uuid
+        and relative_path = ${data.relativePath}
+        and copy_type = 'PRIMARY'
+        and bucket_name = ${primaryBucket}
+      limit 1
+    `;
+    const object = rows[0];
+    if (!object || object.status !== "UPLOAD_PENDING") {
+      return { aborted: false as const, reason: "No pending multipart upload exists" };
+    }
+    await abortMultipartUpload(data.partBaseUrl, object.object_key);
+    return { aborted: true as const, relativePath: data.relativePath };
+  });
+
 /** Verify the uploaded Primary object from OCI, copy it to Recovery, and verify the bytes again. */
 export const verifyDitFileUpload = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
