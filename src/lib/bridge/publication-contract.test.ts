@@ -182,3 +182,23 @@ test("publication rejects ambiguous, unapproved, incomplete and wrong-language g
     assert.equal(h.writes.length, 0);
   }
 });
+
+
+test("generic OTT permission cannot authorize a Loop TVOD publication", async () => {
+  for (const media of [["OTT"], ["OTT", "SVOD"], ["CRAYONS_LOOP"], ["CRAYONS_LOOP", "SVOD"]]) {
+    const h = harness([{ ...grant, media }]);
+    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    assert.equal(h.writes.length, 0);
+  }
+});
+
+test("exclusive and non-distribution grants cannot authorize a Loop publication", async () => {
+  for (const candidate of [
+    { ...grant, exclusivity: "EXCLUSIVE" },
+    { ...grant, grant_type: "LANGUAGE" },
+  ]) {
+    const h = harness([candidate]);
+    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    assert.equal(h.writes.length, 0);
+  }
+});

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getSql } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { LoopTitle, ConsumerEntitlement } from "./types";
+import { isPublicLoopCatalogEntryEligible } from "./catalog-policy";
 
 type CatalogRow = {
   id: string;
@@ -26,6 +27,10 @@ type CatalogRow = {
   featured: boolean;
   published: boolean;
   authorization_status: string;
+  approved_at: string | Date | null;
+  revoked_at: string | Date | null;
+  status: string;
+  listed: boolean;
   window_start: string | Date | null;
   window_end: string | Date | null;
 };
@@ -82,8 +87,8 @@ export const getLoopCatalog = createServerFn({ method: "GET" })
         l.content_type, l.language, l.year, l.duration_minutes, l.poster_path,
         l.backdrop_path, l.playback_path, l.maturity_rating, l.genres,
         l.access_tier, l.tvod_rental_price, l.tvod_purchase_price, l.featured,
-        l.published,
-        p.authorization_status, p.window_start, p.window_end
+        l.published, l.listed, l.status,
+        p.authorization_status, p.approved_at, p.revoked_at, p.window_start, p.window_end
       from loop_titles l
       join bridge_loop_publications p on p.loop_title_id = l.id
       join bridge_titles b on b.id = p.bridge_title_id and b.id = l.bridge_title_id
@@ -93,12 +98,12 @@ export const getLoopCatalog = createServerFn({ method: "GET" })
         and p.revoked_at is null
         and p.window_start is not null and p.window_end is not null
         and p.window_start <= now() and p.window_end > now()
-        and l.published = true and l.listed = true and l.status = 'approved'
+        and l.published = true and l.listed = true and l.status in ('approved','published')
         and b.status in ('LICENSING_READY','LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
         and b.master_language is not null
         and p.languages = array[b.master_language]
         and l.language = b.master_language
-        and r.grant_type = 'DISTRIBUTION' and r.status = 'VALID'
+        and r.grant_type = 'DISTRIBUTION' and r.status = 'VALID' and r.exclusivity = 'NON_EXCLUSIVE'
         and r.window_start is not null and r.window_end is not null
         and r.window_start < r.window_end
         and p.window_start >= r.window_start and p.window_end <= r.window_end
@@ -147,7 +152,7 @@ export const getLoopCatalog = createServerFn({ method: "GET" })
       limit 100
     `;
 
-    let titles = rows.map(mapCatalogRow);
+    let titles = rows.filter((row) => isPublicLoopCatalogEntryEligible(row)).map(mapCatalogRow);
 
     if (data?.kidsOnly) {
       titles = titles.filter((t) => t.maturityRating === "U");

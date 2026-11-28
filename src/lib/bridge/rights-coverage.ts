@@ -36,13 +36,9 @@ function coversRequested(granted: Set<string>, requested: string[], wildcards: s
 }
 
 function mediaCovers(grantedMedia: Set<string>, destination: string, exploitationModels: string[]) {
-  const broadStreaming = ["OTT", "STREAMING", "DIGITAL", "ALL", "*"].some((token) => grantedMedia.has(token));
-  const destinationCovered = broadStreaming || grantedMedia.has(destination.toUpperCase());
-  if (!destinationCovered) return false;
-
-  const modelTokensPresent = ["SVOD", "TVOD", "AVOD", "FREE", "PROMOTIONAL"].some((token) => grantedMedia.has(token));
-  if (!modelTokensPresent) return true;
-
+  // Loop destination and access tier must be explicitly licensed. Generic OTT,
+  // STREAMING, DIGITAL or ALL labels are not evidence of TVOD permission.
+  if (!grantedMedia.has(destination.toUpperCase())) return false;
   return exploitationModels.every((model) => grantedMedia.has(model.toUpperCase()));
 }
 
@@ -68,10 +64,15 @@ function windowCovers(
 export function findCoveringRightsGrants(grants: BridgeRightsGrant[], request: RightsCoverageRequest) {
   const now = request.now ?? new Date();
   if ([request.territories, request.languages, request.exploitationModels].some((values) => values.length === 0 || values.some((value) => !value.trim()))) return [];
+  if (request.destination !== "CRAYONS_LOOP" ||
+      request.territories.length !== 1 || request.territories[0]?.trim().toUpperCase() !== "WORLDWIDE" ||
+      request.languages.length !== 1 ||
+      request.exploitationModels.length !== 1 || request.exploitationModels[0]?.trim().toUpperCase() !== "TVOD") return [];
 
   return grants.filter((grant) => {
     if (grant.status.toUpperCase() !== "VALID") return false;
     if (grant.grant_type !== "DISTRIBUTION") return false;
+    if (grant.exclusivity?.toUpperCase() !== "NON_EXCLUSIVE") return false;
     const territories = asUpperStringSet(grant.territories);
     const languages = asUpperStringSet(grant.languages);
     const media = asUpperStringSet(grant.media);

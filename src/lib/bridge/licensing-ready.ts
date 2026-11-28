@@ -54,6 +54,8 @@ export async function assertLicensingReady(titleId: string, grantId: string, sql
             select 1 from jsonb_array_elements(r.evidence) e
             where length(trim(coalesce(e->>'agreementReference',''))) >= 8
               and length(trim(coalesce(e->>'ownershipReference',''))) >= 8
+              and e->>'sublicensing' in ('ALLOWED','PROHIBITED','NEGOTIABLE')
+              and e->>'promotionalRights' in ('INCLUDED','LIMITED','EXCLUDED')
               and jsonb_typeof(e->'commercialTerms'->'rightsOwnerSharePct') = 'number'
               and jsonb_typeof(e->'commercialTerms'->'distributorSharePct') = 'number'
               and (e->'commercialTerms'->>'rightsOwnerSharePct')::numeric between 0 and 100

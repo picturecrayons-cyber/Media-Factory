@@ -48,13 +48,13 @@ test("accepts a publication ending exactly at the grant end", () => {
   assert.equal(findCoveringRightsGrant([baseGrant], { ...request, windowEnd: "2027-01-01T00:00:00.000Z" })?.id, "grant-1");
 });
 
-test("broad media tokens preserve explicit exploitation-model restrictions", () => {
+test("generic OTT and streaming labels never imply Loop TVOD permission", () => {
   for (const token of ["OTT", "STREAMING", "DIGITAL", "ALL", "*"]) {
-    const grant = { ...baseGrant, media: [token, "SVOD"] };
+    const grant = { ...baseGrant, media: [token, "TVOD"] };
     assert.equal(findCoveringRightsGrant([grant], request), null);
-    assert.equal(findCoveringRightsGrant([grant], { ...request, exploitationModels: ["SVOD"] })?.id, "grant-1");
-    assert.equal(findCoveringRightsGrant([grant], { ...request, exploitationModels: ["SVOD", "TVOD"] }), null);
   }
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, media: ["CRAYONS_LOOP", "SVOD"] }], request), null);
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, media: ["CRAYONS_LOOP"] }], request), null);
 });
 
 test("rejects expired or revoked grants", () => {
