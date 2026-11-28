@@ -12,6 +12,7 @@ import * as rbac from "./rbac.ts";
 import * as assetRoles from "./asset-roles.ts";
 import * as legalEvidencePolicy from "./title-legal-evidence-policy.ts";
 import { submitTitleForQc } from "./title-submission.ts";
+import { assertLicensingReady } from "./titles.ts";
 import type { Sql } from "../db";
 
 type TestDb = {
@@ -148,7 +149,7 @@ async function fixture() {
       "./session": {},
       "./rbac": rbac,
       "./asset-roles": assetRoles,
-      "./titles": {},
+      "./titles": { assertLicensingReady },
     "./env": {bridgeEnv:{}},
       "./workflow-policy": policy,
     };
