@@ -37,12 +37,15 @@ export async function saveLoopLicense(
     territories: string[];
     languages: string[];
     media: string[];
+    window_start: string | Date;
+    window_end: string | Date;
+    exclusivity: string;
     evidence: Array<{
       type?: string;
       sublicensing?: "ALLOWED" | "PROHIBITED" | "NEGOTIABLE";
       promotionalRights?: "INCLUDED" | "LIMITED" | "EXCLUDED";
     }>;
-  }>`select territories,languages,media,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at asc`;
+  }>`select territories,languages,media,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at asc`;
   const declarationRow = declarations.find((row) =>
     (Array.isArray(row.evidence) ? row.evidence : []).some(
       (item) => Boolean(item.type && item.sublicensing && item.promotionalRights),
@@ -59,6 +62,13 @@ export async function saveLoopLicense(
     throw new Error("The Loop license language must be included in the submitted rights languages.");
   if (!declarationRow.media?.includes("TVOD"))
     throw new Error("Loop TVOD requires TVOD exploitation to be included in the submitted rights scope.");
+  if (declarationRow.exclusivity !== "NON_EXCLUSIVE")
+    throw new Error("Loop's non-exclusive TVOD draft cannot exceed an exclusive-only submission.");
+  if (
+    new Date(data.windowStart) < new Date(declarationRow.window_start) ||
+    new Date(data.windowEnd) > new Date(declarationRow.window_end)
+  )
+    throw new Error("Loop license dates must remain within the submitted rights window.");
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
