@@ -343,7 +343,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
         <ProductionAssetsPanel
           titleId={title.id}
           masterLanguage={title.masterLanguage ?? null}
-          locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)}
+          locked={Boolean(title.archivedAt) || (!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status))}
           assets={productionAssets}
           loading={productionAssetsQ.isPending}
           error={productionAssetsQ.error instanceof Error ? productionAssetsQ.error.message : null}
