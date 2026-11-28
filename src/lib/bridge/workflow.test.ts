@@ -93,7 +93,7 @@ async function fixture() {
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint,sha256 text,checksum_sha256 text);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
     create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);
-    create table bridge_title_submission_intake(title_id text, buyer_channels jsonb);
+    create table bridge_title_submission_intake(title_id text, buyer_channels jsonb, screener_mode text, screener_url text);
     `);
     await db.exec(
       readFileSync(
@@ -131,8 +131,8 @@ async function fixture() {
       '[{"type":"RIGHTS_AGREEMENT","sublicensing":"NEGOTIABLE","promotionalRights":"LIMITED"}]'::jsonb,
       'owner'
     )`);
-    await db.exec(`insert into bridge_title_submission_intake(title_id,buyer_channels)
-      values('title-123','["Crayons Loop"]'::jsonb)`);
+    await db.exec(`insert into bridge_title_submission_intake(title_id,buyer_channels,screener_mode,screener_url)
+      values('title-123','["Crayons Loop"]'::jsonb,'PRIVATE_BRIDGE',null)`);
     function adapter(query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>) {
       const sql = (async (strings: TemplateStringsArray, ...params: unknown[]) => {
         let text = strings[0];
