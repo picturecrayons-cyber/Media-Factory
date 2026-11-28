@@ -30,6 +30,7 @@ export const listUnclassifiedBridgeTitles = createServerFn({ method: "GET" })
         t.created_at
       from bridge_titles t
       where coalesce(to_jsonb(t)->>'archived_at', '') = ''
+        and coalesce(to_jsonb(t)->>'merged_into_title_id', '') = ''
         and coalesce(
           to_jsonb(t)->'external_ids'->>'record_classification',
           to_jsonb(t)->>'record_classification',
@@ -57,26 +58,36 @@ export const classifyBridgeTitle = createServerFn({ method: "POST" })
     if (actor.internalRole !== "super_admin") throw new Error("Forbidden");
 
     const sql = await getSql();
-    const rows = await sql<{ id: string; name: string }>`
-      update bridge_titles
-      set external_ids = coalesce(external_ids, '{}'::jsonb) ||
-            jsonb_build_object('record_classification', ${data.classification}),
-          updated_at = now()
-      where id = ${data.titleId}
-        and (${data.classification} = 'TEST' or (
-          coalesce(to_jsonb(bridge_titles)->>'submission_type', 'finished_film') = 'finished_film'
-          and coalesce(to_jsonb(bridge_titles)->'external_ids'->>'test_only', 'false') <> 'true'
-        ))
-      returning id, name
-    `;
-    if (!rows[0]) throw new Error("Title not found");
+    const classified = await sql.transaction(async (tx) => {
+      const rows = await tx<{ id: string; name: string }>`
+        update bridge_titles
+        set external_ids = coalesce(external_ids, '{}'::jsonb) ||
+              jsonb_build_object('record_classification', ${data.classification}),
+            updated_at = now()
+        where id = ${data.titleId}
+          and coalesce(to_jsonb(bridge_titles)->>'archived_at', '') = ''
+          and coalesce(to_jsonb(bridge_titles)->>'merged_into_title_id', '') = ''
+          and coalesce(
+            to_jsonb(bridge_titles)->'external_ids'->>'record_classification',
+            to_jsonb(bridge_titles)->>'record_classification',
+            ''
+          ) not in ('PRODUCTION', 'TEST')
+          and (${data.classification} = 'TEST' or (
+            coalesce(to_jsonb(bridge_titles)->>'submission_type', 'finished_film') = 'finished_film'
+            and coalesce(to_jsonb(bridge_titles)->'external_ids'->>'test_only', 'false') <> 'true'
+          ))
+        returning id, name
+      `;
+      if (!rows[0]) throw new Error("Title not found, already classified, archived, or not eligible for Production classification");
 
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "title.record_classified",
-      entityType: "bridge_title",
-      entityId: rows[0].id,
-      metadata: { classification: data.classification, reason: data.reason },
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "title.record_classified",
+        entityType: "bridge_title",
+        entityId: rows[0].id,
+        metadata: { classification: data.classification, reason: data.reason },
+      }, tx);
+      return rows[0];
     });
-    return { titleId: rows[0].id, titleName: rows[0].name, classification: data.classification };
+    return { titleId: classified.id, titleName: classified.name, classification: data.classification };
   });
