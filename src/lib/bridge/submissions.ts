@@ -43,7 +43,10 @@ const submissionSchema = z.object({
   screenerMode: z.enum(["NONE", "PRIVATE_BRIDGE", "SECURE_EXTERNAL"]),
   screenerUrl: z.string().url().max(2000).optional(),
 }).superRefine((data, ctx) => {
-  if (new Date(data.windowEnd) <= new Date(data.windowStart)) {
+  if (Boolean(data.windowStart) !== Boolean(data.windowEnd)) {
+    ctx.addIssue({ code: "custom", path: ["windowEnd"], message: "Provide both existing rights dates or leave both blank" });
+  }
+  if (data.windowStart && data.windowEnd && new Date(data.windowEnd) <= new Date(data.windowStart)) {
     ctx.addIssue({ code: "custom", path: ["windowEnd"], message: "Rights end must be after rights start" });
   }
   if (data.screenerMode === "SECURE_EXTERNAL" && !data.screenerUrl) {
@@ -111,10 +114,10 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
     await sql`
       insert into bridge_title_submission_intake (
         title_id, authority_type, authorization_evidence_type, authorization_confirmed,
-        buyer_channels, screener_mode, screener_url
+        buyer_channels, screener_mode, screener_url, proposed_license_term_years
       ) values (
         ${id}, ${data.authorityType}, ${data.authorizationEvidenceType}, ${data.authorizationConfirmed},
-        ${JSON.stringify(data.buyerChannels)}::jsonb, ${data.screenerMode}, ${data.screenerUrl ?? null}
+        ${JSON.stringify(data.buyerChannels)}::jsonb, ${data.screenerMode}, ${data.screenerUrl ?? null}, ${data.proposedLicenseTermYears}
       )
     `;
 
