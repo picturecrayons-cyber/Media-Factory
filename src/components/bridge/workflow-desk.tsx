@@ -50,6 +50,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     mutationFn: async (run: () => Promise<unknown>) => run(),
     onSuccess: async () => {
       setError("");
+      setEditingGrantId(null);
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["title-workflow", title.id] }),
         qc.invalidateQueries({ queryKey: ["bridge-title", title.id] }),
@@ -324,7 +325,6 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                   action.mutate(() => updateLoopLicenseWindowAction({
                                     data: { titleId: title.id, grantId: selectedGrant.id, windowStart: new Date(editStart).toISOString(), windowEnd: new Date(editEnd).toISOString() },
                                   }));
-                                  setEditingGrantId(null);
                                 }}
                               >
                                 {input("License starts", editStart, setEditStart, "datetime-local")}
