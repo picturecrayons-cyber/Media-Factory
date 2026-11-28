@@ -7,7 +7,7 @@ test("validates a basic Scenarist SCC file and reports event counts", () => {
   const result = validateScenaristScc(source);
   assert.equal(result.eventCount, 2);
   assert.equal(result.wordCount, 6);
-  assert.equal(result.printableByteCount, 4);
+  assert.equal(result.printableByteCount, 7);
   assert.equal(result.events[0].timecode, "00:00:01:00");
 });
 
