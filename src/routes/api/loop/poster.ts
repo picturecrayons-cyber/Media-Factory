@@ -18,8 +18,9 @@ export const Route = createFileRoute("/api/loop/poster")({
             object_key: string;
             content_type: string;
             byte_size: number | string;
+            storage_bucket: string;
           }>`
-            select t.poster_key as object_key, a.content_type, a.byte_size
+            select t.poster_key as object_key, a.content_type, a.byte_size, a.storage_bucket
             from bridge_titles t
             join bridge_assets a
               on a.title_id = t.id
@@ -28,10 +29,15 @@ export const Route = createFileRoute("/api/loop/poster")({
              and a.byte_size > 0
              and a.byte_size <= ${MAX_POSTER_BYTES}
              and a.content_type is not null
+             and a.verified_object_key = t.poster_key
              and a.checksum_sha256 is not null
              and a.storage_verified_at is not null
+             and a.storage_provider = 'oci'
+             and a.storage_bucket is not null
              and a.storage_business_state = 'ACTIVE'
              and a.restore_state = 'READY'
+             and a.legal_hold = false
+             and a.commercial_hold = false
             join bridge_loop_publications p on p.bridge_title_id = t.id
             join loop_titles l on l.id = p.loop_title_id
             where t.id = ${titleId}
@@ -72,7 +78,7 @@ export const Route = createFileRoute("/api/loop/poster")({
               Number(asset.byte_size) <= 0 || Number(asset.byte_size) > MAX_POSTER_BYTES) {
             return new Response(null, { status: 404 });
           }
-          const upstream = await fetchObjectResponse(asset.object_key);
+          const upstream = await fetchObjectResponse(asset.object_key, asset.storage_bucket);
           if (!upstream.ok || !upstream.body) {
             await upstream.body?.cancel();
             return new Response(null, { status: 502 });
