@@ -31,7 +31,7 @@ function Deliveries() {
     <RequireBridge>
       {(actor) => (
         <BridgeShell actor={actor} title="Deliveries">
-          {actor.internalRole ? <VendorJobs actor={actor} /> : <CustomerDeliveryTracking />}
+          {actor.internalRole === "admin" || actor.internalRole === "super_admin" ? <VendorJobs actor={actor} /> : actor.internalRole ? null : <CustomerDeliveryTracking />}
           <DeliveryList />
         </BridgeShell>
       )}
