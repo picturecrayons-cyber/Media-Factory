@@ -13,6 +13,7 @@ import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
+import { isFinishedFilmCatalogueRecord } from "./catalogue-classification";
 
 type TitleRow = {
   id: string;
@@ -522,12 +523,7 @@ export const listTitles = createServerFn({ method: "GET" })
     }
     // Customer workspaces show only genuine finished-film records. Test fixtures
     // and Story / Concept records remain available to their authorized internal desks.
-    const customerRows = actor.internalRole ? rows : rows.filter((row) =>
-      row.record_classification !== "TEST" &&
-      row.submission_type !== "story_concept" &&
-      row.external_ids?.test_only !== true &&
-      row.external_ids?.test_only !== "true"
-    );
+    const customerRows = actor.internalRole ? rows : rows.filter(isFinishedFilmCatalogueRecord);
     return { titles: customerRows.flatMap((row) => {
       try {
         return [mapTitle(row)];
