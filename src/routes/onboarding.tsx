@@ -347,7 +347,7 @@ function Onboarding() {
 
   return (
     <main className="min-h-screen bg-bg p-5 sm:p-8">
-      <form onSubmit={(e) => void onSubmit(e)} className="mx-auto max-w-4xl space-y-6 rounded-2xl border border-line bg-surface p-6 sm:p-8">
+      <form aria-label="Bridge account and submission onboarding" onSubmit={(e) => void onSubmit(e)} className="mx-auto max-w-4xl space-y-6 rounded-2xl border border-line bg-surface p-6 sm:p-8">
         <div className="flex items-start justify-between gap-5">
           <div>
             <BrandMark />
