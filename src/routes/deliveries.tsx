@@ -109,7 +109,7 @@ function VendorJobs({ actor }: { actor: Actor }) {
           </button>
         </div>
       ) : (
-        <p className="mt-3 text-sm text-muted">You can view delivery jobs. New requests require an authorized Creator, Studio or delivery operator account.</p>
+        <p className="mt-3 text-sm text-muted">Vendor job creation and fulfilment are restricted to authorized internal delivery operators.</p>
       )}
       {error ? <p className="mt-3 text-sm text-red-600" role="alert">{error}</p> : null}
       {jobsQuery.isError ? <p className="mt-3 text-sm text-red-600" role="alert">Delivery records could not be loaded.</p> : null}
