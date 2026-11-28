@@ -3,6 +3,7 @@
 create table if not exists public.bridge_title_legal_evidence (
   id uuid primary key default gen_random_uuid(),
   title_id text not null references public.bridge_titles(id) on update restrict on delete restrict,
+  rights_grant_id uuid references public.bridge_rights_grants(id) on update restrict on delete restrict,
   evidence_type text not null check (evidence_type in ('DISTRIBUTION_AGREEMENT','CHAIN_OF_TITLE','AUTHORIZATION_LETTER','RIGHTS_AGREEMENT','OTHER')),
   file_name text not null,
   content_type text not null check (content_type in ('application/pdf','image/jpeg','image/png')),
