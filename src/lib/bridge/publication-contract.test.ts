@@ -25,6 +25,7 @@ function harness(
     slug: "film",
     name: "Film",
     status: "LICENSED",
+    record_classification: "PRODUCTION",
     language: "Malayalam",
     master_key: "sealed/master",
     poster_key: "sealed/poster",
