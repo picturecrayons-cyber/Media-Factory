@@ -88,11 +88,11 @@ export const checkPlaybackEntitlement=createServerFn({method:"GET"})
   if(subs.length&&title.access_tier==="SVOD")return {loopTitleId:data.loopTitleId,accessType:"SVOD_SUBSCRIPTION",
    expiresAt:subs[0].expires_at?new Date(subs[0].expires_at).toISOString():null,canPlay:true};
   const tvods=await sql<{access_type:string;expires_at:string|Date|null}>`
-   select access_type,expires_at from loop_entitlements where user_id=${context.userId}
+   select access_type,expires_at from loop_user_tvod_entitlements where user_id=${context.userId}
     and loop_title_id=${data.loopTitleId} and (expires_at is null or expires_at>now())
    order by created_at desc limit 1
   `;
-  if(tvods.length)return {loopTitleId:data.loopTitleId,accessType:(tvods[0].access_type as "TVOD_RENTAL"|"TVOD_PURCHASE")||"TVOD_RENTAL",
+  if(tvods.length)return {loopTitleId:data.loopTitleId,accessType:tvods[0].access_type === "PURCHASE" ? "TVOD_PURCHASE" : "TVOD_RENTAL",
    expiresAt:tvods[0].expires_at?new Date(tvods[0].expires_at).toISOString():null,canPlay:true};
   return {loopTitleId:data.loopTitleId,accessType:"TVOD_RENTAL",expiresAt:null,canPlay:false};
  });
