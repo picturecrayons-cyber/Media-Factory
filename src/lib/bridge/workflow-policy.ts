@@ -88,6 +88,18 @@ export function loopLicenseReviewBlockers(
   return blockers;
 }
 
+export type TitleLegalEvidenceRecord = { evidence_type: string; upload_status: string; review_status: string; id: string };
+export function titleLegalEvidenceBlockers(records: TitleLegalEvidenceRecord[]): string[] {
+  const accepted = records.filter((record) => record.upload_status === "VERIFIED" && record.review_status === "ACCEPTED");
+  const types = new Set(accepted.map((record) => record.evidence_type));
+  const blockers: string[] = [];
+  if (!types.has("DISTRIBUTION_AGREEMENT") && !types.has("RIGHTS_AGREEMENT"))
+    blockers.push("A verified and Legal-accepted signed distribution/rights agreement is required.");
+  if (!types.has("CHAIN_OF_TITLE") && !types.has("AUTHORIZATION_LETTER"))
+    blockers.push("A verified and Legal-accepted chain-of-title or authorization letter is required.");
+  return blockers;
+}
+
 export function publicationIsActive(
   status: string | undefined,
   start: string | null,
