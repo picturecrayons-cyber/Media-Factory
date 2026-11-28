@@ -15,7 +15,7 @@ import {
   suspendLoopPublication,
 } from "@/lib/bridge/loop-publication";
 import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
-import { loopLicenseReviewBlockers, publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { formatLicenseDate, loopLicenseReviewBlockers, publicationIsActive } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -220,14 +220,29 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                     className="mt-3 grid gap-3 sm:grid-cols-2"
                     onSubmit={(e) => {
                       e.preventDefault();
+                      const startDate = new Date(start);
+                      const endDate = new Date(end);
+                      if (
+                        !start ||
+                        !end ||
+                        !Number.isFinite(startDate.getTime()) ||
+                        !Number.isFinite(endDate.getTime())
+                      ) {
+                        setError("Enter valid license start and end dates.");
+                        return;
+                      }
+                      if (endDate <= startDate) {
+                        setError("License end must be after the start date.");
+                        return;
+                      }
                       action.mutate(() =>
                         submitLoopLicense({
                           data: {
                             titleId: title.id,
                             territories: ["WORLDWIDE"],
                             languages: [title.language],
-                            windowStart: new Date(start).toISOString(),
-                            windowEnd: new Date(end).toISOString(),
+                            windowStart: startDate.toISOString(),
+                            windowEnd: endDate.toISOString(),
                             exclusivity: "NON_EXCLUSIVE",
                             agreementReference: agreement,
                             ownershipReference: ownership,
@@ -284,7 +299,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       >
                         {agreementGrants.map((grant, index) => (
                           <option key={grant.id} value={grant.id}>
-                            {index + 1}. {grant.status} · {grant.exclusivity} · {grant.languages.join(", ")} · {grant.window_start ? new Date(grant.window_start).toLocaleDateString() : "Dates missing"}
+                            {index + 1}. {grant.status} · {grant.exclusivity} · {grant.languages.join(", ")} · {formatLicenseDate(grant.window_start)}
                           </option>
                         ))}
                       </select>
@@ -298,9 +313,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           <span>· {selectedGrant.languages.join(", ")}</span>
                         </div>
                         <p className="text-xs text-muted">
-                          {selectedGrant.window_start && selectedGrant.window_end
-                            ? `${selectedGrant.window_start} → ${selectedGrant.window_end}`
-                            : "License validity dates are not recorded."}
+                          {formatLicenseDate(selectedGrant.window_start)} → {formatLicenseDate(selectedGrant.window_end)}
                         </p>
                         <p className="break-all text-xs text-muted">Grant record: {selectedGrant.id}</p>
                         <div className="space-y-2 rounded-lg border border-line bg-surface p-3">
