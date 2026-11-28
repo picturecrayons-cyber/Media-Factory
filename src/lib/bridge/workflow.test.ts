@@ -76,12 +76,17 @@ async function fixture() {
   try {
     await db.exec(`create table bridge_titles(
       id text primary key,
+      name text,
+      synopsis text,
+      language text,
+      content_type text,
       owner_user_id text,
       owner_account_type text not null default 'independent_creator',
       owner_organization_id uuid,
       status text,
       master_key text,
       poster_key text,
+      rights_submission_status text,
       updated_at timestamptz
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
@@ -98,12 +103,15 @@ async function fixture() {
         "utf8",
       ).replaceAll("public.", `${schema}.`),
     );
-    await db.exec(`insert into bridge_titles(id,owner_user_id,status,master_key,poster_key,updated_at)
-      values('title-123','owner','QC_REVIEW','sealed/master','sealed/poster',now());
+    await db.exec(`insert into bridge_titles(id,name,synopsis,language,content_type,owner_user_id,status,master_key,poster_key,updated_at)
+      values('title-123','Test Title','Test synopsis','Malayalam','FEATURE','owner','QC_REVIEW','sealed/master','sealed/poster',now());
     insert into bridge_assets values
       ('master','title-123','master','sealed/master',100),
       ('legacy-poster','title-123','poster','older/unreferenced-poster',100),
-      ('poster-vertical','title-123','poster_vertical','sealed/poster',100);`);
+      ('poster-vertical','title-123','poster_vertical','sealed/poster',100),
+      ('screener','title-123','screener','sealed/screener',100);
+    insert into bridge_destination_packages(title_id,destination,readiness_state)
+      values('title-123','CRAYONS_LOOP','READY');`);
     await db.exec(`insert into bridge_rights_grants(
       title_id,territories,languages,media,window_start,window_end,exclusivity,evidence,created_by
     ) values (
