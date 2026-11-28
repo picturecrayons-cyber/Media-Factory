@@ -8,6 +8,7 @@ import {
   createDitIngestSession,
   getDitWorkspace,
   recordDitCopyVerification,
+  recordDitHddVerification,
   requestDitFileUpload,
   signOffDitIngestSession,
   verifyDitFileUpload,
@@ -30,6 +31,7 @@ type ManifestDraft = {
   files: Array<{ relativePath: string; byteSize: number; sha256: string }>;
 };
 type Attestations = { folders: boolean; names: boolean; card: boolean };
+async function hashLocalFolder(files: File[]): Promise<ManifestDraft> { const entries = []; for (const file of files) { const raw = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name; const parts = raw.replaceAll("\\", "/").split("/").filter(Boolean); const relativePath = parts.length > 1 ? parts.slice(1).join("/") : raw; const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer()); const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(""); entries.push({ relativePath, byteSize: file.size, sha256 }); } return { files: entries }; }
 
 async function readManifest(file: File): Promise<ManifestDraft> {
   const value = JSON.parse(await file.text()) as Partial<ManifestDraft>;
@@ -56,6 +58,9 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   const [sourceRoot, setSourceRoot] = useState("");
   const [sourceManifest, setSourceManifest] = useState<ManifestDraft | null>(null);
   const [sourceMediaFiles, setSourceMediaFiles] = useState<File[]>([]);
+  const [hddMediaFiles, setHddMediaFiles] = useState<File[]>([]);
+  const [hddLabel, setHddLabel] = useState("");
+  const hddFolderInputRef = useRef<HTMLInputElement>(null);
   const [uploadProgress, setUploadProgress] = useState<{ completed: number; total: number } | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -68,6 +73,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
     mutationFn: async () => {
       if (!sourceManifest) throw new Error("Select the source-card manifest first");
       if (!sourceMediaFiles.length) throw new Error("Select the original camera-card folder");
+      if (!hddMediaFiles.length || !hddLabel.trim()) throw new Error("Select the independent physical HDD folder and enter its drive label");
       const mediaByPath = new Map<string, File>();
       for (const file of sourceMediaFiles) {
         const rawPath = file.webkitRelativePath || file.name;
@@ -172,19 +178,16 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
       };
       await Promise.all(Array.from({ length: Math.min(2, sourceManifest.files.length) }, () => worker()));
 
-      for (const type of ["PRIMARY", "RECOVERY"] as const) {
-        await recordDitCopyVerification({ data: {
-          sessionId: sessionId,
-          copyType: type,
-          copyRoot: type === "PRIMARY" ? "OCI Primary Vault" : "OCI Recovery Vault",
-          manifest: sourceManifest,
-        } });
-      }
+      await recordDitCopyVerification({ data: { sessionId, copyType: "PRIMARY", copyRoot: "OCI Primary Vault", manifest: sourceManifest } });
+      const hddManifest = await hashLocalFolder(hddMediaFiles);
+      await recordDitHddVerification({ data: { sessionId, copyRoot: hddLabel.trim(), manifest: hddManifest } });
       return { sessionId };
     },
     onSuccess: async () => {
       setSourceManifest(null);
       setSourceMediaFiles([]);
+      setHddMediaFiles([]);
+      if (hddFolderInputRef.current) hddFolderInputRef.current.value = "";
       setActiveSessionId(null);
       setUploadProgress(null);
       setCardLabel("");
@@ -231,7 +234,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-xl font-semibold">DIT ingest desk</h2>
-            <p className="mt-1 text-sm text-muted">Camera-card inventory, checksum evidence and two-copy verification for {actor.organizationName || "this Studio"}.</p>
+            <p className="mt-1 text-sm text-muted">Camera-card inventory, checksum evidence and cloud-plus-physical backup verification for {actor.organizationName || "this Studio"}.</p>
           </div>
           <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">Camera A / B / C</span>
         </div>
@@ -293,11 +296,17 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
           <Button disabled={createMutation.isPending || !titleId || !cardLabel.trim() || !sourceVolume.trim() || !sourceRoot.trim() || !sourceManifest || !sourceMediaFiles.length} onClick={() => createMutation.mutate()}>
             {createMutation.isPending ? "Uploading and verifying…" : activeSessionId ? "Resume camera-card ingest" : "Register and ingest camera card"}
           </Button>
-          <span className="text-xs text-muted">Original files upload to OCI Primary; Bridge creates and verifies the Recovery copy independently.</span>
+          <span className="text-xs text-muted">One OCI Primary copy plus one independently verified physical HDD copy. No OCI Recovery copy.</span>
         </div>
-        {uploadProgress ? <p className="mt-3 text-xs text-muted" aria-live="polite">Verified {uploadProgress.completed} of {uploadProgress.total} source files in Primary and Recovery Vaults.</p> : null}
+        {uploadProgress ? <p className="mt-3 text-xs text-muted" aria-live="polite">Verified {uploadProgress.completed} of {uploadProgress.total} source files in OCI Primary.</p> : null}
       </section>
 
+      <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5 space-y-3">
+        <h3 className="font-semibold">Physical HDD backup</h3>
+        <p className="text-sm text-muted">Select the independently copied camera-card folder from the physical HDD. Files are hashed locally in this DIT workstation browser and are not uploaded to OCI again.</p>
+        <label className="block space-y-1 text-sm"><span className="font-medium">HDD / drive label</span><input className="h-11 w-full rounded-lg border border-line bg-bg px-3" placeholder="DIT_BACKUP_01" value={hddLabel} onChange={(event) => setHddLabel(event.target.value)} /></label>
+        <label className="block space-y-1 text-sm"><span className="font-medium">Physical HDD backup folder</span><input ref={hddFolderInputRef} type="file" multiple className="block w-full text-sm text-muted" onChange={(event) => setHddMediaFiles(event.target.files ? Array.from(event.target.files) : [])} {...({ webkitdirectory: "", directory: "" } as Record<string, string>)} /><span className="text-xs text-muted">{hddMediaFiles.length} HDD files selected.</span></label>
+      </section>
       <section className="space-y-3">
         <div className="flex items-end justify-between gap-3">
           <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify the Primary Vault and Recovery Vault independently before DIT sign-off.</p></div>
@@ -308,7 +317,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         {!workspace.isPending && !workspace.isError && !sessions.length ? <p className="rounded-xl border border-line p-4 text-sm text-muted">No DIT ingest sessions registered yet.</p> : null}
         {sessions.map((session) => {
           const primary = session.copies.find((copy) => copy.copyType === "PRIMARY");
-          const recovery = session.copies.find((copy) => copy.copyType === "RECOVERY");
+          const hdd = session.hdd;
           const att = attestations[session.id] ?? { folders: false, names: false, card: false };
           const signedOff = session.status === "SIGNED_OFF";
           return (
@@ -334,18 +343,8 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                 </div>
               </div>
               <div className="mt-4 grid gap-3 md:grid-cols-2">
-                {(["PRIMARY", "RECOVERY"] as const).map((type) => {
-                  const copy = type === "PRIMARY" ? primary : recovery;
-                  return (
-                    <div key={type} className="rounded-xl border border-line p-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="font-semibold">{type === "PRIMARY" ? "Primary Vault" : "Recovery Vault"}</p>
-                        <span className="text-xs text-muted">{copy ? copy.verified ? "Object read-back verified" : "Verification incomplete" : "Not verified"}</span>
-                      </div>
-                      {copy ? <p className="mt-2 break-all text-xs text-muted">{copy.fileCount} files · {formatBytes(copy.totalBytes)} · Manifest SHA-256 {copy.manifestSha256.slice(0, 16)}…</p> : null}
-                    </div>
-                  );
-                })}
+                <div className="rounded-xl border border-line p-3"><p className="font-semibold">OCI Primary</p><p className="text-xs text-muted">{primary?.verified ? "Object read-back and SHA-256 verified" : "Not fully verified"}</p>{primary ? <p className="mt-2 break-all text-xs text-muted">{primary.fileCount} files · {formatBytes(primary.totalBytes)} · Manifest SHA-256 {primary.manifestSha256.slice(0, 16)}…</p> : null}</div>
+                <div className="rounded-xl border border-line p-3"><p className="font-semibold">Physical HDD</p><p className="text-xs text-muted">{hdd?.verified ? "Independent HDD SHA-256 verified" : "Backup verification pending"}</p>{hdd ? <p className="mt-2 break-all text-xs text-muted">{hdd.copy_root} · {hdd.fileCount} files · {formatBytes(hdd.totalBytes)}</p> : null}</div>
               </div>
               {!signedOff ? (
                 <div className="mt-4 rounded-xl border border-line p-3">
@@ -357,9 +356,9 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                   </div>
                   <textarea className="mt-3 min-h-20 w-full rounded-lg border border-line bg-bg p-3 text-sm" placeholder="DIT sign-off note (minimum 8 characters)" value={signoffNotes[session.id] ?? ""} onChange={(event) => setSignoffNotes((current) => ({ ...current, [session.id]: event.target.value }))} />
                   <div className="mt-3 flex flex-wrap items-center gap-3">
-                    <Button size="sm" disabled={!primary?.verified || !recovery?.verified || !att.folders || !att.names || !att.card || (signoffNotes[session.id] ?? "").trim().length < 8 || signoffMutation.isPending}
+                    <Button size="sm" disabled={!primary?.verified || !hdd?.verified || !att.folders || !att.names || !att.card || (signoffNotes[session.id] ?? "").trim().length < 8 || signoffMutation.isPending}
                       onClick={() => signoffMutation.mutate({ sessionId: session.id, signoffNote: signoffNotes[session.id] ?? "" })}>Sign off ingest</Button>
-                    <span className="text-xs text-muted">Both checksum matches and all three operator attestations are required.</span>
+                    <span className="text-xs text-muted">Both OCI and physical HDD checksum matches and all three operator attestations are required.</span>
                   </div>
                   {signoffMutation.error ? <p role="alert" className="mt-2 text-sm text-red-600">{signoffMutation.error.message}</p> : null}
                 </div>
