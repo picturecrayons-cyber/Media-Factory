@@ -8,9 +8,9 @@ Legal agreements and chain-of-title records are private business evidence. They 
 2. The server stores a pending evidence row in `bridge_title_legal_evidence` under the dedicated `bridge/private-legal-evidence/{titleId}/` object prefix.
 3. The browser uploads directly to OCI using the signed URL.
 4. The server verifies the stored object with OCI HEAD, checks content type, byte size and ETag, then seals it under an immutable verified object key.
-5. A verified Legal Reviewer opens the sealed document and records ACCEPT or REJECT with a reason.
-6. The canonical Legal approval transition requires both a Legal-accepted signed distribution/rights agreement and a Legal-accepted chain-of-title or authorization letter, in addition to the commercial rights-grant checks.
-7. Accepted evidence IDs are attached to the legal-case audit record. No upload or acceptance action publishes a title.
+5. A verified Legal Reviewer selects the exact DRAFT rights grant supported by the document, opens the sealed file and records ACCEPT or REJECT with a reason. The decision is bound to that grant; evidence accepted for another grant cannot be reused.
+6. The canonical Legal approval transition requires both a Legal-accepted signed distribution/rights agreement and a Legal-accepted chain-of-title or authorization letter bound to the exact grant being approved, in addition to the commercial rights-grant checks.
+7. Accepted evidence IDs are attached to the legal-case audit record. No upload or acceptance action publishes a title. Loop TVOD drafts must also remain within the submitted WORLDWIDE territory, rights-language, TVOD exploitation and buyer-channel declarations.
 
 ## Access policy
 - Creator / Studio: read and upload only for a title they own or are authorized to operate.
