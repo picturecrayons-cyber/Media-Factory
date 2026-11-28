@@ -101,10 +101,14 @@ export const reviewTitleLegalEvidence=createServerFn({method:"POST"})
    const title=await loadTitle(data.titleId);
    if(!title || title.status!=="RIGHTS_REVIEW") throw new Error("Title must be in Rights Review.");
    const sql=await getSql();
-   const rows=await sql<{id:string;upload_status:string}>`select id,upload_status from bridge_title_legal_evidence where id=${data.evidenceId} and title_id=${title.id} for update`;
-   if(!rows[0] || rows[0].upload_status!=="VERIFIED") throw new Error("Only verified uploaded documents can be reviewed.");
-   await sql`update bridge_title_legal_evidence set review_status=${data.decision==="ACCEPT"?"ACCEPTED":"REJECTED"},reviewed_by=${actor.userId},reviewed_at=now(),review_note=${data.note},updated_at=now() where id=${data.evidenceId}`;
-   await event(sql,data.evidenceId,title.id,actor.userId,data.decision==="ACCEPT"?"DOCUMENT_ACCEPTED":"DOCUMENT_REJECTED",data.note);
+   await sql.transaction(async (tx) => {
+     const rows=await tx<{id:string;upload_status:string;review_status:string}>`select id,upload_status,review_status from bridge_title_legal_evidence where id=${data.evidenceId} and title_id=${title.id} for update`;
+     if(!rows[0] || rows[0].upload_status!=="VERIFIED") throw new Error("Only verified uploaded documents can be reviewed.");
+     if(rows[0].review_status!=="PENDING_REVIEW") throw new Error("This document already has a Legal decision; request a new upload for reconsideration.");
+     await tx`update bridge_title_legal_evidence set review_status=${data.decision==="ACCEPT"?"ACCEPTED":"REJECTED"},reviewed_by=${actor.userId},reviewed_at=now(),review_note=${data.note},updated_at=now() where id=${data.evidenceId}`;
+     await tx`insert into bridge_title_legal_evidence_events(evidence_id,title_id,actor_user_id,action,note)
+       values(${data.evidenceId},${title.id},${actor.userId},${data.decision==="ACCEPT"?"DOCUMENT_ACCEPTED":"DOCUMENT_REJECTED"},${data.note})`;
+   });
    await writeAudit({actorUserId:actor.userId,action:`title.legal_evidence.${data.decision.toLowerCase()}`,entityType:"bridge_title_legal_evidence",entityId:data.evidenceId,metadata:{titleId:title.id}});
    return {reviewStatus:data.decision==="ACCEPT"?"ACCEPTED" as const:"REJECTED" as const};
  });
