@@ -31,27 +31,31 @@ export const submitBusinessEnquiry = createServerFn({ method: "POST" })
 
     const sql = await getSql();
     const email = data.email.toLowerCase();
-    const recent = await sql<{ count: number }>`
-      select count(*)::int as count
-      from bridge_business_enquiries
-      where lower(email) = ${email}
-        and created_at > now() - interval '1 hour'
-    `;
-    if ((recent[0]?.count ?? 0) >= 3) {
-      throw new Error("Enquiry limit reached. Please try again later.");
-    }
-
     const id = randomUUID();
-    await sql`
-      insert into bridge_business_enquiries (
-        id, category, contact_name, email, company_name, phone,
-        country, message, source, status
-      ) values (
-        ${id}, ${data.category}, ${data.contactName}, ${email},
-        ${data.companyName}, ${data.phone || null}, ${data.country},
-        ${data.message}, 'bridge_contact', 'NEW'
-      )
-    `;
+    await sql.transaction(async (tx) => {
+      // Serialize submissions for this normalized email so concurrent requests
+      // cannot race past the per-hour limit.
+      await tx`select pg_advisory_xact_lock(hashtextextended(${email}, 0))`;
+      const recent = await tx<{ count: number }>`
+        select count(*)::int as count
+        from bridge_business_enquiries
+        where lower(email) = ${email}
+          and created_at > now() - interval '1 hour'
+      `;
+      if ((recent[0]?.count ?? 0) >= 3) {
+        throw new Error("Enquiry limit reached. Please try again later.");
+      }
+      await tx`
+        insert into bridge_business_enquiries (
+          id, category, contact_name, email, company_name, phone,
+          country, message, source, status
+        ) values (
+          ${id}, ${data.category}, ${data.contactName}, ${email},
+          ${data.companyName}, ${data.phone || null}, ${data.country},
+          ${data.message}, 'bridge_contact', 'NEW'
+        )
+      `;
+    });
     return { ok: true, id, message: "Enquiry received. The Business Development team will review it." };
   });
 
