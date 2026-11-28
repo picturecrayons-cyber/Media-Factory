@@ -63,6 +63,10 @@ export const classifyBridgeTitle = createServerFn({ method: "POST" })
             jsonb_build_object('record_classification', ${data.classification}),
           updated_at = now()
       where id = ${data.titleId}
+        and (${data.classification} = 'TEST' or (
+          coalesce(to_jsonb(bridge_titles)->>'submission_type', 'finished_film') = 'finished_film'
+          and coalesce(to_jsonb(bridge_titles)->'external_ids'->>'test_only', 'false') <> 'true'
+        ))
       returning id, name
     `;
     if (!rows[0]) throw new Error("Title not found");
