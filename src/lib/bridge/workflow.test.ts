@@ -600,3 +600,32 @@ test("accepted legal documents linked to another rights grant cannot approve the
     await f.db.close();
   }
 });
+
+
+test("Loop rights draft cannot expand a declared territory scope", async () => {
+  const f = await fixture();
+  try {
+    await f.sql.query(`update bridge_rights_grants set territories='["IN"]'::jsonb where title_id='title-123'`);
+    await assert.rejects(
+      f.sql.transaction((tx) => f.save(tx, superAdmin, license)),
+      /WORLDWIDE territory/,
+    );
+    assert.equal((await f.sql.query("select * from bridge_rights_grants")).length, 1);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("Loop rights draft requires Crayons Loop buyer access to be declared", async () => {
+  const f = await fixture();
+  try {
+    await f.sql.query(`update bridge_title_submission_intake set buyer_channels='["OTT platform"]'::jsonb where title_id='title-123'`);
+    await assert.rejects(
+      f.sql.transaction((tx) => f.save(tx, superAdmin, license)),
+      /does not include Crayons Loop/,
+    );
+    assert.equal((await f.sql.query("select * from bridge_rights_grants")).length, 1);
+  } finally {
+    await f.db.close();
+  }
+});
