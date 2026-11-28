@@ -171,7 +171,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   ? "Submitted successfully. Your title is now in the Bridge QC queue. No further Studio action is needed unless QC requests changes."
                   : title.status === "PREPARING" || title.status === "UPLOADING" || title.status === "DRAFT"
                     ? "Step 1: upload the main film. Step 2: keep the posters. Step 3: submit for QC. QC is not reviewed yet."
-                    : `Lifecycle: ${title.status}. QC: ${workflow.data?.qc?.status ?? "Not reviewed"}.`}
+                    : `Lifecycle: ${title.status}. QC: ${workflow.data?.qc?.status ?? (workflow.data?.qcRecordState === "NOT_RECORDED" ? "No QC review record — pending reviewer action" : "Not reviewed")}.`}
               </p>
               {canOperateOnTitle(actor, title, "title.advance_upload", "title.ingest_internal") &&
               ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
