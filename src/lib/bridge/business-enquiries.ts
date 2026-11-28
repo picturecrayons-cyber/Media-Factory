@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
+import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 
 const enquirySchema = z.object({
@@ -14,7 +15,7 @@ const enquirySchema = z.object({
   phone: z.string().trim().max(40).optional().default(""),
   country: z.string().trim().min(2).max(100).default("India"),
   message: z.string().trim().min(20).max(5000),
-  website: z.string().max(0).optional().default(""),
+  website: z.string().max(500).optional().default(""),
 });
 
 const enquiryReviewSchema = z.object({
@@ -27,7 +28,7 @@ export const submitBusinessEnquiry = createServerFn({ method: "POST" })
   .inputValidator(enquirySchema)
   .handler(async ({ data }) => {
     // Honeypot submissions are acknowledged without being persisted.
-    if (data.website) return { ok: true, message: "Enquiry received." };
+    if (data.website.trim()) return { ok: true, message: "Enquiry received." };
 
     const sql = await getSql();
     const email = data.email.toLowerCase();
@@ -62,6 +63,7 @@ export const submitBusinessEnquiry = createServerFn({ method: "POST" })
 export const listBusinessEnquiries = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
     const sql = await getSql();
@@ -83,6 +85,7 @@ export const reviewBusinessEnquiry = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .inputValidator(enquiryReviewSchema)
   .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
     const sql = await getSql();
