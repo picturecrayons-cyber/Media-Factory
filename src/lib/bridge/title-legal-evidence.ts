@@ -5,7 +5,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { loadTitle } from "./titles";
-import { canOperateOnTitle, canReadTitle } from "./rbac";
+import { canManageTitleLegalEvidence, canReadTitleLegalEvidence, canReviewTitleLegalEvidence } from "./title-legal-evidence-policy";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 
@@ -16,17 +16,7 @@ type Actor = Awaited<ReturnType<typeof requireVerifiedActor>>;
 function safeName(value: string) {
   return value.normalize("NFKC").replace(/[^a-zA-Z0-9._-]+/g,"_").replace(/^\.+/,"").slice(0,80) || "evidence";
 }
-function canManage(actor: Actor, title: NonNullable<Awaited<ReturnType<typeof loadTitle>>>) {
-  if (actor.internalRole === "legal_reviewer" || actor.internalRole === "super_admin") return true;
-  return canOperateOnTitle(actor,title,"title.update_own",null);
-}
-function canReview(actor: Actor) {
-  return actor.emailVerified && actor.internalRole === "legal_reviewer";
-}
-function canReadEvidence(actor: Actor, title: NonNullable<Awaited<ReturnType<typeof loadTitle>>>) {
-  return actor.internalRole === "legal_reviewer" || actor.internalRole === "super_admin" ||
-    (!actor.internalRole && canReadTitle(actor,title));
-}
+
 async function event(sql: Awaited<ReturnType<typeof getSql>>, evidenceId: string, titleId: string, actorId: string, action: string, note?: string, metadata: Record<string,unknown> = {}) {
   await sql`insert into bridge_title_legal_evidence_events(evidence_id,title_id,actor_user_id,action,note,metadata)
     values (${evidenceId},${titleId},${actorId},${action},${note ?? null},${JSON.stringify(metadata)})`;
@@ -38,7 +28,7 @@ export const requestTitleLegalEvidenceUpload = createServerFn({method:"POST"})
    assertNotDevUser(context.userId);
    const actor=await requireVerifiedActor(context.userId);
    const title=await loadTitle(data.titleId);
-   if(!title || !canManage(actor,title)) throw new Error("Forbidden");
+   if(!title || !canManageTitleLegalEvidence(actor,title)) throw new Error("Forbidden");
    if(!["DRAFT","UPLOADING","PREPARING","RIGHTS_REVIEW"].includes(title.status)) throw new Error("Legal evidence uploads are closed for this title status.");
    const id=randomUUID(), fileName=safeName(data.fileName);
    const key=`bridge/private-legal-evidence/${title.id}/${id}-${fileName}`;
@@ -81,7 +71,7 @@ export const listTitleLegalEvidence=createServerFn({method:"GET"})
  .validator(z.object({titleId:z.string().min(8)}))
  .handler(async({context,data})=>{
    const actor=await requireVerifiedActor(context.userId),title=await loadTitle(data.titleId);
-   if(!title || !canReadEvidence(actor,title)) throw new Error("Not found");
+   if(!title || !canReadTitleLegalEvidence(actor,title)) throw new Error("Not found");
    const sql=await getSql();
    const rows=await sql<{id:string;evidence_type:string;file_name:string;content_type:string;byte_size:number;upload_status:string;review_status:string;review_note:string|null;reviewed_at:string|Date|null;created_at:string|Date}>`select id,evidence_type,file_name,content_type,byte_size,upload_status,review_status,review_note,reviewed_at,created_at from bridge_title_legal_evidence where title_id=${title.id} order by created_at desc`;
    return {evidence:rows.map(r=>({...r,byte_size:Number(r.byte_size),reviewed_at:r.reviewed_at?new Date(r.reviewed_at).toISOString():null,created_at:new Date(r.created_at).toISOString()}))};
@@ -107,7 +97,7 @@ export const reviewTitleLegalEvidence=createServerFn({method:"POST"})
  .handler(async({context,data})=>{
    assertNotDevUser(context.userId);
    const actor=await requireVerifiedActor(context.userId);
-   if(!canReview(actor)) throw new Error("Verified Legal Reviewer access required.");
+   if(!canReviewTitleLegalEvidence(actor)) throw new Error("Verified Legal Reviewer access required.");
    const title=await loadTitle(data.titleId);
    if(!title || title.status!=="RIGHTS_REVIEW") throw new Error("Title must be in Rights Review.");
    const sql=await getSql();
