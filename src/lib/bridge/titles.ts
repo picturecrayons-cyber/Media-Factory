@@ -477,8 +477,8 @@ export const updateTitle = createServerFn({ method: "POST" })
     return { title: next };
   });
 
-async function assertLicensingReady(titleId: string) {
-  const sql = await getSql();
+export async function assertLicensingReady(titleId: string, sqlOverride?: Sql) {
+  const sql = sqlOverride ?? await getSql();
   const rows = await sql<{
     metadata_ok: boolean;
     rights_ok: boolean;
@@ -551,7 +551,7 @@ async function assertLicensingReady(titleId: string) {
       ) as poster_ok,
       exists (
         select 1 from bridge_destination_packages p
-        where p.title_id = t.id and p.readiness_state in ('HOLD', 'READY')
+        where p.title_id = t.id and p.readiness_state in ('READY', 'AUTHORIZED', 'DELIVERED')
       ) as package_ok
     from bridge_titles t
     where t.id = ${titleId}
