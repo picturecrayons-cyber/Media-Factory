@@ -6,6 +6,7 @@ import { listTitles, listAuditLogs } from "@/lib/bridge/titles";
 import { BRIDGE_LOOP_LANES, loopStageType } from "@/lib/bridge/loop-lanes";
 import { getDashboardSession } from "@/lib/bridge/session";
 import { listAdminServiceEnquiries } from "@/lib/bridge/service-enquiries";
+import { ClassificationReviewQueue } from "@/components/bridge/classification-review-queue";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -157,6 +158,8 @@ function DashboardBody() {
           </Link>
         </div>
       </section>
+
+      <ClassificationReviewQueue />
 
       <section aria-labelledby="new-submissions-title" className="overflow-hidden rounded-2xl border border-accent/30 bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
