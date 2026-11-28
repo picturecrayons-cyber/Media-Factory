@@ -461,3 +461,20 @@ test("Submit for QC advances PREPARING with the referenced vertical poster and w
     await f.db.close();
   }
 });
+
+
+test("legal approval requires verified and independently accepted agreement plus chain-of-title evidence", () => {
+  const missing = policy.titleLegalEvidenceBlockers([]);
+  assert.equal(missing.length, 2);
+  const uploadOnly = policy.titleLegalEvidenceBlockers([
+    { id: "agreement", evidence_type: "DISTRIBUTION_AGREEMENT", upload_status: "VERIFIED", review_status: "PENDING_REVIEW" },
+    { id: "chain", evidence_type: "CHAIN_OF_TITLE", upload_status: "VERIFIED", review_status: "PENDING_REVIEW" },
+  ]);
+  assert.equal(uploadOnly.length, 2);
+  const accepted = policy.titleLegalEvidenceBlockers([
+    { id: "agreement", evidence_type: "DISTRIBUTION_AGREEMENT", upload_status: "VERIFIED", review_status: "ACCEPTED" },
+    { id: "chain", evidence_type: "CHAIN_OF_TITLE", upload_status: "VERIFIED", review_status: "ACCEPTED" },
+    { id: "unverified", evidence_type: "AUTHORIZATION_LETTER", upload_status: "PENDING_UPLOAD", review_status: "ACCEPTED" },
+  ]);
+  assert.deepEqual(accepted, []);
+});
