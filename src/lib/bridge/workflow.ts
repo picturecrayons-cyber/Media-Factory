@@ -190,11 +190,11 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
         .filter((document) => document.upload_status === "VERIFIED" && document.review_status === "ACCEPTED")
         .map((document) => document.id);
       await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
-        values (${data.titleId},"APPROVED",
+        values (${data.titleId},'APPROVED',
         ${JSON.stringify([{ grantId: data.grantId, note: data.note, acceptedEvidenceIds }])}::jsonb,${actor.userId},now())`;
     } else {
       await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
-        values (${data.titleId},"REJECTED",
+        values (${data.titleId},'REJECTED',
         ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
     }
     await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
