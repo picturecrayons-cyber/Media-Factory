@@ -475,10 +475,10 @@ test("Submit for QC advances PREPARING with the referenced vertical poster and w
       values ('qc-submit-title','owner','PREPARING','sealed/qc-master','sealed/qc-poster',now())
     `);
     await f.sql.query(`
-      insert into bridge_assets values
-        ('qc-master','qc-submit-title','master','sealed/qc-master',4096),
-        ('qc-old-poster','qc-submit-title','poster','older/unreferenced-poster',512),
-        ('qc-vertical-poster','qc-submit-title','poster_vertical','sealed/qc-poster',1024)
+      insert into bridge_assets(id,title_id,kind,s3_key,byte_size,sha256,checksum_sha256) values
+        ('qc-master','qc-submit-title','master','sealed/qc-master',4096,repeat('d',64),repeat('d',64)),
+        ('qc-old-poster','qc-submit-title','poster','older/unreferenced-poster',512,null,null),
+        ('qc-vertical-poster','qc-submit-title','poster_vertical','sealed/qc-poster',1024,repeat('e',64),repeat('e',64))
     `);
     const title = {
       id: "qc-submit-title",
