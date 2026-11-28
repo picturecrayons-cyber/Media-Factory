@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 
+const verifiedChecksum = { sha256: "a".repeat(64), checksum_sha256: "a".repeat(64) };
 const exactVerticalArtwork = [
-  { kind: "master", s3_key: "verified/master" },
+  { ...verifiedChecksum, kind: "master", s3_key: "verified/master" },
   { kind: "poster", s3_key: "older/unreferenced-poster" },
-  { kind: "poster_vertical", s3_key: "verified/current-vertical-poster" },
+  { ...verifiedChecksum, kind: "poster_vertical", s3_key: "verified/current-vertical-poster" },
 ];
 
 test("accepts exact non-null master and current vertical poster pointers", () => {
@@ -16,8 +17,8 @@ test("accepts sealed master and artwork pointers only when source key and asset 
   assert.equal(
     hasVerifiedMasterAndArtwork(
       [
-        { id: "asset-123", kind: "master", s3_key: "bridge/title/master/source.mov" },
-        { id: "poster-123", kind: "poster_vertical", s3_key: "bridge/title/poster/current.jpg" },
+        { id: "asset-123", ...verifiedChecksum, kind: "master", s3_key: "bridge/title/master/source.mov" },
+        { id: "poster-123", ...verifiedChecksum, kind: "poster_vertical", s3_key: "bridge/title/poster/current.jpg" },
       ],
       "bridge/title/master/source.mov.verified/asset-123",
       "bridge/title/poster/current.jpg.verified/poster-123",
@@ -31,7 +32,7 @@ test("rejects sealed pointers with a different asset ID", () => {
     hasVerifiedMasterAndArtwork(
       [
         { id: "asset-123", kind: "master", s3_key: "bridge/title/master/source.mov" },
-        { id: "poster-123", kind: "poster", s3_key: "bridge/title/poster/current.jpg" },
+        { id: "poster-123", ...verifiedChecksum, kind: "poster", s3_key: "bridge/title/poster/current.jpg" },
       ],
       "bridge/title/master/source.mov.verified/asset-123",
       "bridge/title/poster/current.jpg.verified/other-poster",
@@ -50,5 +51,5 @@ test("rejects an unreferenced legacy poster when the current pointer is vertical
 });
 
 test("retains compatibility with a legacy poster when its pointer matches exactly", () => {
-  assert.equal(hasVerifiedMasterAndArtwork([{ kind: "master", s3_key: "verified/master" }, { kind: "poster", s3_key: "verified/poster" }], "verified/master", "verified/poster"), true);
+  assert.equal(hasVerifiedMasterAndArtwork([{ ...verifiedChecksum, kind: "master", s3_key: "verified/master" }, { ...verifiedChecksum, kind: "poster", s3_key: "verified/poster" }], "verified/master", "verified/poster"), true);
 });
