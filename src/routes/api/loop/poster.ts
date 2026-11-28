@@ -65,13 +65,16 @@ export const Route = createFileRoute("/api/loop/poster")({
                   and (rg.window_start is null or rg.window_start <= p.window_start)
                   and (rg.window_end is null or rg.window_end >= p.window_end)
               )
-              and exists (
-                select 1 from bridge_title_gate_certifications g
-                where g.title_id = t.id
-                  and g.ott_preparation_status = 'READY'
-                  and g.packaging_status = 'COMPLETE'
-                  and g.curation_status = 'APPROVED'
-                  and g.delivery_status = 'READY'
+              and (
+                l.status = 'COMING_SOON'
+                or exists (
+                  select 1 from bridge_title_gate_certifications g
+                  where g.title_id = t.id
+                    and g.ott_preparation_status = 'READY'
+                    and g.packaging_status = 'COMPLETE'
+                    and g.curation_status = 'APPROVED'
+                    and g.delivery_status = 'READY'
+                )
               )
             limit 1
           `;
