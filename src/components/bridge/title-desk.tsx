@@ -7,7 +7,7 @@ import { StatusChip } from "@/components/bridge/status-rail";
 import { createTitle, listTitles } from "@/lib/bridge/titles";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
 
-export function TitleList({ empty, query = "" }: { empty: string; query?: string }) {
+export function TitleList({ empty, query = "", showLegalAction = false }: { empty: string; query?: string; showLegalAction?: boolean }) {
   const titlesQ = useQuery({
     queryKey: ["bridge-titles"],
     queryFn: () => listTitles(),
@@ -45,7 +45,11 @@ export function TitleList({ empty, query = "" }: { empty: string; query?: string
           </Link>
           <div className="flex shrink-0 items-center gap-3">
             <StatusChip status={t.status} />
-            
+            {showLegalAction ? (
+              <Link to="/title/$id" params={{ id: t.id }} className="rounded-full border border-line px-3 py-2 text-xs font-semibold hover:border-accent">
+                Rights & documents
+              </Link>
+            ) : null}
           </div>
         </li>
       ))}
