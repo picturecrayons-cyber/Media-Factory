@@ -15,7 +15,7 @@ import {
   suspendLoopPublication,
 } from "@/lib/bridge/loop-publication";
 import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
-import { formatLicenseDate, loopLicenseReviewBlockers, publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { formatLicenseDate, loopLicenseReviewBlockers, publicationIsActive, validateLoopLicenseWindow } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -220,21 +220,13 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                     className="mt-3 grid gap-3 sm:grid-cols-2"
                     onSubmit={(e) => {
                       e.preventDefault();
+                      const dateError = validateLoopLicenseWindow(start, end);
+                      if (dateError) {
+                        setError(dateError);
+                        return;
+                      }
                       const startDate = new Date(start);
                       const endDate = new Date(end);
-                      if (
-                        !start ||
-                        !end ||
-                        !Number.isFinite(startDate.getTime()) ||
-                        !Number.isFinite(endDate.getTime())
-                      ) {
-                        setError("Enter valid license start and end dates.");
-                        return;
-                      }
-                      if (endDate <= startDate) {
-                        setError("License end must be after the start date.");
-                        return;
-                      }
                       action.mutate(() =>
                         submitLoopLicense({
                           data: {
