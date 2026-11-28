@@ -1,13 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitleGallery } from "@/components/bridge/title-gallery";
-import { listTitles } from "@/lib/bridge/titles";
 import { hasPermission } from "@/lib/bridge/rbac";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { listArchivedTitles, restoreTitle } from "@/lib/bridge/titles";
+import { listArchivedTitles, listTitles, restoreTitle } from "@/lib/bridge/titles";
 
 export const Route = createFileRoute("/workspace")({ component: Workspace });
 
