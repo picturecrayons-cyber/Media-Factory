@@ -309,7 +309,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
       </section>
       <section className="space-y-3">
         <div className="flex items-end justify-between gap-3">
-          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify the Primary Vault and Recovery Vault independently before DIT sign-off.</p></div>
+          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify OCI Primary and the physical HDD independently before DIT sign-off.</p></div>
           <Button size="sm" variant="outline" onClick={() => void refresh()}>Refresh</Button>
         </div>
         {workspace.isPending ? <p className="rounded-xl border border-line p-4 text-sm text-muted">Loading DIT sessions…</p> : null}
@@ -370,7 +370,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         })}
       </section>
       <p className="rounded-xl border border-line p-4 text-xs leading-5 text-muted">
-        Production boundary: the browser uploads original camera files directly to the OCI Primary Vault. Bridge copies each file to a separately configured OCI Recovery Vault, reads both objects back and verifies SHA-256 against the registered source manifest before it permits DIT sign-off.
+        Production boundary: the browser uploads one cloud copy to OCI Primary and verifies it by read-back SHA-256. The DIT operator independently copies originals to a physical HDD; Bridge hashes the selected HDD files locally and compares the manifest. Sign-off requires both verified copies.
       </p>
     </div>
   );
