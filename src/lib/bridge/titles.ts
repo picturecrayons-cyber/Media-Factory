@@ -22,6 +22,9 @@ type TitleRow = {
   owner_user_id: string;
   owner_account_type: string;
   owner_organization_id?: string | null;
+  record_classification?: string | null;
+  submission_type?: string | null;
+  external_ids?: Record<string, unknown> | null;
   status: string;
   synopsis: string;
   language: string;
@@ -517,7 +520,15 @@ export const listTitles = createServerFn({ method: "GET" })
       assertPermission(actor, "title.read_own");
       rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
     }
-    return { titles: rows.flatMap((row) => {
+    // Customer workspaces show only genuine finished-film records. Test fixtures
+    // and Story / Concept records remain available to their authorized internal desks.
+    const customerRows = actor.internalRole ? rows : rows.filter((row) =>
+      row.record_classification !== "TEST" &&
+      row.submission_type !== "story_concept" &&
+      row.external_ids?.test_only !== true &&
+      row.external_ids?.test_only !== "true"
+    );
+    return { titles: customerRows.flatMap((row) => {
       try {
         return [mapTitle(row)];
       } catch (error) {
