@@ -24,7 +24,7 @@ const manifestInput = z.object({
   root: z.string().min(1).max(1000).optional(),
   files: z.array(manifestFile).min(1).max(10000),
 });
-const copyType = z.enum(["PRIMARY", "RECOVERY"]);
+const copyType = z.literal("PRIMARY");
 const createInput = z.object({
   titleId: z.string().min(8).max(160),
   cameraUnit: z.enum(["A", "B", "C"]),
@@ -41,6 +41,7 @@ const copyInput = z.object({
   copyRoot: z.string().trim().min(1).max(1000),
   manifest: manifestInput,
 });
+const hddInput = z.object({ sessionId: z.string().uuid(), copyRoot: z.string().trim().min(1).max(200), manifest: manifestInput });
 const uploadFileInput = z.object({
   sessionId: z.string().uuid(),
   relativePath: z.string().trim().min(1).max(1024),
@@ -280,13 +281,7 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
 
     const { bridgeEnv, signUpload } = await loadDitOciStorage();
     const primaryBucket = bridgeEnv.ociBucket();
-    const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-    if (!primaryBucket || !recoveryBucket) {
-      throw new Error("DIT media transfer is disabled until OCI Primary and Recovery buckets are configured");
-    }
-    if (primaryBucket === recoveryBucket) {
-      throw new Error("OCI Primary and Recovery Vault must use different buckets");
-    }
+    if (!primaryBucket) throw new Error("OCI Primary bucket is not configured");
 
     const manifestFiles = await sql<{ byte_size: number | string; sha256: string }>`
       select byte_size, sha256
@@ -354,10 +349,7 @@ export const beginDitMultipartUpload = createServerFn({ method: "POST" })
 
     const { bridgeEnv, beginMultipartUpload } = await loadDitOciStorage();
     const primaryBucket = bridgeEnv.ociBucket();
-    const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-    if (!primaryBucket || !recoveryBucket || primaryBucket === recoveryBucket) {
-      throw new Error("Separate OCI Primary and Recovery buckets are required for DIT uploads");
-    }
+    if (!primaryBucket) throw new Error("OCI Primary bucket is not configured");
     const files = await sql<{ byte_size: number | string; sha256: string }>`
       select byte_size, sha256 from bridge_dit_ingest_files
       where session_id = ${data.sessionId}::uuid and relative_path = ${data.relativePath}
@@ -595,10 +587,8 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
     const digest = ditManifestDigest(files);
     const totals = ditManifestTotals(files);
     const { bridgeEnv } = await loadDitOciStorage();
-    const expectedBucket = data.copyType === "PRIMARY"
-      ? bridgeEnv.ociBucket()
-      : bridgeEnv.ociRecoveryBucket();
-    if (!expectedBucket) throw new Error("The requested OCI vault is not configured");
+    const expectedBucket = bridgeEnv.ociBucket();
+    if (!expectedBucket) throw new Error("OCI Primary bucket is not configured");
 
     const evidence = await sql<{ count: number }>`
       select count(*)::int as count
