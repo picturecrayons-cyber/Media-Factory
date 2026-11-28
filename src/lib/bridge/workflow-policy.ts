@@ -22,6 +22,19 @@ export const loopLicenseInput = z
       ctx.addIssue({ code: "custom", message: "Revenue shares must total 100%" });
   });
 
+export function formatLicenseDate(
+  value: string | Date | null | undefined,
+  locale = "en-IN",
+): string {
+  if (value === null || value === undefined || value === "") return "Dates missing";
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return "Invalid date — legacy record";
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date);
+}
+
 export type LoopLicenseReviewGrant = {
   territories?: string[] | null;
   languages?: string[] | null;
