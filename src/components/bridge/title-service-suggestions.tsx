@@ -1,19 +1,23 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listMyTitleServiceEnquiries, listTitleServiceSuggestions, requestTitleServiceEnquiry } from "@/lib/bridge/service-enquiries";
 
 export function TitleServiceSuggestions({ titleId }: { titleId: string }) {
   const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
   const suggestionsQ = useQuery({
     queryKey: ["bridge-service-suggestions", titleId],
     queryFn: () => listTitleServiceSuggestions({ data: { titleId } }),
     staleTime: 60_000,
     retry: 1,
+    enabled: open,
   });
   const enquiriesQ = useQuery({
     queryKey: ["bridge-service-enquiries", titleId],
     queryFn: () => listMyTitleServiceEnquiries({ data: { titleId } }),
     staleTime: 30_000,
     retry: 1,
+    enabled: open,
   });
   const request = useMutation({
     mutationFn: (serviceCode: string) => requestTitleServiceEnquiry({ data: { titleId, serviceCode, note: "" } }),
@@ -24,7 +28,7 @@ export function TitleServiceSuggestions({ titleId }: { titleId: string }) {
   });
   const suggestions = suggestionsQ.data?.suggestions ?? [];
   return (
-    <details className="border-t border-line px-4 py-3">
+    <details onToggle={(event) => setOpen(event.currentTarget.open)} className="border-t border-line px-4 py-3">
       <summary className="cursor-pointer text-xs font-semibold">Optional support suggestions</summary>
       <p className="mt-2 text-xs text-muted">Based on the files and workflow currently recorded for this title. Optional services never affect QC, Rights, Legal or publication decisions.</p>
       {suggestionsQ.isPending ? <p className="mt-2 text-xs text-muted">Checking available services…</p> : suggestionsQ.isError ? <p className="mt-2 text-xs text-muted">Service suggestions are unavailable right now.</p> : suggestions.length ? (
