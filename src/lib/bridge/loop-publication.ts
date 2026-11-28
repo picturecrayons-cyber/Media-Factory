@@ -164,7 +164,7 @@ export async function verifyDistributionPreflight(
       and q.reviewer_findings->0->>'masterKey'=${title.master_key}
       and q.reviewer_findings->0->>'posterKey'=${title.poster_key}) as qc_ok,
     exists(select 1 from bridge_legal_cases l where l.title_id=${titleId} and l.status='APPROVED'
-      and l.evidence->0->>'grantId'=${rightsGrantId}) as legal_ok
+      and l.rights_grant_id::text=${rightsGrantId}) as legal_ok
   `;
   if (!reviews[0]?.qc_ok) reasons.push("Recorded QC approval for the current assets is required.");
   if (!reviews[0]?.legal_ok) reasons.push("Recorded legal approval for this license is required.");
@@ -283,7 +283,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                  and q.reviewer_findings->0->>'posterKey'=b.poster_key
              ) as qc_approved,
              coalesce((
-               select jsonb_agg(lc.evidence->0->>'grantId')
+               select jsonb_agg(lc.rights_grant_id::text)
                from bridge_legal_cases lc
                where lc.title_id=b.id and lc.status='APPROVED'
              ), '[]'::jsonb) as legal_grant_ids,
