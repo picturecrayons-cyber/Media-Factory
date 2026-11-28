@@ -16,7 +16,8 @@ import {
   suspendLoopPublication,
 } from "@/lib/bridge/loop-publication";
 import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
-import { formatLicenseDate, loopLicenseReviewBlockers, publicationIsActive, toLocalDateTimeInput, validateLoopLicenseWindow } from "@/lib/bridge/workflow-policy";
+import { formatLicenseDate, loopLicenseReviewBlockers, publicationIsActive, titleLegalEvidenceBlockers, toLocalDateTimeInput, validateLoopLicenseWindow } from "@/lib/bridge/workflow-policy";
+import { listTitleLegalEvidence } from "@/lib/bridge/title-legal-evidence";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -39,6 +40,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     queryKey: ["loop-pub", title.id],
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
+  });
+  const legalEvidence = useQuery({
+    queryKey: ["title-legal-evidence", title.id, actor.userId, actor.internalRole],
+    queryFn: () => listTitleLegalEvidence({ data: { titleId: title.id } }),
+    enabled: stage === "Business" && actor.internalRole === "super_admin",
   });
   const canFinance = canOperateOnTitle(actor, title, "title.read_own", "finance.read");
   const revenue = useQuery({
@@ -274,6 +280,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 const selectedId = selectedGrantByAgreement[reference] ?? agreementGrants[0]?.id ?? "";
                 const selectedGrant = agreementGrants.find((grant) => grant.id === selectedId) ?? agreementGrants[0];
                 const reviewBlockers = selectedGrant ? loopLicenseReviewBlockers(selectedGrant) : ["Select a license record."];
+                const grantDocuments = selectedGrant
+                  ? (legalEvidence.data?.evidence ?? []).filter((document) => document.rights_grant_id === selectedGrant.id)
+                  : [];
+                const documentBlockers = titleLegalEvidenceBlockers(grantDocuments);
+                const approvalBlockers = [...reviewBlockers, ...documentBlockers];
                 return (
                   <section key={reference} className="space-y-3 rounded-xl border border-line p-3">
                     <div>
@@ -394,10 +405,28 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                   <p>Rights owner share: {typeof ownerShare === "number" && Number.isInteger(ownerShare) ? `${ownerShare}%` : "Not recorded"}</p>
                                   <p>Distributor share: {typeof distributorShare === "number" && Number.isInteger(distributorShare) ? `${distributorShare}%` : "Not recorded"}</p>
                                 </div>
+                                <div className="space-y-2 border-t border-line pt-3">
+                                  <h5 className="text-xs font-semibold">Grant-bound legal documents</h5>
+                                  {legalEvidence.isPending ? (
+                                    <p className="text-xs text-muted">Loading grant-specific document status…</p>
+                                  ) : legalEvidence.isError ? (
+                                    <p role="alert" className="text-xs text-red-600">Legal document status unavailable: {legalEvidence.error.message}</p>
+                                  ) : grantDocuments.length ? (
+                                    <ul className="space-y-1 text-xs text-muted">
+                                      {grantDocuments.map((document) => (
+                                        <li key={document.id} className="break-all">
+                                          {document.file_name} · {document.evidence_type.replaceAll("_", " ")} · {document.upload_status} / {document.review_status}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  ) : (
+                                    <p className="text-xs text-muted">No documents are assigned to this exact grant. Open the Legal tab, select this DRAFT grant, and accept verified evidence there.</p>
+                                  )}
+                                </div>
                                 <p className="text-xs font-medium" role="status">
-                                  {reviewBlockers.length === 0
-                                    ? "All required fields are recorded. Documentary verification and Legal approval remain separate gates."
-                                    : `PENDING — ${reviewBlockers.join(" ")}`}
+                                  {approvalBlockers.length === 0 && !legalEvidence.isPending && !legalEvidence.isError
+                                    ? "Required grant fields and accepted documents are recorded. Final Super Admin approval still requires the verified authority declaration and all technical readiness gates."
+                                    : `PENDING — ${[...approvalBlockers, ...(legalEvidence.isError ? ["Legal document status could not be verified."] : [])].join(" ")}`}
                                 </p>
                               </>
                             );
@@ -419,7 +448,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                     grantId: selectedGrant.id,
                                   },
                                 }),
-                              note.trim().length < 8 || reviewBlockers.length > 0,
+                              note.trim().length < 8 || approvalBlockers.length > 0 || legalEvidence.isPending || legalEvidence.isError,
                             )}
                             {button(
                               "Reject",
