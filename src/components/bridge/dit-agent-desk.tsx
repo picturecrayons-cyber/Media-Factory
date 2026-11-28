@@ -118,7 +118,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                     headers: { "content-type": "application/octet-stream" },
                     body: file.slice(start, end),
                     redirect: "error",
-                    signal: AbortSignal.timeout(90_000),
+                    signal: AbortSignal.timeout(10 * 60 * 1000),
                   });
                   if (!response.ok) {
                     throw new Error(`OCI multipart part ${part}/${totalParts} failed for ${entry.relativePath} (${response.status})`);
@@ -157,7 +157,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                 headers: { "content-type": "application/octet-stream" },
                 body: file,
                 redirect: "error",
-                signal: AbortSignal.timeout(90_000),
+                signal: AbortSignal.timeout(30 * 60 * 1000),
               });
               if (!response.ok) throw new Error(`OCI Primary upload failed for ${entry.relativePath} (${response.status})`);
               await verifyDitFileUpload({ data: {
