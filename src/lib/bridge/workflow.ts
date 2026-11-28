@@ -129,7 +129,9 @@ export async function saveLoopLicense(
       terms?.agreementReference === data.agreementReference &&
       terms?.ownershipReference === data.ownershipReference &&
       terms?.commercialTerms?.rightsOwnerSharePct === data.rightsOwnerSharePct &&
-      terms?.commercialTerms?.distributorSharePct === data.distributorSharePct;
+      terms?.commercialTerms?.distributorSharePct === data.distributorSharePct &&
+      terms?.sublicensing === declaredTerms.sublicensing &&
+      terms?.promotionalRights === declaredTerms.promotionalRights;
     if (
       existing.status === "DRAFT" && sameLanguages && sameTerritories && sameWindow &&
       existing.exclusivity === data.exclusivity && sameTerms
