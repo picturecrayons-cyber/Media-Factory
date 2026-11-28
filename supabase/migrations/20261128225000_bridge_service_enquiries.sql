@@ -21,3 +21,7 @@ alter table public.bridge_service_enquiries force row level security;
 revoke all on table public.bridge_service_enquiries from anon, authenticated;
 grant select, insert, update on table public.bridge_service_enquiries to service_role;
 revoke delete on table public.bridge_service_enquiries from service_role;
+
+create unique index if not exists bridge_service_enquiries_active_unique_idx
+  on public.bridge_service_enquiries(title_id, requester_user_id, service_code)
+  where status in ('REQUESTED','QUOTED');
