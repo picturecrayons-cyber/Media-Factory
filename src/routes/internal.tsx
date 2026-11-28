@@ -29,6 +29,7 @@ function Internal() {
           <p className="mb-6 text-xs text-muted">
             {actor.internalRole?.replaceAll("_", " ")} · {actor.email}
           </p>
+          <div className="mb-5 flex flex-wrap gap-3 text-sm"><Link to="/internal/business-development" className="font-semibold text-accent underline">Business Development queue</Link></div>
           <InternalBody
             canInvite={hasPermission(actor, "users.invite_internal")}
             canPublish={hasPermission(actor, "loop.publish")}
