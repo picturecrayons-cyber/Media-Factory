@@ -563,3 +563,29 @@ test("Creator and Studio owners cannot create or approve Loop rights drafts", as
     await f.db.close();
   }
 });
+
+
+test("accepted legal documents linked to another rights grant cannot approve the selected grant", async () => {
+  const f = await fixture();
+  try {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as { grantId: string };
+    await f.sql.transaction((tx) => f.review(tx, qc, {
+      titleId: "title-123", stage: "QC", decision: "APPROVE", note: "Playback and technical checks completed",
+    }));
+    await f.sql.query(`insert into bridge_title_legal_evidence(id,title_id,rights_grant_id,evidence_type,upload_status,review_status)
+      values
+      ('other-agreement','title-123','00000000-0000-4000-8000-000000000002','DISTRIBUTION_AGREEMENT','VERIFIED','ACCEPTED'),
+      ('other-chain','title-123','00000000-0000-4000-8000-000000000002','CHAIN_OF_TITLE','VERIFIED','ACCEPTED')`);
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, superAdmin, {
+        titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
+        note: "Attempt approval using unrelated evidence", grantId: saved.grantId,
+      })),
+      /Private legal documents incomplete/,
+    );
+    assert.equal((await f.sql.query<{status:string}>("select status from bridge_titles"))[0].status,"RIGHTS_REVIEW");
+    assert.equal((await f.sql.query<{status:string}>("select status from bridge_rights_grants"))[0].status,"DRAFT");
+  } finally {
+    await f.db.close();
+  }
+});
