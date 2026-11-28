@@ -75,7 +75,7 @@ export const listTitleLegalEvidence=createServerFn({method:"GET"})
    const actor=await requireVerifiedActor(context.userId),title=await loadTitle(data.titleId);
    if(!title || !canReadTitleLegalEvidence(actor,title)) throw new Error("Not found");
    const sql=await getSql();
-   const rows=await sql<{id:string;evidence_type:string;file_name:string;content_type:string;byte_size:number;upload_status:string;review_status:string;review_note:string|null;reviewed_at:string|Date|null;created_at:string|Date}>`select id,evidence_type,file_name,content_type,byte_size,upload_status,review_status,review_note,reviewed_at,created_at from bridge_title_legal_evidence where title_id=${title.id} order by created_at desc`;
+   const rows=await sql<{id:string;rights_grant_id:string|null;evidence_type:string;file_name:string;content_type:string;byte_size:number;upload_status:string;review_status:string;review_note:string|null;reviewed_at:string|Date|null;created_at:string|Date}>`select id,rights_grant_id,evidence_type,file_name,content_type,byte_size,upload_status,review_status,review_note,reviewed_at,created_at from bridge_title_legal_evidence where title_id=${title.id} order by created_at desc`;
    return {evidence:rows.map(r=>({...r,byte_size:Number(r.byte_size),reviewed_at:r.reviewed_at?new Date(r.reviewed_at).toISOString():null,created_at:new Date(r.created_at).toISOString()}))};
  });
 export const downloadTitleLegalEvidence=createServerFn({method:"POST"})
