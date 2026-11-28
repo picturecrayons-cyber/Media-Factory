@@ -5,6 +5,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { listTitles, listAuditLogs } from "@/lib/bridge/titles";
 import { BRIDGE_LOOP_LANES, loopStageType } from "@/lib/bridge/loop-lanes";
 import { getDashboardSession } from "@/lib/bridge/session";
+import { listAdminServiceEnquiries } from "@/lib/bridge/service-enquiries";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -78,6 +79,13 @@ function DashboardBody() {
   const submissionAuditQ = useQuery({
     queryKey: ["bridge-submission-audit"],
     queryFn: () => listAuditLogs(),
+    enabled: dashboardQ.isSuccess,
+    retry: 1,
+    refetchInterval: 30_000,
+  });
+  const serviceEnquiriesQ = useQuery({
+    queryKey: ["bridge-service-enquiries"],
+    queryFn: () => listAdminServiceEnquiries(),
     enabled: dashboardQ.isSuccess,
     retry: 1,
     refetchInterval: 30_000,
@@ -173,6 +181,14 @@ function DashboardBody() {
           </ul>
         ) : <p className="px-5 py-6 text-sm text-muted">No new DRAFT submissions are waiting in the intake queue.</p>}
       </section>
+      <section aria-labelledby="service-enquiries-title" className="overflow-hidden rounded-2xl border border-line bg-surface">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
+          <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Commercial opportunities</p><h3 id="service-enquiries-title" className="mt-1 font-display text-xl font-semibold">Service quotation requests</h3><p className="mt-1 text-sm text-muted">Optional service enquiries are separate from title approvals.</p></div>
+          <span className="rounded-full border border-line px-3 py-1 text-sm font-semibold">{serviceEnquiriesQ.isPending || serviceEnquiriesQ.isError ? "—" : serviceEnquiriesQ.data.enquiries.length} open</span>
+        </div>
+        {serviceEnquiriesQ.isPending ? <p className="px-5 py-5 text-sm text-muted">Loading service enquiries…</p> : serviceEnquiriesQ.isError ? <p className="px-5 py-5 text-sm text-muted">Service enquiry queue unavailable.</p> : serviceEnquiriesQ.data.enquiries.length ? <ul className="divide-y divide-line">{serviceEnquiriesQ.data.enquiries.slice(0,6).map((enquiry)=><li key={enquiry.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"><div className="min-w-0"><p className="font-semibold">{enquiry.service_name} · {enquiry.title_name}</p><p className="mt-1 text-xs text-muted">Requested {new Date(enquiry.created_at).toLocaleString("en-IN")}{enquiry.request_note ? " · " + enquiry.request_note : ""}</p></div><Link to="/title/$id" params={{id:enquiry.title_id}} className="text-sm font-semibold text-accent hover:underline">Open title →</Link></li>)}</ul> : <p className="px-5 py-6 text-sm text-muted">No service quotation requests are waiting.</p>}
+      </section>
+
       <section aria-labelledby="today-title" className="rounded-sm border border-line">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4">
           <div>
