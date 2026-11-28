@@ -76,6 +76,7 @@ export async function saveLoopLicense(
   // is incomplete or if more than one candidate exists.
   const conflictingGrants = await tx<{
     id: string;
+    status: string;
     territories: string[];
     languages: string[];
     window_start: string | Date | null;
@@ -88,7 +89,7 @@ export async function saveLoopLicense(
       sublicensing?: string;
       promotionalRights?: string;
     }>;
-  }>`select id,territories,languages,window_start,window_end,exclusivity,evidence
+  }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence
     from bridge_rights_grants
     where title_id=${data.titleId}
       and grant_type='DISTRIBUTION'
