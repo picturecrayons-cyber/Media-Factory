@@ -73,11 +73,11 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
         ) : null}
       </section>
 
-      <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+      <section id="add-title" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <div className="mb-4">
           <p className="text-xs font-semibold uppercase tracking-wider text-accent">Start here</p>
-          <h2 className="mt-1 font-display text-2xl font-semibold">What would you like to submit?</h2>
-          <p className="mt-1 text-sm text-muted">Choose one path. You can add detailed metadata and rights evidence after the initial record is created.</p>
+          <h2 className="mt-1 font-display text-2xl font-semibold">Add New Title</h2>
+          <p className="mt-1 text-sm text-muted">Choose Finished Film to open the guided five-step submission. Story / Concept follows a separate curation process.</p>
         </div>
         <NewSubmissionPanel />
       </section>
