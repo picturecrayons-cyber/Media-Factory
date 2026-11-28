@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getSql } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { LoopTitle, ConsumerEntitlement } from "./types";
+import { isPublicLoopCatalogEntryEligible } from "./catalog-policy";
 
 type CatalogRow = {
   id: string;
@@ -26,6 +27,10 @@ type CatalogRow = {
   featured: boolean;
   published: boolean;
   authorization_status: string;
+  approved_at: string | Date | null;
+  revoked_at: string | Date | null;
+  status: string;
+  listed: boolean;
   window_start: string | Date | null;
   window_end: string | Date | null;
 };
@@ -82,21 +87,72 @@ export const getLoopCatalog = createServerFn({ method: "GET" })
         l.content_type, l.language, l.year, l.duration_minutes, l.poster_path,
         l.backdrop_path, l.playback_path, l.maturity_rating, l.genres,
         l.access_tier, l.tvod_rental_price, l.tvod_purchase_price, l.featured,
-        l.published,
-        p.authorization_status, p.window_start, p.window_end
+        l.published, l.listed, l.status,
+        p.authorization_status, p.approved_at, p.revoked_at, p.window_start, p.window_end
       from loop_titles l
       join bridge_loop_publications p on p.loop_title_id = l.id
+      join bridge_titles b on b.id = p.bridge_title_id and b.id = l.bridge_title_id
+      join bridge_rights_grants r on r.id::text = p.metadata->>'rightsGrantId' and r.title_id = b.id
       where p.authorization_status = 'authorized'
-        and l.published = true
-        and l.listed = true
-        and l.status = 'approved'
-        and (p.window_start is null or p.window_start <= now())
-        and (p.window_end is null or p.window_end >= now())
+        and p.approved_at is not null
+        and p.revoked_at is null
+        and p.window_start is not null and p.window_end is not null
+        and p.window_start <= now() and p.window_end > now()
+        and l.published = true and l.listed = true and l.status in ('approved','published')
+        and b.status in ('LICENSING_READY','LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+        and b.master_language is not null
+        and p.languages = array[b.master_language]
+        and l.language = b.master_language
+        and r.grant_type = 'DISTRIBUTION' and r.status = 'VALID' and r.exclusivity = 'NON_EXCLUSIVE'
+        and r.window_start is not null and r.window_end is not null
+        and r.window_start < r.window_end
+        and p.window_start >= r.window_start and p.window_end <= r.window_end
+        and (r.territories @> '["WORLDWIDE"]'::jsonb or r.territories @> to_jsonb(p.territories))
+        and r.languages @> to_jsonb(p.languages)
+        and r.media @> '["CRAYONS_LOOP"]'::jsonb
+        and r.media @> to_jsonb(p.exploitation_models)
+        and l.access_tier = p.exploitation_models[1]
+        and exists (
+          select 1 from jsonb_array_elements(r.evidence) ev
+          where length(trim(coalesce(ev->>'agreementReference',''))) >= 8
+            and length(trim(coalesce(ev->>'ownershipReference',''))) >= 8
+            and jsonb_typeof(ev->'commercialTerms'->'rightsOwnerSharePct') = 'number'
+            and jsonb_typeof(ev->'commercialTerms'->'distributorSharePct') = 'number'
+            and (ev->'commercialTerms'->>'rightsOwnerSharePct')::numeric between 0 and 100
+            and (ev->'commercialTerms'->>'distributorSharePct')::numeric between 0 and 100
+            and (ev->'commercialTerms'->>'rightsOwnerSharePct')::numeric
+              + (ev->'commercialTerms'->>'distributorSharePct')::numeric = 100
+        )
+        and exists (
+          select 1 from bridge_legal_cases lc
+          join bridge_profiles reviewer on reviewer.user_id = lc.reviewed_by
+          where lc.title_id = b.id and lc.status = 'APPROVED'
+            and reviewer.internal_role = 'super_admin'
+            and lc.reviewed_at is not null
+            and exists (
+              select 1 from jsonb_array_elements(lc.evidence) le
+              where le->>'grantId' = r.id::text
+                and jsonb_typeof(le->'acceptedEvidenceIds') = 'array'
+                and jsonb_array_length(le->'acceptedEvidenceIds') >= 2
+            )
+        )
+        and exists (
+          select 1 from bridge_title_legal_evidence e
+          where e.title_id = b.id and e.rights_grant_id = r.id
+            and e.evidence_type in ('DISTRIBUTION_AGREEMENT','RIGHTS_AGREEMENT')
+            and e.upload_status = 'VERIFIED' and e.review_status = 'ACCEPTED'
+        )
+        and exists (
+          select 1 from bridge_title_legal_evidence e
+          where e.title_id = b.id and e.rights_grant_id = r.id
+            and e.evidence_type in ('CHAIN_OF_TITLE','AUTHORIZATION_LETTER')
+            and e.upload_status = 'VERIFIED' and e.review_status = 'ACCEPTED'
+        )
       order by l.featured desc, l.created_at desc
       limit 100
     `;
 
-    let titles = rows.map(mapCatalogRow);
+    let titles = rows.filter((row) => isPublicLoopCatalogEntryEligible(row)).map(mapCatalogRow);
 
     if (data?.kidsOnly) {
       titles = titles.filter((t) => t.maturityRating === "U");
@@ -181,10 +237,35 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
         p.authorization_status, p.window_start, p.window_end
       from loop_titles l
       join bridge_loop_publications p on p.loop_title_id = l.id
+      join bridge_titles b on b.id = p.bridge_title_id and b.id = l.bridge_title_id
+      join bridge_rights_grants r on r.id::text = p.metadata->>'rightsGrantId' and r.title_id = b.id
       where (l.id = ${data.slugOrId} or l.slug = ${data.slugOrId})
-        and p.authorization_status = 'authorized'
-        and l.published = true
-        and l.status = 'approved'
+        and p.authorization_status = 'authorized' and p.approved_at is not null and p.revoked_at is null
+        and p.window_start is not null and p.window_end is not null
+        and p.window_start <= now() and p.window_end > now()
+        and l.published = true and l.listed = true and l.status = 'approved'
+        and b.status in ('LICENSING_READY','LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+        and b.master_language is not null and p.languages = array[b.master_language] and l.language = b.master_language
+        and r.grant_type = 'DISTRIBUTION' and r.status = 'VALID'
+        and r.window_start is not null and r.window_end is not null
+        and p.window_start >= r.window_start and p.window_end <= r.window_end
+        and (r.territories @> '["WORLDWIDE"]'::jsonb or r.territories @> to_jsonb(p.territories))
+        and r.languages @> to_jsonb(p.languages)
+        and r.media @> '["CRAYONS_LOOP"]'::jsonb and r.media @> to_jsonb(p.exploitation_models)
+        and l.access_tier = p.exploitation_models[1]
+        and exists (select 1 from jsonb_array_elements(r.evidence) ev
+          where length(trim(coalesce(ev->>'agreementReference',''))) >= 8
+            and length(trim(coalesce(ev->>'ownershipReference',''))) >= 8
+            and jsonb_typeof(ev->'commercialTerms'->'rightsOwnerSharePct') = 'number'
+            and jsonb_typeof(ev->'commercialTerms'->'distributorSharePct') = 'number'
+            and (ev->'commercialTerms'->>'rightsOwnerSharePct')::numeric + (ev->'commercialTerms'->>'distributorSharePct')::numeric = 100)
+        and exists (select 1 from bridge_legal_cases lc join bridge_profiles reviewer on reviewer.user_id=lc.reviewed_by
+          where lc.title_id=b.id and lc.status='APPROVED' and reviewer.internal_role='super_admin' and lc.reviewed_at is not null
+            and exists (select 1 from jsonb_array_elements(lc.evidence) le where le->>'grantId'=r.id::text and jsonb_array_length(le->'acceptedEvidenceIds') >= 2))
+        and exists (select 1 from bridge_title_legal_evidence e where e.title_id=b.id and e.rights_grant_id=r.id
+          and e.evidence_type in ('DISTRIBUTION_AGREEMENT','RIGHTS_AGREEMENT') and e.upload_status='VERIFIED' and e.review_status='ACCEPTED')
+        and exists (select 1 from bridge_title_legal_evidence e where e.title_id=b.id and e.rights_grant_id=r.id
+          and e.evidence_type in ('CHAIN_OF_TITLE','AUTHORIZATION_LETTER') and e.upload_status='VERIFIED' and e.review_status='ACCEPTED')
       limit 1
     `;
 
@@ -206,9 +287,35 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
         p.authorization_status, p.window_start, p.window_end
       from loop_titles l
       join bridge_loop_publications p on p.loop_title_id = l.id
+      join bridge_titles b on b.id = p.bridge_title_id and b.id = l.bridge_title_id
+      join bridge_rights_grants r on r.id::text = p.metadata->>'rightsGrantId' and r.title_id = b.id
       where l.id != ${title.id}
-        and p.authorization_status = 'authorized'
-        and l.published = true
+        and p.authorization_status = 'authorized' and p.approved_at is not null and p.revoked_at is null
+        and p.window_start is not null and p.window_end is not null
+        and p.window_start <= now() and p.window_end > now()
+        and l.published = true and l.listed = true and l.status = 'approved'
+        and b.status in ('LICENSING_READY','LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+        and b.master_language is not null and p.languages = array[b.master_language] and l.language = b.master_language
+        and r.grant_type = 'DISTRIBUTION' and r.status = 'VALID'
+        and r.window_start is not null and r.window_end is not null
+        and p.window_start >= r.window_start and p.window_end <= r.window_end
+        and (r.territories @> '[\"WORLDWIDE\"]'::jsonb or r.territories @> to_jsonb(p.territories))
+        and r.languages @> to_jsonb(p.languages)
+        and r.media @> '[\"CRAYONS_LOOP\"]'::jsonb and r.media @> to_jsonb(p.exploitation_models)
+        and l.access_tier = p.exploitation_models[1]
+        and exists (select 1 from jsonb_array_elements(r.evidence) ev
+          where length(trim(coalesce(ev->>'agreementReference',''))) >= 8
+            and length(trim(coalesce(ev->>'ownershipReference',''))) >= 8
+            and jsonb_typeof(ev->'commercialTerms'->'rightsOwnerSharePct') = 'number'
+            and jsonb_typeof(ev->'commercialTerms'->'distributorSharePct') = 'number'
+            and (ev->'commercialTerms'->>'rightsOwnerSharePct')::numeric + (ev->'commercialTerms'->>'distributorSharePct')::numeric = 100)
+        and exists (select 1 from bridge_legal_cases lc join bridge_profiles reviewer on reviewer.user_id=lc.reviewed_by
+          where lc.title_id=b.id and lc.status='APPROVED' and reviewer.internal_role='super_admin' and lc.reviewed_at is not null
+            and exists (select 1 from jsonb_array_elements(lc.evidence) le where le->>'grantId'=r.id::text and jsonb_array_length(le->'acceptedEvidenceIds') >= 2))
+        and exists (select 1 from bridge_title_legal_evidence e where e.title_id=b.id and e.rights_grant_id=r.id
+          and e.evidence_type in ('DISTRIBUTION_AGREEMENT','RIGHTS_AGREEMENT') and e.upload_status='VERIFIED' and e.review_status='ACCEPTED')
+        and exists (select 1 from bridge_title_legal_evidence e where e.title_id=b.id and e.rights_grant_id=r.id
+          and e.evidence_type in ('CHAIN_OF_TITLE','AUTHORIZATION_LETTER') and e.upload_status='VERIFIED' and e.review_status='ACCEPTED')
       limit 6
     `;
 

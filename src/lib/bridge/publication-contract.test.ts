@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
+import * as workflowPolicy from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
 // No database or AWS requests are made by this harness.
@@ -26,18 +27,21 @@ function harness(
     name: "Film",
     status: "LICENSED",
     language: "Malayalam",
+    master_language: "Malayalam",
     master_key: "sealed/master",
     poster_key: "sealed/poster",
   };
   const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join("?");
     if (query.includes("from bridge_titles")) return [title];
-    if (query.includes("select evidence from bridge_rights_grants"))
-      return [
-        { evidence: [{ commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20 } }] },
-      ];
+    if (query.includes("from bridge_asset_versions")) return [{ language: "Malayalam", processing_state: "PASSED" }];
     if (query.includes("from bridge_rights_grants")) return grants;
-    if (query.includes("as qc_ok")) return [{ qc_ok: true, legal_ok: true }];
+    if (query.includes("from bridge_legal_cases")) return [{ legal_ok: true }];
+    if (query.includes("from bridge_title_legal_evidence")) return [
+      { id: "agreement", evidence_type: "DISTRIBUTION_AGREEMENT", upload_status: "VERIFIED", review_status: "ACCEPTED" },
+      { id: "chain", evidence_type: "CHAIN_OF_TITLE", upload_status: "VERIFIED", review_status: "ACCEPTED" },
+    ];
+    if (query.includes("as qc_ok")) return [{ qc_ok: true }];
     if (query.includes("from bridge_title_gate_certifications")) return [gates];
     if (query.includes("select id from bridge_titles")) return [title];
     if (query.includes("select id from loop_titles"))
@@ -66,6 +70,7 @@ function harness(
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
+    "./workflow-policy": workflowPolicy,
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
@@ -88,13 +93,21 @@ function harness(
 
 const grant = {
   id: "grant-1",
+  grant_type: "DISTRIBUTION",
   status: "VALID",
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
-  media: ["OTT", "TVOD"],
-  window_start: null,
-  window_end: null,
+  media: ["CRAYONS_LOOP", "TVOD"],
+  window_start: "2026-01-01T00:00:00.000Z",
+  window_end: "2099-01-01T00:00:00.000Z",
   exclusivity: "NON_EXCLUSIVE",
+  evidence: [{
+    agreementReference: "agreement-reference-1",
+    ownershipReference: "ownership-reference-1",
+    sublicensing: "ALLOWED",
+    promotionalRights: "INCLUDED",
+    commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20 },
+  }],
 };
 const data = {
   bridgeTitleId: "title-1",
@@ -103,8 +116,8 @@ const data = {
   languages: ["Malayalam"],
   exploitationModels: ["TVOD"],
   accessTier: "TVOD",
-  windowStart: "2026-01-01T00:00:00.000Z",
-  windowEnd: "2099-01-01T00:00:00.000Z",
+  windowStart: "2026-12-01T00:00:00.000Z",
+  windowEnd: "2027-01-01T00:00:00.000Z",
 };
 const context = { userId: "operator" };
 
@@ -148,6 +161,43 @@ test("publication requires all four release certifications", async () => {
   ];
   for (const gates of incompleteGateSets) {
     const h = harness([grant], true, false, gates);
+    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    assert.equal(h.writes.length, 0);
+  }
+});
+
+
+test("publication rejects ambiguous, unapproved, incomplete and wrong-language grant candidates", async () => {
+  const cases = [
+    [grant, { ...grant, id: "grant-2" }],
+    [{ ...grant, status: "DRAFT" }],
+    [{ ...grant, window_start: null, window_end: null }],
+    [{ ...grant, evidence: [{ agreementReference: "agreement-ref", ownershipReference: "", commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20 } }] }],
+    [{ ...grant, evidence: [{ agreementReference: "agreement-reference-1", ownershipReference: "ownership-reference-1", sublicensing: "ALLOWED", promotionalRights: "INCLUDED", commercialTerms: { rightsOwnerSharePct: 79, distributorSharePct: 20 } }] }],
+    [{ ...grant, languages: ["Telugu"] }],
+  ];
+  for (const candidates of cases) {
+    const h = harness(candidates);
+    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    assert.equal(h.writes.length, 0);
+  }
+});
+
+
+test("generic OTT permission cannot authorize a Loop TVOD publication", async () => {
+  for (const media of [["OTT"], ["OTT", "SVOD"], ["CRAYONS_LOOP"], ["CRAYONS_LOOP", "SVOD"]]) {
+    const h = harness([{ ...grant, media }]);
+    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    assert.equal(h.writes.length, 0);
+  }
+});
+
+test("exclusive and non-distribution grants cannot authorize a Loop publication", async () => {
+  for (const candidate of [
+    { ...grant, exclusivity: "EXCLUSIVE" },
+    { ...grant, grant_type: "LANGUAGE" },
+  ]) {
+    const h = harness([candidate]);
     await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
     assert.equal(h.writes.length, 0);
   }

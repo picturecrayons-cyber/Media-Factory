@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage.ts";
+import { assertPublicationCanExtend, findCoveringRightsGrant, findCoveringRightsGrants, type BridgeRightsGrant } from "./rights-coverage.ts";
 
 const baseGrant: BridgeRightsGrant = {
   id: "grant-1",
+  grant_type: "DISTRIBUTION",
   status: "VALID",
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
@@ -36,24 +37,24 @@ test("rejects omitted or null publication ends under a finite grant", () => {
   assert.equal(findCoveringRightsGrant([baseGrant], { ...request, windowEnd: null }), null);
 });
 
-test("allows an unbounded publication only under an unbounded grant", () => {
-  assert.equal(
-    findCoveringRightsGrant([{ ...baseGrant, window_end: null }], { ...request, windowEnd: null })?.id,
-    "grant-1"
-  );
+test("rejects missing grant and publication validity bounds", () => {
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, window_start: null }], request), null);
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, window_end: null }], request), null);
+  assert.equal(findCoveringRightsGrant([baseGrant], { ...request, windowStart: null }), null);
+  assert.equal(findCoveringRightsGrant([baseGrant], { ...request, windowEnd: null }), null);
 });
 
 test("accepts a publication ending exactly at the grant end", () => {
   assert.equal(findCoveringRightsGrant([baseGrant], { ...request, windowEnd: "2027-01-01T00:00:00.000Z" })?.id, "grant-1");
 });
 
-test("broad media tokens preserve explicit exploitation-model restrictions", () => {
+test("generic OTT and streaming labels never imply Loop TVOD permission", () => {
   for (const token of ["OTT", "STREAMING", "DIGITAL", "ALL", "*"]) {
-    const grant = { ...baseGrant, media: [token, "SVOD"] };
+    const grant = { ...baseGrant, media: [token, "TVOD"] };
     assert.equal(findCoveringRightsGrant([grant], request), null);
-    assert.equal(findCoveringRightsGrant([grant], { ...request, exploitationModels: ["SVOD"] })?.id, "grant-1");
-    assert.equal(findCoveringRightsGrant([grant], { ...request, exploitationModels: ["SVOD", "TVOD"] }), null);
   }
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, media: ["CRAYONS_LOOP", "SVOD"] }], request), null);
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, media: ["CRAYONS_LOOP"] }], request), null);
 });
 
 test("rejects expired or revoked grants", () => {
@@ -111,4 +112,35 @@ test("extension cannot restore suspended revoked expired or pending publications
   assert.throws(() => assertPublicationCanExtend("live", "2026-09-29T00:00:00.000Z"), /fresh authorization/);
   assert.doesNotThrow(() => assertPublicationCanExtend("live", null));
   assert.doesNotThrow(() => assertPublicationCanExtend("authorized", null));
+});
+
+test("ambiguous matching grants never select the first arbitrary candidate", () => {
+  const matches = [baseGrant, { ...baseGrant, id: "grant-2" }];
+  assert.equal(findCoveringRightsGrants(matches, request).length, 2);
+  assert.equal(findCoveringRightsGrant(matches, request), null);
+});
+
+test("only distribution grants can authorize Loop publication", () => {
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, grant_type: "LANGUAGE" }], request), null);
+});
+
+test("rejects a future-only license grant even when the requested publication is scheduled inside it", () => {
+  const futureGrant = {
+    ...baseGrant,
+    window_start: "2090-01-01T00:00:00.000Z",
+    window_end: "2091-01-01T00:00:00.000Z",
+  };
+  assert.equal(findCoveringRightsGrant([futureGrant], {
+    ...request,
+    windowStart: "2090-02-01T00:00:00.000Z",
+    windowEnd: "2090-03-01T00:00:00.000Z",
+  }), null);
+});
+
+
+test("does not treat broad territory or language wildcards as exact Loop TVOD rights", () => {
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, territories: ["GLOBAL"] }], request), null);
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, territories: ["ALL"] }], request), null);
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, languages: ["ALL"] }], request), null);
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, languages: ["*"] }], request), null);
 });

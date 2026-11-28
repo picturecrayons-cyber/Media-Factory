@@ -80,6 +80,7 @@ async function fixture() {
       name text,
       synopsis text,
       language text,
+      master_language text,
       content_type text,
       owner_user_id text,
       owner_account_type text not null default 'independent_creator',
@@ -114,13 +115,15 @@ async function fixture() {
         "utf8",
       ).replaceAll("public.", `${schema}.`),
     );
-    await db.exec(`insert into bridge_titles(id,name,synopsis,language,content_type,owner_user_id,status,master_key,poster_key,updated_at)
-      values('title-123','Test Title','Test synopsis','Malayalam','FEATURE','owner','QC_REVIEW','sealed/master','sealed/poster',now());
+    await db.exec(`insert into bridge_titles(id,name,synopsis,language,master_language,content_type,owner_user_id,status,master_key,poster_key,updated_at)
+      values('title-123','Test Title','Test synopsis','Malayalam','Malayalam','FEATURE','owner','QC_REVIEW','sealed/master','sealed/poster',now());
     insert into bridge_assets(id,title_id,kind,s3_key,byte_size,sha256,checksum_sha256) values
       ('master','title-123','master','sealed/master',100,repeat('a',64),repeat('a',64)),
       ('legacy-poster','title-123','poster','older/unreferenced-poster',100,null,null),
       ('poster-vertical','title-123','poster_vertical','sealed/poster',100,repeat('b',64),repeat('b',64)),
       ('screener','title-123','screener','sealed/screener',100,repeat('c',64),repeat('c',64));
+    insert into bridge_asset_versions(title_id,asset_group,asset_type,version,language,s3_key,checksum_sha256,byte_size,processing_state,created_by)
+      values('title-123','VIDEO','MASTER',1,'Malayalam','sealed/master',repeat('a',64),100,'PASSED','owner');
     insert into bridge_destination_packages(title_id,destination,readiness_state)
       values('title-123','CRAYONS_LOOP','READY');`);
     await db.exec(`insert into bridge_rights_grants(
@@ -658,20 +661,41 @@ test("existing Loop grant date update rejects non-Super Admins and non-DRAFT gra
   }
 });
 
-test("overlapping Loop TVOD license drafts cannot be duplicated for the same title", async () => {
+test("repeated identical Loop TVOD submission is idempotent and reuses the exact DRAFT grant", async () => {
   const f = await fixture();
   try {
     const first = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as { grantId: string };
-    await assert.rejects(
-      f.sql.transaction((tx) => f.save(tx, superAdmin, license)),
-      /overlapping Loop TVOD license already exists/,
-    );
+    const repeated = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as { grantId: string; reused?: boolean };
+    assert.equal(repeated.grantId, first.grantId);
+    assert.equal(repeated.reused, true);
     const grants = await f.sql.query<{ id: string; status: string }>(
       "select id,status from bridge_rights_grants where grant_type='DISTRIBUTION' and media @> '[\"CRAYONS_LOOP\",\"TVOD\"]'::jsonb",
     );
     assert.equal(grants.length, 1);
     assert.equal(grants[0]?.id, first.grantId);
     assert.equal(grants[0]?.status, "DRAFT");
+    assert.equal((await f.sql.query("select * from bridge_audit_logs where action='license.loop_draft'")).length, 1);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("legacy Loop TVOD draft with NULL dates blocks new creation and is never silently bypassed", async () => {
+  const f = await fixture();
+  try {
+    await f.sql.query(`insert into bridge_rights_grants(
+      title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by
+    ) values (
+      'title-123','DISTRIBUTION','["WORLDWIDE"]'::jsonb,'["Malayalam"]'::jsonb,
+      '["CRAYONS_LOOP","TVOD"]'::jsonb,null,null,'NON_EXCLUSIVE',
+      '[{"agreementReference":"agreement-123","ownershipReference":"ownership-123","commercialTerms":{"rightsOwnerSharePct":80,"distributorSharePct":20}}]'::jsonb,
+      'DRAFT','super'
+    )`);
+    await assert.rejects(
+      f.sql.transaction((tx) => f.save(tx, superAdmin, license)),
+      /incomplete legacy Loop TVOD draft needs manual reconciliation/,
+    );
+    assert.equal((await f.sql.query("select * from bridge_rights_grants where grant_type='DISTRIBUTION'")).length, 1);
   } finally {
     await f.db.close();
   }
