@@ -10,7 +10,7 @@ export const Route = createFileRoute("/internal/business-development")({ compone
 
 function BusinessDevelopment() {
   return (
-    <RequireBridge allow="internal">
+    <RequireBridge allow="super_admin">
       {(actor) => (
         <BridgeShell actor={actor} title="Business Development">
           <p className="mb-6 text-xs text-muted">Super Admin-only enquiry review queue</p>
