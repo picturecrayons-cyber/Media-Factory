@@ -503,6 +503,8 @@ test("private title legal evidence is isolated to the title owner and designated
   assert.equal(legalEvidencePolicy.canManageTitleLegalEvidence(otherCreator, title), false);
   assert.equal(legalEvidencePolicy.canReadTitleLegalEvidence(otherCreator, title), false);
   assert.equal(legalEvidencePolicy.canReadTitleLegalEvidence(buyer, title), false);
+  const publishedTitle = { ...title, status: "LIVE_FOR_BUYERS" as const };
+  assert.equal(legalEvidencePolicy.canReadTitleLegalEvidence(buyer, publishedTitle), false);
   assert.equal(legalEvidencePolicy.canManageTitleLegalEvidence(buyer, title), false);
   assert.equal(legalEvidencePolicy.canReadTitleLegalEvidence(legalReviewer, title), true);
   assert.equal(legalEvidencePolicy.canManageTitleLegalEvidence(legalReviewer, title), true);
