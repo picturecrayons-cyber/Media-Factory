@@ -121,3 +121,33 @@ export const reviewTitleLegalEvidence=createServerFn({method:"POST"})
    });
    return {reviewStatus:data.decision==="ACCEPT"?"ACCEPTED" as const:"REJECTED" as const};
  });
+
+export const saveOwnerRightsReferences=createServerFn({method:"POST"})
+ .middleware([authMiddleware])
+ .validator(z.object({
+   titleId:z.string().min(8).max(128),
+   grantId:z.string().uuid(),
+   agreementReference:z.string().trim().min(3).max(160),
+   ownershipReference:z.string().trim().min(3).max(160),
+ }))
+ .handler(async({context,data})=>{
+   assertNotDevUser(context.userId);
+   const actor=await requireVerifiedActor(context.userId);
+   const title=await loadTitle(data.titleId);
+   if(!title || actor.internalRole || !canManageTitleLegalEvidence(actor,title))
+     throw new Error("Only the verified title owner or Studio owner can submit rights references.");
+   const sql=await getSql();
+   const updated=await sql<{id:string}>\`update bridge_rights_grants
+     set evidence=case
+       when jsonb_typeof(evidence)='array' and jsonb_array_length(evidence)>0
+         then jsonb_set(evidence,'{0}',coalesce(evidence->0,'{}'::jsonb) ||
+           jsonb_build_object('agreementReference',${data.agreementReference},'ownershipReference',${data.ownershipReference}),true)
+       else jsonb_build_array(jsonb_build_object('agreementReference',${data.agreementReference},'ownershipReference',${data.ownershipReference}))
+     end,
+     updated_at=now()
+     where id=${data.grantId} and title_id=${title.id} and status='DRAFT'
+     returning id\`;
+   if(!updated[0]) throw new Error("That DRAFT rights grant was not found for this title. Refresh and select the exact grant again.");
+   await writeAudit({actorUserId:actor.userId,action:"title.rights_references.submitted",entityType:"bridge_rights_grant",entityId:data.grantId,metadata:{titleId:title.id}});
+   return {grantId:updated[0].id,saved:true as const};
+ });
