@@ -42,6 +42,7 @@ export async function assertLicensingReady(titleId: string, grantId: string, sql
           and jsonb_array_length(r.media) > 0
           and r.window_start is not null
           and r.window_end is not null
+          and r.window_start <= now()
           and r.window_start < r.window_end
           and r.window_end > now()
       ) as rights_ok,

@@ -59,7 +59,7 @@ function windowCovers(
   const effectiveEnd = new Date(requestedEnd);
 
   if (![now, grantStart, grantEnd, effectiveStart, effectiveEnd].every((value) => Number.isFinite(value.getTime()))) return false;
-  if (grantEnd <= grantStart || grantEnd <= now) return false;
+  if (grantEnd <= grantStart || grantStart > now || grantEnd <= now) return false;
   if (effectiveEnd <= effectiveStart || effectiveEnd <= now) return false;
   if (effectiveStart < grantStart || effectiveEnd > grantEnd) return false;
   return true;

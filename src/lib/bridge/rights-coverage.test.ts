@@ -122,3 +122,16 @@ test("ambiguous matching grants never select the first arbitrary candidate", () 
 test("only distribution grants can authorize Loop publication", () => {
   assert.equal(findCoveringRightsGrant([{ ...baseGrant, grant_type: "LANGUAGE" }], request), null);
 });
+
+test("rejects a future-only license grant even when the requested publication is scheduled inside it", () => {
+  const futureGrant = {
+    ...baseGrant,
+    window_start: "2090-01-01T00:00:00.000Z",
+    window_end: "2091-01-01T00:00:00.000Z",
+  };
+  assert.equal(findCoveringRightsGrant([futureGrant], {
+    ...request,
+    windowStart: "2090-02-01T00:00:00.000Z",
+    windowEnd: "2090-03-01T00:00:00.000Z",
+  }), null);
+});
