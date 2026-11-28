@@ -141,6 +141,7 @@ export const assignBridgeDeliveryJob = createServerFn({ method: "POST" })
   .validator(z.object({ jobId: z.string().uuid(), vendor: z.string().trim().min(2).max(160) }))
   .handler(async ({ context, data }) => {
     const actor = await actorFor(context.userId);
+    if (!actor.internalRole) throw new Error("Internal delivery operator access required");
     assertPermission(actor, "title.deliver");
     const sql = await getSql();
     const rows = await sql<{ id: string }>`
@@ -157,6 +158,7 @@ export const completeBridgeDeliveryJob = createServerFn({ method: "POST" })
   .validator(z.object({ jobId: z.string().uuid(), receiptUrl: z.string().url().max(2048) }))
   .handler(async ({ context, data }) => {
     const actor = await actorFor(context.userId);
+    if (!actor.internalRole) throw new Error("Internal delivery operator access required");
     assertPermission(actor, "title.deliver");
     const url = new URL(data.receiptUrl);
     if (url.protocol !== "https:") throw new Error("Delivery receipt must use HTTPS");
