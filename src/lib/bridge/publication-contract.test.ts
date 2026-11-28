@@ -117,8 +117,14 @@ test("new and existing publications emit the status accepted by the Loop catalog
       write.query.includes("insert into bridge_loop_publications"),
     );
     assert.ok(publication);
-    assert.equal(publication.values[3], "authorized");
-    assert.match(publication.query, /authorization_status = 'authorized'/);
+    assert.equal(publication.values[3], "AUTHORIZED");
+    assert.match(publication.query, /authorization_status = 'AUTHORIZED'/);
+    assert.match(publication.query, /destination/);
+    const loopTitle = h.writes.find(write => write.query.includes("insert into loop_titles"));
+    assert.ok(loopTitle);
+    assert.match(loopTitle.query, /COMING_SOON/);
+    assert.ok(!loopTitle.query.includes("playback_path"));
+    assert.ok(!loopTitle.values.includes("sealed/master"));
     assert.ok(publication.values.includes(data.territories));
     assert.ok(publication.values.includes(data.windowEnd));
   }
