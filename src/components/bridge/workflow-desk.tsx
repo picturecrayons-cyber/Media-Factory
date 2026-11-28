@@ -215,7 +215,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               <details className="rounded-xl border border-line p-3">
                 <summary className="cursor-pointer text-sm font-semibold">＋ Create TVOD license draft</summary>
                 <p className="mt-2 text-xs text-muted">Worldwide · {title.language}. Legal evidence is required before review.</p>
-                {canOperateOnTitle(actor, title, "title.update_own", "title.license") ? (
+                {actor.internalRole === "super_admin" ? (
                   <form
                     className="mt-3 grid gap-3 sm:grid-cols-2"
                     onSubmit={(e) => {
@@ -366,7 +366,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         </div>
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
-                        hasPermission(actor, "title.rights_review") ? (
+                        actor.internalRole === "super_admin" ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                             {button(
                               "Approve rights / license",
