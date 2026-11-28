@@ -104,7 +104,7 @@ export async function verifyDistributionPreflight(
     record_classification: string | null;
   }>`
     select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type,
-      coalesce(to_jsonb(bridge_titles)->>'record_classification', to_jsonb(bridge_titles)->'external_ids'->>'record_classification') as record_classification
+      coalesce(to_jsonb(bridge_titles)->'external_ids'->>'record_classification', to_jsonb(bridge_titles)->>'record_classification') as record_classification
     from bridge_titles
     where id = ${titleId}
     limit 1
