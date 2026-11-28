@@ -70,6 +70,25 @@ export async function saveLoopLicense(
     new Date(data.windowEnd) > new Date(declarationRow.window_end)
   )
     throw new Error("Loop license dates must remain within the submitted rights window.");
+
+  // Serialize on the title row above, then reject overlapping active Loop TVOD
+  // grants. A new draft must not silently duplicate or conflict with an
+  // existing DRAFT/VALID grant for the same title and worldwide Loop scope.
+  const [conflictingGrant] = await tx<{ id: string }>`select id
+    from bridge_rights_grants
+    where title_id=${data.titleId}
+      and grant_type='DISTRIBUTION'
+      and status in ('DRAFT','VALID')
+      and media @> '["CRAYONS_LOOP","TVOD"]'::jsonb
+      and territories @> '["WORLDWIDE"]'::jsonb
+      and window_start < ${data.windowEnd}
+      and window_end > ${data.windowStart}
+    order by created_at desc
+    limit 1
+    for update`;
+  if (conflictingGrant)
+    throw new Error(`An overlapping Loop TVOD license already exists (${conflictingGrant.id}). Update or resolve that draft before creating another.`);
+
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
