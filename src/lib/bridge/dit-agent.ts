@@ -295,6 +295,9 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
     `;
     const manifestFile = manifestFiles[0];
     if (!manifestFile) throw new Error("File is not present in the registered camera-card manifest");
+    const manifestByteSize = Number(manifestFile.byte_size);
+    if (manifestByteSize > 200 * 1024 * 1024 * 1024) throw new Error("A single DIT file cannot exceed 200 GiB");
+    if (manifestByteSize > 512 * 1024 * 1024) throw new Error("Use the OCI multipart upload path for files larger than 512 MiB");
 
     const prior = await sql<{ status: string }>`
       select status from bridge_dit_storage_objects
