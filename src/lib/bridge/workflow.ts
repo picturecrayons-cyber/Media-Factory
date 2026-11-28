@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canReadTitle, canOperateOnTitle, hasPermission, type Actor } from "./rbac";
+import { assertPermission, canReadTitle, canOperateOnTitle, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
 import { loopLicenseInput, loopLicenseReviewBlockers, titleLegalEvidenceBlockers, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
