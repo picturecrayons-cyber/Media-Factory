@@ -15,6 +15,7 @@ function Privacy() {
         <section className="space-y-3 text-sm leading-7 text-muted">
           <p>We process information needed to authenticate users, operate workspaces, secure media workflows, maintain audit records, and support transactions and customer requests.</p>
           <p>Access to operational data is limited according to workspace permissions and service requirements. We do not publish private workspace information as part of the public site.</p>
+          <p>Essential browser storage supports authentication and session security. Optional Vercel Analytics is enabled only when you accept analytics in Cookie Preferences. You can reopen Cookie Preferences from the control at the bottom-right of Bridge. Advertising and marketing tracking cookies are not currently enabled in Bridge.</p>
           <p>For privacy questions or requests, email <a className="font-semibold text-accent underline" href="mailto:privacy@streamvista.com">privacy@streamvista.com</a>.</p>
         </section>
         <p className="border-t border-line pt-5 text-xs text-muted">Last updated: 1 October 2026.</p>
