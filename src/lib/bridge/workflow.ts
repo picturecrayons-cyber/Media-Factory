@@ -168,7 +168,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
         ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
     }
     await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
-    if (data.decision === "APPROVE") await assertLicensingReady(data.titleId, tx);
+    if (data.decision === "APPROVE") await assertLicensingReady(data.titleId, data.grantId, tx);
   }
   const next =
     data.decision === "REJECT"
