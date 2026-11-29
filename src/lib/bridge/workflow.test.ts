@@ -85,7 +85,8 @@ async function fixture() {
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
-    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);`);
+    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);
+    create table bridge_legal_review_events(title_id text,grant_id text,reviewer_user_id text,decision text,reviewer_note text);`);
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
@@ -201,6 +202,8 @@ test("real SQL services persist QC, independently approved license, lifecycle an
       "VALID",
     );
     assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
+    const legalHistory = await f.sql.query<{ decision: string; reviewer_note: string; reviewer_user_id: string }>("select decision,reviewer_note,reviewer_user_id from bridge_legal_review_events");
+    assert.deepEqual(legalHistory, [{ decision: "APPROVE", reviewer_note: "Ownership and agreement verified", reviewer_user_id: "legal" }]);
   } finally {
     await f.db.close();
   }
