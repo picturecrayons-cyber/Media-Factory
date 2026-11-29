@@ -40,3 +40,42 @@ test("rejects unsafe aggregate sizes", () => {
     { relativePath: "b.mov", byteSize: 1, sha256: hashB },
   ]), /safe integer limit/);
 });
+
+
+test("detects missing, extra, byte-size and checksum differences against the registered manifest", () => {
+  const registered = [
+    { relativePath: "A/master.mov", byteSize: 5_000_000_000, sha256: hashA },
+    { relativePath: "A/audio.wav", byteSize: 128, sha256: hashB },
+  ];
+  const exact = normalizeDitFiles(registered);
+  assert.equal(ditManifestDigest(exact), ditManifestDigest(registered));
+
+  const missing = normalizeDitFiles([registered[0]]);
+  assert.notEqual(ditManifestDigest(missing), ditManifestDigest(exact));
+
+  const extra = normalizeDitFiles([
+    ...registered,
+    { relativePath: "A/extra.txt", byteSize: 1, sha256: hashA },
+  ]);
+  assert.notEqual(ditManifestDigest(extra), ditManifestDigest(exact));
+
+  const wrongSize = normalizeDitFiles([
+    { ...registered[0], byteSize: 4_999_999_999 },
+    registered[1],
+  ]);
+  assert.notEqual(ditManifestDigest(wrongSize), ditManifestDigest(exact));
+
+  const wrongHash = normalizeDitFiles([
+    { ...registered[0], sha256: hashB },
+    registered[1],
+  ]);
+  assert.notEqual(ditManifestDigest(wrongHash), ditManifestDigest(exact));
+});
+
+test("accepts large-file metadata within safe integer limits without reading media into memory", () => {
+  const large = normalizeDitFiles([
+    { relativePath: "CAM_A/feature_master.mxf", byteSize: 8_000_000_000, sha256: hashA },
+  ]);
+  assert.equal(ditManifestTotals(large).totalBytes, 8_000_000_000);
+  assert.match(ditManifestDigest(large), /^[a-f0-9]{64}$/);
+});
