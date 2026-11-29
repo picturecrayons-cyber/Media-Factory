@@ -788,13 +788,27 @@ try {
       not has_table_privilege('authenticated', c.oid, 'insert') as authenticated_insert_blocked,
       not has_table_privilege('authenticated', c.oid, 'update') as authenticated_update_blocked,
       not has_table_privilege('authenticated', c.oid, 'delete') as authenticated_delete_blocked,
+      has_table_privilege('service_role', c.oid, 'select') as service_select,
+      has_table_privilege('service_role', c.oid, 'insert') as service_insert,
+      case when c.relname = 'bridge_legal_evidence_documents'
+        then has_table_privilege('service_role', c.oid, 'update')
+        else not has_table_privilege('service_role', c.oid, 'update')
+      end as service_update_valid,
+      not has_table_privilege('service_role', c.oid, 'delete') as service_delete_blocked,
       not exists (select 1 from pg_policy p where p.polrelid = c.oid) as no_client_policies,
-      exists (select 1 from pg_trigger t where t.tgrelid = c.oid and not t.tgisinternal
-        and t.tgname = case c.relname
-          when 'bridge_legal_evidence_documents' then 'bridge_legal_evidence_documents_guard_update'
-          when 'bridge_legal_evidence_events' then 'bridge_legal_evidence_events_immutable'
-          when 'bridge_legal_review_events' then 'bridge_legal_review_events_immutable'
-        end) as expected_guard_trigger
+      case c.relname
+        when 'bridge_legal_evidence_documents' then
+          exists (select 1 from pg_trigger t where t.tgrelid = c.oid and not t.tgisinternal
+            and t.tgname = 'bridge_legal_evidence_documents_guard_update')
+          and exists (select 1 from pg_trigger t where t.tgrelid = c.oid and not t.tgisinternal
+            and t.tgname = 'bridge_legal_evidence_documents_no_delete')
+        when 'bridge_legal_evidence_events' then
+          exists (select 1 from pg_trigger t where t.tgrelid = c.oid and not t.tgisinternal
+            and t.tgname = 'bridge_legal_evidence_events_immutable')
+        when 'bridge_legal_review_events' then
+          exists (select 1 from pg_trigger t where t.tgrelid = c.oid and not t.tgisinternal
+            and t.tgname = 'bridge_legal_review_events_immutable')
+      end as expected_guard_triggers
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public'
@@ -815,8 +829,12 @@ try {
       !row.authenticated_insert_blocked ||
       !row.authenticated_update_blocked ||
       !row.authenticated_delete_blocked ||
+      !row.service_select ||
+      !row.service_insert ||
+      !row.service_update_valid ||
+      !row.service_delete_blocked ||
       !row.no_client_policies ||
-      !row.expected_guard_trigger
+      !row.expected_guard_triggers
     )
   ) {
     throw new Error(
