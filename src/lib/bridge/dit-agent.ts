@@ -405,6 +405,9 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
     if (data.copyType === "RECOVERY") {
       throw new Error("Cloud Recovery verification is retired. Select and scan the physical HDD.");
     }
+    if (data.copyType === "HDD") {
+      throw new Error("HDD scan evidence is not accepted from a browser-submitted manifest. A trusted, device-authenticated scanner is required before physical-copy verification or DIT sign-off.");
+    }
     let verifiedObjects = 0;
     if (data.copyType === "PRIMARY") {
       const { bridgeEnv } = await loadDitOciStorage();
