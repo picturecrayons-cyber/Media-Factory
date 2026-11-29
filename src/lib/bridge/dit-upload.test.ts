@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ditManifestDigest, ditManifestTotals, normalizeDitFiles } from "./dit-manifest.ts";
+import { ditManifestDigest, ditManifestFilesMatch, ditManifestTotals, normalizeDitFiles } from "./dit-manifest.ts";
 import {
   DIT_MAX_FILE_SIZE,
   DIT_MULTIPART_PART_SIZE,
@@ -55,4 +55,16 @@ test("DIT multipart slices cover the file without gaps or overlap", () => {
 
 test("DIT multipart validation rejects files above the configured per-file limit", () => {
   assert.throws(() => validateDitMultipartSize(DIT_MAX_FILE_SIZE + 1), /200 GiB/);
+});
+
+test("physical HDD manifest must match every source path, byte count and SHA-256", () => {
+  const source = [
+    { relativePath: "A/clip.mov", byteSize: 100, sha256: "a".repeat(64) },
+    { relativePath: "B/audio.wav", byteSize: 25, sha256: "b".repeat(64) },
+  ];
+  assert.equal(ditManifestFilesMatch(source, [...source].reverse()), true);
+  assert.equal(ditManifestFilesMatch(source, [source[0]!, { ...source[1]!, byteSize: 26 }]), false);
+  assert.equal(ditManifestFilesMatch(source, [source[0]!, { ...source[1]!, sha256: "c".repeat(64) }]), false);
+  assert.equal(ditManifestFilesMatch(source, [source[0]!, { ...source[1]!, relativePath: "B/renamed.wav" }]), false);
+  assert.equal(ditManifestFilesMatch(source, source.slice(0, 1)), false);
 });
