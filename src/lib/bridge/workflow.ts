@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canReadTitle, canOperateOnTitle, type Actor } from "./rbac";
+import { assertPermission, canReadTitle, canOperateOnTitle, hasPermission, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
@@ -153,20 +153,28 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     )
       throw new Error("Not found");
     const sql = await getSql();
-    const grants = await sql<{
-      id: string;
-      status: string;
-      territories: string[];
-      languages: string[];
-      window_start: string | Date;
-      window_end: string | Date;
-      exclusivity: string;
-      evidence: Array<{
-        agreementReference?: string;
-        ownershipReference?: string;
-        commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number };
-      }>;
-    }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc`;
+    const canReviewRights = hasPermission(actor, "title.rights_review");
+    // Never load or serialize grant identifiers, evidence references, or commercial
+    // terms for ordinary Creator/Studio/Buyer sessions.
+    const grants = canReviewRights
+      ? await sql<{
+          id: string;
+          status: string;
+          territories: string[];
+          languages: string[];
+          window_start: string | Date;
+          window_end: string | Date;
+          exclusivity: string;
+          evidence: Array<{
+            agreementReference?: string;
+            ownershipReference?: string;
+            commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number };
+          }>;
+        }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc`
+      : [];
+    const licenseSummary = !canReviewRights
+      ? await sql<{ status: string; count: number }>`select status,count(*)::int as count from bridge_rights_grants where title_id=${data.titleId} group by status`
+      : [];
     const qc = await sql<{
       status: string;
       reviewed_at: string | Date;
@@ -181,7 +189,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       reviewed_at: string | Date;
     }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1`;
     return {
-      grants: grants.map((g) => ({
+      licenseSummary,\n      grants: grants.map((g) => ({
         ...g,
         window_start: g.window_start ? new Date(g.window_start).toISOString() : "",
         window_end: g.window_end ? new Date(g.window_end).toISOString() : "",
