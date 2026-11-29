@@ -179,7 +179,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
           </div>
           <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">Camera A · B · C</span>
         </div>
-        <ol aria-label="Production media workflow" className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">\n          {[["01","Shoot","Camera cards"],["02","Upload","Original footage"],["03","Back up","Two copies"],["04","Verify","Ready for handover"]].map(([n,title,sub],i) => <li key={n} className="rounded-xl border border-line bg-bg/60 p-3"><span className="text-[10px] font-semibold tracking-widest text-accent">{n}</span><p className="mt-1 text-sm font-semibold">{title}</p><p className="text-xs text-muted">{sub}</p></li>)}\n        </ol>\n        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ol aria-label="Production media workflow" className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">\n          {[["01","Shoot","Camera cards"],["02","Upload","Original footage"],["03","Back up","Two copies"],["04","Verify","Ready for handover"]].map(([n,title,sub]) => <li key={n} className="rounded-xl border border-line bg-bg/60 p-3"><span className="text-[10px] font-semibold tracking-widest text-accent">{n}</span><p className="mt-1 text-sm font-semibold">{title}</p><p className="text-xs text-muted">{sub}</p></li>)}\n        </ol>\n        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label className="space-y-1 text-sm">
             <span className="font-medium">Film</span>
             <select className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={titleId} onChange={(event) => setTitleId(event.target.value)}>
@@ -244,11 +244,11 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
 
       <section className="space-y-3">
         <div className="flex items-end justify-between gap-3">
-          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Track upload, backup and verification for each camera card.</p></div>
+          <div><h3 className="font-display text-xl font-semibold">Camera cards</h3><p className="mt-1 text-sm text-muted">Track upload, backup and verification for each camera card.</p></div>
           <Button size="sm" variant="outline" onClick={() => void refresh()}>Refresh</Button>
         </div>
-        {workspace.isPending ? <p className="rounded-xl border border-line p-4 text-sm text-muted">Loading DIT sessions…</p> : null}
-        {workspace.isError ? <p role="alert" className="rounded-xl border border-line p-4 text-sm text-red-600">Could not load DIT records. Confirm this account has an active Studio DIT role and refresh.</p> : null}
+        {workspace.isPending ? <p className="rounded-xl border border-line p-4 text-sm text-muted">Loading camera cards…</p> : null}
+        {workspace.isError ? <p role="alert" className="rounded-xl border border-line p-4 text-sm text-red-600">Could not load camera cards. Please refresh or contact your workspace owner.</p> : null}
         {!workspace.isPending && !workspace.isError && !sessions.length ? <p className="rounded-xl border border-line p-4 text-sm text-muted">No camera cards added yet.</p> : null}
         {sessions.map((session) => {
           const primary = session.copies.find((copy) => copy.copyType === "PRIMARY");
@@ -260,11 +260,10 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h4 className="font-semibold">{session.camera_unit} · {session.camera_label} · {session.card_label}</h4>
-                  <p className="mt-1 text-xs text-muted">{session.title_id} · {session.shoot_date} · {session.source_file_count} files · {formatBytes(Number(session.source_total_bytes))}</p>
-                  <p className="mt-1 break-all text-xs text-muted">Source: {session.source_root}</p>
+                  <p className="mt-1 text-xs text-muted">{workspace.data?.titles.find((title) => title.id === session.title_id)?.name ?? "Film"} · {session.shoot_date} · {session.source_file_count} files · {formatBytes(Number(session.source_total_bytes))}</p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{session.status.replaceAll("_", " ")}</span>
+                  <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{signedOff ? "Ready" : session.status === "SOURCE_VERIFIED" ? "Ready to upload" : "In progress"}</span>
                   {!signedOff ? <Button size="sm" variant="outline" onClick={() => {
                     setActiveSessionId(session.id);
                     setTitleId(session.title_id);
@@ -283,27 +282,27 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                   return (
                     <div key={type} className="rounded-xl border border-line p-3">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="font-semibold">{type === "PRIMARY" ? "Primary Vault" : "Recovery Vault"}</p>
-                        <span className="text-xs text-muted">{copy ? copy.verified ? "Object read-back verified" : "Verification incomplete" : "Not verified"}</span>
+                        <p className="font-semibold">{type === "PRIMARY" ? "Main copy" : "Backup copy"}</p>
+                        <span className="text-xs text-muted">{copy ? copy.verified ? "Verified" : "Checking" : "Waiting"}</span>
                       </div>
-                      {copy ? <p className="mt-2 break-all text-xs text-muted">{copy.fileCount} files · {formatBytes(copy.totalBytes)} · Manifest SHA-256 {copy.manifestSha256.slice(0, 16)}…</p> : null}
+                      {copy ? <p className="mt-2 text-xs text-muted">{copy.fileCount} files · {formatBytes(copy.totalBytes)}</p> : null}
                     </div>
                   );
                 })}
               </div>
               {!signedOff ? (
                 <div className="mt-4 rounded-xl border border-line p-3">
-                  <p className="font-semibold">DIT sign-off checks</p>
+                  <p className="font-semibold">Final handover checks</p>
                   <div className="mt-2 grid gap-2 text-sm sm:grid-cols-3">
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={att.folders} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, folders: event.target.checked } }))} /> Folder structure preserved</label>
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={att.names} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, names: event.target.checked } }))} /> Original filenames preserved</label>
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={att.card} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, card: event.target.checked } }))} /> Original camera card retained</label>
+                    <label className="flex items-center gap-2"><input type="checkbox" checked={att.folders} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, folders: event.target.checked } }))} /> Folder layout kept</label>
+                    <label className="flex items-center gap-2"><input type="checkbox" checked={att.names} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, names: event.target.checked } }))} /> File names kept</label>
+                    <label className="flex items-center gap-2"><input type="checkbox" checked={att.card} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, card: event.target.checked } }))} /> Original card retained</label>
                   </div>
-                  <textarea className="mt-3 min-h-20 w-full rounded-lg border border-line bg-bg p-3 text-sm" placeholder="DIT sign-off note (minimum 8 characters)" value={signoffNotes[session.id] ?? ""} onChange={(event) => setSignoffNotes((current) => ({ ...current, [session.id]: event.target.value }))} />
+                  <textarea className="mt-3 min-h-20 w-full rounded-lg border border-line bg-bg p-3 text-sm" placeholder="Handover note (minimum 8 characters)" value={signoffNotes[session.id] ?? ""} onChange={(event) => setSignoffNotes((current) => ({ ...current, [session.id]: event.target.value }))} />
                   <div className="mt-3 flex flex-wrap items-center gap-3">
                     <Button size="sm" disabled={!primary?.verified || !recovery?.verified || !att.folders || !att.names || !att.card || (signoffNotes[session.id] ?? "").trim().length < 8 || signoffMutation.isPending}
-                      onClick={() => signoffMutation.mutate({ sessionId: session.id, signoffNote: signoffNotes[session.id] ?? "" })}>Sign off ingest</Button>
-                    <span className="text-xs text-muted">Both checksum matches and all three operator attestations are required.</span>
+                      onClick={() => signoffMutation.mutate({ sessionId: session.id, signoffNote: signoffNotes[session.id] ?? "" })}>Confirm handover</Button>
+                    <span className="text-xs text-muted">Both copies must be verified and all checks confirmed.</span>
                   </div>
                   {signoffMutation.error ? <p role="alert" className="mt-2 text-sm text-red-600">{signoffMutation.error.message}</p> : null}
                 </div>
