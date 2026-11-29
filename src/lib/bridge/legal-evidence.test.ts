@@ -17,7 +17,7 @@ const evidence = [{
   file_name: "rights.pdf",
   content_type: "application/pdf",
   byte_size: 2048,
-  status: "UPLOAD_VERIFIED",
+  status: "PENDING_UPLOAD",
   submitted_by: "creator",
   created_at: new Date("2026-11-29T00:00:00.000Z"),
   verified_at: new Date("2026-11-29T00:01:00.000Z"),
@@ -138,7 +138,7 @@ test("Creator owner status API returns only document type/status and excludes pr
     documents: Array<Record<string, unknown>>;
   };
   assert.equal(result.documents.length, evidence.length);
-  assert.equal(result.documents[0].status, "UPLOAD_VERIFIED");
+  assert.equal(result.documents[0].status, "PENDING_UPLOAD");
   assert.equal("object_key" in result.documents[0], false);
   assert.equal("reviewer_note" in result.documents[0], false);
   assert.equal("submitted_by" in result.documents[0], false);
