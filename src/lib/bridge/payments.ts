@@ -940,8 +940,11 @@ async function processStoryConceptRefundWebhook(opts: {
       "update public.bridge_story_concept_refunds set provider_refund_id=$1,status='PROCESSED',provider_status=$2,processed_at=coalesce(processed_at,now()),updated_at=now() where id=$3",
       [opts.refundId, opts.providerStatus, refund.id],
     );
-    const totals = await tx.query<{ refunded: number; amount: number; user_id: string; title_id: string }>(
-      "select coalesce(sum(r.amount_paise) filter (where r.status='PROCESSED'),0)::bigint as refunded,p.amount_paise as amount,p.user_id,p.title_id from public.bridge_story_concept_refunds r join public.bridge_payments p on p.id=r.payment_id where r.payment_id=$1 group by p.amount_paise,p.user_id,p.title_id",
+    const totals = await tx.query<{
+      refunded: number; amount: number; user_id: string; title_id: string;
+      subtotal_paise: number; tax_paise: number; service_code: string;
+    }>(
+      "select coalesce(sum(r.amount_paise) filter (where r.status='PROCESSED'),0)::bigint as refunded,p.amount_paise as amount,p.user_id,p.title_id,p.subtotal_paise,p.tax_paise,p.service_code from public.bridge_story_concept_refunds r join public.bridge_payments p on p.id=r.payment_id where r.payment_id=$1 group by p.amount_paise,p.user_id,p.title_id,p.subtotal_paise,p.tax_paise,p.service_code",
       [refund.payment_id],
     );
     const total = totals[0];
@@ -956,6 +959,18 @@ async function processStoryConceptRefundWebhook(opts: {
         "update public.bridge_story_concept_submissions set payment_status='REFUNDED',updated_at=now() where id=$1",
         [refund.submission_id],
       );
+      if (Number(total.subtotal_paise) > 0) {
+        await tx.query(
+          "insert into public.bridge_financial_ledger(title_id,payment_id,service_code,entry_type,classification,amount_paise,currency,reference,metadata,idempotency_key,source_event_id) values($1,$2,$3,'REFUND','BILLABLE',$4,'INR','story_concept_submission_refund',$5::jsonb,$6,$7) on conflict(idempotency_key) do nothing",
+          [total.title_id, refund.payment_id, total.service_code, Number(total.subtotal_paise), JSON.stringify({ submissionId: refund.submission_id, refundId: opts.refundId, component: "service_fee" }), `story-concept-refund-revenue:${refund.id}`, opts.refundId],
+        );
+      }
+      if (Number(total.tax_paise) > 0) {
+        await tx.query(
+          "insert into public.bridge_financial_ledger(title_id,payment_id,service_code,entry_type,classification,amount_paise,currency,reference,metadata,idempotency_key,source_event_id) values($1,$2,$3,'REFUND','INTERNAL',$4,'INR','story_concept_submission_tax_refund',$5::jsonb,$6,$7) on conflict(idempotency_key) do nothing",
+          [total.title_id, refund.payment_id, total.service_code, Number(total.tax_paise), JSON.stringify({ submissionId: refund.submission_id, refundId: opts.refundId, component: "tax" }), `story-concept-refund-tax:${refund.id}`, opts.refundId],
+        );
+      }
     }
     await tx.query(
       "insert into public.bridge_story_concept_review_events(submission_id,event_type,actor_user_id,payload) values($1,'REFUND_CONFIRMED','razorpay-webhook',$2::jsonb)",
