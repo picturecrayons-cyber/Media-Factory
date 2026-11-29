@@ -278,13 +278,13 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                 </div>
               </div>
               <div className="mt-4 grid gap-3 md:grid-cols-2">
-                {(["PRIMARY", "RECOVERY"] as const).map((type) => {
-                  const copy = type === "PRIMARY" ? primary : recovery;
+                {(["PRIMARY", "HDD"] as const).map((type) => {
+                  const copy = type === "PRIMARY" ? primary : hdd;
                   return (
                     <div key={type} className="rounded-xl border border-line p-3">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="font-semibold">{type === "PRIMARY" ? "Primary Vault" : "Recovery Vault"}</p>
-                        <span className="text-xs text-muted">{copy ? copy.verified ? "Object read-back verified" : "Verification incomplete" : "Not verified"}</span>
+                        <p className="font-semibold">{type === "PRIMARY" ? "OCI Primary" : "Physical HDD"}</p>
+                        <span className="text-xs text-muted">{copy ? copy.verified ? "Manifest verified" : "Verification incomplete" : "Not verified"}</span>
                       </div>
                       {copy ? <p className="mt-2 break-all text-xs text-muted">{copy.fileCount} files · {formatBytes(copy.totalBytes)} · Manifest SHA-256 {copy.manifestSha256.slice(0, 16)}…</p> : null}
                     </div>
