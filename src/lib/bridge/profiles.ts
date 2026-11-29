@@ -519,6 +519,7 @@ export const inviteInternalRole = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ email: z.string().email(), role: z.enum(INTERNAL_ROLES) }))
   .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "users.invite_internal");
     if (!canGrantInternalRole(actor, data.role)) {
@@ -562,7 +563,7 @@ export const inviteInternalRole = createServerFn({ method: "POST" })
       await mail({
         to: normalizedEmail,
         subject: "Crayons Bridge internal invite",
-        text: `You were invited as ${data.role}. Accept:\\n\\n${url}\\n`,
+        text: `You were invited as ${data.role}. Accept:\n\n${url}\n`,
       });
     } catch {
       await sql`
