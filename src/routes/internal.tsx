@@ -793,7 +793,7 @@ function InviteForm() {
                 <p className="truncate text-sm text-fg">{member.displayName || member.email}</p>
                 <p className="truncate text-xs text-muted">{member.email}</p>
               </div>
-              <span className="text-xs font-medium text-muted">{INTERNAL_ROLE_DETAILS[member.internalRole!].label}</span>
+              <span className="text-xs font-medium text-muted">{INTERNAL_ROLE_DETAILS[member.internalRole as InternalRole]?.label ?? member.internalRole}</span>
             </div>
           ))}
           {!profilesQ.isPending && !profilesQ.isError && team.length === 0 ? (
