@@ -405,7 +405,7 @@ function Onboarding() {
                 </button>
                 <button type="button" aria-pressed={submissionPath === "story_concept"} disabled={!STORY_CONCEPT_ENABLED} onClick={() => setSubmissionPath("story_concept")} className={"rounded-xl border p-4 text-left disabled:cursor-not-allowed disabled:opacity-50 " + (submissionPath === "story_concept" ? "border-accent bg-accent/5" : "border-line hover:border-accent")}>
                   <strong>Story / Concept</strong>
-                  <p className="mt-1 text-xs text-muted">{STORY_CONCEPT_ENABLED ? "Story details → Finance-certified fee check → Super Admin curation" : "Unavailable until the feature is enabled in this environment"}</p>
+                  <p className="mt-1 text-xs text-muted">{STORY_CONCEPT_ENABLED ? "Free story submission → Super Admin curation" : "Unavailable until the feature is enabled in this environment"}</p>
                 </button>
               </div>
             </section>
@@ -518,7 +518,7 @@ function Onboarding() {
             ) : (
               <section className="rounded-2xl border border-line bg-elevated p-5">
                 <h2 className="font-display text-xl font-semibold">Story / Concept submission</h2>
-                <p className="mt-2 text-sm text-muted">Continue to the dedicated Story / Concept form. The form checks the active Finance-certified fee and tax configuration before enabling Razorpay checkout. Only server-verified payment can enter the Super Admin curation queue.</p>
+                <p className="mt-2 text-sm text-muted">Continue to the free Story / Concept form. Submissions enter the Super Admin curation queue; no payment is required.</p>
                 <p className="mt-2 text-xs text-muted">This route does not request finished-film runtime, rights windows, master files or QC assets. It does not publish to Loop or buyers automatically.</p>
               </section>
             )}
