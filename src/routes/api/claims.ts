@@ -148,7 +148,26 @@ export const Route = createFileRoute("/api/claims")({
             if (title[0].owner_user_id === actor.userId) return jsonError("A current title owner cannot submit an independent ownership claim", 409);
             if (actor.accountType === "studio" && !actor.organizationId) return jsonError("Active Studio organization membership required", 403);
             const claimId = randomUUID();
-            await sql.transaction(async (tx) => {
+            const submitted = await sql.transaction(async (tx) => {
+              if (actor.accountType === "studio") {
+                const memberships = await tx<{ organization_id: string }>`
+                  select m.organization_id
+                  from bridge_profiles bp
+                  join bridge_organization_memberships m
+                    on m.organization_id = bp.organization_id
+                   and m.user_id = bp.user_id
+                   and m.status = 'active'
+                  join bridge_organizations o
+                    on o.id = m.organization_id
+                   and o.status = 'active'
+                  where bp.user_id = ${actor.userId}
+                    and bp.account_type = 'studio'
+                    and bp.organization_id = ${actor.organizationId}::uuid
+                  limit 1
+                  for share
+                `;
+                if (!memberships[0]) return false;
+              }
               await tx`
                 insert into bridge_independent_title_claims
                   (id, title_id, claimant_user_id, claimant_account_type, claimant_organization_id,
@@ -163,7 +182,9 @@ export const Route = createFileRoute("/api/claims")({
                 values (${claimId}::uuid, ${actor.userId}, 'CLAIM_SUBMITTED',
                   jsonb_build_object('claimantAccountType', ${actor.accountType}), now())
               `;
+              return true;
             });
+            if (!submitted) return jsonError("Active Studio organization membership required", 403);
             return Response.json({ claim: { id: claimId, titleId, status: "PENDING" } }, { status: 201, headers: privateHeaders() });
           }
 
@@ -219,6 +240,7 @@ export const Route = createFileRoute("/api/claims")({
               join bridge_independent_title_claims c on c.id = e.claim_id
               where e.id = ${evidenceId}::uuid and c.id = ${claimId}::uuid
                 and c.claimant_user_id = ${actor.userId} and e.uploaded_by = ${actor.userId}
+                and c.status in ('PENDING','NEEDS_INFORMATION')
                 and e.verification_status = 'UPLOAD_PENDING'
               limit 1
             `;
@@ -226,20 +248,33 @@ export const Route = createFileRoute("/api/claims")({
             const objectMetadata = await verifyObject(rows[0].object_key, rows[0].content_type);
             if (objectMetadata.byteSize !== byteSize) return jsonError("Uploaded evidence size does not match", 400);
             const verified = await verifyObjectSha256(rows[0].object_key, sha256, byteSize);
-            await sql.transaction(async (tx) => {
-              await tx`
+            const confirmed = await sql.transaction(async (tx) => {
+              const eligible = await tx<{ id: string }>`
+                select id from bridge_independent_title_claims
+                where id = ${claimId}::uuid and claimant_user_id = ${actor.userId}
+                  and status in ('PENDING','NEEDS_INFORMATION')
+                for update
+              `;
+              if (!eligible[0]) return false;
+              const updated = await tx<{ id: string }>`
                 update bridge_independent_title_claim_evidence
                 set sha256 = ${verified.sha256}, verified_byte_size = ${verified.byteSize},
                     verification_status = 'VERIFIED', verified_at = now()
-                where id = ${evidenceId}::uuid and verification_status = 'UPLOAD_PENDING'
+                where id = ${evidenceId}::uuid and claim_id = ${claimId}::uuid
+                  and uploaded_by = ${actor.userId}
+                  and verification_status = 'UPLOAD_PENDING'
+                returning id
               `;
+              if (!updated[0]) return false;
               await tx`
                 insert into bridge_independent_title_claim_events
                   (claim_id, actor_user_id, event_type, event_metadata, created_at)
                 values (${claimId}::uuid, ${actor.userId}, 'EVIDENCE_VERIFIED',
                   jsonb_build_object('evidenceId', ${evidenceId}, 'sha256', ${verified.sha256}), now())
               `;
+              return true;
             });
+            if (!confirmed) return jsonError("Claim is no longer accepting evidence", 409);
             return Response.json({ evidenceId, verified: true }, { headers: privateHeaders() });
           }
 
