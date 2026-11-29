@@ -85,7 +85,7 @@ export function StoryConceptForm() {
     <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
       <label className="text-sm sm:col-span-2">
         Working title
-        <input
+        <input id="bridge-titlename-1" name="titleName"
           required
           value={titleName}
           onChange={(e) => setTitleName(e.target.value)}
@@ -96,7 +96,7 @@ export function StoryConceptForm() {
 
       <label className="text-sm sm:col-span-2">
         Logline
-        <textarea
+        <textarea id="bridge-logline-2" name="logline"
           required
           rows={2}
           maxLength={500}
@@ -109,7 +109,7 @@ export function StoryConceptForm() {
 
       <label className="text-sm sm:col-span-2">
         Synopsis
-        <textarea
+        <textarea id="bridge-synopsis-3" name="synopsis"
           required
           rows={5}
           maxLength={8000}
@@ -122,7 +122,7 @@ export function StoryConceptForm() {
 
       <label className="text-sm">
         Language
-        <select
+        <select id="bridge-language-4" name="language"
           value={language}
           onChange={(e) => setLanguage(e.target.value)}
           className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"
@@ -135,7 +135,7 @@ export function StoryConceptForm() {
 
       <label className="text-sm">
         Estimated budget range
-        <input
+        <input id="bridge-estimatedbudgetrange-5" name="estimatedBudgetRange"
           value={estimatedBudgetRange}
           onChange={(e) => setEstimatedBudgetRange(e.target.value)}
           className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"
@@ -148,7 +148,7 @@ export function StoryConceptForm() {
         <div className="mt-2 flex flex-wrap gap-2">
           {GENRES.map((g) => (
             <label key={g} className="rounded-full border border-line px-3 py-1.5 text-sm">
-              <input
+              <input id={`bridge-genre-${g}`} name="genre"
                 className="mr-2"
                 type="checkbox"
                 checked={genre.includes(g)}
@@ -165,7 +165,7 @@ export function StoryConceptForm() {
         <div className="mt-2 flex flex-wrap gap-2">
           {PLATFORMS.map((p) => (
             <label key={p} className="rounded-full border border-line px-3 py-1.5 text-sm">
-              <input
+              <input id={`bridge-targetplatforms-${p}`} name="targetPlatforms"
                 className="mr-2"
                 type="checkbox"
                 checked={targetPlatforms.includes(p)}
@@ -179,7 +179,7 @@ export function StoryConceptForm() {
 
       <label className="text-sm sm:col-span-2">
         Treatment URL (optional)
-        <input
+        <input id="bridge-treatmenturl-8" name="treatmentUrl"
           type="url"
           value={treatmentUrl}
           onChange={(e) => setTreatmentUrl(e.target.value)}
@@ -190,7 +190,7 @@ export function StoryConceptForm() {
 
       <label className="text-sm sm:col-span-2">
         Screenplay URL (optional)
-        <input
+        <input id="bridge-screenplayurl-9" name="screenplayUrl"
           type="url"
           value={screenplayUrl}
           onChange={(e) => setScreenplayUrl(e.target.value)}
