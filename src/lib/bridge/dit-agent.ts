@@ -438,7 +438,7 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
         ) values (
           ${data.sessionId}::uuid, ${data.copyType}, ${data.copyRoot}, ${digest},
           ${totals.fileCount}, ${totals.totalBytes}, ${verified}, ${actor.userId},
-          "oci_primary_readback"
+          'oci_primary_readback'
         )
         on conflict (session_id, copy_type) do update set
           copy_root = excluded.copy_root,
@@ -484,11 +484,12 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
       `;
       if (!rows[0]) throw new Error("DIT ingest session was not found");
       if (rows[0].status === "SIGNED_OFF") throw new Error("DIT ingest session is already signed off");
-      const copies = await tx<{ copy_type: string; verified: boolean }>`
-        select copy_type, verified from bridge_dit_copy_verifications
+      const copies = await tx<{ copy_type: string; verified: boolean; verification_method: string }>`
+        select copy_type, verified, verification_method from bridge_dit_copy_verifications
         where session_id = ${data.sessionId}::uuid
       `;
-      const verifiedTypes = new Set(copies.filter((copy) => copy.verified).map((copy) => copy.copy_type));
+      const verifiedPrimary = copies.some((copy) => copy.copy_type === "PRIMARY" && copy.verified && copy.verification_method === "oci_primary_readback");
+      const verifiedHdd = copies.some((copy) => copy.copy_type === "HDD" && copy.verified && copy.verification_method === "trusted_scanner_signature");
       const { bridgeEnv } = await loadDitOciStorage();
       const primaryBucket = bridgeEnv.ociBucket();
       if (!primaryBucket) throw new Error("OCI Primary bucket is not configured");
@@ -503,7 +504,7 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
             where f.session_id=${data.sessionId}::uuid) as source_count
       `;
       const sourceCount = Number(evidence[0]?.source_count ?? 0);
-      if (sourceCount === 0 || !verifiedTypes.has("PRIMARY") || !verifiedTypes.has("HDD") ||
+      if (sourceCount === 0 || !verifiedPrimary || !verifiedHdd ||
           Number(evidence[0]?.primary_count ?? 0) !== sourceCount) {
         throw new Error("Sign-off requires OCI Primary read-back verification and a matching physical HDD directory SHA-256 scan.");
       }
@@ -518,7 +519,7 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
         cameraCardRetained: true,
         primaryVerified: true,
         physicalHddVerified: true,
-        physicalHddVerificationMethod: "browser_directory_sha256",
+        physicalHddVerificationMethod: "trusted_scanner_signature",
         note: data.signoffNote,
       });
     });
