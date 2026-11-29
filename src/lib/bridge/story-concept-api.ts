@@ -221,8 +221,17 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
     const sql = await getSql();
 
     try {
-      const rows = await sql<ConceptRow & { title_name: string }>`
-        select c.*, t.name as title_name
+      const rows = await sql<ConceptRow & { title_name: string; customer_updates: Array<{ eventType: string; customerMessage: string; createdAt: string }> | null }>`
+        select c.*, t.name as title_name,
+          coalesce((
+            select json_agg(json_build_object(
+              'eventType', e.event_type,
+              'customerMessage', e.customer_message,
+              'createdAt', e.created_at
+            ) order by e.created_at, e.id)
+            from bridge_story_concept_review_events e
+            where e.submission_id = c.id and e.customer_message is not null
+          ), '[]'::json) as customer_updates
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
         where t.submission_type = 'story_concept'
@@ -249,6 +258,7 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
         concepts: rows.map((r) => ({
           ...mapConcept(r),
           titleName: r.title_name,
+          customerUpdates: r.customer_updates ?? [],
         })),
       };
     } catch (err) {
