@@ -556,8 +556,16 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
           created_by = excluded.created_by,
           created_at = now()
       `;
+      const hdd = await tx<{ verified: boolean; manifest_sha256: string; file_count: number; total_bytes: number }>`
+        select verified, manifest_sha256, file_count, total_bytes
+        from bridge_dit_hdd_verifications where session_id = ${data.sessionId}::uuid
+      `;
+      const hddReady = Boolean(hdd[0]?.verified)
+        && hdd[0]?.manifest_sha256 === session.source_manifest_sha256
+        && Number(hdd[0]?.file_count) === Number(session.source_file_count)
+        && Number(hdd[0]?.total_bytes) === Number(session.source_total_bytes);
       await tx`
-        update bridge_dit_ingest_sessions set status = 'SOURCE_VERIFIED', updated_at = now()
+        update bridge_dit_ingest_sessions set status = ${hddReady ? "READY_FOR_SIGNOFF" : "SOURCE_VERIFIED"}, updated_at = now()
         where id = ${data.sessionId}::uuid and status <> 'SIGNED_OFF'
       `;
       await audit(tx, actor.userId, verified ? "dit.copy_verified" : "dit.copy_mismatch", data.sessionId, {
