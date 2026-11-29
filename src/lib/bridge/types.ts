@@ -6,6 +6,7 @@ export const INTERNAL_ROLES = [
   "super_admin",
   "qc_reviewer",
   "legal_reviewer",
+  "licensing_reviewer",
   "finance",
   "viewer",
 ] as const;
