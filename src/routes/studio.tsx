@@ -50,10 +50,8 @@ function Studio() {
                     <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-accent/15 blur-3xl" />
                     <div className="relative"><p className="text-xs font-semibold uppercase tracking-widest text-accent">Business pulse</p><h3 className="mt-2 font-display text-2xl font-semibold">Your work. Your growth.</h3><p className="mt-2 max-w-sm text-sm text-muted">Verified earnings and licensing activity will appear here as payments are reconciled.</p></div>
                     <div className="relative mt-5 rounded-xl border border-dashed border-line-strong bg-bg/60 p-4">
-                      <div className="flex h-28 items-end justify-around gap-2" aria-label="Revenue chart awaiting verified payment data">
-                        {[22,34,28,48,40,58,52].map((h,i) => <div key={i} className="w-full rounded-t-md bg-accent/15" style={{height: h + "%"}} />)}
-                      </div>
-                      <p className="mt-3 text-center text-xs text-muted">Revenue chart activates when verified payment data is connected</p>
+                      <svg viewBox="0 0 320 112" role="img" aria-label="Illustration of an upward growth path, not live revenue data" className="h-28 w-full"><path d="M8 96H312" stroke="currentColor" opacity=".18" strokeDasharray="4 5"/><path d="M12 82 C55 78 66 52 105 62 S154 66 185 40 S240 45 305 12" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" className="text-accent"/><path d="M286 12H305V31" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" className="text-accent"/><circle cx="105" cy="62" r="4" fill="currentColor" className="text-accent"/><circle cx="185" cy="40" r="4" fill="currentColor" className="text-accent"/></svg>
+                      <p className="mt-2 text-center text-xs text-muted">Illustration only · verified earnings will appear here after payment reconciliation</p>
                     </div>
                   </section>
                   <section className="rounded-2xl border border-line bg-surface p-4">
