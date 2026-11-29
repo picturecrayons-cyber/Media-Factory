@@ -187,7 +187,7 @@ function CreatorDashboard({
             Submit a Story / Concept
           </Link>
           <p className="text-xs text-muted">
-            Separate internal-curation workflow. Payment remains locked until Finance certifies the fee and tax configuration.
+            Free Original Productions Pitching Network. Super Admin curates submissions; no submission fee or payment checkout applies.
           </p>
           <MyStoryConcepts />
         </div>
