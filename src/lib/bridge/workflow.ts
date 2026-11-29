@@ -195,7 +195,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         window_end: g.window_end ? new Date(g.window_end).toISOString() : "",
       })),
       qc: qc[0] ? { ...qc[0], reviewed_at: new Date(qc[0].reviewed_at).toISOString() } : null,
-      legal: legal[0]
+      legal: canReviewRights && legal[0]
         ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
         : null,
     };
