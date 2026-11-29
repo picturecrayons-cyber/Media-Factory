@@ -87,7 +87,7 @@ async function createHarness(userId = "studio-user") {
     "./session": {
       requireVerifiedActor: async (actorUserId: string) => ({
         userId: actorUserId,
-        organizationId: ORGANIZATION_A,
+        organizationId: actorUserId.includes("'") ? null : ORGANIZATION_A,
         accountType: "studio",
         internalRole: null,
         emailVerified: true,
