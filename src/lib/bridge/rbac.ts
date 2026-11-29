@@ -22,6 +22,7 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
     "service.order_create",
     "service.fulfill",
     "title.license",
+    "title.rights_review",
     "title.negotiate",
     "title.deliver",
     "service.quote_create",
