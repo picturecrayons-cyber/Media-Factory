@@ -6,16 +6,8 @@ import { assertNotDevUser } from "@/lib/bridge/guards";
 import { requireVerifiedActor } from "@/lib/bridge/session";
 import { getSql } from "@/lib/db";
 import { signUpload, signDownload, verifyObjectSha256 } from "@/lib/bridge/oci-object-storage.server";
+import { canSubmitIndependentClaim, canReviewIndependentClaim, CLAIM_RELATIONSHIPS, CLAIM_EVIDENCE_CATEGORIES, CLAIM_EVIDENCE_CONTENT_TYPES, MAX_CLAIM_EVIDENCE_BYTES, isClaimDecision } from "@/lib/bridge/claims-policy";
 
-const MAX_EVIDENCE_BYTES = 25 * 1024 * 1024;
-const EVIDENCE_TYPES = new Set([
-  "application/pdf",
-  "image/jpeg",
-  "image/png",
-]);
-const CLAIM_STATUSES = new Set(["PENDING", "UNDER_REVIEW", "NEEDS_INFORMATION", "REJECTED", "APPROVED"]);
-const RELATIONSHIPS = new Set(["RIGHTSHOLDER", "AUTHORIZED_REPRESENTATIVE", "PRODUCER", "SUCCESSOR", "OTHER"]);
-const EVIDENCE_CATEGORIES = new Set(["AGREEMENT", "RIGHTS_CERTIFICATE", "IDENTITY_AUTHORITY", "PAYMENT_RECORD", "CORRESPONDENCE", "OTHER"]);
 
 function jsonError(message: string, status: number) {
   return Response.json({ error: message }, { status });
@@ -25,13 +17,6 @@ function object(value: unknown): Record<string, unknown> {
 }
 function boundedString(value: unknown, max: number): string | null {
   return typeof value === "string" && value.trim().length > 0 && value.trim().length <= max ? value.trim() : null;
-}
-function isLegalReviewer(actor: { internalRole: string | null; emailVerified: boolean }) {
-  return actor.emailVerified && (actor.internalRole === "legal_reviewer" || actor.internalRole === "super_admin");
-}
-function isClaimant(actor: { accountType: string; internalRole: string | null; emailVerified: boolean }) {
-  return actor.emailVerified && !actor.internalRole &&
-    (actor.accountType === "independent_creator" || actor.accountType === "studio");
 }
 function privateHeaders() {
   return {
@@ -59,7 +44,7 @@ export const Route = createFileRoute("/api/claims")({
           const sql = await getSql();
 
           if (evidenceId) {
-            if (!isLegalReviewer(actor)) return jsonError("Not found", 404);
+            if (!canReviewIndependentClaim(actor)) return jsonError("Not found", 404);
             const rows = await sql<{ object_key: string }>`
               select e.object_key
               from bridge_independent_title_claim_evidence e
@@ -99,7 +84,7 @@ export const Route = createFileRoute("/api/claims")({
             return Response.json({ claim: rows[0] }, { headers: privateHeaders() });
           }
 
-          if (!isClaimant(actor)) return jsonError("Forbidden", 403);
+          if (!canSubmitIndependentClaim(actor)) return jsonError("Forbidden", 403);
           const claims = await sql`
             select id, title_id, status, claimed_relationship, submitted_at, updated_at
             from bridge_independent_title_claims
@@ -133,7 +118,7 @@ export const Route = createFileRoute("/api/claims")({
             const titleId = boundedString(body.titleId, 128);
             const relationship = boundedString(body.relationship, 40);
             const scope = object(body.claimedRightsScope);
-            if (!titleId || !relationship || !RELATIONSHIPS.has(relationship)) return jsonError("Invalid claim details", 400);
+            if (!titleId || !relationship || !(CLAIM_RELATIONSHIPS as readonly string[]).includes(relationship)) return jsonError("Invalid claim details", 400);
             const title = await sql<{ id: string }>`select id from bridge_titles where id = ${titleId} limit 1`;
             if (!title[0]) return jsonError("Title not found", 404);
             if (actor.accountType === "studio" && !actor.organizationId) return jsonError("Active Studio organization membership required", 403);
@@ -164,9 +149,9 @@ export const Route = createFileRoute("/api/claims")({
             const fileName = boundedString(body.fileName, 180);
             const contentType = boundedString(body.contentType, 100)?.toLowerCase();
             const byteSize = Number(body.byteSize);
-            if (!claimId || !category || !EVIDENCE_CATEGORIES.has(category) || !fileName ||
-                !contentType || !EVIDENCE_TYPES.has(contentType) || !Number.isSafeInteger(byteSize) ||
-                byteSize <= 0 || byteSize > MAX_EVIDENCE_BYTES) return jsonError("Invalid evidence metadata", 400);
+            if (!claimId || !category || !(CLAIM_EVIDENCE_CATEGORIES as readonly string[]).includes(category) || !fileName ||
+                !contentType || !CLAIM_EVIDENCE_CONTENT_TYPES.has(contentType) || !Number.isSafeInteger(byteSize) ||
+                byteSize <= 0 || byteSize > MAX_CLAIM_EVIDENCE_BYTES) return jsonError("Invalid evidence metadata", 400);
             const owned = await sql<{ id: string; title_id: string }>`
               select id, title_id from bridge_independent_title_claims
               where id = ${claimId}::uuid and claimant_user_id = ${actor.userId}
@@ -237,7 +222,7 @@ export const Route = createFileRoute("/api/claims")({
             const decision = boundedString(body.decision, 32);
             const notes = boundedString(body.reviewerNotes, 8000);
             const reason = boundedString(body.reason, 2000);
-            if (!claimId || !decision || !["UNDER_REVIEW","NEEDS_INFORMATION","REJECTED","APPROVED"].includes(decision) || !reason) {
+            if (!claimId || !decision || !isClaimDecision(decision) || !reason) {
               return jsonError("Invalid legal decision", 400);
             }
             const result = await sql.transaction(async (tx) => {
