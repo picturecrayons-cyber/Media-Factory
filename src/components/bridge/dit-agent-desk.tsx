@@ -38,7 +38,6 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   const queryClient = useQueryClient();
   const queryKey = ["bridge-dit-workspace", actor.userId, actor.organizationId];
   const workspace = useQuery({ queryKey, queryFn: () => getDitWorkspace() });
-  const [titleId, setTitleId] = useState("");
   const [cameraUnit, setCameraUnit] = useState<"A" | "B" | "C">("A");
   const [cameraLabel, setCameraLabel] = useState("Main Camera");
   const [cardLabel, setCardLabel] = useState("");
@@ -78,7 +77,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
       }
 
       const sessionId = activeSessionId ?? (await createDitIngestSession({ data: {
-        titleId, cameraUnit, cameraLabel, cardLabel, shootDate, sourceVolume, sourceRoot,
+        cameraUnit, cameraLabel, cardLabel, shootDate, sourceVolume, sourceRoot,
         manifest: sourceManifest,
       } })).sessionId;
       if (!activeSessionId) setActiveSessionId(sessionId);
@@ -181,13 +180,6 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label className="space-y-1 text-sm">
-            <span className="font-medium">Finished film</span>
-            <select className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={titleId} onChange={(event) => setTitleId(event.target.value)}>
-              <option value="">Select a finished film</option>
-              {(workspace.data?.titles ?? []).map((title) => <option key={title.id} value={title.id}>{title.name}</option>)}
-            </select>
-          </label>
-          <label className="space-y-1 text-sm">
             <span className="font-medium">Camera unit</span>
             <select className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={cameraUnit} onChange={(event) => setCameraUnit(event.target.value as "A" | "B" | "C")}>
               <option value="A">Camera A — Main</option><option value="B">Camera B</option><option value="C">Camera C</option>
@@ -234,7 +226,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         {fileError ? <p role="alert" className="mt-3 text-sm text-red-600">{fileError}</p> : null}
         {createMutation.error ? <p role="alert" className="mt-3 text-sm text-red-600">{createMutation.error.message}</p> : null}
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Button disabled={createMutation.isPending || !titleId || !cardLabel.trim() || !sourceVolume.trim() || !sourceRoot.trim() || !sourceManifest || !sourceMediaFiles.length} onClick={() => createMutation.mutate()}>
+          <Button disabled={createMutation.isPending || !cardLabel.trim() || !sourceVolume.trim() || !sourceRoot.trim() || !sourceManifest || !sourceMediaFiles.length} onClick={() => createMutation.mutate()}>
             {createMutation.isPending ? "Uploading and verifying…" : activeSessionId ? "Resume camera-card ingest" : "Register and ingest camera card"}
           </Button>
           <span className="text-xs text-muted">Original files upload to OCI Primary; Bridge creates and verifies the Recovery copy independently.</span>
@@ -260,14 +252,13 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h4 className="font-semibold">{session.camera_unit} · {session.camera_label} · {session.card_label}</h4>
-                  <p className="mt-1 text-xs text-muted">{session.title_id} · {session.shoot_date} · {session.source_file_count} files · {formatBytes(Number(session.source_total_bytes))}</p>
+                  <p className="mt-1 text-xs text-muted">{session.shoot_date} · {session.source_file_count} files · {formatBytes(Number(session.source_total_bytes))}</p>
                   <p className="mt-1 break-all text-xs text-muted">Source: {session.source_root}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{session.status.replaceAll("_", " ")}</span>
                   {!signedOff ? <Button size="sm" variant="outline" onClick={() => {
                     setActiveSessionId(session.id);
-                    setTitleId(session.title_id);
                     setCameraUnit(session.camera_unit as "A" | "B" | "C");
                     setCameraLabel(session.camera_label);
                     setCardLabel(session.card_label);
