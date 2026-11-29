@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canReadTitle, canOperateOnTitle, hasPermission, type Actor } from "./rbac";
+import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
@@ -161,9 +161,14 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       (!actor.internalRole && actor.accountType === "buyer")
     )
       throw new Error("Not found");
+
     const sql = await getSql();
-    const canReadLegalEvidence = Boolean(actor.internalRole && hasPermission(actor, "title.rights_review"));
-    const grants = canReadLegalEvidence ? await sql<{
+    const canReadLegal = canReadLegalReviewData(actor);
+    const canReadQc = canReadQcReviewData(actor);
+
+    // Do not query restricted data for actors without the corresponding
+    // permission; response-field redaction after retrieval is insufficient.
+    const grants = canReadLegal ? await sql<{
       id: string;
       status: string;
       territories: string[];
@@ -177,7 +182,8 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number };
       }>;
     }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
-    const qc = await sql<{
+
+    const qcFindings = canReadQc ? await sql<{
       status: string;
       reviewed_at: string | Date;
       reviewer_findings: Array<{
@@ -185,19 +191,27 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         masterKey: string | null;
         posterKey: string | null;
       }>;
-    }>`select status,reviewed_at,reviewer_findings from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
-    const legal = canReadLegalEvidence ? await sql<{
+    }>`select status,reviewed_at,reviewer_findings from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
+
+    // Ordinary title readers may see the QC state, never reviewer findings,
+    // reviewer identity or internal review timestamps.
+    const qcStatus = canReadQc ? [] : await sql<{ status: string }>`select status from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
+
+    const legal = canReadLegal ? await sql<{
       status: string;
       reviewed_at: string | Date;
     }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
+
     return {
       grants: grants.map((g) => ({
         ...g,
         window_start: safeIsoDate(g.window_start),
         window_end: safeIsoDate(g.window_end),
       })),
-      qc: qc[0] ? { ...qc[0], reviewed_at: new Date(qc[0].reviewed_at).toISOString() } : null,
-      legal: canReadLegalEvidence && legal[0]
+      qc: canReadQc && qcFindings[0]
+        ? { ...qcFindings[0], reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString() }
+        : qcStatus[0] ? { status: qcStatus[0].status } : null,
+      legal: canReadLegal && legal[0]
         ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
         : null,
     };
