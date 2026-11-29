@@ -240,7 +240,7 @@ export async function grantFromCapturedPayment(opts: {
         'story_concept_submission',
         ${JSON.stringify({ conceptId: concept.id, rateVersion: payment.pricing_rate_version, taxRateId: payment.tax_rate_id, taxPaise: Number(payment.tax_paise), providerPaymentId: opts.paymentId })}::jsonb,
         ${`story-concept-revenue:${payment.id}`}, ${opts.paymentId}
-      ) on conflict (idempotency_key) do nothing
+      ) on conflict do nothing
     `;
     if (Number(payment.tax_paise) > 0) {
       await sql`
@@ -253,7 +253,7 @@ export async function grantFromCapturedPayment(opts: {
           'story_concept_submission_tax',
           ${JSON.stringify({ conceptId: concept.id, taxRateId: payment.tax_rate_id, providerPaymentId: opts.paymentId })}::jsonb,
           ${`story-concept-tax:${payment.id}`}, ${opts.paymentId}
-        ) on conflict (idempotency_key) do nothing
+        ) on conflict do nothing
       `;
     }
     await writeAudit({
@@ -978,13 +978,13 @@ async function processStoryConceptRefundWebhook(opts: {
       );
       if (Number(total.subtotal_paise) > 0) {
         await tx.query(
-          "insert into public.bridge_financial_ledger(title_id,payment_id,service_code,entry_type,classification,amount_paise,currency,reference,metadata,idempotency_key,source_event_id) values($1,$2,$3,'REFUND','BILLABLE',$4,'INR','story_concept_submission_refund',$5::jsonb,$6,$7) on conflict(idempotency_key) do nothing",
+          "insert into public.bridge_financial_ledger(title_id,payment_id,service_code,entry_type,classification,amount_paise,currency,reference,metadata,idempotency_key,source_event_id) values($1,$2,$3,'REFUND','BILLABLE',$4,'INR','story_concept_submission_refund',$5::jsonb,$6,$7) on conflict do nothing",
           [total.title_id, refund.payment_id, total.service_code, Number(total.subtotal_paise), JSON.stringify({ submissionId: refund.submission_id, refundId: opts.refundId, component: "service_fee" }), `story-concept-refund-revenue:${refund.id}`, opts.refundId],
         );
       }
       if (Number(total.tax_paise) > 0) {
         await tx.query(
-          "insert into public.bridge_financial_ledger(title_id,payment_id,service_code,entry_type,classification,amount_paise,currency,reference,metadata,idempotency_key,source_event_id) values($1,$2,$3,'REFUND','INTERNAL',$4,'INR','story_concept_submission_tax_refund',$5::jsonb,$6,$7) on conflict(idempotency_key) do nothing",
+          "insert into public.bridge_financial_ledger(title_id,payment_id,service_code,entry_type,classification,amount_paise,currency,reference,metadata,idempotency_key,source_event_id) values($1,$2,$3,'REFUND','INTERNAL',$4,'INR','story_concept_submission_tax_refund',$5::jsonb,$6,$7) on conflict do nothing",
           [total.title_id, refund.payment_id, total.service_code, Number(total.tax_paise), JSON.stringify({ submissionId: refund.submission_id, refundId: opts.refundId, component: "tax" }), `story-concept-refund-tax:${refund.id}`, opts.refundId],
         );
       }
