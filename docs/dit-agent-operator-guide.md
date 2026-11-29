@@ -16,14 +16,25 @@ The scanner reads the source card and hashes each file with SHA-256. It preserve
 
 Keep the original camera card and source folder intact. Do not edit the generated manifest.
 
+## Generate the physical HDD manifest
+
+After the independent copy to the HDD is complete, run the same streaming scanner against the HDD copy. Use a separate output filename:
+
+```bash
+node scripts/dit-manifest.mjs "/path/to/DIT_BACKUP_01/card-folder" --camera A --card A001 --output ./A001-hdd.json
+```
+
+Save the HDD manifest outside the copied camera-card folder. The script streams each file through SHA-256 and records relative paths, byte counts and checksums. It does not upload media or modify the HDD copy.
+
 ## Create the two copies
 
 1. In Studio → Production & DIT tools, select a finished-film record owned by the active Studio.
 2. Enter camera unit, camera label, card label, shoot date, source volume and source folder.
 3. Select the generated source JSON manifest and the original camera-card folder.
 4. Independently copy the complete card contents to the designated physical HDD. Preserve relative folder paths and filenames.
-5. Enter the HDD/drive label and select the copied folder from that physical HDD in the DIT workstation browser.
-6. Register and ingest the card.
+5. Generate a second manifest by running the scanner against the copied folder on the physical HDD; save it outside the media folder.
+6. Enter the HDD/drive label and select both the source manifest and the HDD manifest in the Studio DIT Agent.
+7. Register and ingest the card.
 
 Bridge checks selected source paths and sizes against the registered manifest before transfer. Files up to 512 MiB use a short-lived OCI Primary upload URL. Larger files use OCI multipart transfer in 64 MiB parts. A single file is limited to 200 GiB. Camera media is sent directly from the browser to OCI Primary, not through the Bridge application server.
 
@@ -31,7 +42,7 @@ Bridge checks selected source paths and sizes against the registered manifest be
 
 After upload, Bridge reads each OCI Primary object back and verifies its byte size and SHA-256 against the source manifest.
 
-The browser then reads the selected physical HDD files locally and computes SHA-256 for every file. Only the resulting manifest metadata is sent to Bridge; the HDD footage itself is not uploaded. The server compares every relative path, byte size and SHA-256 value with the registered camera-card manifest. A matching file count or operator checkbox alone is not proof.
+The DIT workstation scanner reads the physical HDD copy using streaming SHA-256, so it does not load entire camera files into browser memory. The Studio interface sends only the generated manifest metadata to Bridge; HDD footage is not uploaded. The server compares every relative path, byte size and SHA-256 value with the registered camera-card manifest. A matching file count or operator checkbox alone is not proof.
 
 Do not select the camera card as the HDD copy. The second copy must be independently stored on the designated physical HDD.
 
