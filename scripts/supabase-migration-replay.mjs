@@ -17,7 +17,7 @@ const { Pool } = pg;
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
-const EXPECTED_MIGRATIONS = 70;
+const EXPECTED_MIGRATIONS = 71;
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -730,6 +730,43 @@ try {
   ) {
     throw new Error("The one-time Studio owner mapping did not complete in replay");
   }
+
+  const legalCasePolicy = await client.query(`
+    select
+      c.relrowsecurity as rls_enabled,
+      p.polname,
+      p.polcmd,
+      p.polroles = ARRAY[(select oid from pg_roles where rolname = 'authenticated')] as exact_authenticated_role,
+      pg_get_expr(p.polqual, p.polrelid) as policy_expression
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    left join pg_policy p
+      on p.polrelid = c.oid
+     and p.polname = 'bridge_legal_cases_internal_legal_read'
+    where n.nspname = 'public'
+      and c.relname = 'bridge_legal_cases'
+  `);
+  const legalPolicy = legalCasePolicy.rows[0];
+  const legalExpression = legalPolicy?.policy_expression || '';
+  if (
+    !legalPolicy?.rls_enabled ||
+    legalPolicy.polname !== 'bridge_legal_cases_internal_legal_read' ||
+    legalPolicy.polcmd !== 'r' ||
+    !legalPolicy.exact_authenticated_role ||
+    !legalExpression.includes('private.bridge_current_internal_role') ||
+    !legalExpression.includes('legal_reviewer') ||
+    !legalExpression.includes('admin') ||
+    !legalExpression.includes('super_admin') ||
+    legalExpression.includes('qc_reviewer') ||
+    legalExpression.includes('finance') ||
+    legalExpression.includes('viewer') ||
+    legalExpression.includes('bridge_can_read_title')
+  ) {
+    throw new Error(
+      "Legal evidence RLS policy verification failed: " + JSON.stringify(legalCasePolicy.rows),
+    );
+  }
+  console.log("[migration-replay] verified legal-case evidence is readable only by authenticated Legal Reviewer/Admin/Super Admin roles");
 
   console.log(
     `[migration-replay] PASS: all ${names.length} Production-ledger migrations replayed in a fresh local Supabase stack.`,
