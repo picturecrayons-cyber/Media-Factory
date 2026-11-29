@@ -211,7 +211,7 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (/bridge_story_concept_submissions|does not exist|undefined_table/i.test(msg)) {
-        return { concepts: [] };
+        migrationHint(err);
       }
       throw err;
     }
