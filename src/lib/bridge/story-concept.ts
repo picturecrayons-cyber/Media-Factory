@@ -53,7 +53,7 @@ export interface StoryConceptSubmission {
   introduced_to_buyers_at: string | null;
   created_at: string;
   updated_at: string;
-  payment_status: "PENDING" | "PAID" | "REFUNDED";
+  payment_status: "NOT_REQUIRED" | "PENDING" | "PAID" | "REFUNDED";
   payment_id: string | null;
   paid_at: string | null;
 }
