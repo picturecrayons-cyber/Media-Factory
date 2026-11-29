@@ -677,12 +677,15 @@ async function loadStoryConceptPricing(sql: Awaited<ReturnType<typeof getSql>>):
     throw new Error("Story / Concept submission fee is not certified yet. No payment has been requested.");
   }
   const taxes = await sql.query<{ id: string; rate_percent: number }>(
-    "select id,rate_percent from public.bridge_tax_rates where active=true and currency='INR' and effective_from<=now() and (effective_to is null or effective_to>now()) order by effective_from desc limit 1",
-    [],
+    "select id,rate_percent from public.bridge_tax_rates where active=true and currency='INR' and service_code=$1 and effective_from<=now() and (effective_to is null or effective_to>now()) order by effective_from desc limit 1",
+    ["STORY_CONCEPT_NETWORK_SUBMISSION"],
   );
   const tax = taxes[0];
   if (!tax) throw new Error("Story / Concept tax configuration is not certified yet. No payment has been requested.");
   const subtotalPaise = Number(rate.base_price_paise);
+  if (subtotalPaise !== 149900) {
+    throw new Error("The approved introductory Story / Concept fee is ₹1,499 before GST; the configured Finance rate does not match.");
+  }
   const taxRatePercent = Number(tax.rate_percent);
   const taxPaise = Math.round(subtotalPaise * taxRatePercent / 100);
   return {
@@ -722,7 +725,7 @@ export const getStoryConceptFee = createServerFn({ method: "GET" })
         taxRatePercent: pricing.taxRatePercent,
       };
     } catch (error) {
-      if (error instanceof Error && /fee is not certified|tax configuration is not certified/.test(error.message)) {
+      if (error instanceof Error && /fee is not certified|tax configuration is not certified|approved Story \/ Concept fee is/.test(error.message)) {
         return {
           available: false,
           amountPaise: null,
