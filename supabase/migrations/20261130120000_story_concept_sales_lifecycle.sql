@@ -1,6 +1,47 @@
 -- Crayons Bridge Story & Concept Sales lifecycle.
 -- Additive only; apply to isolated Testing after migration reconciliation.
 
+-- Bring the production pre-ledger Story/Concept baseline up to the already-used
+-- server payment contract. Existing rows remain unpaid until provider verification.
+alter table public.bridge_payments
+  add column if not exists service_code text,
+  add column if not exists subtotal_paise bigint,
+  add column if not exists tax_paise bigint,
+  add column if not exists pricing_rate_version integer,
+  add column if not exists tax_rate_id uuid;
+
+do $constraints$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'bridge_payments_tax_rate_id_fkey') then
+    alter table public.bridge_payments
+      add constraint bridge_payments_tax_rate_id_fkey
+      foreign key (tax_rate_id) references public.bridge_tax_rates(id) on delete restrict;
+  end if;
+end
+$constraints$;
+
+alter table public.bridge_story_concept_submissions
+  add column if not exists payment_id text,
+  add column if not exists payment_status text not null default 'PENDING',
+  add column if not exists paid_at timestamptz,
+  add column if not exists reviewed_by text,
+  add column if not exists reviewed_at timestamptz;
+
+do $constraints$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'bridge_story_concept_submissions_payment_id_fkey') then
+    alter table public.bridge_story_concept_submissions
+      add constraint bridge_story_concept_submissions_payment_id_fkey
+      foreign key (payment_id) references public.bridge_payments(id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'bridge_story_concept_payment_status_chk') then
+    alter table public.bridge_story_concept_submissions
+      add constraint bridge_story_concept_payment_status_chk
+      check (payment_status in ('PENDING','PAID','REFUNDED'));
+  end if;
+end
+$constraints$;
+
 alter table public.bridge_story_concept_submissions
   add column if not exists review_status text not null default 'NOT_STARTED',
   add column if not exists intake_completed_at timestamptz,
