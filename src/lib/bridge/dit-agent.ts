@@ -128,8 +128,13 @@ async function requireSession(sql: Awaited<ReturnType<typeof getSql>>, sessionId
     select id, title_id, organization_id, camera_unit, camera_label, card_label, shoot_date,
       source_volume, source_root, source_manifest_sha256, source_file_count, source_total_bytes,
       status, signoff_note, created_at, signed_off_at
-    from bridge_dit_ingest_sessions
-    where id = ${sessionId}::uuid and organization_id = ${organizationId}
+    from bridge_dit_ingest_sessions s
+    join bridge_titles t on t.id = s.title_id
+    where s.id = ${sessionId}::uuid
+      and s.organization_id = ${organizationId}
+      and t.record_classification = 'PRODUCTION'
+      and t.submission_type = 'finished_film'
+      and t.merged_into_title_id is null
     limit 1
   `;
   if (!rows[0]) throw new Error("DIT ingest session was not found");
@@ -177,7 +182,11 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
         s.source_manifest_sha256, s.source_file_count, s.source_total_bytes, s.status,
         s.signoff_note, s.created_at, s.signed_off_at
       from bridge_dit_ingest_sessions s
+      join bridge_titles t on t.id = s.title_id
       where s.organization_id = ${actor.organizationId}
+        and t.record_classification = 'PRODUCTION'
+        and t.submission_type = 'finished_film'
+        and t.merged_into_title_id is null
       order by s.created_at desc
       limit 50
     `;
