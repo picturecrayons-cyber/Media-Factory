@@ -52,7 +52,7 @@ function validatedRightsScope(value: unknown): Record<string, unknown> | null {
   for (const key of ["termStart", "termEnd"] as const) {
     const value = input[key];
     if (value === undefined) continue;
-    if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value) ||
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
       Number.isNaN(Date.parse(value + "T00:00:00Z"))) return null;
     output[key] = value;
   }
