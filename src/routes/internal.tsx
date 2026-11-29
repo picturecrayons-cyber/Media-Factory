@@ -760,7 +760,7 @@ function InviteForm() {
         </label>
 
         <p className="text-xs leading-relaxed text-muted sm:col-span-3" aria-live="polite">
-          **{INTERNAL_ROLE_DETAILS[role].label}:** {INTERNAL_ROLE_DETAILS[role].description}
+          <strong>{INTERNAL_ROLE_DETAILS[role].label}:</strong> {INTERNAL_ROLE_DETAILS[role].description}
         </p>
 
         <div className="sm:col-span-3">
