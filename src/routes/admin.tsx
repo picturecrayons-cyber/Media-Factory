@@ -1,10 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { listTitles } from "@/lib/bridge/titles";
-import { listLoopPublicationReadiness } from "@/lib/bridge/loop-publication";
+import { listLoopPublicationReadiness, runLoopPublicationPreflight } from "@/lib/bridge/loop-publication";
+import type { BridgeTitle } from "@/lib/bridge/types";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -59,6 +62,8 @@ function AdminBody({ actor }: { actor: any }) {
           </div>
         </section>
 
+        <ReleasePreflight titles={titles} />
+
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Production Catalog</h3>
@@ -72,6 +77,67 @@ function AdminBody({ actor }: { actor: any }) {
         </section>
       </div>
     </BridgeShell>
+  );
+}
+
+
+function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
+  const [results, setResults] = useState<Record<string, { eligible: boolean; reasons: string[] }>>({});
+  const [runningId, setRunningId] = useState<string | null>(null);
+  const [requestError, setRequestError] = useState<string | null>(null);
+
+  async function run(titleId: string) {
+    setRunningId(titleId);
+    setRequestError(null);
+    try {
+      const result = await runLoopPublicationPreflight({ data: { bridgeTitleId: titleId } });
+      setResults((current) => ({
+        ...current,
+        [titleId]: { eligible: result.eligible, reasons: result.reasons },
+      }));
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : "Preflight unavailable");
+    } finally {
+      setRunningId(null);
+    }
+  }
+
+  return (
+    <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Release Preflight</h3>
+        <span className="text-[11px] text-muted">Read-only · No publication changes</span>
+      </div>
+      {titles.map((title) => {
+        const result = results[title.id];
+        return (
+          <div key={title.id} className="border-t border-line pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">{title.name}</p>
+                <p className="text-xs text-muted">{title.language} · {title.status.replaceAll("_", " ")}</p>
+              </div>
+              <div className="flex items-center gap-3">
+                {result ? (
+                  <span className={result.eligible ? "text-xs font-semibold text-emerald-500" : "text-xs font-semibold text-amber-500"}>
+                    {result.eligible ? "PASS" : "BLOCKED"}
+                  </span>
+                ) : <span className="text-xs text-muted">NOT RUN</span>}
+                <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void run(title.id)}>
+                  {runningId === title.id ? "Checking…" : "Run preflight"}
+                </Button>
+              </div>
+            </div>
+            {result && !result.eligible ? (
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
+                {result.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+              </ul>
+            ) : null}
+          </div>
+        );
+      })}
+      {requestError ? <p role="alert" className="text-xs text-accent">{requestError}</p> : null}
+    </section>
   );
 }
 
