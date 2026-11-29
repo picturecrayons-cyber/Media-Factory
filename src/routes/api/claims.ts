@@ -139,16 +139,20 @@ export const Route = createFileRoute("/api/claims")({
             const relationship = boundedString(body.relationship, 40);
             const scope = object(body.claimedRightsScope);
             if (!titleId || !relationship || !(CLAIM_RELATIONSHIPS as readonly string[]).includes(relationship)) return jsonError("Invalid claim details", 400);
-            const title = await sql<{ id: string; owner_user_id: string }>`
-              select id, owner_user_id from bridge_titles
-              where id = ${titleId} and record_classification = 'TEST'
-              limit 1
-            `;
-            if (!title[0]) return jsonError("Testing title not found", 404);
-            if (title[0].owner_user_id === actor.userId) return jsonError("A current title owner cannot submit an independent ownership claim", 409);
             if (actor.accountType === "studio" && !actor.organizationId) return jsonError("Active Studio organization membership required", 403);
             const claimId = randomUUID();
+            // Serialize claim submission with title-owner changes. The row lock is
+            // held through the claim insert; concurrent UPDATEs to this title wait.
             const submitted = await sql.transaction(async (tx) => {
+              const title = await tx<{ id: string; owner_user_id: string }>`
+                select id, owner_user_id
+                from bridge_titles
+                where id = ${titleId} and record_classification = 'TEST'
+                for update
+              `;
+              if (!title[0]) return { kind: "not_found" as const };
+              if (title[0].owner_user_id === actor.userId) return { kind: "current_owner" as const };
+
               if (actor.accountType === "studio") {
                 const memberships = await tx<{ organization_id: string }>`
                   select m.organization_id
@@ -166,8 +170,9 @@ export const Route = createFileRoute("/api/claims")({
                   limit 1
                   for share
                 `;
-                if (!memberships[0]) return false;
+                if (!memberships[0]) return { kind: "membership_required" as const };
               }
+
               await tx`
                 insert into bridge_independent_title_claims
                   (id, title_id, claimant_user_id, claimant_account_type, claimant_organization_id,
@@ -182,9 +187,11 @@ export const Route = createFileRoute("/api/claims")({
                 values (${claimId}::uuid, ${actor.userId}, 'CLAIM_SUBMITTED',
                   jsonb_build_object('claimantAccountType', ${actor.accountType}), now())
               `;
-              return true;
+              return { kind: "submitted" as const };
             });
-            if (!submitted) return jsonError("Active Studio organization membership required", 403);
+            if (submitted.kind === "not_found") return jsonError("Testing title not found", 404);
+            if (submitted.kind === "current_owner") return jsonError("A current title owner cannot submit an independent ownership claim", 409);
+            if (submitted.kind === "membership_required") return jsonError("Active Studio organization membership required", 403);
             return Response.json({ claim: { id: claimId, titleId, status: "PENDING" } }, { status: 201, headers: privateHeaders() });
           }
 
