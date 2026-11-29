@@ -56,7 +56,7 @@ export const Route = createFileRoute("/api/claims")({
             return Response.json({ url: signed.url, expiresIn: 120 }, { headers: privateHeaders() });
           }
 
-          if (isLegalReviewer(actor) && url.searchParams.get("reviewQueue") === "true") {
+          if (canReviewIndependentClaim(actor) && url.searchParams.get("reviewQueue") === "true") {
             const rows = await sql`
               select c.id, c.title_id, t.title as title_name, c.claimant_user_id,
                 c.claimant_account_type, c.claimed_relationship, c.claimed_rights_scope,
@@ -217,7 +217,7 @@ export const Route = createFileRoute("/api/claims")({
           }
 
           if (action === "legal-decision") {
-            if (!isLegalReviewer(actor)) return jsonError("Forbidden", 403);
+            if (!canReviewIndependentClaim(actor)) return jsonError("Forbidden", 403);
             const claimId = boundedString(body.claimId, 64);
             const decision = boundedString(body.decision, 32);
             const notes = boundedString(body.reviewerNotes, 8000);
