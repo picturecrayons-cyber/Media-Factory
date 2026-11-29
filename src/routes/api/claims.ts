@@ -316,7 +316,7 @@ export const Route = createFileRoute("/api/claims")({
             const decision = boundedString(body.decision, 32);
             const notes = boundedString(body.reviewerNotes, 8000);
             const reason = boundedString(body.reason, 2000);
-            if (!claimId || !decision || !isClaimDecision(decision) || !reason) {
+            if (!claimId || !isUuid(claimId) || !decision || !isClaimDecision(decision) || !reason) {
               return jsonError("Invalid legal decision", 400);
             }
             const result = await sql.transaction(async (tx) => {
