@@ -20,7 +20,7 @@ function boundedString(value: unknown, max: number): string | null {
   return typeof value === "string" && value.trim().length > 0 && value.trim().length <= max ? value.trim() : null;
 }
 function assertTestingPreview() {
-  const env = typeof process === "undefined" ? {} : process.env;
+  const env = process.env;
   if (env.VERCEL_ENV !== "preview" || env.BRIDGE_DATABASE_TARGET !== "staging") {
     throw new Error("Independent title claims are enabled only on a Testing-bound Preview deployment");
   }
