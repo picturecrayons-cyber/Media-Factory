@@ -156,6 +156,11 @@ const owner = {
 const qc = { ...owner, userId: "qc", internalRole: "qc_reviewer" as const };
 const legal = { ...owner, userId: "legal", internalRole: "legal_reviewer" as const };
 const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
+const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
+const studio = { ...owner, userId: "studio", accountType: "studio" as const };
+const buyer = { ...owner, userId: "buyer", accountType: "buyer" as const };
+const investor = { ...owner, userId: "investor", accountType: "investor" as const };
+const viewer = { ...owner, userId: "viewer", internalRole: "viewer" as const };
 const license = {
   titleId: "title-123",
   territories: ["WORLDWIDE"],
@@ -172,7 +177,7 @@ const license = {
 test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
   const f = await fixture();
   try {
-    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
       grantId: string;
     };
     await f.sql.transaction((tx) =>
@@ -205,6 +210,25 @@ test("real SQL services persist QC, independently approved license, lifecycle an
     await f.db.close();
   }
 });
+test("legal evidence draft creation is denied to all non-authorized account and staff roles", async () => {
+  const f = await fixture();
+  try {
+    for (const actor of [owner, studio, buyer, investor, admin, legal, qc, viewer]) {
+      await assert.rejects(
+        f.sql.transaction((tx) => f.save(tx, actor, license)),
+        /Forbidden/,
+      );
+    }
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
+      grantId: string;
+    };
+    assert.ok(saved.grantId);
+    assert.equal((await f.sql.query("select * from bridge_rights_grants")).length, 1);
+  } finally {
+    await f.db.close();
+  }
+});
+
 test("unauthorized review and unverified current assets cannot clear QC", async () => {
   const f = await fixture();
   try {
