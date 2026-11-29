@@ -29,7 +29,7 @@ function Creator() {
   return (
     <RequireBridge allow="creator">
       {(actor) => (
-        <BridgeShell actor={actor} title="Creator workspace">
+        <BridgeShell actor={actor} title="Creator workspace" themeClassName="bridge-cinematic">
           <CreatorDashboard actor={actor} />
         </BridgeShell>
       )}
@@ -59,7 +59,7 @@ function CreatorDashboard({
     <div className="mx-auto max-w-7xl space-y-7 px-1 pb-16">
       <header
         id="overview"
-        className="relative overflow-hidden rounded-2xl border border-line bg-surface p-6 sm:p-8"
+        className="relative overflow-hidden rounded-[28px] border border-white/10 bg-[radial-gradient(ellipse_at_top_right,_rgba(200,169,107,0.2),_transparent_42%),linear-gradient(135deg,#111b25_0%,#172532_58%,#0b1219_100%)] p-6 text-[#f4efe4] shadow-2xl shadow-black/20 sm:p-8"
       >
         <div
           aria-hidden="true"
@@ -159,7 +159,7 @@ function CreatorDashboard({
           </a>
         </div>
         <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-          <TitleList empty="No titles are available for this account yet. Start a submission to add your first title." />
+          <TitleList scopeKey={`${actor.userId}:${actor.organizationId ?? "no-organization"}`} empty="No finished films are available for this account yet. Start a submission to add your first title." />
         </div>
       </section>
 
