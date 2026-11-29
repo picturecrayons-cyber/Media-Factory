@@ -199,11 +199,10 @@ export async function verifyDistributionPreflight(
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
   if (
     !commercialTerms ||
-    !Number.isInteger(commercialTerms.rightsOwnerSharePct) ||
-    !Number.isInteger(commercialTerms.distributorSharePct) ||
-    (commercialTerms.rightsOwnerSharePct ?? 0) + (commercialTerms.distributorSharePct ?? 0) !== 100
+    commercialTerms.rightsOwnerSharePct !== 80 ||
+    commercialTerms.distributorSharePct !== 20
   )
-    reasons.push("Approved license revenue shares are required.");
+    reasons.push("Approved TVOD revenue share must match the agreed 80% rightsholder / 20% Loop commission.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
