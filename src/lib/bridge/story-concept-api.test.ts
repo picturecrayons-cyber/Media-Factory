@@ -47,9 +47,9 @@ async function createHarness(userId = "studio-user") {
   };
 
   const titles = [
-    { id: "own-test", name: "Own TEST", owner: userId, type: "studio", org: ORGANIZATION_A, classification: "TEST" },
-    { id: "own-film", name: "Own Film", owner: userId, type: "studio", org: ORGANIZATION_A, classification: "FILM" },
-    { id: "own-null", name: "Own NULL", owner: userId, type: "studio", org: ORGANIZATION_A, classification: null },
+    { id: "own-test", name: "Own TEST", owner: userId, type: "independent_creator", org: null, classification: "TEST" },
+    { id: "own-film", name: "Own Film", owner: userId, type: "independent_creator", org: null, classification: "FILM" },
+    { id: "own-null", name: "Own NULL", owner: userId, type: "independent_creator", org: null, classification: null },
     { id: "same-org-test", name: "Same Org TEST", owner: "colleague-a", type: "studio", org: ORGANIZATION_A, classification: "TEST" },
     { id: "same-org-film", name: "Same Org Film", owner: "colleague-a", type: "studio", org: ORGANIZATION_A, classification: "FILM" },
     { id: "other-org-film", name: "Other Org Film", owner: "colleague-b", type: "studio", org: ORGANIZATION_B, classification: "FILM" },
