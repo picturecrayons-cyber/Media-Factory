@@ -1089,7 +1089,7 @@ export const requestStoryConceptRefund = createServerFn({ method: "POST" })
       } else {
         await sql.query(
           "update public.bridge_story_concept_refunds set provider_refund_id=$1,status=$2,provider_status=$3,updated_at=now() where id=$4",
-          [providerRefund.id, status, providerRefund.status, reserved[0].id],
+          [providerRefund.id, status, providerRefund.status, reserved.id],
         );
       }
       if (status === "FAILED") {
@@ -1107,9 +1107,9 @@ export const requestStoryConceptRefund = createServerFn({ method: "POST" })
         action: "story_concept.refund_requested",
         entityType: "bridge_story_concept_submission",
         entityId: concept.id,
-        metadata: { refundRequestId: reserved[0].id, providerRefundId: providerRefund.id, amountPaise, status },
+        metadata: { refundRequestId: reserved.id, providerRefundId: providerRefund.id, amountPaise, status },
       });
-      return { refundRequestId: reserved[0].id, providerRefundId: providerRefund.id, status, amountPaise };
+      return { refundRequestId: reserved.id, providerRefundId: providerRefund.id, status, amountPaise };
     } catch (error) {
       // The provider may have accepted the refund even if the HTTP response was lost.
       // Keep the request PROCESSING and the review lock in place until Finance reconciles
