@@ -44,6 +44,15 @@ function Account() {
                 ) : null}
               </section>
 
+              {!isInternal && actor.accountType === "studio" ? (
+                <section className="border-t border-line pt-8">
+                  <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted">Studio membership</p>
+                  <h2 className="mt-2 font-semibold">Organization access</h2>
+                  <p className="mt-1 text-sm text-muted">Current organization scope: {actor.organizationName ?? "Not assigned"}</p>
+                  <p className="mt-2 text-sm text-muted">The member roster and role-management service are not currently available in this workspace. No invitations, role changes or owner transfers can be made here.</p>
+                </section>
+              ) : null}
+
               {isInternal ? (
                 <section className="border-t border-line pt-8">
                   <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted">Internal access</p>
