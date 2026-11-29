@@ -6,6 +6,8 @@ import {
   canReadIndependentClaimEvidence,
   canReadIndependentClaimQueue,
   isClaimDecision,
+  MAX_CLAIM_EVIDENCE_BYTES,
+  MAX_CLAIM_EVIDENCE_FILES,
 } from "./claims-policy.ts";
 
 const actor = (accountType: "independent_creator" | "studio" | "buyer" | "investor", internalRole: "legal_reviewer" | "admin" | "super_admin" | null, emailVerified = true) => ({
