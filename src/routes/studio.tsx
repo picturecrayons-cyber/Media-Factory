@@ -78,7 +78,7 @@ function Studio() {
             <section id="studio-dit" className="space-y-3">
               <div>
                 <h3 className="font-display text-xl font-semibold">Studio DIT Agent</h3>
-                <p className="mt-1 text-sm text-muted">Register source-card manifests, compare Primary and Recovery manifest evidence, and record operator sign-off. Server actions are restricted to active Studio owner, admin, producer or DIT memberships.</p>
+                <p className="mt-1 text-sm text-muted">Register source-card manifests, verify OCI Primary read-back and independently verified physical-HDD evidence, and record operator sign-off. Server actions are restricted to active Studio owner, admin, producer or DIT memberships.</p>
               </div>
               <DitAgentDesk actor={actor} />
             </section>
