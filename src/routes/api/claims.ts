@@ -294,12 +294,31 @@ export const Route = createFileRoute("/api/claims")({
               `;
               if (!current[0] || !["PENDING","UNDER_REVIEW","NEEDS_INFORMATION"].includes(current[0].status)) return null;
               if (decision === "APPROVED") {
-                const verifiedEvidence = await tx<{ count: number }>`
-                  select count(*)::int as count
+                const verifiedEvidence = await tx<{
+                  object_key: string;
+                  sha256: string | null;
+                  expected_byte_size: number;
+                  verified_byte_size: number | null;
+                }>`
+                  select object_key, sha256, expected_byte_size, verified_byte_size
                   from bridge_independent_title_claim_evidence
                   where claim_id = ${claimId}::uuid and verification_status = 'VERIFIED'
+                  order by created_at asc
+                  for share
                 `;
-                if ((verifiedEvidence[0]?.count ?? 0) < 1) return null;
+                if (verifiedEvidence.length === 0) return null;
+                for (const evidence of verifiedEvidence) {
+                  if (!evidence.sha256 ||
+                      Number(evidence.verified_byte_size) !== Number(evidence.expected_byte_size)) return null;
+                  // Re-hash the private object at the point of legal approval.
+                  // A prior upload confirmation alone is not sufficient evidence
+                  // that the object has not changed since that confirmation.
+                  await verifyObjectSha256(
+                    evidence.object_key,
+                    evidence.sha256,
+                    Number(evidence.expected_byte_size),
+                  );
+                }
               }
               await tx`
                 update bridge_independent_title_claims
