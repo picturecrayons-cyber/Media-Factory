@@ -13,6 +13,7 @@ import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
+import { isFinishedFilmCatalogueRecord } from "./catalogue-classification";
 
 type TitleRow = {
   id: string;
@@ -154,7 +155,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
     where title_id::text = any(${rows.map((row) => row.id)}::text[])
   `;
   const conceptTitleIds = new Set(conceptRows.map((row) => row.title_id));
-  return rows.filter((row) => row.submission_type === "finished_film" && !conceptTitleIds.has(row.id));
+  return rows.filter((row) => isFinishedFilmCatalogueRecord(row, conceptTitleIds));
 }
 
 function slugify(name: string, id: string): string {
