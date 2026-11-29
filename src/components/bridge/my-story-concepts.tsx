@@ -17,23 +17,40 @@ function listLogline(value: string | null | undefined) {
   return text.length > 80 ? `${text.slice(0, 80)}…` : text;
 }
 
-export function MyStoryConcepts() {
+export function MyStoryConcepts({
+  userId,
+  organizationId,
+}: {
+  userId: string;
+  organizationId: string | null;
+}) {
   const query = useQuery({
-    queryKey: ["my-story-concepts"],
+    queryKey: ["my-story-concepts", userId, organizationId],
     queryFn: () => listMyStoryConcepts(),
     enabled: STORY_CONCEPT_ENABLED,
   });
 
   if (!STORY_CONCEPT_ENABLED) return null;
   if (query.isLoading) return <p className="text-sm text-muted">Loading concepts…</p>;
-  if (query.isError) return null;
+  if (query.isError) {
+    return (
+      <section role="alert" className="rounded-xl border border-line p-3 text-sm">
+        <p>Story concepts could not be loaded.</p>
+        <button type="button" onClick={() => void query.refetch()} className="mt-2 font-semibold text-accent underline">
+          Retry concepts
+        </button>
+      </section>
+    );
+  }
 
   const concepts = query.data?.concepts ?? [];
-  if (!concepts.length) return null;
 
   return (
     <section>
       <h2 className="mb-3 text-lg font-semibold">Story concepts</h2>
+      {!concepts.length ? (
+        <p className="rounded-xl border border-dashed border-line p-3 text-sm text-muted">No story concepts submitted yet.</p>
+      ) : (
       <ul className="divide-y divide-line rounded-sm border border-line">
         {concepts.map((c) => {
           const logline = listLogline(c.logline);
@@ -56,6 +73,7 @@ export function MyStoryConcepts() {
           );
         })}
       </ul>
+      )}
     </section>
   );
 }
