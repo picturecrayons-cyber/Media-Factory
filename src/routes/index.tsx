@@ -177,6 +177,24 @@ function Home() {
 
         <FeaturedFilmCarousel />
 
+        <section id="our-productions" className="border-b border-line bg-[#171513] py-12 text-white sm:py-16">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div><p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#c9a96e]">Crayons Pictures</p><h2 className="mt-2 font-display text-3xl font-semibold sm:text-4xl">Our Productions</h2><p className="mt-2 text-sm text-white/60">A selection from the film catalogue.</p></div>
+              <Link to="/films" className="text-sm font-semibold text-[#e0c18a] hover:underline">View film catalogue →</Link>
+            </div>
+            <div className="mt-7 grid gap-3 sm:grid-cols-3">
+              {PUBLIC_FILMS.map((film) => (
+                <Link key={film.id} to="/films/$id" params={{ id: film.id }} className="rounded-2xl border border-white/10 bg-white/[0.035] p-5 transition hover:border-[#9d8155]/70">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#c9a96e]">{film.language} · {film.year}</p>
+                  <h3 className="mt-3 font-display text-xl font-semibold leading-snug">{film.title}</h3>
+                  <p className="mt-5 text-xs font-semibold text-[#e0c18a]">View film profile →</p>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+
         <section id="how-it-works" className="border-b border-line bg-surface/50 py-10 sm:py-12">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
             <div className="max-w-2xl">
