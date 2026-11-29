@@ -34,6 +34,7 @@ type ConceptRow = {
   introduced_to_buyers_at: string | Date | null;
   created_at: string | Date;
   updated_at: string | Date;
+  owner_submission_status?: string | null;
 };
 
 function asIso(v: string | Date | null | undefined): string | null {
@@ -185,6 +186,10 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "independent_creator" && actor.accountType !== "studio") {
+      throw new Error("Forbidden");
+    }
+    assertPermission(actor, "title.read_own");
     const sql = await getSql();
 
     try {
@@ -192,21 +197,42 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
         select c.*, t.name as title_name
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
-        where t.owner_user_id = ${actor.userId}
-           or (
-             t.owner_account_type = 'studio'
-             and t.owner_organization_id is not null
-             and t.owner_organization_id = ${actor.organizationId ?? null}
-           )
+        where t.submission_type = 'story_concept'
+          and (
+            (
+              ${actor.accountType} = 'independent_creator'
+              and t.owner_account_type = 'independent_creator'
+              and t.owner_user_id = ${actor.userId}
+            )
+            or (
+              ${actor.accountType} = 'studio'
+              and t.owner_account_type = 'studio'
+              and ${actor.organizationId ?? null}::uuid is not null
+              and t.owner_organization_id = ${actor.organizationId ?? null}::uuid
+              and exists (
+                select 1 from bridge_organization_memberships m
+                join bridge_organizations o on o.id = m.organization_id
+                where m.organization_id = t.owner_organization_id
+                  and m.user_id = ${actor.userId}
+                  and m.status = 'active'
+                  and o.status = 'active'
+              )
+            )
+          )
         order by c.created_at desc
         limit 100
       `;
 
       return {
-        concepts: rows.map((r) => ({
-          ...mapConcept(r),
-          titleName: r.title_name,
-        })),
+        concepts: rows.map((r) => {
+          const mapped = mapConcept(r);
+          const safeConcept = { ...mapped, admin_notes: null };
+          return {
+            ...safeConcept,
+            ownerSubmissionStatus: r.owner_submission_status ?? "DRAFT",
+            titleName: r.title_name,
+          };
+        }),
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
