@@ -20,7 +20,7 @@ import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
 const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
-export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
+export function WorkflowDesk({ title, actor, mode = "full" }: { title: BridgeTitle; actor: BridgeActor; mode?: "full" | "prepare-only" }) {
   const [stage, setStage] = useState<(typeof stages)[number]>("Prepare");
   const [settlementRef, setSettlementRef] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
@@ -40,6 +40,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
   });
   const canFinance = canOperateOnTitle(actor, title, "title.read_own", "finance.read");
+  const canReviewRights = hasPermission(actor, "title.rights_review");
+  const visibleStages = mode === "prepare-only" ? ["Prepare"] as const : stages.filter((item) => (item !== "Business" && item !== "Distribution" || canReviewRights) && (item !== "Revenue" || canFinance));
   const revenue = useQuery({
     queryKey: ["title-revenue", title.id],
     queryFn: () => getTitleRevenue({ data: { titleId: title.id } }),
@@ -129,7 +131,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
       <h2 className="font-display text-xl">Title operations</h2>
       <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
-        {stages.map((s) => (
+        {visibleStages.map((s) => (
           <button
             type="button"
             key={s}
@@ -211,7 +213,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               ))}
             </div>
           ) : null}
-          {stage === "Business" ? (
+          {stage === "Business" && canReviewRights ? (
             <div className="space-y-4">
               <details className="rounded-xl border border-line p-3">
                 <summary className="cursor-pointer text-sm font-semibold">＋ Create TVOD license draft</summary>
@@ -411,7 +413,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               {!grants.length ? <p>No license draft recorded.</p> : null}
             </div>
           ) : null}
-          {stage === "Distribution" ? (
+          {stage === "Distribution" && canReviewRights ? (
             <div className="space-y-3">
               {publication.isError ? (
                 <p role="alert">Publication unavailable: {publication.error.message}</p>
