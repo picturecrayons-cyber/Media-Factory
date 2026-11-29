@@ -484,14 +484,6 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
       `;
       const verifiedTypes = new Set(copies.filter((copy) => copy.verified).map((copy) => copy.copy_type));
       throw new Error("DIT sign-off is blocked until a separately scanned physical HDD manifest matches OCI Primary by every relative path, byte size and SHA-256. Cloud Recovery copies are not accepted.");
-      const evidence = actualCopies[0];
-      const sourceCount = Number(evidence?.source_count ?? 0);
-      if (!verifiedTypes.has("PRIMARY") || !verifiedTypes.has("RECOVERY") ||
-          sourceCount === 0 ||
-          Number(evidence?.primary_count ?? 0) !== sourceCount ||
-          Number(evidence?.recovery_count ?? 0) !== sourceCount) {
-        throw new Error("Sign-off is blocked until every source file has matching OCI Primary and Recovery objects verified by SHA-256");
-      }
       await tx`
         update bridge_dit_ingest_sessions set status = 'SIGNED_OFF', signoff_note = ${data.signoffNote},
           signed_off_by = ${actor.userId}, signed_off_at = now(), updated_at = now()
