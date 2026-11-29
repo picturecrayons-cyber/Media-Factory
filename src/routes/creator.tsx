@@ -68,10 +68,10 @@ function CreatorDashboard({
         <div className="relative flex flex-wrap items-end justify-between gap-5">
           <div className="max-w-2xl">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">
-              Crayons Bridge · Creator Desk
+              Crayons Bridge
             </p>
             <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-              Your films. Your rights. Your workspace.
+              Your films. Your stories. Your workspace.
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-muted sm:text-base">
               Manage your own submissions from first details and secure assets through review,
