@@ -12,7 +12,7 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission } from "./rbac";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
-import { addStoryConceptBusinessSeconds, storyConceptPauseSeconds, storyConceptWorkingDayDeadline } from "./story-concept-sales";
+import { addStoryConceptBusinessSeconds, storyConceptBusinessSecondsBetween, storyConceptPauseSeconds, storyConceptWorkingDayDeadline } from "./story-concept-sales";
 import {
   STORY_CONCEPT_ENABLED,
   CURATION_TRANSITIONS,
@@ -627,7 +627,7 @@ export const getStoryConceptSalesReport = createServerFn({ method: "GET" })
       enquiries: number; submissions_started: number; verified_paid_submissions: number;
       captured_paise: number; refunded_paise: number; service_revenue_paise: number;
       tax_collected_paise: number; in_review: number; overdue_reviews: number;
-      pending_refunds: number; outcomes_recorded: number; average_turnaround_hours: number | null;
+      pending_refunds: number; outcomes_recorded: number;
     }>(
       `select
         count(*)::int as enquiries,
@@ -640,9 +640,7 @@ export const getStoryConceptSalesReport = createServerFn({ method: "GET" })
         count(*) filter (where c.review_status in ('IN_REVIEW','NEEDS_INFO'))::int as in_review,
         count(*) filter (where c.review_status = 'IN_REVIEW' and c.review_due_at < now())::int as overdue_reviews,
         (select count(*)::int from bridge_story_concept_refunds r where r.status in ('REQUESTED','PROCESSING') and r.created_at >= now() - interval '90 days') as pending_refunds,
-        count(*) filter (where c.outcome_recorded_at is not null)::int as outcomes_recorded,
-        avg(greatest(0,extract(epoch from (c.outcome_recorded_at - c.intake_completed_at)) - coalesce(c.review_paused_seconds,0))/3600)
-          filter (where c.outcome_recorded_at is not null and c.intake_completed_at is not null) as average_turnaround_hours
+        count(*) filter (where c.outcome_recorded_at is not null)::int as outcomes_recorded
       from bridge_story_concept_submissions c
       join bridge_titles t on t.id=c.title_id and t.record_classification is distinct from 'TEST'
       left join lateral (
@@ -654,6 +652,26 @@ export const getStoryConceptSalesReport = createServerFn({ method: "GET" })
       [],
     );
     const report = rows[0];
+    const holidayRows = await sql.query<{ holiday_date: string }>(
+      "select to_char(holiday_date,'YYYY-MM-DD') as holiday_date from public.bridge_story_concept_holidays where active=true",
+      [],
+    );
+    const holidayDates = holidayRows.map((row) => row.holiday_date);
+    const turnaroundRows = await sql.query<{
+      intake_completed_at: string | Date;
+      outcome_recorded_at: string | Date;
+      review_paused_seconds: number;
+    }>(
+      "select c.intake_completed_at,c.outcome_recorded_at,c.review_paused_seconds from public.bridge_story_concept_submissions c join public.bridge_titles t on t.id=c.title_id and t.record_classification is distinct from 'TEST' where c.created_at >= now() - interval '90 days' and c.intake_completed_at is not null and c.outcome_recorded_at is not null",
+      [],
+    );
+    const averageTurnaroundHours = turnaroundRows.length
+      ? turnaroundRows.reduce((sum, row) => Math.max(0, storyConceptBusinessSecondsBetween(
+          new Date(row.intake_completed_at),
+          new Date(row.outcome_recorded_at),
+          holidayDates,
+        ) - Number(row.review_paused_seconds ?? 0)) / 3600 + sum, 0) / turnaroundRows.length
+      : null;
     return {
       windowDays: 90,
       enquiries: Number(report?.enquiries ?? 0),
@@ -668,7 +686,7 @@ export const getStoryConceptSalesReport = createServerFn({ method: "GET" })
       overdueReviews: Number(report?.overdue_reviews ?? 0),
       pendingRefunds: Number(report?.pending_refunds ?? 0),
       outcomesRecorded: Number(report?.outcomes_recorded ?? 0),
-      averageTurnaroundHours: report?.average_turnaround_hours == null ? null : Number(report.average_turnaround_hours),
+      averageTurnaroundHours,
     };
   });
 
