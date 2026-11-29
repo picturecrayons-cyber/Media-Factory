@@ -140,6 +140,12 @@ export const reviewTitleWorkflow = createServerFn({ method: "POST" })
     return (await getSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
   });
 
+function safeIsoDate(value: string | Date | null | undefined) {
+  if (!value) return "";
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : "";
+}
+
 export const getTitleWorkflow = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ titleId: z.string().min(8) }))
@@ -184,8 +190,8 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     return {
       grants: grants.map((g) => ({
         ...g,
-        window_start: g.window_start ? new Date(g.window_start).toISOString() : "",
-        window_end: g.window_end ? new Date(g.window_end).toISOString() : "",
+        window_start: safeIsoDate(g.window_start),
+        window_end: safeIsoDate(g.window_end),
       })),
       qc: qc[0] ? { ...qc[0], reviewed_at: new Date(qc[0].reviewed_at).toISOString() } : null,
       legal: canReadLegalEvidence && legal[0]
