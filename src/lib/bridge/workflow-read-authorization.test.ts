@@ -50,6 +50,7 @@ function buildWorkflowHandler() {
     if (/from bridge_rights_grants/i.test(query)) return [grant as T];
     if (/from bridge_qc_cases/i.test(query) && /reviewer_findings/i.test(query)) return [qcCase as T];
     if (/from bridge_qc_cases/i.test(query)) return [{ status: qcCase.status } as T];
+    if (/from bridge_legal_review_events/i.test(query)) return [{ decision: "APPROVE", reviewer_note: "PRIVATE LEGAL NOTE", reviewer_user_id: "legal-reviewer", created_at: new Date("2026-11-29T00:02:00.000Z") } as T];
     if (/from bridge_legal_cases/i.test(query)) return [legalCase as T];
     return [];
   }) as unknown as Sql;
@@ -160,7 +161,7 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
     }) as {
       grants: Array<{ evidence: Array<{ agreementReference?: string }> }>;
       qc: { status: string; reviewer_findings: Array<{ note: string }>; reviewed_at?: string } | null;
-      legal: { status: string } | null;
+      legal: { status: string; reviewHistory: Array<{ reviewer_note: string }> } | null;
     };
     const statements = f.queries.slice(start);
     assert.equal(result.grants.length > 0, role.legal, `${role.name} legal grant visibility`);
@@ -180,6 +181,16 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
       statements.some((query) => /from bridge_legal_cases/i.test(query)),
       role.legal,
       `${role.name} legal case query scope`,
+    );
+    assert.equal(
+      statements.some((query) => /from bridge_legal_review_events/i.test(query)),
+      role.legal,
+      `${role.name} immutable Legal review history query scope`,
+    );
+    assert.equal(
+      Boolean(result.legal?.reviewHistory.some((event) => event.reviewer_note === "PRIVATE LEGAL NOTE")),
+      role.legal,
+      `${role.name} Legal reviewer-note visibility`,
     );
     if (!role.qc) {
       assert.equal((result.qc?.reviewer_findings ?? []).length, 0);
