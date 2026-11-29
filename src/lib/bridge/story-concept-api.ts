@@ -12,7 +12,7 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission } from "./rbac";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
-import { storyConceptWorkingDayDeadline, storyConceptPauseSeconds } from "./story-concept-sales";
+import { storyConceptWorkingDayDeadline } from "./story-concept-sales";
 import {
   STORY_CONCEPT_ENABLED,
   CURATION_TRANSITIONS,
