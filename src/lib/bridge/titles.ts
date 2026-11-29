@@ -353,6 +353,7 @@ export const listTitles = createServerFn({ method: "GET" })
         rows = await sql<TitleRow>`
           select t.* from bridge_titles t
           where t.merged_into_title_id is null
+            and coalesce(t.record_classification, 'UNCLASSIFIED') <> 'TEST'
             and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
             and public.bridge_title_buyer_visibility(t.id)
           order by t.updated_at desc limit 200
@@ -360,7 +361,8 @@ export const listTitles = createServerFn({ method: "GET" })
       } else {
         rows = await sql<TitleRow>`
           select t.* from bridge_titles t
-          where t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+          where coalesce(t.record_classification, 'UNCLASSIFIED') <> 'TEST'
+            and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
             and public.bridge_title_buyer_visibility(t.id)
           order by t.updated_at desc limit 200
         `;
@@ -389,6 +391,7 @@ export const getTitle = createServerFn({ method: "GET" })
     if (!title) throw new Error("Not found");
     const sql = await getSql();
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
+    if (title.recordClassification === "TEST" && !actor.internalRole) throw new Error("Not found");
     if (buyerView) {
       // A published status alone is not enough: re-check every publication gate
       // on direct listing access, not only when the catalogue is queried.
