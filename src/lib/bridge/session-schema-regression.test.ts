@@ -18,3 +18,12 @@ test("studio organization lookup is optional and fails closed when schema is mis
   assert.match(source, /workspaceFailureCode/);
   assert.doesNotMatch(source, /organization_name.*(?:fallback|organization_id)/i);
 });
+
+
+test("conflicting Super Admin assignment is reduced to account-only permissions without a database write", () => {
+  const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
+  assert.match(source, /isValidInternalRoleAssignment\(r\.account_type as AccountType, internalRole\)/);
+  assert.match(source, /invalid Super Admin\/account-type combination; applying account-only permissions/);
+  assert.match(source, /internalRole = null/);
+  assert.doesNotMatch(source, /update bridge_profiles|delete from bridge_profiles/i);
+});

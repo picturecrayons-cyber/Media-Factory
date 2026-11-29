@@ -3,7 +3,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import type { AccountType, InternalRole, Permission } from "./types";
 import type { Actor } from "./rbac";
-import { assertPermission, canAccessDashboard, workspaceHome } from "./rbac";
+import { assertPermission, canAccessDashboard, isValidInternalRoleAssignment, workspaceHome } from "./rbac";
 import { PRODUCT_NAME, LEGAL_OWNER, PRODUCTION_DOMAIN } from "./canonical";
 import { integrationStatus } from "./env";
 import { assertNotDevUser } from "./guards";
@@ -27,6 +27,17 @@ type BridgeProfileRow = {
 };
 
 function mapRow(r: BridgeProfileRow): BridgeActor {
+  let internalRole = (r.internal_role as InternalRole | null) ?? null;
+  if (!isValidInternalRoleAssignment(r.account_type as AccountType, internalRole)) {
+    // Preserve the valid account workspace, but never inherit a conflicting
+    // Super Admin grant. This is an in-memory fail-closed resolution only;
+    // the stored profile is not changed by session loading.
+    console.warn("[bridge-session] invalid Super Admin/account-type combination; applying account-only permissions", {
+      userId: r.user_id,
+      accountType: r.account_type,
+    });
+    internalRole = null;
+  }
   return {
     userId: r.user_id,
     email: r.email,
@@ -34,7 +45,7 @@ function mapRow(r: BridgeProfileRow): BridgeActor {
     accountType: r.account_type as AccountType,
     organizationName: r.organization_name,
     organizationId: r.organization_id,
-    internalRole: (r.internal_role as InternalRole | null) ?? null,
+    internalRole,
     emailVerified: !!r.email_verified,
   };
 }
