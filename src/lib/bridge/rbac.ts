@@ -112,11 +112,15 @@ export function isValidInternalRoleAssignment(accountType: AccountType, internal
 
 /** Server-side data scopes for sensitive workflow payloads. */
 export function canReadLegalReviewData(actor: Actor): boolean {
-  return hasPermission(actor, "title.rights_review");
+  // Admin/Super Admin may inspect the internal workstation; only Legal Reviewer
+  // and Super Admin receive the dedicated rights-review permission/action.
+  return canAccessAdminWorkstations(actor) || hasPermission(actor, "title.rights_review");
 }
 
 export function canReadQcReviewData(actor: Actor): boolean {
-  return hasPermission(actor, "title.qc_review");
+  // Admin/Super Admin may inspect findings; only QC Reviewer and Super Admin
+  // receive the dedicated QC review permission/action.
+  return canAccessAdminWorkstations(actor) || hasPermission(actor, "title.qc_review");
 }
 
 export function permissionsFor(actor: Actor): Set<Permission> {
