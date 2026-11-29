@@ -134,7 +134,7 @@ export const Route = createFileRoute("/api/claims")({
           const sql = await getSql();
 
           if (action === "submit") {
-            if (!isClaimant(actor)) return jsonError("Creator or Studio account required", 403);
+            if (!canSubmitIndependentClaim(actor)) return jsonError("Creator or Studio account required", 403);
             const titleId = boundedString(body.titleId, 128);
             const relationship = boundedString(body.relationship, 40);
             const scope = object(body.claimedRightsScope);
@@ -163,7 +163,7 @@ export const Route = createFileRoute("/api/claims")({
           }
 
           if (action === "evidence-intent") {
-            if (!isClaimant(actor)) return jsonError("Forbidden", 403);
+            if (!canSubmitIndependentClaim(actor)) return jsonError("Forbidden", 403);
             const claimId = boundedString(body.claimId, 64);
             const category = boundedString(body.category, 40);
             const fileName = boundedString(body.fileName, 180);
@@ -201,13 +201,13 @@ export const Route = createFileRoute("/api/claims")({
           }
 
           if (action === "evidence-confirm") {
-            if (!isClaimant(actor)) return jsonError("Forbidden", 403);
+            if (!canSubmitIndependentClaim(actor)) return jsonError("Forbidden", 403);
             const claimId = boundedString(body.claimId, 64);
             const evidenceId = boundedString(body.evidenceId, 64);
             const sha256 = boundedString(body.sha256, 64)?.toLowerCase();
             const byteSize = Number(body.byteSize);
             if (!claimId || !evidenceId || !sha256 || !/^[a-f0-9]{64}$/.test(sha256) ||
-                !Number.isSafeInteger(byteSize) || byteSize <= 0 || byteSize > MAX_EVIDENCE_BYTES) return jsonError("Invalid verification details", 400);
+                !Number.isSafeInteger(byteSize) || byteSize <= 0 || byteSize > MAX_CLAIM_EVIDENCE_BYTES) return jsonError("Invalid verification details", 400);
             const rows = await sql<{ object_key: string; expected_byte_size: number }>`
               select e.object_key, e.expected_byte_size, e.content_type
               from bridge_independent_title_claim_evidence e
