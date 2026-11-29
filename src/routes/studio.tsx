@@ -23,7 +23,7 @@ function Studio() {
     <RequireBridge allow="studio">
       {(actor) => (
         <BridgeShell actor={actor} title="Studio">
-          <div className="mx-auto flex min-h-[calc(100dvh-9.5rem)] max-w-7xl flex-col gap-4 overflow-hidden">
+          <div className="mx-auto flex min-h-[620px] max-w-7xl flex-col gap-4 overflow-hidden md:h-[calc(100dvh-9.5rem)] md:min-h-[620px]">
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
               <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Crayons Bridge</p><h2 className="mt-1 font-display text-2xl font-semibold sm:text-3xl">{actor.organizationName || actor.displayName}</h2></div>
               <Link to="/deliveries" className="inline-flex min-h-10 items-center rounded-full border border-line px-4 text-sm font-semibold transition hover:border-accent">Updates & Deliveries ↗</Link>
@@ -61,9 +61,9 @@ function Studio() {
               </section>
             ) : null}
 
-            {panel === "films" ? <section className="min-h-0 flex-1 overflow-hidden rounded-2xl border border-line bg-surface p-4"><div className="mb-3 flex items-center justify-between"><h3 className="font-display text-xl font-semibold">My Films</h3><Link to="/workspace" className="text-sm font-semibold text-accent">Title workspace →</Link></div><div className="max-h-full overflow-y-auto pr-1"><TitleList empty="No films yet. Submit your first finished film." /></div></section> : null}
-            {panel === "production" ? <section className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-line bg-surface p-4"><DitAgentDesk actor={actor} /></section> : null}
-            {panel === "stories" ? <section className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-line bg-surface p-5"><div className="mb-4 flex items-center justify-between"><div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Original productions</p><h3 className="font-display text-2xl font-semibold">Story / Concept</h3></div><Link to="/submit-concept" className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg">＋ Submit idea</Link></div><MyStoryConcepts /></section> : null}
+            {panel === "films" ? <section className="min-h-0 flex-1 overflow-hidden rounded-2xl border border-line bg-surface p-4"><div className="mb-3 flex items-center justify-between"><h3 className="font-display text-xl font-semibold">My Films</h3><Link to="/workspace" className="text-sm font-semibold text-accent">Title workspace →</Link></div><div className="max-h-full overflow-y-auto pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"><TitleList empty="No films yet. Submit your first finished film." /></div></section> : null}
+            {panel === "production" ? <section className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-line bg-surface p-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"><DitAgentDesk actor={actor} /></section> : null}
+            {panel === "stories" ? <section className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-line bg-surface p-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"><div className="mb-4 flex items-center justify-between"><div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Original productions</p><h3 className="font-display text-2xl font-semibold">Story / Concept</h3></div><Link to="/submit-concept" className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg">＋ Submit idea</Link></div><MyStoryConcepts /></section> : null}
             {panel === "team" ? <section className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-line bg-surface p-5"><h3 className="font-display text-xl font-semibold">Studio team</h3><p className="mt-1 text-sm text-muted">Workspace access and team members.</p><div className="mt-4"><StudioMemberDesk /></div></section> : null}
           </div>
         </BridgeShell>
