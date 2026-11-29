@@ -169,7 +169,7 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
         </div>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {mediaAssets.map((asset) => <AssetPreviewCard key={asset.id} asset={asset}
-            onOpen={() => void openPreview(asset)} disabled={loadingId !== null} loading={loadingId === asset.id} />)}
+            onOpen={() => openPreview(asset)} disabled={loadingId !== null} loading={loadingId === asset.id} />)}
         </div>
       </section>
       {selected ? (
