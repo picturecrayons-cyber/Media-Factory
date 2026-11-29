@@ -7,6 +7,7 @@ import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { listTitles } from "@/lib/bridge/titles";
+import { workspaceTitlesQueryKey, withQueryTimeout } from "@/lib/bridge/creator-query-policy";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
@@ -43,9 +44,11 @@ function CreatorDashboard({
   actor: { userId: string; organizationId?: string | null };
 }) {
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles", actor.userId, actor.organizationId],
-    queryFn: () => listTitles(),
-    retry: 1,
+    queryKey: workspaceTitlesQueryKey(actor),
+    queryFn: () => withQueryTimeout(listTitles(), "Creator dashboard"),
+    staleTime: 15_000,
+    gcTime: 5 * 60_000,
+    retry: 0,
   });
   const titles = titlesQ.data?.titles ?? [];
   const inProgress = titles.filter((title) => IN_PROGRESS.has(title.status));
