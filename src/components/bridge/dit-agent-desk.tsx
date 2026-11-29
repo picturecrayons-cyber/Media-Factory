@@ -27,6 +27,22 @@ async function readManifest(file: File): Promise<ManifestDraft> {
   if (!Array.isArray(value.files)) throw new Error("The selected JSON is not a DIT manifest");
   return { root: typeof value.root === "string" ? value.root : undefined, files: value.files };
 }
+async function scanPhysicalHddFolder(files: File[]): Promise<ManifestDraft> {
+  if (!files.length) throw new Error("Select the physical HDD folder first");
+  const entries: ManifestDraft["files"] = [];
+  let root = "Physical HDD";
+  for (const file of files) {
+    const rawPath = file.webkitRelativePath || file.name;
+    const segments = rawPath.replaceAll("\\\\", "/").split("/").filter(Boolean);
+    if (segments.length > 1) root = segments[0];
+    const relativePath = segments.length > 1 ? segments.slice(1).join("/") : rawPath;
+    const bytes = await file.arrayBuffer();
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    const sha256 = Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("");
+    entries.push({ relativePath, byteSize: file.size, sha256 });
+  }
+  return { root, files: entries };
+}
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -140,6 +156,18 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
       await refresh();
     },
   });
+  const hddMutation = useMutation({
+    mutationFn: async (args: { sessionId: string; files: File[] }) => {
+      const manifest = await scanPhysicalHddFolder(args.files);
+      return recordDitCopyVerification({ data: {
+        sessionId: args.sessionId,
+        copyType: "HDD",
+        copyRoot: manifest.root ?? "Physical HDD",
+        manifest,
+      } });
+    },
+    onSuccess: async () => refresh(),
+  });
   const signoffMutation = useMutation({
     mutationFn: (args: { sessionId: string; signoffNote: string }) =>
       signOffDitIngestSession({ data: {
@@ -237,9 +265,9 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
           <Button disabled={createMutation.isPending || !titleId || !cardLabel.trim() || !sourceVolume.trim() || !sourceRoot.trim() || !sourceManifest || !sourceMediaFiles.length} onClick={() => createMutation.mutate()}>
             {createMutation.isPending ? "Uploading and verifying…" : activeSessionId ? "Resume camera-card ingest" : "Register and ingest camera card"}
           </Button>
-          <span className="text-xs text-muted">Original files upload to OCI Primary; Bridge creates and verifies the Recovery copy independently.</span>
+          <span className="text-xs text-muted">Original files upload to OCI Primary only. A physical HDD is scanned separately; its files are not uploaded.</span>
         </div>
-        {uploadProgress ? <p className="mt-3 text-xs text-muted" aria-live="polite">Verified {uploadProgress.completed} of {uploadProgress.total} source files in Primary and Recovery Vaults.</p> : null}
+        {uploadProgress ? <p className="mt-3 text-xs text-muted" aria-live="polite">Verified {uploadProgress.completed} of {uploadProgress.total} source files in OCI Primary.</p> : null}
       </section>
 
       <section className="space-y-3">
@@ -291,6 +319,24 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                   );
                 })}
               </div>
+              {!signedOff ? (
+                <div className="mt-3 rounded-xl border border-line p-3">
+                  <label className="block space-y-2 text-sm">
+                    <span className="font-semibold">Scan physical HDD folder (read-only)</span>
+                    <input type="file" multiple className="block w-full text-sm text-muted"
+                      {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+                      disabled={hddMutation.isPending}
+                      onChange={(event) => {
+                        const files = Array.from(event.target.files ?? []);
+                        if (files.length) hddMutation.mutate({ sessionId: session.id, files });
+                      }}
+                    />
+                    <span className="block text-xs text-muted">Files are hashed in this browser and are not uploaded. Each file is read sequentially for SHA-256 comparison.</span>
+                  </label>
+                  {hddMutation.isPending ? <p className="mt-2 text-xs text-muted">Scanning and hashing selected HDD files…</p> : null}
+                  {hddMutation.error ? <p role="alert" className="mt-2 text-xs text-red-600">{hddMutation.error.message}</p> : null}
+                </div>
+              ) : null}
               {!signedOff ? (
                 <div className="mt-4 rounded-xl border border-line p-3">
                   <p className="font-semibold">DIT sign-off checks</p>
