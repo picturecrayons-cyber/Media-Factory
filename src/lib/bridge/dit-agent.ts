@@ -430,7 +430,7 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
     const verified = digest === session.source_manifest_sha256
       && totals.fileCount === Number(session.source_file_count)
       && totals.totalBytes === Number(session.source_total_bytes)
-      && (data.copyType === "HDD" || verifiedObjects === totals.fileCount);
+      && verifiedObjects === totals.fileCount;
     await sql.transaction(async (tx) => {
       await tx`
         insert into bridge_dit_copy_verifications (
@@ -438,7 +438,7 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
         ) values (
           ${data.sessionId}::uuid, ${data.copyType}, ${data.copyRoot}, ${digest},
           ${totals.fileCount}, ${totals.totalBytes}, ${verified}, ${actor.userId},
-          ${data.copyType === "HDD" ? "browser_directory_sha256" : "oci_primary_readback"}
+          "oci_primary_readback"
         )
         on conflict (session_id, copy_type) do update set
           copy_root = excluded.copy_root,
@@ -458,13 +458,11 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
       await audit(tx, actor.userId, verified ? "dit.copy_verified" : "dit.copy_mismatch", data.sessionId, {
         copyType: data.copyType, fileCount: totals.fileCount, totalBytes: totals.totalBytes,
         manifestSha256: digest, verified,
-        verificationMethod: data.copyType === "HDD" ? "browser_directory_sha256" : "oci_primary_readback",
+        verificationMethod: "oci_primary_readback",
         verifiedObjects,
       });
     });
-    if (!verified) throw new Error(data.copyType === "HDD"
-      ? "Physical HDD manifest mismatch: paths, file count, total bytes and SHA-256 must match the registered source."
-      : "OCI Primary verification is incomplete: every source object must match size and SHA-256.");
+    if (!verified) throw new Error("OCI Primary verification is incomplete: every source object must match size and SHA-256.");
     return { verified, copyType: data.copyType, fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest };
   });
 
