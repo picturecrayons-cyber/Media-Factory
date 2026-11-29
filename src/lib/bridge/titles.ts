@@ -99,8 +99,8 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
   if (!orgId) {
     return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and owner_account_type = 'independent_creator' and merged_into_title_id is null and (${submissionType ?? null}::text is null or coalesce(submission_type, 'finished_film') = ${submissionType ?? null}) order by updated_at desc limit 200`
-      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and owner_account_type = 'independent_creator' and (${submissionType ?? null}::text is null or coalesce(submission_type, 'finished_film') = ${submissionType ?? null}) order by updated_at desc limit 200`;
+      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and owner_account_type = 'independent_creator' and record_classification = 'PRODUCTION' and merged_into_title_id is null and (${submissionType ?? null}::text is null or coalesce(submission_type, 'finished_film') = ${submissionType ?? null}) order by updated_at desc limit 200`
+      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and owner_account_type = 'independent_creator' and record_classification = 'PRODUCTION' and (${submissionType ?? null}::text is null or coalesce(submission_type, 'finished_film') = ${submissionType ?? null}) order by updated_at desc limit 200`;
   }
 
   const studioRows = mergeColumnAvailable
@@ -108,6 +108,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
         select t.* from bridge_titles t
         where t.owner_account_type = 'studio'
           and t.owner_organization_id = ${orgId}
+          and t.record_classification = 'PRODUCTION'
           and t.merged_into_title_id is null
           and (${submissionType ?? null}::text is null or coalesce(t.submission_type, 'finished_film') = ${submissionType ?? null})
           and exists (
@@ -125,6 +126,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
         select t.* from bridge_titles t
         where t.owner_account_type = 'studio'
           and t.owner_organization_id = ${orgId}
+          and t.record_classification = 'PRODUCTION'
           and (${submissionType ?? null}::text is null or coalesce(t.submission_type, 'finished_film') = ${submissionType ?? null})
           and exists (
             select 1
@@ -353,7 +355,7 @@ export const listTitles = createServerFn({ method: "GET" })
         rows = await sql<TitleRow>`
           select t.* from bridge_titles t
           where t.merged_into_title_id is null
-            and coalesce(t.record_classification, 'UNCLASSIFIED') <> 'TEST'
+            and t.record_classification = 'PRODUCTION'
             and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
             and public.bridge_title_buyer_visibility(t.id)
           order by t.updated_at desc limit 200
@@ -361,7 +363,7 @@ export const listTitles = createServerFn({ method: "GET" })
       } else {
         rows = await sql<TitleRow>`
           select t.* from bridge_titles t
-          where coalesce(t.record_classification, 'UNCLASSIFIED') <> 'TEST'
+          where t.record_classification = 'PRODUCTION'
             and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
             and public.bridge_title_buyer_visibility(t.id)
           order by t.updated_at desc limit 200
@@ -391,7 +393,7 @@ export const getTitle = createServerFn({ method: "GET" })
     if (!title) throw new Error("Not found");
     const sql = await getSql();
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
-    if (title.recordClassification === "TEST" && !actor.internalRole) throw new Error("Not found");
+    if (!actor.internalRole && title.recordClassification !== "PRODUCTION") throw new Error("Not found");
     if (buyerView) {
       // A published status alone is not enough: re-check every publication gate
       // on direct listing access, not only when the catalogue is queried.
