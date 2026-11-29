@@ -433,3 +433,77 @@ test("OCI SHA-256 read-back rejects a byte-for-byte mismatch", async () => {
     }
   }
 });
+
+
+test("OCI Testing evidence bucket uses a dedicated signing identity", async () => {
+  const primary = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const staging = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const values = {
+    OCI_TENANCY_OCID: "primary-tenancy",
+    OCI_USER_OCID: "primary-user",
+    OCI_PRIVATE_KEY: primary.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    OCI_FINGERPRINT: "primary-fingerprint",
+    OCI_REGION: "ap-mumbai-1",
+    OCI_NAMESPACE: "shared-namespace",
+    OCI_BUCKET_NAME: "primary-bucket",
+    OCI_STAGING_TENANCY_OCID: "staging-tenancy",
+    OCI_STAGING_USER_OCID: "staging-user",
+    OCI_STAGING_PRIVATE_KEY: staging.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    OCI_STAGING_FINGERPRINT: "staging-fingerprint",
+    OCI_STAGING_REGION: "ap-south-1",
+    OCI_STAGING_NAMESPACE: "staging-namespace",
+    OCI_STAGING_BUCKET_NAME: "staging-bucket",
+  };
+  const saved = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  const originalFetch = globalThis.fetch;
+  Object.assign(process.env, values);
+  try {
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      assert.equal(url.origin, "https://objectstorage.ap-south-1.oraclecloud.com");
+      assert.equal(url.pathname, "/n/staging-namespace/b/staging-bucket/o/evidence-key");
+      const headers = new Headers(init?.headers);
+      const signature = headers.get("authorization")?.match(/signature="([^"]+)"/)?.[1];
+      assert.ok(signature);
+      const signed = `(request-target): head ${url.pathname}\\nhost: ${url.host}\\ndate: ${headers.get("date")}`;
+      assert.ok(verify("RSA-SHA256", Buffer.from(signed), staging.publicKey, Buffer.from(signature, "base64")));
+      assert.equal(verify("RSA-SHA256", Buffer.from(signed), primary.publicKey, Buffer.from(signature, "base64")), false);
+      return new Response(null, { status: 200, headers: { "content-length": "12", etag: '"staging-etag"' } });
+    };
+    const result = await verifyObject("evidence-key", undefined, "staging-bucket");
+    assert.equal(result.byteSize, 12);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("OCI Testing evidence bucket refuses to fall back to Primary credentials", async () => {
+  const primary = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const values = {
+    OCI_TENANCY_OCID: "primary-tenancy",
+    OCI_USER_OCID: "primary-user",
+    OCI_PRIVATE_KEY: primary.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    OCI_FINGERPRINT: "primary-fingerprint",
+    OCI_REGION: "ap-mumbai-1",
+    OCI_NAMESPACE: "shared-namespace",
+    OCI_BUCKET_NAME: "primary-bucket",
+    OCI_STAGING_BUCKET_NAME: "staging-bucket",
+  };
+  const saved = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  const originalFetch = globalThis.fetch;
+  Object.assign(process.env, values);
+  globalThis.fetch = async () => { throw new Error("fetch must not run without staging credentials"); };
+  try {
+    await assert.rejects(verifyObject("evidence-key", undefined, "staging-bucket"), /dedicated staging identity/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
