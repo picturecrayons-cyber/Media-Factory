@@ -316,6 +316,12 @@ export const updateStoryConceptCuration = createServerFn({ method: "POST" })
       if (current.payment_status !== "PAID") {
         throw new Error("Verified payment is required before curation can begin.");
       }
+      if (data.status !== "INTRODUCED_TO_BUYERS" ||
+          current.review_status !== "CLOSED" ||
+          current.outcome_code !== "SELECTED" ||
+          current.curation_status !== "APPROVED") {
+        throw new Error("Use the Story/Concept review lifecycle actions; legacy curation transitions are disabled.");
+      }
 
       const from = current.curation_status as CurationStatus;
       const allowed = CURATION_TRANSITIONS[from] ?? [];
