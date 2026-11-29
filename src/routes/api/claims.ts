@@ -208,7 +208,14 @@ export const Route = createFileRoute("/api/claims")({
             const evidenceId = randomUUID();
             const objectKey = `bridge-private/claims/${claimId}/${evidenceId}`;
             const signed = await signUpload({ key: objectKey, contentType, expiresIn: 600 });
-            await sql.transaction(async (tx) => {
+            const intentCreated = await sql.transaction(async (tx) => {
+              const eligible = await tx<{ id: string }>`
+                select id from bridge_independent_title_claims
+                where id = ${claimId}::uuid and claimant_user_id = ${actor.userId}
+                  and status in ('PENDING','NEEDS_INFORMATION')
+                for update
+              `;
+              if (!eligible[0]) return false;
               await tx`
                 insert into bridge_independent_title_claim_evidence
                   (id, claim_id, uploaded_by, category, original_file_name, object_key,
@@ -222,7 +229,9 @@ export const Route = createFileRoute("/api/claims")({
                 values (${claimId}::uuid, ${actor.userId}, 'EVIDENCE_UPLOAD_INTENT',
                   jsonb_build_object('evidenceId', ${evidenceId}, 'category', ${category}), now())
               `;
+              return true;
             });
+            if (!intentCreated) return jsonError("Claim is no longer accepting evidence", 409);
             return Response.json({ evidenceId, upload: { url: signed.url, method: "PUT", headers: { "Content-Type": contentType }, expiresIn: 600 } }, { status: 201, headers: privateHeaders() });
           }
 
