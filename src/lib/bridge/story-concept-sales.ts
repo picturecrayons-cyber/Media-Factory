@@ -129,15 +129,20 @@ export type StoryConceptSalesEvent = {
   reviewStatus: StoryConceptReviewStatus;
   createdAt: Date;
   outcomeRecordedAt: Date | null;
+  pausedBusinessSeconds?: number;
 };
 
-export function summarizeStoryConceptSales(events: StoryConceptSalesEvent[]) {
+export function summarizeStoryConceptSales(events: StoryConceptSalesEvent[], holidayDates: string[] = []) {
   const paid = events.filter((event) => event.capturedAmountPaise > 0);
   const capturedPaise = paid.reduce((sum, event) => sum + event.capturedAmountPaise, 0);
   const refundedPaise = paid.reduce((sum, event) => sum + event.refundedAmountPaise, 0);
   const completed = paid.filter((event) => event.outcomeRecordedAt);
-  const turnaroundMs = completed.reduce(
-    (sum, event) => sum + (event.outcomeRecordedAt!.getTime() - event.createdAt.getTime()),
+  const turnaroundSeconds = completed.reduce(
+    (sum, event) => sum + Math.max(
+      0,
+      storyConceptBusinessSecondsBetween(event.createdAt, event.outcomeRecordedAt!, holidayDates) -
+        Number(event.pausedBusinessSeconds ?? 0),
+    ),
     0,
   );
   return {
@@ -148,6 +153,6 @@ export function summarizeStoryConceptSales(events: StoryConceptSalesEvent[]) {
     netCollectedPaise: capturedPaise - refundedPaise,
     reviewsInProgress: paid.filter((event) => event.reviewStatus === "IN_REVIEW" || event.reviewStatus === "NEEDS_INFO").length,
     outcomesRecorded: completed.length,
-    averageTurnaroundHours: completed.length ? turnaroundMs / completed.length / 3_600_000 : null,
+    averageTurnaroundHours: completed.length ? turnaroundSeconds / completed.length / 3600 : null,
   };
 }
