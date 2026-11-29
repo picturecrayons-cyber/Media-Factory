@@ -7,6 +7,7 @@ import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
 import { loadTitle } from "./titles";
 import { writeAudit } from "./audit";
+import { bridgeEnv } from "./env";
 import { canReviewOwnershipClaim, canSubmitOwnershipClaim } from "./ownership-claims-policy";
 
 const titleIdSchema = z.string().trim().min(8).max(128);
@@ -24,6 +25,19 @@ const allowedMime = new Set([
   "image/png",
 ]);
 const MAX_DOCUMENT_BYTES = 25 * 1024 * 1024;
+
+function assertOwnershipTestingEnvironment(): string {
+  const env = typeof process === "undefined" ? {} : process.env;
+  if (env.VERCEL_ENV !== "preview" || env.BRIDGE_DATABASE_TARGET !== "staging") {
+    throw new Error("Ownership claims are enabled only on a Testing-bound Preview deployment");
+  }
+  const bucket = bridgeEnv.ociStagingBucket();
+  const productionBucket = bridgeEnv.ociBucket();
+  if (!bucket || !productionBucket || bucket === productionBucket) {
+    throw new Error("A separate OCI_STAGING_BUCKET_NAME is required; Production storage cannot be used for Testing ownership evidence");
+  }
+  return bucket;
+}
 
 type ClaimRow = {
   id: string;
@@ -99,6 +113,7 @@ export const submitOwnershipClaim = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }) => {
     const actor = await requireClaimant(context.userId);
+    assertOwnershipTestingEnvironment();
     const title = await loadTitle(data.titleId);
     if (!title) throw new Error("Title not found or not eligible for a claim");
     if (title.ownerUserId === actor.userId) {
@@ -160,6 +175,7 @@ export const listMyOwnershipClaims = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const actor = await requireClaimant(context.userId);
+    assertOwnershipTestingEnvironment();
     const sql = await getSql();
     const rows = await sql<ClaimRow & { title_name: string; latest_decision: string | null }>`
       select s.id,s.title_id,s.owner_user_id,s.details,s.submission_status,s.submitted_at,s.created_at,
@@ -197,6 +213,7 @@ export const requestOwnershipDocumentUpload = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }) => {
     const actor = await requireClaimant(context.userId);
+    const storageBucket = assertOwnershipTestingEnvironment();
     if (!allowedMime.has(data.contentType.toLowerCase())) throw new Error("Only PDF, JPEG or PNG evidence files are accepted");
     const sql = await getSql();
     const claims = await sql<{ id: string; latest_decision: string | null }>`
@@ -216,15 +233,15 @@ export const requestOwnershipDocumentUpload = createServerFn({ method: "POST" })
     const safeName = data.filename.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80) || "evidence";
     const storageKey = `bridge-private/ownership-claims/${actor.userId}/${data.titleId}/${documentId}/${safeName}`;
     const { signUpload } = await import("./oci-object-storage.server");
-    const signed = await signUpload({ key: storageKey, contentType: data.contentType, expiresIn: 600 });
+    const signed = await signUpload({ key: storageKey, contentType: data.contentType, expiresIn: 600, bucket: storageBucket });
     await sql.transaction(async (tx) => {
       await tx`
         insert into bridge_creator_documents (
           id,owner_user_id,owner_account_type,owner_organization_id,document_type,
-          file_name,content_type,storage_key,status,created_by
+          file_name,content_type,storage_key,storage_bucket,status,created_by
         ) values (
           ${documentId},${actor.userId},'independent_creator',null,${data.documentType},
-          ${safeName},${data.contentType},${storageKey},'PENDING_UPLOAD',${actor.userId}
+          ${safeName},${data.contentType},${storageKey},${storageBucket},'PENDING_UPLOAD',${actor.userId}
         )
       `;
       await tx`
@@ -259,10 +276,10 @@ export const confirmOwnershipDocumentUpload = createServerFn({ method: "POST" })
     const actor = await requireClaimant(context.userId);
     const sql = await getSql();
     const docs = await sql<{
-      id: string; storage_key: string; content_type: string; byte_size: number | null;
+      id: string; storage_key: string; storage_bucket: string; content_type: string; byte_size: number | null;
       title_id: string; submission_id: string; latest_decision: string | null;
     }>`
-      select d.id,d.storage_key,d.content_type,d.byte_size,l.title_id,s.id as submission_id,
+      select d.id,d.storage_key,d.storage_bucket,d.content_type,d.byte_size,l.title_id,s.id as submission_id,
         (select r.decision from bridge_ownership_claim_reviews r
           where r.submission_id=s.id order by r.created_at desc limit 1) as latest_decision
       from bridge_creator_documents d
@@ -281,15 +298,15 @@ export const confirmOwnershipDocumentUpload = createServerFn({ method: "POST" })
     if (data.expectedByteSize <= 0) throw new Error("Document is empty");
     const { verifyObject, verifyObjectSha256, sealVerifiedObject, deleteObject } =
       await import("./oci-object-storage.server");
-    const source = await verifyObject(doc.storage_key, doc.content_type);
+    const source = await verifyObject(doc.storage_key, doc.content_type, doc.storage_bucket);
     if (source.byteSize !== data.expectedByteSize || !source.etag) {
       throw new Error("Uploaded document size or object validator does not match");
     }
-    await verifyObjectSha256(doc.storage_key, data.expectedSha256, data.expectedByteSize);
+    await verifyObjectSha256(doc.storage_key, data.expectedSha256, data.expectedByteSize, doc.storage_bucket);
     const sealedKey = `${doc.storage_key}.verified/${doc.id}`;
-    const sealed = await sealVerifiedObject(doc.storage_key, sealedKey, source.etag);
+    const sealed = await sealVerifiedObject(doc.storage_key, sealedKey, source.etag, undefined, doc.storage_bucket);
     if (sealed.byteSize !== data.expectedByteSize) throw new Error("Sealed document size mismatch");
-    const verified = await verifyObjectSha256(sealedKey, data.expectedSha256, data.expectedByteSize);
+    const verified = await verifyObjectSha256(sealedKey, data.expectedSha256, data.expectedByteSize, doc.storage_bucket);
     await sql.transaction(async (tx) => {
       const changed = await tx<{ id: string }>`
         update bridge_creator_documents
@@ -311,7 +328,7 @@ export const confirmOwnershipDocumentUpload = createServerFn({ method: "POST" })
         metadata: { documentId: doc.id, sha256: verified.sha256, byteSize: verified.byteSize },
       });
     });
-    await deleteObject(doc.storage_key).catch(() => undefined);
+    await deleteObject(doc.storage_key, doc.storage_bucket).catch(() => undefined);
     return { documentId: doc.id, verified: true as const, sha256: verified.sha256, byteSize: verified.byteSize };
   });
 
@@ -320,6 +337,7 @@ export const listOwnershipClaimsForLegal = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     await requireLegalReviewer(context.userId);
+    assertOwnershipTestingEnvironment();
     const sql = await getSql();
     const rows = await sql<{
       id: string; title_id: string; title_name: string; claimant_name: string;
@@ -410,7 +428,7 @@ export const requestOwnershipEvidenceReviewDownload = createServerFn({ method: "
     await requireLegalReviewer(context.userId);
     const sql = await getSql();
     const rows = await sql<{ storage_key: string; status: string }>`
-      select d.storage_key,d.status
+      select d.storage_key,d.storage_bucket,d.status
       from bridge_creator_documents d
       join bridge_title_document_links l on l.document_id=d.id
       join bridge_title_owner_submissions s on s.title_id=l.title_id
@@ -420,7 +438,7 @@ export const requestOwnershipEvidenceReviewDownload = createServerFn({ method: "
     `;
     if (!rows[0]) throw new Error("Verified evidence document not found");
     const { signDownload } = await import("./oci-object-storage.server");
-    const signed = await signDownload({ key: rows[0].storage_key, expiresIn: 300 });
+    const signed = await signDownload({ key: rows[0].storage_key, expiresIn: 300, bucket: rows[0].storage_bucket });
     return { url: signed.url, expiresInSeconds: 300 };
   });
 
@@ -434,6 +452,7 @@ export const reviewOwnershipClaim = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }) => {
     const actor = await requireLegalReviewer(context.userId);
+    assertOwnershipTestingEnvironment();
     const sql = await getSql();
     const result = await sql.transaction(async (tx) => {
       const claims = await tx<{ id: string; title_id: string; owner_user_id: string; submission_status: string; latest_decision: string | null }>`

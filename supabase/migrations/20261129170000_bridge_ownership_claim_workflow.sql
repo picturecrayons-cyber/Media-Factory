@@ -3,7 +3,10 @@
 -- This migration is additive; it does not mutate any title owner or rights grant.
 
 alter table public.bridge_creator_documents
-  add column if not exists checksum_sha256 char(64);
+  add column if not exists checksum_sha256 text;
+
+alter table public.bridge_creator_documents
+  add column if not exists storage_bucket text;
 
 do $$
 begin
