@@ -13,102 +13,60 @@ function Studio() {
     <RequireBridge allow="studio">
       {(actor) => (
         <BridgeShell actor={actor} title="Studio workspace">
-          <div className="mx-auto max-w-6xl space-y-8 pb-12">
-            <section className="flex flex-wrap items-end justify-between gap-4">
-              <div className="max-w-2xl">
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Studio workspace</p>
-                <h2 className="mt-2 font-display text-2xl font-semibold sm:text-3xl">{actor.organizationName || actor.displayName}</h2>
-                <p className="mt-2 text-sm leading-relaxed text-muted">
-                  Your authorized films, story submissions, production media and delivery requests — in one workspace.
-                  Records and files are limited to your Studio's verified access.
-                </p>
+          <div className="mx-auto max-w-7xl space-y-8 pb-14">
+            <section className="relative overflow-hidden rounded-3xl border border-line bg-surface p-6 sm:p-8">
+              <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-24 h-72 w-72 rounded-full bg-accent/10 blur-3xl" />
+              <div className="relative flex flex-wrap items-end justify-between gap-5">
+                <div className="max-w-2xl">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Crayons Bridge</p>
+                  <h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">Your studio workspace</h2>
+                  <p className="mt-2 text-sm text-muted sm:text-base">{actor.organizationName || actor.displayName}</p>
+                </div>
+                <Link to="/deliveries" className="inline-flex min-h-11 items-center rounded-full border border-line-strong px-5 text-sm font-semibold transition hover:border-accent">Updates & Deliveries <span className="ml-2" aria-hidden="true">↗</span></Link>
               </div>
-              <Link to="/deliveries" className="inline-flex min-h-10 items-center rounded-full border border-line px-4 py-2 text-sm font-semibold hover:border-accent">
-                Open Deliveries
-              </Link>
+              <div className="relative mt-7 grid gap-3 sm:grid-cols-3">
+                <div className="rounded-2xl border border-line bg-bg/70 p-4"><p className="text-sm text-muted">Films & titles</p><p className="mt-1 text-xs text-muted">Your authorized catalogue</p></div>
+                <div className="rounded-2xl border border-line bg-bg/70 p-4"><p className="text-sm text-muted">Story / Concept</p><p className="mt-1 text-xs text-muted">Original productions pitching network</p></div>
+                <div className="rounded-2xl border border-line bg-bg/70 p-4"><p className="text-sm text-muted">Production & DIT</p><p className="mt-1 text-xs text-muted">Media preparation and handover</p></div>
+              </div>
             </section>
 
-            <section aria-label="Studio actions" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Link to="/submit-film" className="group rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
-                <span className="text-xs font-semibold uppercase tracking-wide text-muted">01 · Finished Film</span>
-                <h3 className="mt-2 font-semibold">Submit a film</h3>
-                <p className="mt-1 text-sm text-muted">Create a title workspace and submit its metadata and rights package.</p>
-                <span className="mt-4 inline-block text-sm font-semibold text-accent">Start submission →</span>
-              </Link>
-              <Link to="/submit-concept" className="group rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
-                <span className="text-xs font-semibold uppercase tracking-wide text-muted">02 · Original Productions</span>
-                <h3 className="mt-2 font-semibold">Submit Story / Concept</h3>
-                <p className="mt-1 text-sm text-muted">Free pitching-network submission for Super Admin curation.</p>
-                <span className="mt-4 inline-block text-sm font-semibold text-accent">Submit concept →</span>
-              </Link>
-              <a href="#studio-dit" className="group rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
-                <span className="text-xs font-semibold uppercase tracking-wide text-muted">03 · Production Media</span>
-                <h3 className="mt-2 font-semibold">DIT & media ingest</h3>
-                <p className="mt-1 text-sm text-muted">Register camera cards and review available ingest evidence.</p>
-                <span className="mt-4 inline-block text-sm font-semibold text-accent">Open DIT desk ↓</span>
-              </a>
-              <Link to="/deliveries" className="group rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
-                <span className="text-xs font-semibold uppercase tracking-wide text-muted">04 · Vendor workflow</span>
-                <h3 className="mt-2 font-semibold">Service requests & deliveries</h3>
-                <p className="mt-1 text-sm text-muted">Track authorized vendor jobs, receipts and delivery status.</p>
-                <span className="mt-4 inline-block text-sm font-semibold text-accent">View requests →</span>
-              </Link>
+            <section aria-label="Bridge products" className="space-y-4">
+              <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Crayons Bridge products</p><h3 className="mt-1 font-display text-2xl font-semibold">What would you like to work on?</h3></div>
+              <div className="grid gap-4 md:grid-cols-3">
+                <Link to="/submit-concept" className="group overflow-hidden rounded-2xl border border-line bg-surface transition hover:-translate-y-0.5 hover:border-accent">
+                  <div className="flex h-36 items-end bg-gradient-to-br from-violet-950 via-indigo-900 to-slate-900 p-5"><span className="text-4xl text-white/90" aria-hidden="true">✦</span><span className="ml-auto text-xs font-semibold uppercase tracking-widest text-white/70">01</span></div>
+                  <div className="p-5"><h4 className="font-display text-xl font-semibold">Story / Concept</h4><p className="mt-2 text-sm text-muted">Submit an original idea to the free pitching network.</p><span className="mt-4 inline-flex text-sm font-semibold text-accent">Explore this product →</span></div>
+                </Link>
+                <Link to="/submit-film" className="group overflow-hidden rounded-2xl border border-line bg-surface transition hover:-translate-y-0.5 hover:border-accent">
+                  <div className="flex h-36 items-end bg-gradient-to-br from-cyan-950 via-slate-800 to-blue-950 p-5"><span className="text-4xl text-white/90" aria-hidden="true">▣</span><span className="ml-auto text-xs font-semibold uppercase tracking-widest text-white/70">02</span></div>
+                  <div className="p-5"><h4 className="font-display text-xl font-semibold">Finished Film</h4><p className="mt-2 text-sm text-muted">Prepare your film package for QC, rights review and licensing.</p><span className="mt-4 inline-flex text-sm font-semibold text-accent">Submit a finished film →</span></div>
+                </Link>
+                <a href="#studio-dit" className="group overflow-hidden rounded-2xl border border-line bg-surface transition hover:-translate-y-0.5 hover:border-accent">
+                  <div className="flex h-36 items-end bg-gradient-to-br from-emerald-950 via-slate-800 to-teal-950 p-5"><span className="text-4xl text-white/90" aria-hidden="true">▤</span><span className="ml-auto text-xs font-semibold uppercase tracking-widest text-white/70">03</span></div>
+                  <div className="p-5"><h4 className="font-display text-xl font-semibold">DIT & Media</h4><p className="mt-2 text-sm text-muted">Register camera cards and manage verified media handover.</p><span className="mt-4 inline-flex text-sm font-semibold text-accent">Open DIT workspace ↓</span></div>
+                </a>
+              </div>
             </section>
 
             <section id="studio-titles" className="scroll-mt-24 space-y-4">
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <div>
-                  <h3 className="font-display text-xl font-semibold">My Studio titles</h3>
-                  <p className="mt-1 text-sm text-muted">Only records returned for your authorized Studio membership are shown. Test fixtures are excluded by the title service.</p>
-                </div>
-                <Link to="/workspace" className="text-sm font-semibold text-accent hover:underline">Open title workspace →</Link>
-              </div>
-              <TitleList empty="No finished-film records are currently available to this Studio." />
+              <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Your catalogue</p><h3 className="mt-1 font-display text-2xl font-semibold">My Films</h3><p className="mt-1 text-sm text-muted">Open a film to continue its workspace.</p></div><Link to="/workspace" className="text-sm font-semibold text-accent hover:underline">View all titles →</Link></div>
+              <TitleList empty="Your film workspace is ready. Submit a finished film to get started." />
             </section>
 
-            <section id="studio-concepts" className="scroll-mt-24 space-y-3 border-t border-line pt-6">
-              <div>
-                <h3 className="font-display text-xl font-semibold">My Story / Concept submissions</h3>
-                <p className="mt-1 text-sm text-muted">Free network submissions remain separate from finished-film rights review and Crayons Loop publishing.</p>
-              </div>
-              <MyStoryConcepts />
+            <section id="studio-concepts" className="scroll-mt-24 grid gap-5 lg:grid-cols-[0.8fr_1.2fr]">
+              <div className="rounded-2xl border border-line bg-surface p-5 sm:p-6"><p className="text-xs font-semibold uppercase tracking-widest text-accent">Original productions</p><h3 className="mt-2 font-display text-2xl font-semibold">Story / Concept</h3><p className="mt-2 text-sm leading-relaxed text-muted">A free submission path for original stories and concepts. Your submission remains separate from finished-film licensing and Loop publishing.</p><Link to="/submit-concept" className="mt-5 inline-flex min-h-10 items-center rounded-full bg-accent px-4 text-sm font-semibold text-bg">Submit a concept</Link></div>
+              <div className="rounded-2xl border border-line bg-surface p-5 sm:p-6"><h4 className="font-semibold">My submissions</h4><div className="mt-3"><MyStoryConcepts /></div></div>
             </section>
 
-            <section id="studio-dit" className="scroll-mt-24 space-y-3 border-t border-line pt-6">
-              <div>
-                <h3 className="font-display text-xl font-semibold">DIT & production media</h3>
-                <p className="mt-1 max-w-3xl text-sm text-muted">
-                  Register source-card manifests and inspect the Primary / Recovery evidence available to your Studio.
-                  DIT verification is a technical media check; it does not approve QC, legal rights or licensing.
-                </p>
-              </div>
+            <section id="studio-dit" className="scroll-mt-24 space-y-4 border-t border-line pt-7">
+              <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Production workspace</p><h3 className="mt-1 font-display text-2xl font-semibold">DIT & Media Ingest</h3><p className="mt-1 max-w-3xl text-sm text-muted">Camera-card registration, media upload and Primary / Recovery verification for your authorized titles.</p></div>
               <DitAgentDesk actor={actor} />
             </section>
 
-            <section id="studio-members" className="scroll-mt-24 space-y-3 border-t border-line pt-6">
-              <div>
-                <h3 className="font-display text-xl font-semibold">Studio members & access</h3>
-                <p className="mt-1 text-sm text-muted">Membership and title access are enforced by the Bridge server. This view does not grant access or transfer ownership.</p>
-              </div>
-              <StudioMemberDesk />
-            </section>
-
-            <section className="grid gap-4 border-t border-line pt-6 md:grid-cols-2">
-              <div className="rounded-xl border border-line bg-surface p-5">
-                <h3 className="font-semibold">Bridge products & services</h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted">
-                  Finished-film licensing and optional production services use separate commercial records. A service checkout must remain closed until its scope, quotation, price and applicable tax are certified.
-                </p>
-                <Link to="/deliveries" className="mt-4 inline-flex text-sm font-semibold text-accent hover:underline">View service requests & delivery jobs →</Link>
-                <p className="mt-2 text-xs text-muted">No unverified price or payment button is displayed here.</p>
-              </div>
-              <div className="rounded-xl border border-line bg-surface p-5">
-                <h3 className="font-semibold">Crayons Loop consumer payments</h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted">
-                  Viewer subscriptions and film rentals are purchased in Crayons Loop. Bridge remains the authority for title rights and publication; a successful payment alone cannot bypass those controls.
-                </p>
-                <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="mt-4 inline-flex text-sm font-semibold text-accent hover:underline">Open Crayons Loop ↗</a>
-              </div>
+            <section className="grid gap-4 border-t border-line pt-7 md:grid-cols-2">
+              <div><h3 className="font-display text-xl font-semibold">Updates & Deliveries</h3><p className="mt-2 text-sm text-muted">Follow service requests, authorized vendor work and delivery progress.</p><Link to="/deliveries" className="mt-3 inline-flex text-sm font-semibold text-accent">Open updates & deliveries →</Link></div>
+              <div><h3 className="font-display text-xl font-semibold">Studio team</h3><p className="mt-2 text-sm text-muted">Manage team membership and authorized workspace access.</p><div className="mt-3"><StudioMemberDesk /></div></div>
             </section>
           </div>
         </BridgeShell>
