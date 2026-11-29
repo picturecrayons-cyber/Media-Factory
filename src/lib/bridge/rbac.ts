@@ -110,6 +110,19 @@ export function isValidInternalRoleAssignment(accountType: AccountType, internal
   return !(internalRole === "super_admin" && accountType !== "independent_creator");
 }
 
+/** Claim evidence upload is limited to the verified title owner, never internal staff or buyers. */
+export function canSubmitLegalEvidence(
+  actor: Actor,
+  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
+): boolean {
+  return (
+    !actor.internalRole &&
+    (actor.accountType === "independent_creator" || actor.accountType === "studio") &&
+    title.ownerUserId === actor.userId &&
+    canOperateOnTitle(actor, title, "title.update_own")
+  );
+}
+
 /** Server-side data scopes for sensitive workflow payloads. */
 export function canReadLegalReviewData(actor: Actor): boolean {
   // Admin/Super Admin may inspect the internal workstation; only Legal Reviewer
