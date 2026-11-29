@@ -56,6 +56,18 @@ export interface StoryConceptSubmission {
   payment_status: "PENDING" | "PAID" | "REFUNDED";
   payment_id: string | null;
   paid_at: string | null;
+  review_status: "NOT_STARTED" | "IN_REVIEW" | "NEEDS_INFO" | "OUTCOME_RECORDED" | "CLOSED";
+  intake_completed_at: string | null;
+  sla_clock_started_at: string | null;
+  review_started_at: string | null;
+  review_started_by?: string | null;
+  review_due_at: string | null;
+  review_paused_at?: string | null;
+  review_paused_seconds?: number;
+  review_completed_at: string | null;
+  outcome_code: "SELECTED" | "REVISION_REQUESTED" | "NOT_SELECTED" | "INCOMPLETE_OR_WITHDRAWN" | null;
+  outcome_text: string | null;
+  outcome_recorded_at: string | null;
 }
 
 export interface BuyerInterest {
