@@ -177,7 +177,9 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             <span className="rounded-full border border-line px-3 py-1.5">Publish · {distributionReady ? "LIVE" : packageReady ? "READY" : "BLOCKED"}</span>
           </div>
         ) : null}
-      </section>      <nav
+      </section>
+
+      <nav
         aria-label="Title Workspace Sections"
         className="flex gap-1 overflow-x-auto border-b border-line pb-3"
       >
@@ -218,13 +220,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           {!buyerView ? (
             <>
               <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
-              {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
-              <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
-                <Metric label="Rights" value={rightsReady ? "READY" : "PENDING"} />
-                <Metric label="Licensing" value={legalReady ? "READY" : "PENDING"} />
-                <Metric label="Publish" value={distributionReady ? "LIVE" : packageReady ? "READY" : "PENDING"} />
-              </div>
+
             </>
           ) : null}
         </section>
