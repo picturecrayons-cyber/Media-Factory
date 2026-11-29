@@ -87,10 +87,11 @@ drop policy if exists deny_browser_access on public.bridge_ownership_claim_audit
 create policy deny_browser_access on public.bridge_ownership_claim_audit
   for all to anon, authenticated using (false) with check (false);
 
-revoke all on table public.bridge_ownership_claim_reviews from public, anon, authenticated;
-revoke all on table public.bridge_ownership_claim_audit from public, anon, authenticated;
+revoke all on table public.bridge_ownership_claim_reviews from public, anon, authenticated, service_role;
+revoke all on table public.bridge_ownership_claim_audit from public, anon, authenticated, service_role;
 grant select, insert on table public.bridge_ownership_claim_reviews to service_role;
 grant select, insert on table public.bridge_ownership_claim_audit to service_role;
 grant usage, select on sequence public.bridge_ownership_claim_audit_id_seq to service_role;
 
 revoke all on function public.bridge_ownership_claim_append_only() from public, anon, authenticated;
+grant execute on function public.bridge_ownership_claim_append_only() to service_role;
