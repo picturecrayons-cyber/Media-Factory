@@ -182,45 +182,45 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label className="space-y-1 text-sm">
             <span className="font-medium">Finished film</span>
-            <select className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={titleId} onChange={(event) => setTitleId(event.target.value)}>
+            <select id="bridge-titleid-1" name="titleId" className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={titleId} onChange={(event) => setTitleId(event.target.value)}>
               <option value="">Select a finished film</option>
               {(workspace.data?.titles ?? []).map((title) => <option key={title.id} value={title.id}>{title.name}</option>)}
             </select>
           </label>
           <label className="space-y-1 text-sm">
             <span className="font-medium">Camera unit</span>
-            <select className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={cameraUnit} onChange={(event) => setCameraUnit(event.target.value as "A" | "B" | "C")}>
+            <select id="bridge-cameraunit-2" name="cameraUnit" className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={cameraUnit} onChange={(event) => setCameraUnit(event.target.value as "A" | "B" | "C")}>
               <option value="A">Camera A — Main</option><option value="B">Camera B</option><option value="C">Camera C</option>
             </select>
           </label>
           <label className="space-y-1 text-sm">
             <span className="font-medium">Camera label</span>
-            <input className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={cameraLabel} onChange={(event) => setCameraLabel(event.target.value)} />
+            <input id="bridge-cameralabel-3" name="cameraLabel" className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={cameraLabel} onChange={(event) => setCameraLabel(event.target.value)} />
           </label>
           <label className="space-y-1 text-sm">
             <span className="font-medium">Card label</span>
-            <input className="h-11 w-full rounded-lg border border-line bg-bg px-3" placeholder="A001 / CARD-01" value={cardLabel} onChange={(event) => setCardLabel(event.target.value)} />
+            <input id="bridge-cardlabel-4" name="cardLabel" className="h-11 w-full rounded-lg border border-line bg-bg px-3" placeholder="A001 / CARD-01" value={cardLabel} onChange={(event) => setCardLabel(event.target.value)} />
           </label>
           <label className="space-y-1 text-sm">
             <span className="font-medium">Shoot date</span>
-            <input type="date" className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={shootDate} onChange={(event) => setShootDate(event.target.value)} />
+            <input id="bridge-shootdate-5" name="shootDate" type="date" className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={shootDate} onChange={(event) => setShootDate(event.target.value)} />
           </label>
           <label className="space-y-1 text-sm">
             <span className="font-medium">Source volume / card</span>
-            <input className="h-11 w-full rounded-lg border border-line bg-bg px-3" placeholder="CAM-A-CARD-01" value={sourceVolume} onChange={(event) => setSourceVolume(event.target.value)} />
+            <input id="bridge-sourcevolume-6" name="sourceVolume" className="h-11 w-full rounded-lg border border-line bg-bg px-3" placeholder="CAM-A-CARD-01" value={sourceVolume} onChange={(event) => setSourceVolume(event.target.value)} />
           </label>
           <label className="space-y-1 text-sm sm:col-span-2">
             <span className="font-medium">Source folder path</span>
-            <input className="h-11 w-full rounded-lg border border-line bg-bg px-3" placeholder="Path shown in the DIT manifest" value={sourceRoot} onChange={(event) => setSourceRoot(event.target.value)} />
+            <input id="bridge-sourceroot-7" name="sourceRoot" className="h-11 w-full rounded-lg border border-line bg-bg px-3" placeholder="Path shown in the DIT manifest" value={sourceRoot} onChange={(event) => setSourceRoot(event.target.value)} />
           </label>
           <label className="space-y-1 text-sm sm:col-span-2">
             <span className="font-medium">Source-card manifest (JSON)</span>
-            <input type="file" accept="application/json,.json" className="block w-full text-sm text-muted file:mr-3 file:rounded-full file:border-0 file:bg-accent-soft file:px-4 file:py-2 file:font-semibold file:text-fg" onChange={(event) => void handleSourceFile(event.target.files?.[0])} />
+            <input id="bridge-files-8" name="files" type="file" accept="application/json,.json" className="block w-full text-sm text-muted file:mr-3 file:rounded-full file:border-0 file:bg-accent-soft file:px-4 file:py-2 file:font-semibold file:text-fg" onChange={(event) => void handleSourceFile(event.target.files?.[0])} />
             {sourceManifest ? <span className="block text-xs text-muted">{sourceManifest.files.length} manifest entries · {formatBytes(sourceManifest.files.reduce((total, file) => total + file.byteSize, 0))}</span> : null}
           </label>
           <label className="space-y-1 text-sm sm:col-span-2">
             <span className="font-medium">Original camera-card folder</span>
-            <input
+            <input id="bridge-folderinput-9" name="folderInput"
               ref={folderInputRef}
               type="file"
               multiple
@@ -295,11 +295,11 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                 <div className="mt-4 rounded-xl border border-line p-3">
                   <p className="font-semibold">DIT sign-off checks</p>
                   <div className="mt-2 grid gap-2 text-sm sm:grid-cols-3">
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={att.folders} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, folders: event.target.checked } }))} /> Folder structure preserved</label>
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={att.names} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, names: event.target.checked } }))} /> Original filenames preserved</label>
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={att.card} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, card: event.target.checked } }))} /> Original camera card retained</label>
+                    <label className="flex items-center gap-2"><input id={`bridge-folders-${session.id}`} name="folders" type="checkbox" checked={att.folders} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, folders: event.target.checked } }))} /> Folder structure preserved</label>
+                    <label className="flex items-center gap-2"><input id={`bridge-names-${session.id}`} name="names" type="checkbox" checked={att.names} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, names: event.target.checked } }))} /> Original filenames preserved</label>
+                    <label className="flex items-center gap-2"><input id={`bridge-card-${session.id}`} name="card" type="checkbox" checked={att.card} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, card: event.target.checked } }))} /> Original camera card retained</label>
                   </div>
-                  <textarea className="mt-3 min-h-20 w-full rounded-lg border border-line bg-bg p-3 text-sm" placeholder="DIT sign-off note (minimum 8 characters)" value={signoffNotes[session.id] ?? ""} onChange={(event) => setSignoffNotes((current) => ({ ...current, [session.id]: event.target.value }))} />
+                  <textarea id={`bridge-signoffnotes-${session.id}`} name="signoffNotes" className="mt-3 min-h-20 w-full rounded-lg border border-line bg-bg p-3 text-sm" placeholder="DIT sign-off note (minimum 8 characters)" value={signoffNotes[session.id] ?? ""} onChange={(event) => setSignoffNotes((current) => ({ ...current, [session.id]: event.target.value }))} />
                   <div className="mt-3 flex flex-wrap items-center gap-3">
                     <Button size="sm" disabled={!primary?.verified || !recovery?.verified || !att.folders || !att.names || !att.card || (signoffNotes[session.id] ?? "").trim().length < 8 || signoffMutation.isPending}
                       onClick={() => signoffMutation.mutate({ sessionId: session.id, signoffNote: signoffNotes[session.id] ?? "" })}>Sign off ingest</Button>
