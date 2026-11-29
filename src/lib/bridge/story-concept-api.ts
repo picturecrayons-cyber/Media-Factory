@@ -12,7 +12,7 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission } from "./rbac";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
-import { storyConceptWorkingDayDeadline } from "./story-concept-sales";
+import { addStoryConceptBusinessSeconds, storyConceptPauseSeconds, storyConceptWorkingDayDeadline } from "./story-concept-sales";
 import {
   STORY_CONCEPT_ENABLED,
   CURATION_TRANSITIONS,
@@ -500,10 +500,20 @@ export const resumeStoryConceptReview = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     requireStoryConceptStaff(actor);
     const sql = await getSql();
+    const pauseRows = await sql.query<{ review_paused_at: string | Date; review_due_at: string | Date | null }>(
+      "select review_paused_at,review_due_at from bridge_story_concept_submissions where id=$1 and review_status='NEEDS_INFO' and review_paused_at is not null",
+      [data.id],
+    );
+    const paused = pauseRows[0];
+    if (!paused?.review_due_at) throw new Error("Submission is not paused or has no SLA deadline.");
+    const resumedAt = new Date();
+    const pausedBusinessSeconds = storyConceptPauseSeconds(new Date(paused.review_paused_at), resumedAt);
+    const adjustedDueAt = addStoryConceptBusinessSeconds(new Date(paused.review_due_at), pausedBusinessSeconds);
     const rows = await sql<ConceptRow>`
       update bridge_story_concept_submissions
       set review_status = 'IN_REVIEW',
-          review_paused_seconds = review_paused_seconds + greatest(0, floor(extract(epoch from (now() - review_paused_at)))::bigint),
+          review_paused_seconds = review_paused_seconds + ${pausedBusinessSeconds},
+          review_due_at = ${adjustedDueAt},
           review_paused_at = null, updated_at = now()
       where id = ${data.id} and review_status = 'NEEDS_INFO' and review_paused_at is not null
       returning *
