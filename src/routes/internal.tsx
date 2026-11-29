@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { StatusChip } from "@/components/bridge/status-rail";
+import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { Button } from "@/components/ui/button";
 import { inviteInternalRole } from "@/lib/bridge/profiles";
 import { listAuditLogs, listTitles } from "@/lib/bridge/titles";
@@ -75,27 +75,7 @@ function InternalBody({
           </span>
         </div>
 
-        <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
-          {titles.length ? (
-            titles.map((t) => (
-              <li key={t.id}>
-                <Link
-                  to="/title/$id"
-                  params={{ id: t.id }}
-                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 hover:bg-elevated/50 transition-colors"
-                >
-                  <div>
-                    <span className="font-medium text-fg">{t.name}</span>
-                    <span className="ml-2 text-xs text-muted font-mono">{t.id}</span>
-                  </div>
-                  <StatusChip status={t.status} />
-                </Link>
-              </li>
-            ))
-          ) : (
-            <li className="px-5 py-8 text-center text-sm text-muted">No titles in the pipeline.</li>
-          )}
-        </ul>
+        <TitlePosterGallery titles={titles} />
       </section>
 
       {/* 4. Immutable Audit Trail */}
