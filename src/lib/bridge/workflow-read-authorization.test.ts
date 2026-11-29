@@ -182,7 +182,7 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
       `${role.name} legal case query scope`,
     );
     if (!role.qc) {
-      assert.deepEqual(result.qc?.reviewer_findings ?? [], []);
+      assert.equal((result.qc?.reviewer_findings ?? []).length, 0);
       assert.equal(result.qc?.reviewed_at, undefined);
     }
   }
