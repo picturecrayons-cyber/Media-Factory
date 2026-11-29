@@ -110,3 +110,40 @@ test("Studio account can hold a separate Super Admin grant and routes only to th
   assert.match(rbac, /if \(actor\.internalRole === "super_admin"\) return "\/internal";/);
   assert.match(rbac, /if \(actor\.internalRole\) return "\/internal";/);
 });
+
+
+test("Super Admin cannot enter public account workspaces through the Studio account type", () => {
+  const gate = read("../../components/bridge/gate.tsx");
+  const studio = read("../../routes/studio.tsx");
+  const creator = read("../../routes/creator.tsx");
+  const buyer = read("../../routes/buyer.tsx");
+  const rbac = read("./rbac.ts");
+
+  // Each public workspace route uses the shared role-aware gate. Any explicit
+  // internal grant blocks account-type access, even when accountType is studio.
+  assert.match(studio, /<RequireBridge allow="studio">/);
+  assert.match(creator, /<RequireBridge allow="creator">/);
+  assert.match(buyer, /<RequireBridge allow="buyer">/);
+  assert.match(gate, /if \(allow && allow !== "internal" && allow !== "super_admin" && allow !== "workspace" && \(profile\.internalRole \|\| profile\.accountType !==/);
+  assert.match(rbac, /if \(actor\.internalRole === "super_admin"\) return "\/internal";/);
+});
+
+test("Studio owner retains Studio access only with no internal grant and a valid organization membership", () => {
+  const gate = read("../../components/bridge/gate.tsx");
+  const session = read("./session.ts");
+
+  // Public Studio access is still account-type based for non-staff profiles.
+  assert.match(gate, /profile\.internalRole \|\| profile\.accountType !==/);
+  assert.match(session, /m\.status = 'active'/);
+  assert.match(session, /actor\.organizationId = memberships\[0\]\?\.organization_id \?\? null/);
+});
+
+test("DIT ingest operations require a resolved Studio organization scope, not account type alone", () => {
+  const dit = read("./dit-agent.ts");
+  const session = read("./session.ts");
+
+  assert.match(session, /m\.status = 'active'/);
+  assert.match(session, /actor\.organizationId = memberships\[0\]\?\.organization_id \?\? null/);
+  assert.match(dit, /actor\.organizationId!/);
+  assert.match(dit, /requireSession\(sql, data\.sessionId, actor\.organizationId!/);
+});
