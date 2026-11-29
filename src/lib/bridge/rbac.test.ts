@@ -20,6 +20,7 @@ const viewer = () => actor("viewer-a", "independent_creator", "viewer");
 const qc = actor("qc1", "independent_creator", "qc_reviewer");
 const legal = actor("legal1", "independent_creator", "legal_reviewer");
 const finance = actor("finance1", "independent_creator", "finance");
+const licensing = actor("licensing1", "independent_creator", "licensing_reviewer");
 
 describe("PRD authorization matrix", () => {
   it("fails closed until email is verified", () => {
@@ -120,6 +121,22 @@ describe("PRD authorization matrix", () => {
         assert.equal(hasPermission(mixed, permission), false, `${role} unexpectedly received ${permission}`);
       }
     }
+  });
+
+  it("Finance Viewer is read-only and Licensing Reviewer has only licensing permissions", () => {
+    assert.equal(hasPermission(finance, "finance.read"), true);
+    assert.equal(hasPermission(finance, "delivery.read_finance"), true);
+    assert.equal(hasPermission(finance, "finance.record_settlement"), false);
+    assert.equal(hasPermission(finance, "finance.configure"), false);
+    assert.equal(hasPermission(finance, "title.license"), false);
+    assert.equal(hasPermission(licensing, "title.read_catalog"), true);
+    assert.equal(hasPermission(licensing, "title.license"), true);
+    assert.equal(hasPermission(licensing, "title.negotiate"), true);
+    assert.equal(hasPermission(licensing, "title.rights_review"), false);
+    assert.equal(hasPermission(licensing, "title.qc_review"), false);
+    assert.equal(hasPermission(licensing, "users.invite_internal"), false);
+    assert.equal(canGrantInternalRole(admin(), "licensing_reviewer"), true);
+    assert.equal(canGrantInternalRole(licensing, "viewer"), false);
   });
 
   it("ordinary admins cannot grant super admin while super admin has an explicit grant matrix", () => {
