@@ -102,12 +102,20 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
 }
 
 /**
- * Super Admin is an internal grant, not an account-type default. Block the
- * known invalid Studio/Buyer/Investor combinations while preserving the
- * explicitly assigned independent-creator founder dual-capability account.
+ * Super Admin is an internal grant, independent of the account classification.
+ * The canonical verified identity is checked at session resolution; this
+ * preserves Studio/Creator/Buyer/Investor classification without granting
+ * Studio organization membership or account-level permissions.
  */
-export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
-  return !(internalRole === "super_admin" && accountType !== "independent_creator");
+export const CANONICAL_SUPER_ADMIN_EMAIL = "picturecrayons@gmail.com";
+
+export function isValidInternalRoleAssignment(
+  accountType: AccountType,
+  internalRole: InternalRole | null,
+  email?: string,
+): boolean {
+  if (internalRole !== "super_admin") return true;
+  return email?.trim().toLowerCase() === CANONICAL_SUPER_ADMIN_EMAIL;
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
