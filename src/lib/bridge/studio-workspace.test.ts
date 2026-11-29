@@ -13,6 +13,7 @@ describe("Studio workspace page structure", () => {
     assert.ok(!studio.includes("DitAgentDesk"));
     assert.ok(!studio.includes("MyStoryConcepts"));
     assert.ok(!studio.includes("Coming soon"));
+    assert.ok(!studio.includes("Studio modules"));
   });
 
   it("keeps Studio navigation role-specific", () => {
