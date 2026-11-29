@@ -68,3 +68,28 @@ No Production database write, migration, Razorpay configuration change, live pay
 - Razorpay test mode only, with explicit test approval and no live transaction.
 - Evidence for payment capture, duplicate webhook, invalid signature, failed payment, refund, ledger persistence, and fulfilment state.
 - Production remains HOLD until a separate explicit approval after exact-SHA Preview evidence.
+
+
+## Implementation progress — feature branch
+
+Branch: `feat/bridge-hybrid-business-model-20261129`
+
+Changes committed after the documentation baseline:
+
+1. Added `src/lib/bridge/hybrid-business-model.ts` with the approved ₹0 Finished Film intake, ₹0 basic Story / Concept intake, ₹999 Concept Development amount (stored as 99,900 paise), and negotiated-per-deal Finished Film licensing term.
+2. Updated the Story / Concept form to state that basic submission is free and optional Concept Development is separate and not required for submission.
+3. Updated the Creator submission chooser to label both basic submission paths as ₹0.
+4. Added a pure payment-purpose router and tests. The Vercel application webhook now routes `service_order` captures through the existing `captureServicePayment` routine, passing the webhook event ID for ledger idempotency. Other purposes retain the existing capture handler.
+5. Updated the Story / Concept missing-schema error so it no longer instructs operators to apply the unreconciled archived migration directly.
+
+## Current implementation status
+
+- Source changes: committed to the isolated feature branch.
+- Unit tests: added, but not yet executed in this environment.
+- Typecheck, lint, full test suite: NOT TESTED.
+- Supabase Edge Function: unchanged. Its active deployed version still has the previously observed non-title capture behavior. Because the Razorpay dashboard endpoint destination(s) and subscribed event types are not verified, the canonical live webhook destination remains BLOCKED.
+- Concept Development: ₹999 is recorded as an approved commercial amount, but no service catalogue/rate/order option has been enabled. Scope, deliverables, turnaround, acceptance, refund/cancellation terms, fulfilment owner, tax treatment and active migration reconciliation remain BLOCKED. No payment can be initiated for this service from this change.
+- Licensing commission calculation, deductions and settlement cadence: BLOCKED pending approved rules.
+- Free Finished Film allowance (per account vs per submission): BLOCKED pending clarification.
+
+No database migration was added or applied. No Razorpay settings, credentials, live payments, Production data, Production deployment, or main-branch changes were made.
