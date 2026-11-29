@@ -215,10 +215,10 @@ export const listLegalEvidenceForReview = createServerFn({ method: "GET" })
       document_id: string;
       actor_user_id: string;
       action: string;
-      metadata: Record<string, unknown>;
+      metadata_json: string;
       created_at: string | Date;
     }>`
-      select id,document_id,actor_user_id,action,metadata,created_at
+      select id,document_id,actor_user_id,action,metadata::text as metadata_json,created_at
       from bridge_legal_evidence_events
       where title_id=${title.id}
       order by created_at desc
