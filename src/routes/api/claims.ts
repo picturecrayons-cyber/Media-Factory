@@ -204,7 +204,26 @@ export const Route = createFileRoute("/api/claims")({
             if (title[0].owner_user_id === actor.userId) return jsonError("A current title owner cannot submit an independent ownership claim", 409);
             if (actor.accountType === "studio" && !actor.organizationId) return jsonError("Active Studio organization membership required", 403);
             const claimId = randomUUID();
-            await sql.transaction(async (tx) => {
+            const submitted = await sql.transaction(async (tx) => {
+              if (actor.accountType === "studio") {
+                const memberships = await tx<{ organization_id: string }>`
+                  select m.organization_id
+                  from bridge_profiles bp
+                  join bridge_organization_memberships m
+                    on m.organization_id = bp.organization_id
+                   and m.user_id = bp.user_id
+                   and m.status = 'active'
+                  join bridge_organizations o
+                    on o.id = m.organization_id
+                   and o.status = 'active'
+                  where bp.user_id = ${actor.userId}
+                    and bp.account_type = 'studio'
+                    and bp.organization_id = ${actor.organizationId}::uuid
+                  limit 1
+                  for share
+                `;
+                if (!memberships[0]) return false;
+              }
               await tx`
                 insert into bridge_independent_title_claims
                   (id, title_id, claimant_user_id, claimant_account_type, claimant_organization_id,
@@ -219,7 +238,9 @@ export const Route = createFileRoute("/api/claims")({
                 values (${claimId}::uuid, ${actor.userId}, 'CLAIM_SUBMITTED',
                   jsonb_build_object('claimantAccountType', ${actor.accountType}), now())
               `;
+              return true;
             });
+            if (!submitted) return jsonError("Active Studio organization membership required", 403);
             return Response.json({ claim: { id: claimId, titleId, status: "PENDING" } }, { status: 201, headers: privateHeaders() });
           }
 
@@ -245,7 +266,14 @@ export const Route = createFileRoute("/api/claims")({
             const evidenceId = randomUUID();
             const objectKey = `bridge-private/claims/${claimId}/${evidenceId}`;
             const signed = await signUpload({ key: objectKey, contentType, expiresIn: 600, bucket });
-            await sql.transaction(async (tx) => {
+            const intentCreated = await sql.transaction(async (tx) => {
+              const eligible = await tx<{ id: string }>`
+                select id from bridge_independent_title_claims
+                where id = ${claimId}::uuid and claimant_user_id = ${actor.userId}
+                  and status in ('PENDING','NEEDS_INFORMATION')
+                for update
+              `;
+              if (!eligible[0]) return false;
               await tx`
                 insert into bridge_independent_title_claim_evidence
                   (id, claim_id, uploaded_by, category, original_file_name, object_key, storage_bucket,
@@ -259,7 +287,9 @@ export const Route = createFileRoute("/api/claims")({
                 values (${claimId}::uuid, ${actor.userId}, 'EVIDENCE_UPLOAD_INTENT',
                   jsonb_build_object('evidenceId', ${evidenceId}, 'category', ${category}), now())
               `;
+              return true;
             });
+            if (!intentCreated) return jsonError("Claim is no longer accepting evidence", 409);
             return Response.json({ evidenceId, upload: { url: signed.url, method: "PUT", headers: { "Content-Type": contentType }, expiresIn: 600 } }, { status: 201, headers: privateHeaders() });
           }
 
@@ -290,22 +320,35 @@ export const Route = createFileRoute("/api/claims")({
             const sealed = await sealVerifiedObject(rows[0].object_key, sealedKey, objectMetadata.etag, undefined, bucket, bucket);
             if (sealed.byteSize !== byteSize) return jsonError("Sealed evidence size does not match", 409);
             const verified = await verifyObjectSha256(sealedKey, sha256, byteSize, bucket);
-            await sql.transaction(async (tx) => {
+            const confirmed = await sql.transaction(async (tx) => {
+              const eligible = await tx<{ id: string }>`
+                select id from bridge_independent_title_claims
+                where id = ${claimId}::uuid and claimant_user_id = ${actor.userId}
+                  and status in ('PENDING','NEEDS_INFORMATION')
+                for update
+              `;
+              if (!eligible[0]) return false;
               const updated = await tx<{ id: string }>`
                 update bridge_independent_title_claim_evidence
                 set object_key = ${sealedKey}, sha256 = ${verified.sha256}, verified_byte_size = ${verified.byteSize},
                     verification_status = 'VERIFIED', verified_at = now()
-                where id = ${evidenceId}::uuid and verification_status = 'UPLOAD_PENDING'
+                where id = ${evidenceId}::uuid and claim_id = ${claimId}::uuid
+                  and uploaded_by = ${actor.userId} and verification_status = 'UPLOAD_PENDING'
                 returning id
               `;
-              if (!updated[0]) throw new Error("Evidence state changed; refresh and retry");
+              if (!updated[0]) return false;
               await tx`
                 insert into bridge_independent_title_claim_events
                   (claim_id, actor_user_id, event_type, event_metadata, created_at)
                 values (${claimId}::uuid, ${actor.userId}, 'EVIDENCE_VERIFIED',
                   jsonb_build_object('evidenceId', ${evidenceId}, 'sha256', ${verified.sha256}), now())
               `;
+              return true;
             });
+            if (!confirmed) {
+              await deleteObject(sealedKey, bucket).catch(() => undefined);
+              return jsonError("Claim is no longer accepting evidence", 409);
+            }
             await deleteObject(rows[0].object_key, bucket).catch(() => undefined);
             return Response.json({ evidenceId, verified: true, sha256: verified.sha256, byteSize: verified.byteSize }, { headers: privateHeaders() });
           }
@@ -326,13 +369,29 @@ export const Route = createFileRoute("/api/claims")({
               `;
               if (!current[0] || !["PENDING","UNDER_REVIEW","NEEDS_INFORMATION"].includes(current[0].status)) return null;
               if (decision === "APPROVED") {
-                const verifiedEvidence = await tx<{ total: number; verified: number }>`
-                  select count(*)::int as total,
-                    count(*) filter (where verification_status='VERIFIED' and sha256 is not null)::int as verified
-                  from bridge_independent_title_claim_evidence where claim_id = ${claimId}::uuid
+                const evidenceBucket = requireEvidenceBucket();
+                const evidenceRows = await tx<{
+                  object_key: string; storage_bucket: string; sha256: string | null;
+                  expected_byte_size: number; verified_byte_size: number | null; verification_status: string;
+                }>`
+                  select object_key,storage_bucket,sha256,expected_byte_size,verified_byte_size,verification_status
+                  from bridge_independent_title_claim_evidence
+                  where claim_id = ${claimId}::uuid
+                  order by created_at asc
+                  for share
                 `;
-                if ((verifiedEvidence[0]?.total ?? 0) < 1 ||
-                    Number(verifiedEvidence[0]?.total) !== Number(verifiedEvidence[0]?.verified)) return null;
+                if (evidenceRows.length === 0) return null;
+                for (const evidence of evidenceRows) {
+                  if (evidence.verification_status !== "VERIFIED" || !evidence.sha256 ||
+                      evidence.storage_bucket !== evidenceBucket ||
+                      Number(evidence.verified_byte_size) !== Number(evidence.expected_byte_size)) return null;
+                  await verifyObjectSha256(
+                    evidence.object_key,
+                    evidence.sha256,
+                    Number(evidence.expected_byte_size),
+                    evidenceBucket,
+                  );
+                }
               }
               await tx`
                 insert into bridge_independent_title_claim_reviews
