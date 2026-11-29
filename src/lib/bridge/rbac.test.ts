@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadOwnerWorkspace, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -185,6 +185,16 @@ describe("PRD authorization matrix", () => {
       canGrantInternalRole(actor("admin-a", "independent_creator", "admin", false), "viewer"),
       false,
     );
+  });
+
+  it("restricts owner-facing concept workspace access to verified Creator and Studio accounts", () => {
+    assert.equal(canReadOwnerWorkspace(creator()), true);
+    assert.equal(canReadOwnerWorkspace(studio()), true);
+    assert.equal(canReadOwnerWorkspace(buyer()), false);
+    assert.equal(canReadOwnerWorkspace(investor()), false);
+    assert.equal(canReadOwnerWorkspace(admin()), false);
+    assert.equal(canReadOwnerWorkspace(viewer()), false);
+    assert.equal(canReadOwnerWorkspace(actor("unverified-creator", "independent_creator", null, false)), false);
   });
 
   it("restricts the shared title workspace to creators, studios, and catalog-authorized staff", () => {
