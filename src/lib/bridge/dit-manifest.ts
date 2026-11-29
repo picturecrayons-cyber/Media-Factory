@@ -68,3 +68,13 @@ export function ditManifestTotals(files: DitManifestFile[]) {
   if (!Number.isSafeInteger(totalBytes)) throw new Error("Manifest total size exceeds the safe integer limit");
   return { fileCount: files.length, totalBytes };
 }
+
+export function ditManifestFilesMatch(sourceInput: unknown, copyInput: unknown): boolean {
+  const source = normalizeDitFiles(sourceInput);
+  const copy = normalizeDitFiles(copyInput);
+  return source.length === copy.length && source.every((file, index) =>
+    file.relativePath === copy[index]?.relativePath &&
+    file.byteSize === copy[index]?.byteSize &&
+    file.sha256 === copy[index]?.sha256
+  );
+}
