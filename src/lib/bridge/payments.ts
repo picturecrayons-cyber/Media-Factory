@@ -47,6 +47,25 @@ type RzPayment = {
 
 const loadBridgeMail = createServerOnlyFn(() => import("./mail.server"));
 
+async function queueStoryConceptNotification(
+  sql: Awaited<ReturnType<typeof getSql>>,
+  userId: string,
+  eventKey: string,
+  subject: string,
+  textBody: string,
+) {
+  const profiles = await sql<{ email: string | null }>`
+    select email from bridge_profiles where user_id = ${userId} limit 1
+  `;
+  const email = profiles[0]?.email?.trim();
+  if (!email) return;
+  await sql`
+    insert into bridge_notification_outbox(event_key,recipient_email,subject,text_body,html_body)
+    values (${eventKey},${email},${subject},${textBody},null)
+    on conflict (event_key) do nothing
+  `;
+}
+
 async function sendLicenseReceiptEmail(
   sql: Awaited<ReturnType<typeof getSql>>,
   userId: string,
@@ -244,6 +263,13 @@ export async function grantFromCapturedPayment(opts: {
       entityId: concept.id,
       metadata: { titleId: payment.title_id, paymentId: payment.id, providerPaymentId: opts.paymentId },
     });
+    await queueStoryConceptNotification(
+      sql,
+      payment.user_id,
+      `story-concept-payment:${payment.id}`,
+      "Crayons Bridge Story & Concept payment confirmed",
+      `Your Story / Concept submission payment is verified. Reference: ${opts.paymentId}. Your curation review has not started automatically; Crayons Pictures will complete the intake check and provide a written outcome within the published service timeframe.`,
+    );
     return { paymentId: payment.id, entitled: false, conceptPaid: true, titleId: payment.title_id };
   }
 
