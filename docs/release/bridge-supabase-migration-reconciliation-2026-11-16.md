@@ -14,7 +14,7 @@
 - Production also contains a pre-ledger Delivery Desk table `public.bridge_delivery_jobs`, absent from the 70 recorded SQL statements. Read-only catalog checks confirmed its UUID primary key, cascading title FK, job type/status checks, indexes, RLS enabled, and authenticated-only `private.bridge_is_internal()` policy. It currently has zero rows. The replay script recreates only this empty table/security baseline before migration `20261114135437_bridge_delivery_job_ownership_20261114` adds requester fields and its index; no Production rows are copied.
 - Production also contains a pre-ledger Story/Concept baseline absent from the 70 recorded SQL statements: `bridge_titles.submission_type`, `public.bridge_story_concept_submissions`, and `public.bridge_buyer_interest`. Production read-back confirmed the Story/Concept table's two RLS policies (anonymous deny and authenticated owner-only), its schema/indexes/constraints, and a row count of three. The 13 November recorded migration `20261113090257_bridge_story_concept_nonrow_privileges_20261113` later removes TRUNCATE/REFERENCES/TRIGGER client privileges from that table. Replay recreates the schema, policy, and role-grant baseline locally before that recorded migration; no Production Story/Concept rows or buyer-interest rows are copied.
 
-## Source manifest (70 remote ledger migrations + 1 pending candidate)
+## Source manifest (70 remote ledger migrations + 2 pending candidates)
 
 | Version | Name | SQL bytes | SHA-256 |
 |---|---|---:|---|
@@ -88,9 +88,10 @@
 | 20261115165233 | bridge_production_owner_helper_revoke_anon | 155 | `d4a980b33b895324231304f17fbaf912043d5659c6cf43e78421a00ed568a71e` |
 | 20261116090923 | bridge_title_owner_helper_search_path_hardening_20261116 | 824 | `486eba102805b78a28a4509466eecab3f2557cb4093dac20d619f51c6a946fba` |
 | 20261118123335 | bridge_master_language | 459 | `3a22cd57e41d7b0cbf0a40489c9b448981a9540bec672b0be34768213fc6b53c` |
+| 20261128150000 | bridge_story_concept_razorpay_submission | 2729 | `38a007d95a7d151e2707fd3b277cbdd66f41d8c5bbe068e49b8437951b929c0f` |
 | 20261130120000 | story_concept_sales_lifecycle | 7045 | `d1aed2ba7e274f6a28b6b9d0c8ed103fab08ebc6bd86ee085aba64865ed5f01e` |
 
-The 2026-11-30 Story/Concept Sales lifecycle row is a **proposed, unapplied candidate migration** added for disposable CI replay only. The remote Production migration ledger remains at 70 recorded versions; this candidate is not evidence of a Production or Testing migration.
+The 2026-11-28 Story/Concept Razorpay payment row and 2026-11-30 Sales lifecycle row are **proposed, unapplied candidate migrations** added for disposable CI replay only. The remote Production migration ledger remains at 70 recorded versions; neither candidate is evidence of a Production or Testing migration.
 
 ## Previously committed files
 
