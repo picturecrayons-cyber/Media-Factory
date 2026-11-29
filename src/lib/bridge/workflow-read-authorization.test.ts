@@ -89,6 +89,7 @@ function buildWorkflowHandler() {
           ownerAccountType: isStudioTitle ? "studio" : "independent_creator",
           ownerOrganizationId: isStudioTitle ? studioOrg : null,
           status: "LIVE_FOR_BUYERS",
+          recordClassification: "PRODUCTION",
         };
       },
     },
