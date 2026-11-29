@@ -21,6 +21,11 @@ import type { BridgeTitle } from "@/lib/bridge/types";
 
 const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
 type WorkflowStage = (typeof stages)[number];
+function formatGrantDate(value: string | null | undefined) {
+  if (!value) return "Not recorded";
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toLocaleDateString() : "Not recorded";
+}
 export function WorkflowDesk({ title, actor, initialStage = "Prepare", allowedStages = stages }: {
   title: BridgeTitle;
   actor: BridgeActor;
@@ -298,7 +303,7 @@ export function WorkflowDesk({ title, actor, initialStage = "Prepare", allowedSt
                       >
                         {agreementGrants.map((grant, index) => (
                           <option key={grant.id} value={grant.id}>
-                            {index + 1}. {grant.status} · {grant.exclusivity} · {grant.languages.join(", ")} · {new Date(grant.window_start).toLocaleDateString()}
+                            {index + 1}. {grant.status} · {grant.exclusivity} · {grant.languages.join(", ")} · {formatGrantDate(grant.window_start)}
                           </option>
                         ))}
                       </select>
@@ -312,7 +317,7 @@ export function WorkflowDesk({ title, actor, initialStage = "Prepare", allowedSt
                           <span>· {selectedGrant.languages.join(", ")}</span>
                         </div>
                         <p className="text-xs text-muted">
-                          {selectedGrant.window_start} → {selectedGrant.window_end}
+                          {formatGrantDate(selectedGrant.window_start)} → {formatGrantDate(selectedGrant.window_end)}
                         </p>
                         <p className="break-all text-xs text-muted">Grant record: {selectedGrant.id}</p>
                         <div className="space-y-2 rounded-lg border border-line bg-surface p-3">
