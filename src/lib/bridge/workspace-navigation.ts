@@ -1,4 +1,4 @@
-import type { AccountType, InternalRole } from "./types";
+import type { AccountType, InternalRole } from "./types.ts";
 
 export type NavItem = { to: string; label: string };
 export type WorkspaceNavigationActor = {
