@@ -210,7 +210,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       })),
       qc: canReadQc && qcFindings[0]
         ? { ...qcFindings[0], reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString() }
-        : qcStatus[0] ? { status: qcStatus[0].status } : null,
+        : qcStatus[0] ? { status: qcStatus[0].status, reviewer_findings: [] } : null,
       legal: canReadLegal && legal[0]
         ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
         : null,
