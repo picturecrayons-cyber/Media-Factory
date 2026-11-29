@@ -114,7 +114,7 @@ export const confirmLegalEvidenceUpload = createServerFn({ method: "POST" })
         const changed = await tx`
           update bridge_legal_evidence_documents
           set status='UPLOAD_REJECTED', byte_size=${object.byteSize}, etag=${object.etag},
-              verified_by=${actor.userId}, verified_at=null
+              confirmed_by=${actor.userId}, verified_at=null
           where id=${document.id} and status='PENDING_UPLOAD'
           returning id
         `;
@@ -134,7 +134,7 @@ export const confirmLegalEvidenceUpload = createServerFn({ method: "POST" })
       const changed = await tx`
         update bridge_legal_evidence_documents
         set status='UPLOAD_VERIFIED',byte_size=${object.byteSize},etag=${object.etag},
-            verified_by=${actor.userId},verified_at=now()
+            confirmed_by=${actor.userId},verified_at=now()
         where id=${document.id} and status='PENDING_UPLOAD'
         returning id
       `;
