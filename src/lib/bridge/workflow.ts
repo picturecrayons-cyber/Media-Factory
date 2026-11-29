@@ -21,6 +21,9 @@ export async function saveLoopLicense(
   data: z.infer<typeof loopLicenseInput>,
 ) {
   data = loopLicenseInput.parse(data);
+  // Legal evidence and TVOD draft creation require explicit internal review authorization.
+  assertPermission(actor, "title.rights_review");
+  assertPermission(actor, "title.license");
   const [title] = await tx<{
     owner_user_id: string;
     owner_account_type: string;
@@ -159,7 +162,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     )
       throw new Error("Not found");
     const sql = await getSql();
-    const canReadLegalEvidence = Boolean(actor.internalRole && (hasPermission(actor, "title.rights_review") || hasPermission(actor, "title.license")));
+    const canReadLegalEvidence = Boolean(actor.internalRole && hasPermission(actor, "title.rights_review"));
     const grants = canReadLegalEvidence ? await sql<{
       id: string;
       status: string;
