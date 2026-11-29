@@ -290,7 +290,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         {fileError ? <p role="alert" className="mt-3 text-sm text-red-600">{fileError}</p> : null}
         {createMutation.error ? <p role="alert" className="mt-3 text-sm text-red-600">{createMutation.error.message}</p> : null}
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Button disabled={createMutation.isPending || !titleId || !cardLabel.trim() || !sourceVolume.trim() || !sourceRoot.trim() || !sourceManifest || !sourceMediaFiles.length} onClick={() => createMutation.mutate()}>
+          <Button disabled={createMutation.isPending || !titleId || !cardLabel.trim() || !sourceVolume.trim() || !sourceRoot.trim() || !sourceManifest || !sourceMediaFiles.length || !hddManifest || !hddLabel.trim()} onClick={() => createMutation.mutate()}>
             {createMutation.isPending ? "Uploading and verifying…" : activeSessionId ? "Resume camera-card ingest" : "Register and ingest camera card"}
           </Button>
           <span className="text-xs text-muted">One OCI Primary copy plus one independently verified physical HDD copy. No OCI Recovery copy.</span>
