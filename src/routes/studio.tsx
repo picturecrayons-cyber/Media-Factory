@@ -19,20 +19,16 @@ function Studio() {
               <div className="relative flex flex-wrap items-end justify-between gap-5">
                 <div className="max-w-2xl">
                   <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Crayons Bridge</p>
-                  <h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">Your studio workspace</h2>
+                  <h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">Your studio</h2>
                   <p className="mt-2 text-sm text-muted sm:text-base">{actor.organizationName || actor.displayName}</p>
                 </div>
                 <Link to="/deliveries" className="inline-flex min-h-11 items-center rounded-full border border-line-strong px-5 text-sm font-semibold transition hover:border-accent">Updates & Deliveries <span className="ml-2" aria-hidden="true">↗</span></Link>
               </div>
-              <div className="relative mt-7 grid gap-3 sm:grid-cols-3">
-                <div className="rounded-2xl border border-line bg-bg/70 p-4"><p className="text-sm text-muted">Films & titles</p><p className="mt-1 text-xs text-muted">Your authorized catalogue</p></div>
-                <div className="rounded-2xl border border-line bg-bg/70 p-4"><p className="text-sm text-muted">Story / Concept</p><p className="mt-1 text-xs text-muted">Original productions pitching network</p></div>
-                <div className="rounded-2xl border border-line bg-bg/70 p-4"><p className="text-sm text-muted">Production & DIT</p><p className="mt-1 text-xs text-muted">Media preparation and handover</p></div>
-              </div>
+              
             </section>
 
             <section aria-label="Bridge products" className="space-y-4">
-              <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Crayons Bridge products</p><h3 className="mt-1 font-display text-2xl font-semibold">What would you like to work on?</h3></div>
+              <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Your work</p><h3 className="mt-1 font-display text-2xl font-semibold">Choose a workspace</h3></div>
               <div className="grid gap-4 md:grid-cols-3">
                 <Link to="/submit-concept" className="group overflow-hidden rounded-2xl border border-line bg-surface transition hover:-translate-y-0.5 hover:border-accent">
                   <div className="flex h-36 items-end bg-gradient-to-br from-violet-950 via-indigo-900 to-slate-900 p-5"><span className="text-4xl text-white/90" aria-hidden="true">✦</span><span className="ml-auto text-xs font-semibold uppercase tracking-widest text-white/70">01</span></div>
@@ -44,7 +40,7 @@ function Studio() {
                 </Link>
                 <a href="#studio-dit" className="group overflow-hidden rounded-2xl border border-line bg-surface transition hover:-translate-y-0.5 hover:border-accent">
                   <div className="flex h-36 items-end bg-gradient-to-br from-emerald-950 via-slate-800 to-teal-950 p-5"><span className="text-4xl text-white/90" aria-hidden="true">▤</span><span className="ml-auto text-xs font-semibold uppercase tracking-widest text-white/70">03</span></div>
-                  <div className="p-5"><h4 className="font-display text-xl font-semibold">DIT & Media</h4><p className="mt-2 text-sm text-muted">Register camera cards and manage verified media handover.</p><span className="mt-4 inline-flex text-sm font-semibold text-accent">Open DIT workspace ↓</span></div>
+                  <div className="p-5"><h4 className="font-display text-xl font-semibold">Production & Storage</h4><p className="mt-2 text-sm text-muted">Organise camera footage, backups and handover.</p><span className="mt-4 inline-flex text-sm font-semibold text-accent">Open production workspace ↓</span></div>
                 </a>
               </div>
             </section>
@@ -60,7 +56,7 @@ function Studio() {
             </section>
 
             <section id="studio-dit" className="scroll-mt-24 space-y-4 border-t border-line pt-7">
-              <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Production workspace</p><h3 className="mt-1 font-display text-2xl font-semibold">DIT & Media Ingest</h3><p className="mt-1 max-w-3xl text-sm text-muted">Camera-card registration, media upload and Primary / Recovery verification for your authorized titles.</p></div>
+              <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Production workspace</p><h3 className="mt-1 font-display text-2xl font-semibold">Production & Storage</h3><p className="mt-1 max-w-3xl text-sm text-muted">Bring camera footage into Bridge and track both storage copies.</p></div>
               <DitAgentDesk actor={actor} />
             </section>
 
