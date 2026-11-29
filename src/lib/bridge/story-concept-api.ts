@@ -34,7 +34,7 @@ type ConceptRow = {
   introduced_to_buyers_at: string | Date | null;
   created_at: string | Date;
   updated_at: string | Date;
-  payment_status: "PENDING" | "PAID" | "REFUNDED";
+  payment_status: "NOT_REQUIRED" | "PENDING" | "PAID" | "REFUNDED";
   payment_id: string | null;
   paid_at: string | Date | null;
 };
@@ -90,9 +90,8 @@ function migrationHint(err: unknown): never {
 }
 
 function requireCurationStaff(actor: { internalRole?: string | null }) {
-  if (!actor.internalRole) throw new Error("Forbidden");
-  // Align with rights/QC operators — not read-only viewers.
-  assertPermission(actor as Parameters<typeof assertPermission>[0], "title.rights_review");
+  // Story / Concept curation is an Admin authority. Only the single Super Admin role may decide.
+  if (actor.internalRole !== "super_admin") throw new Error("Forbidden: Super Admin access required");
 }
 
 const createPayloadSchema = z.object({
@@ -165,7 +164,7 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
           ${data.estimatedBudgetRange ?? null},
           ${data.targetPlatforms},
           ${"PENDING"},
-          ${"PENDING"}
+          ${"NOT_REQUIRED"}
         )
         returning *
       `;
@@ -250,7 +249,7 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
         select c.*, t.name as title_name, t.owner_user_id
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
-        where c.payment_status = 'PAID'
+        where c.payment_status in ('PAID', 'NOT_REQUIRED')
           and c.curation_status in ('PENDING', 'UNDER_REVIEW', 'APPROVED')
         order by c.created_at asc
         limit 200
