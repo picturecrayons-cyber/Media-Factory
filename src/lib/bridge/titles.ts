@@ -148,7 +148,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
   const conceptTable = await sql<{ available: boolean }>`
     select to_regclass('public.bridge_story_concept_submissions') is not null as available
   `;
-  if (!conceptTable[0]?.available) return rows;
+  if (!conceptTable[0]?.available) return [];
   const conceptRows = await sql<{ title_id: string }>`
     select title_id::text as title_id
     from bridge_story_concept_submissions
@@ -285,7 +285,7 @@ export const createTitle = createServerFn({ method: "POST" })
         insert into bridge_titles (
           id, slug, name, name_ml, owner_user_id, owner_account_type, status,
           synopsis, language, year, runtime_minutes, licensing_fee_paise,
-          content_type, country_of_origin, release_date, credits, owner_organization_id
+          content_type, country_of_origin, release_date, credits, owner_organization_id, submission_type
         ) values (
           ${id}, ${slug}, ${data.name}, ${data.nameMl ?? null}, ${actor.userId}, ${actor.accountType},
           ${"DRAFT"}, ${data.synopsis ?? ""}, ${data.language ?? "Malayalam"},
@@ -295,7 +295,7 @@ export const createTitle = createServerFn({ method: "POST" })
             ...(data.director ? [{ role: "Director", name: data.director }] : []),
             ...(data.producer ? [{ role: "Producer", name: data.producer }] : []),
             ...(data.cast ?? []).map((name) => ({ role: "Cast", name })),
-          ])}::jsonb, ${actor.accountType === "studio" ? actor.organizationId ?? null : null}
+          ])}::jsonb, ${actor.accountType === "studio" ? actor.organizationId ?? null : null}, 'finished_film'
         )
       `;
 
