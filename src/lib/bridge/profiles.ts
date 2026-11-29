@@ -481,6 +481,40 @@ export const listAdminProfiles = createServerFn({ method: "GET" })
     };
   });
 
+export const listInternalInvites = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "users.invite_internal");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string;
+      email: string;
+      internal_role: string;
+      invited_by: string;
+      expires_at: string | Date;
+      accepted_at: string | Date | null;
+      created_at: string | Date;
+    }>`
+      select id, email, internal_role, invited_by, expires_at, accepted_at, created_at
+      from bridge_invites
+      order by created_at desc
+      limit 100
+    `;
+    return {
+      invites: rows.map((row) => {
+        const expiresAt = row.expires_at instanceof Date ? row.expires_at.toISOString() : String(row.expires_at);
+        const acceptedAt = row.accepted_at
+          ? row.accepted_at instanceof Date ? row.accepted_at.toISOString() : String(row.accepted_at)
+          : null;
+        const createdAt = row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at);
+        const status = acceptedAt ? "accepted" : new Date(expiresAt) <= new Date() ? "expired" : "pending";
+        return { id: row.id, email: row.email, role: row.internal_role, invitedBy: row.invited_by, expiresAt, acceptedAt, createdAt, status };
+      }),
+    };
+  });
+
 export const inviteInternalRole = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ email: z.string().email(), role: z.enum(INTERNAL_ROLES) }))
@@ -490,25 +524,59 @@ export const inviteInternalRole = createServerFn({ method: "POST" })
     if (!canGrantInternalRole(actor, data.role)) {
       throw new Error("Role grant is not permitted");
     }
+    const normalizedEmail = data.email.trim().toLowerCase();
     const sql = await getSql();
+    const existingProfile = await sql<{ user_id: string }>`
+      select user_id from bridge_profiles where lower(trim(email)) = ${normalizedEmail} limit 1
+    `;
+    if (existingProfile.length) {
+      throw new Error("This email already has a Bridge profile. Use the existing team access workflow instead of sending a new invitation.");
+    }
+    const existingInvite = await sql<{ id: string }>`
+      select id from bridge_invites
+      where lower(trim(email)) = ${normalizedEmail}
+        and accepted_at is null
+        and expires_at > now()
+      limit 1
+    `;
+    if (existingInvite.length) throw new Error("An active invitation already exists for this email.");
+
     const { token, hash } = tokenPair();
     const id = randomBytes(16).toString("hex");
-    await sql`
-      insert into bridge_invites (id, email, internal_role, invited_by, token_hash, expires_at)
-      values (${id}, ${data.email.toLowerCase()}, ${data.role}, ${context.userId}, ${hash}, ${new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString()})
-    `;
+    await sql.transaction(async (tx) => {
+      await tx`
+        insert into bridge_invites (id, email, internal_role, invited_by, token_hash, expires_at)
+        values (${id}, ${normalizedEmail}, ${data.role}, ${context.userId}, ${hash}, ${new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString()})
+      `;
+      await writeAudit({
+        actorUserId: context.userId,
+        action: "users.invite_internal",
+        entityType: "bridge_invite",
+        entityId: id,
+        metadata: { role: data.role, email: normalizedEmail },
+      }, tx);
+    });
+
     const url = bridgeInvitationUrl(token, bridgeEnv.appUrl());
-    await mail({
-      to: data.email,
-      subject: "Crayons Bridge internal invite",
-      text: `You were invited as ${data.role}. Accept:\n\n${url}\n`,
-    });
-    await writeAudit({
-      actorUserId: context.userId,
-      action: "users.invite_internal",
-      entityType: "bridge_invite",
-      entityId: id,
-      metadata: { role: data.role },
-    });
+    try {
+      await mail({
+        to: normalizedEmail,
+        subject: "Crayons Bridge internal invite",
+        text: `You were invited as ${data.role}. Accept:\\n\\n${url}\\n`,
+      });
+    } catch {
+      await sql`
+        update bridge_invites set expires_at = now()
+        where id = ${id} and accepted_at is null
+      `;
+      await writeAudit({
+        actorUserId: context.userId,
+        action: "users.invite_internal_delivery_failed",
+        entityType: "bridge_invite",
+        entityId: id,
+        metadata: { role: data.role, email: normalizedEmail },
+      });
+      throw new Error("Invitation email could not be delivered. The invite was invalidated; check mail configuration before retrying.");
+    }
     return { sent: true };
   });
