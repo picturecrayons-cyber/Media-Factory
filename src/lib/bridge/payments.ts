@@ -12,6 +12,7 @@ import { writeAudit } from "./audit";
 import { assertBuyerPublishable } from "./buyer-visibility";
 import { assertNotDevUser } from "./guards";
 import { captureServicePayment } from "./service-revenue";
+import { resolveCapturedPaymentFlow } from "./payment-capture-routing";
 
 
 function requireRazorpayKeys() {
@@ -496,7 +497,7 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
       `;
       const purpose = localPayments[0]?.purpose;
 
-      if (purpose === "service_order") {
+      if (resolveCapturedPaymentFlow(purpose) === "service_order") {
         await captureServicePayment({
           orderId: payment.order_id,
           paymentId: payment.id,
