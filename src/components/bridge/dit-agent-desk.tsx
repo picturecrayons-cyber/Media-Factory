@@ -27,22 +27,6 @@ async function readManifest(file: File): Promise<ManifestDraft> {
   if (!Array.isArray(value.files)) throw new Error("The selected JSON is not a DIT manifest");
   return { root: typeof value.root === "string" ? value.root : undefined, files: value.files };
 }
-async function scanPhysicalHddFolder(files: File[]): Promise<ManifestDraft> {
-  if (!files.length) throw new Error("Select the physical HDD folder first");
-  const entries: ManifestDraft["files"] = [];
-  let root = "Physical HDD";
-  for (const file of files) {
-    const rawPath = file.webkitRelativePath || file.name;
-    const segments = rawPath.replaceAll("\\\\", "/").split("/").filter(Boolean);
-    if (segments.length > 1) root = segments[0];
-    const relativePath = segments.length > 1 ? segments.slice(1).join("/") : rawPath;
-    const bytes = await file.arrayBuffer();
-    const digest = await crypto.subtle.digest("SHA-256", bytes);
-    const sha256 = Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("");
-    entries.push({ relativePath, byteSize: file.size, sha256 });
-  }
-  return { root, files: entries };
-}
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -155,18 +139,6 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
       setUploadProgress(null);
       await refresh();
     },
-  });
-  const hddMutation = useMutation({
-    mutationFn: async (args: { sessionId: string; files: File[] }) => {
-      const manifest = await scanPhysicalHddFolder(args.files);
-      return recordDitCopyVerification({ data: {
-        sessionId: args.sessionId,
-        copyType: "HDD",
-        copyRoot: manifest.root ?? "Physical HDD",
-        manifest,
-      } });
-    },
-    onSuccess: async () => refresh(),
   });
   const signoffMutation = useMutation({
     mutationFn: (args: { sessionId: string; signoffNote: string }) =>
@@ -312,7 +284,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                     <div key={type} className="rounded-xl border border-line p-3">
                       <div className="flex items-center justify-between gap-2">
                         <p className="font-semibold">{type === "PRIMARY" ? "OCI Primary" : "Physical HDD"}</p>
-                        <span className="text-xs text-muted">{copy ? copy.verified ? "Manifest verified" : "Verification incomplete" : "Not verified"}</span>
+                        <span className="text-xs text-muted">{type === "HDD" ? (copy?.verified ? "Trusted scanner verified" : "Pending trusted scanner") : (copy ? copy.verified ? "OCI read-back verified" : "Verification incomplete" : "Not verified")}</span>
                       </div>
                       {copy ? <p className="mt-2 break-all text-xs text-muted">{copy.fileCount} files · {formatBytes(copy.totalBytes)} · Manifest SHA-256 {copy.manifestSha256.slice(0, 16)}…</p> : null}
                     </div>
@@ -321,20 +293,8 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
               </div>
               {!signedOff ? (
                 <div className="mt-3 rounded-xl border border-line p-3">
-                  <label className="block space-y-2 text-sm">
-                    <span className="font-semibold">Scan physical HDD folder (read-only)</span>
-                    <input type="file" multiple className="block w-full text-sm text-muted"
-                      {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
-                      disabled={hddMutation.isPending}
-                      onChange={(event) => {
-                        const files = Array.from(event.target.files ?? []);
-                        if (files.length) hddMutation.mutate({ sessionId: session.id, files });
-                      }}
-                    />
-                    <span className="block text-xs text-muted">Browser hashing is a diagnostic preview only. It is not accepted as physical-HDD verification because browser-submitted manifests can be forged. A trusted, device-authenticated scanner is required for DIT sign-off.</span>
-                  </label>
-                  {hddMutation.isPending ? <p className="mt-2 text-xs text-muted">Scanning and hashing selected HDD files…</p> : null}
-                  {hddMutation.error ? <p role="alert" className="mt-2 text-xs text-red-600">{hddMutation.error.message}</p> : null}
+                  <p className="font-semibold">Physical HDD verification pending</p>
+                  <p className="mt-2 text-xs text-muted">Browser-selected folders and browser-generated hashes are diagnostic only. They cannot create verified HDD evidence. A trusted, device-authenticated scanner must be enrolled before this evidence can be recorded.</p>
                 </div>
               ) : null}
               {!signedOff ? (
@@ -349,7 +309,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                   <div className="mt-3 flex flex-wrap items-center gap-3">
                     <Button size="sm" disabled={!primary?.verified || !hdd?.verified || !att.folders || !att.names || !att.card || (signoffNotes[session.id] ?? "").trim().length < 8 || signoffMutation.isPending}
                       onClick={() => signoffMutation.mutate({ sessionId: session.id, signoffNote: signoffNotes[session.id] ?? "" })}>Sign off ingest</Button>
-                    <span className="text-xs text-muted">OCI Primary and physical HDD checksum matches, plus all three operator attestations, are required.</span>
+                    <span className="text-xs text-muted">Sign-off is unavailable until OCI Primary read-back and trusted physical HDD scanner evidence are verified, plus all three operator attestations.</span>
                   </div>
                   {signoffMutation.error ? <p role="alert" className="mt-2 text-sm text-red-600">{signoffMutation.error.message}</p> : null}
                 </div>
