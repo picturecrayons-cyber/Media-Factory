@@ -253,6 +253,14 @@ export const Route = createFileRoute("/api/claims")({
                 where id = ${claimId}::uuid for update
               `;
               if (!current[0] || !["PENDING","UNDER_REVIEW","NEEDS_INFORMATION"].includes(current[0].status)) return null;
+              if (decision === "APPROVED") {
+                const verifiedEvidence = await tx<{ count: number }>`
+                  select count(*)::int as count
+                  from bridge_independent_title_claim_evidence
+                  where claim_id = ${claimId}::uuid and verification_status = 'VERIFIED'
+                `;
+                if ((verifiedEvidence[0]?.count ?? 0) < 1) return null;
+              }
               await tx`
                 update bridge_independent_title_claims
                 set status = ${decision}, reviewer_user_id = ${actor.userId},
