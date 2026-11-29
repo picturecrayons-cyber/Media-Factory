@@ -15,7 +15,8 @@ alter table public.bridge_story_concept_submissions
   add column if not exists outcome_code text,
   add column if not exists outcome_text text,
   add column if not exists outcome_recorded_at timestamptz,
-  add column if not exists outcome_recorded_by text;
+  add column if not exists outcome_recorded_by text,
+  add column if not exists refund_requested_at timestamptz;
 
 alter table public.bridge_story_concept_submissions
   add constraint bridge_story_concept_review_status_check
