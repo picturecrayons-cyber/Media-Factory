@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadInternalTitleNotes, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessCreatorWorkspace, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadInternalTitleNotes, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -279,5 +279,19 @@ describe("internal title-note visibility", () => {
       assert.equal(canReadInternalTitleNotes(denied), false);
     }
     assert.equal(canReadInternalTitleNotes(actor("unverified-legal", "independent_creator", "legal_reviewer", false)), false);
+  });
+});
+
+
+describe("Creator OS access", () => {
+  it("allows Creator accounts and the independent-creator Super Admin identity", () => {
+    assert.equal(canAccessCreatorWorkspace(creator()), true);
+    assert.equal(canAccessCreatorWorkspace(superAdmin()), true);
+    assert.equal(canAccessCreatorWorkspace(studio()), false);
+    assert.equal(canAccessCreatorWorkspace(buyer()), false);
+    assert.equal(canAccessCreatorWorkspace(investor()), false);
+    assert.equal(canAccessCreatorWorkspace(admin()), false);
+    assert.equal(canAccessCreatorWorkspace(qc), false);
+    assert.equal(canAccessCreatorWorkspace(actor("unverified-creator", "independent_creator", null, false)), false);
   });
 });

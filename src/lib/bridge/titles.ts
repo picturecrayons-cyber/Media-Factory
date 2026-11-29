@@ -679,3 +679,29 @@ export const listAuditLogs = createServerFn({ method: "GET" })
       })),
     };
   });
+
+
+/** Account-scoped Creator catalogue, including the Super Admin's own creator identity. */
+export const listMyTitles = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "independent_creator" ||
+      (actor.internalRole !== null && actor.internalRole !== "super_admin")) {
+      throw new Error("Creator workspace required");
+    }
+    assertPermission(actor, "title.read_own");
+    const sql = await getSql();
+    const rows = await listOwned(sql, actor.userId, null);
+    return {
+      titles: rows.flatMap((row) => {
+        try {
+          return [mapTitle(row)];
+        } catch (error) {
+          console.error("[bridge] skipped unreadable Creator title", row?.id, error);
+          return [];
+        }
+      }),
+    };
+  });

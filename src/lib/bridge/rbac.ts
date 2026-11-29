@@ -131,6 +131,12 @@ export function canAccessAdminWorkstations(actor: Actor): boolean {
     hasPermission(actor, "title.read_catalog");
 }
 
+/** Creator OS may be opened by an independent Creator or the dual-role Super Admin creator identity. */
+export function canAccessCreatorWorkspace(actor: Actor): boolean {
+  return actor.emailVerified && actor.accountType === "independent_creator" &&
+    (actor.internalRole === null || actor.internalRole === "super_admin");
+}
+
 /** Title workspace is for Creator/Studio accounts and internal staff with catalog-read access. */
 export function canAccessTitleWorkspace(actor: Actor): boolean {
   if (!actor.emailVerified) return false;

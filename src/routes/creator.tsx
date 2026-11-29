@@ -6,7 +6,7 @@ import { StatusChip } from "@/components/bridge/status-rail";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { WorkspaceAction, WorkspaceOs, WorkspacePanel } from "@/components/bridge/workspace-os";
-import { listTitles } from "@/lib/bridge/titles";
+import { listMyTitles } from "@/lib/bridge/titles";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
@@ -36,7 +36,7 @@ function Creator() {
 function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?: string | null } }) {
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", actor.userId, actor.organizationId ?? null],
-    queryFn: () => listTitles(),
+    queryFn: () => listMyTitles(),
     retry: 1,
   });
   const all = titlesQ.data?.titles ?? [];
