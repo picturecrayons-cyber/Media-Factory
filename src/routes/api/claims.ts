@@ -5,7 +5,7 @@ import { requireUser, UnauthorizedError } from "@/lib/auth/verify.server";
 import { assertNotDevUser } from "@/lib/bridge/guards";
 import { requireVerifiedActor } from "@/lib/bridge/session";
 import { getSql } from "@/lib/db";
-import { signUpload, signDownload, verifyObjectSha256 } from "@/lib/bridge/oci-object-storage.server";
+import { signUpload, signDownload, verifyObject, verifyObjectSha256 } from "@/lib/bridge/oci-object-storage.server";
 import { canSubmitIndependentClaim, canReviewIndependentClaim, CLAIM_RELATIONSHIPS, CLAIM_EVIDENCE_CATEGORIES, CLAIM_EVIDENCE_CONTENT_TYPES, MAX_CLAIM_EVIDENCE_BYTES, isClaimDecision } from "@/lib/bridge/claims-policy";
 
 
@@ -209,7 +209,7 @@ export const Route = createFileRoute("/api/claims")({
             if (!claimId || !evidenceId || !sha256 || !/^[a-f0-9]{64}$/.test(sha256) ||
                 !Number.isSafeInteger(byteSize) || byteSize <= 0 || byteSize > MAX_EVIDENCE_BYTES) return jsonError("Invalid verification details", 400);
             const rows = await sql<{ object_key: string; expected_byte_size: number }>`
-              select e.object_key, e.expected_byte_size
+              select e.object_key, e.expected_byte_size, e.content_type
               from bridge_independent_title_claim_evidence e
               join bridge_independent_title_claims c on c.id = e.claim_id
               where e.id = ${evidenceId}::uuid and c.id = ${claimId}::uuid
@@ -218,6 +218,8 @@ export const Route = createFileRoute("/api/claims")({
               limit 1
             `;
             if (!rows[0] || Number(rows[0].expected_byte_size) !== byteSize) return jsonError("Evidence upload not found", 404);
+            const objectMetadata = await verifyObject(rows[0].object_key, rows[0].content_type);
+            if (objectMetadata.byteSize !== byteSize) return jsonError("Uploaded evidence size does not match", 400);
             const verified = await verifyObjectSha256(rows[0].object_key, sha256, byteSize);
             await sql.transaction(async (tx) => {
               await tx`
