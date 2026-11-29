@@ -79,6 +79,7 @@ end;
 $$;
 
 revoke all on function private.bridge_reject_legal_evidence_event_mutation() from public, anon, authenticated, service_role;
+grant execute on function private.bridge_reject_legal_evidence_event_mutation() to service_role;
 create trigger bridge_legal_evidence_events_immutable
 before update or delete on public.bridge_legal_evidence_events
 for each row execute function private.bridge_reject_legal_evidence_event_mutation();
@@ -123,6 +124,7 @@ end;
 $$;
 
 revoke all on function private.bridge_guard_legal_evidence_document_update() from public, anon, authenticated, service_role;
+grant execute on function private.bridge_guard_legal_evidence_document_update() to service_role;
 create trigger bridge_legal_evidence_documents_guard_update
 before update on public.bridge_legal_evidence_documents
 for each row execute function private.bridge_guard_legal_evidence_document_update();
@@ -139,6 +141,7 @@ end;
 $$;
 
 revoke all on function private.bridge_reject_legal_evidence_document_delete() from public, anon, authenticated, service_role;
+grant execute on function private.bridge_reject_legal_evidence_document_delete() to service_role;
 create trigger bridge_legal_evidence_documents_no_delete
 before delete on public.bridge_legal_evidence_documents
 for each row execute function private.bridge_reject_legal_evidence_document_delete();
