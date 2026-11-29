@@ -106,8 +106,8 @@ export const Route = createFileRoute("/api/loop/media")({
             !["AUTHORIZED", "LIVE"].includes(String(publication.authorization_status).toUpperCase()) ||
             publication.revoked_at || !publication.approved_at ||
             !publication.window_start || !publication.window_end ||
-            new Date(publication.window_start).getTime() > now ||
-            new Date(publication.window_end).getTime() <= now
+            new Date(String(publication.window_start)).getTime() > now ||
+            new Date(String(publication.window_end)).getTime() <= now
           ) return Response.json({ error: "Bridge publication is not active" }, { status: 403 });
 
           if (
@@ -211,7 +211,7 @@ export const Route = createFileRoute("/api/loop/media")({
             restore_state: string;
           }>;
           if (input.role === "MASTER" && publication.master_key) {
-            assetRows = await sql`
+            assetRows = await sql<{ s3_key: string; verified_object_key: string | null; storage_provider: string | null; storage_bucket: string | null; storage_verified_at: string | Date | null; checksum_sha256: string | null; sha256: string | null; byte_size: number | string | null; content_type: string | null; storage_business_state: string; restore_state: string }>`
               select s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
                      checksum_sha256, sha256, byte_size, content_type, storage_business_state, restore_state
               from bridge_assets
@@ -220,7 +220,7 @@ export const Route = createFileRoute("/api/loop/media")({
               order by created_at desc limit 1
             `;
           } else if (input.role === "POSTER" && publication.poster_key) {
-            assetRows = await sql`
+            assetRows = await sql<{ s3_key: string; verified_object_key: string | null; storage_provider: string | null; storage_bucket: string | null; storage_verified_at: string | Date | null; checksum_sha256: string | null; sha256: string | null; byte_size: number | string | null; content_type: string | null; storage_business_state: string; restore_state: string }>`
               select s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
                      checksum_sha256, sha256, byte_size, content_type, storage_business_state, restore_state
               from bridge_assets
@@ -230,7 +230,7 @@ export const Route = createFileRoute("/api/loop/media")({
               order by created_at desc limit 1
             `;
           } else if (input.role === "TRAILER") {
-            assetRows = await sql`
+            assetRows = await sql<{ s3_key: string; verified_object_key: string | null; storage_provider: string | null; storage_bucket: string | null; storage_verified_at: string | Date | null; checksum_sha256: string | null; sha256: string | null; byte_size: number | string | null; content_type: string | null; storage_business_state: string; restore_state: string }>`
               select s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
                      checksum_sha256, sha256, byte_size, content_type, storage_business_state, restore_state
               from bridge_assets
