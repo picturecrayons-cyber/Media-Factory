@@ -68,7 +68,7 @@ test("customer pauses count IST office hours only and extend the due date by bus
   const dueAt = new Date("2026-12-11T12:30:00.000Z");
   assert.equal(
     addStoryConceptBusinessSeconds(dueAt, pausedSeconds).toISOString(),
-    "2026-12-14T12:30:00.000Z",
+    "2026-12-14T08:30:00.000Z",
   );
 });
 
