@@ -299,14 +299,17 @@ export const Route = createFileRoute("/api/claims")({
             const evidenceId = boundedString(body.evidenceId, 64);
             const sha256 = boundedString(body.sha256, 64)?.toLowerCase();
             const byteSize = Number(body.byteSize);
-            if (!claimId || !evidenceId || !sha256 || !/^[a-f0-9]{64}$/.test(sha256) ||
+            if (!claimId || !evidenceId || !isUuid(claimId) || !isUuid(evidenceId) ||
+                !sha256 || !/^[a-f0-9]{64}$/.test(sha256) ||
                 !Number.isSafeInteger(byteSize) || byteSize <= 0 || byteSize > MAX_CLAIM_EVIDENCE_BYTES) return jsonError("Invalid verification details", 400);
-            const rows = await sql<{ object_key: string; expected_byte_size: number; content_type: string }>`
-              select e.object_key, e.expected_byte_size, e.content_type
+            const bucket = requireEvidenceBucket();
+            const rows = await sql<{ object_key: string; storage_bucket: string; expected_byte_size: number; content_type: string }>`
+              select e.object_key,e.storage_bucket,e.expected_byte_size,e.content_type
               from bridge_independent_title_claim_evidence e
               join bridge_independent_title_claims c on c.id = e.claim_id
               where e.id = ${evidenceId}::uuid and c.id = ${claimId}::uuid
                 and c.claimant_user_id = ${actor.userId} and e.uploaded_by = ${actor.userId}
+                and c.status in ('PENDING','NEEDS_INFORMATION')
                 and e.verification_status = 'UPLOAD_PENDING'
               limit 1
             `;
