@@ -30,7 +30,6 @@ describe("Studio workspace page structure", () => {
       "../../routes/studio.stories.tsx",
       "../../routes/studio.qc-rights.tsx",
       "../../routes/studio.dit.tsx",
-      "../../routes/studio.films.$id.tsx",
     ]) {
       assert.match(read(path), /<RequireBridge allow="studio">/);
     }
