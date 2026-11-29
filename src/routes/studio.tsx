@@ -8,7 +8,7 @@ import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
-const comingSoonModules = [
+const unavailableModules = [
   ["Productions", "Project-level production tracking and milestone management."],
   ["Schedule", "Shared production and delivery calendar."],
   ["Statements", "Studio licensing statements and settlement reporting."],
@@ -32,7 +32,7 @@ function Studio() {
 
             <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Studio workspace navigation">
               <a href="#studio-titles" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Studio Titles</strong><p className="mt-1 text-sm text-muted">Finished films and story concepts</p></a>
-              <a href="#studio-operations" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Production & DIT</strong><p className="mt-1 text-sm text-muted">Production operations and media handover</p></a>
+              <a href="#studio-operations" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Studio Operations</strong><p className="mt-1 text-sm text-muted">Availability of production operations modules</p></a>
               <Link to="/account" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Account</strong><p className="mt-1 text-sm text-muted">Studio account profile</p></Link>
               <a href="#studio-dit" className="rounded-sm border border-line p-4 hover:border-accent"><strong>DIT Agent</strong><p className="mt-1 text-sm text-muted">Camera-card manifest, checksum evidence and sign-off</p></a>
             </section>
@@ -75,30 +75,30 @@ function Studio() {
               <StudioMemberDesk />
             </section>
 
+            <section id="studio-operations" className="space-y-3" aria-labelledby="studio-operations-heading">
+              <div>
+                <h3 id="studio-operations-heading" className="font-display text-xl font-semibold">Studio Operations</h3>
+                <p className="mt-1 text-sm text-muted">These production modules are not connected to active workflows. No operational data is available here; this section does not create or imply production, scheduling, statement or analytics services.</p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {unavailableModules.map(([name, description]) => (
+                  <article key={name} className="rounded-sm border border-line p-4" aria-label={`${name}: Not connected`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="font-semibold">{name}</h4>
+                      <span role="status" className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Not connected</span>
+                    </div>
+                    <p className="mt-2 text-sm text-muted">{description}</p>
+                  </article>
+                ))}
+              </div>
+            </section>
+
             <section id="studio-dit" className="space-y-3">
               <div>
                 <h3 className="font-display text-xl font-semibold">Studio DIT Agent</h3>
                 <p className="mt-1 text-sm text-muted">Register source-card manifests, compare Primary and Recovery manifest evidence, and record operator sign-off. Server actions are restricted to active Studio owner, admin, producer or DIT memberships.</p>
               </div>
               <DitAgentDesk actor={actor} />
-            </section>
-
-            <section id="studio-operations" className="space-y-3">
-              <div>
-                <h3 className="font-display text-xl font-semibold">Coming soon</h3>
-                <p className="mt-1 text-sm text-muted">These modules are not connected yet. They are shown for visibility only and are not presented as active services.</p>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {comingSoonModules.map(([name, description]) => (
-                  <article key={name} className="rounded-sm border border-dashed border-line p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="font-semibold">{name}</h4>
-                      <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Coming soon</span>
-                    </div>
-                    <p className="mt-2 text-sm text-muted">{description}</p>
-                  </article>
-                ))}
-              </div>
             </section>
           </div>
         </BridgeShell>
