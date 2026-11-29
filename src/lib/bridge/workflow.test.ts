@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import * as policy from "./workflow-policy.ts";
 import * as rbac from "./rbac.ts";
+import type { Actor } from "./rbac.ts";
 import * as assetRoles from "./asset-roles.ts";
 import { submitTitleForQc } from "./title-submission.ts";
 import type { Sql } from "../db";
@@ -72,6 +73,8 @@ async function testDatabase(): Promise<{ db: TestDb; schema: string }> {
 }
 async function fixture() {
   const { db, schema } = await testDatabase();
+  const queryLog: string[] = [];
+  const actors = new Map<string, Actor>();
   try {
     await db.exec(`create table bridge_titles(
       id text primary key,
@@ -102,11 +105,15 @@ async function fixture() {
       const sql = (async (strings: TemplateStringsArray, ...params: unknown[]) => {
         let text = strings[0];
         params.forEach((_, i) => {
-          text += `$${i + 1}${strings[i + 1]}`;
+          text += `${i + 1}${strings[i + 1]}`;
         });
+        queryLog.push(text);
         return (await query(text, params)).rows;
       }) as Sql;
-      sql.query = async (text, params) => (await query(text, params)).rows as never;
+      sql.query = async (text, params) => {
+        queryLog.push(text);
+        return (await query(text, params)).rows as never;
+      };
       sql.transaction = (fn) =>
         db.transaction((tx) => fn(adapter((text, params) => tx.query(text, params))));
       return sql;
@@ -121,10 +128,24 @@ async function fixture() {
       zod: { z },
       "@/lib/auth/middleware": { authMiddleware: {} },
       "@/lib/db": { getSql: async () => sql },
-      "./session": {},
+      "./session": {
+        requireVerifiedActor: async (userId: string) => {
+          const actor = actors.get(userId);
+          if (!actor) throw new Error("Profile required");
+          return actor;
+        },
+      },
       "./rbac": rbac,
       "./asset-roles": assetRoles,
-      "./titles": {},
+      "./titles": {
+        loadTitle: async (titleId: string) => ({
+          id: titleId,
+          ownerUserId: titleId === "studio-title" ? "studio-member" : "owner",
+          ownerAccountType: titleId === "studio-title" ? "studio" : "independent_creator",
+          ownerOrganizationId: titleId === "studio-title" ? "11111111-1111-4111-8111-111111111111" : null,
+          status: "LIVE_FOR_BUYERS",
+        }),
+      },
     "./env": {bridgeEnv:{}},
       "./workflow-policy": policy,
     };
@@ -141,7 +162,7 @@ async function fixture() {
         },
       },
     );
-    return { db, sql, save: exports.saveLoopLicense, review: exports.reviewWorkflow };
+    return { db, sql, save: exports.saveLoopLicense, review: exports.reviewWorkflow, getWorkflow: exports.getTitleWorkflow, actors, queryLog };
   } catch (error) {
     await db.close();
     throw error;
@@ -224,6 +245,98 @@ test("legal evidence draft creation is denied to all non-authorized account and 
     };
     assert.ok(saved.grantId);
     assert.equal((await f.sql.query("select * from bridge_rights_grants")).length, 1);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("workflow GET API returns legal and QC evidence only to Admin or the explicitly authorized reviewer", async () => {
+  const f = await fixture();
+  try {
+    await f.sql.query(
+      `insert into bridge_qc_cases(title_id,status,reviewer_findings,reviewed_by,reviewed_at)
+       values ($1,'PASSED',$2::jsonb,'qc-reviewer',now())`,
+      ["title-123", JSON.stringify([{ note: "QC internal finding", masterKey: "sealed/master", posterKey: "sealed/poster" }])],
+    );
+    await f.sql.query(
+      `insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
+       values ($1,'APPROVED',$2::jsonb,'legal-reviewer',now())`,
+      ["title-123", JSON.stringify([{ note: "Legal internal note", agreementReference: "private-agreement" }])],
+    );
+    await f.sql.query(
+      `insert into bridge_rights_grants(title_id,territories,languages,window_start,window_end,exclusivity,evidence,status,created_by)
+       values ($1,'["WORLDWIDE"]'::jsonb,'["Malayalam"]'::jsonb,'2026-01-01','2099-01-01','NON_EXCLUSIVE',
+       $2::jsonb,'VALID','legal-reviewer')`,
+      ["title-123", JSON.stringify([{ agreementReference: "private-agreement", ownershipReference: "private-ownership" }])],
+    );
+
+    const creator = owner;
+    const studioActor = {
+      ...owner,
+      userId: "studio-member",
+      accountType: "studio" as const,
+      organizationId: "11111111-1111-4111-8111-111111111111",
+    };
+    const buyerActor = { ...owner, userId: "buyer", accountType: "buyer" as const };
+    const investorActor = { ...owner, userId: "investor", accountType: "investor" as const };
+    const adminActor = { ...owner, userId: "admin", internalRole: "admin" as const };
+    const legalActor = { ...owner, userId: "legal", internalRole: "legal_reviewer" as const };
+    const qcActor = { ...owner, userId: "qc", internalRole: "qc_reviewer" as const };
+    const viewerActor = { ...owner, userId: "viewer", internalRole: "viewer" as const };
+    const superAdminActor = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
+
+    const matrix = [
+      { name: "Creator", actor: creator, titleId: "title-123", legal: false, qc: false, denied: false },
+      { name: "Studio", actor: studioActor, titleId: "studio-title", legal: false, qc: false, denied: false },
+      { name: "Buyer", actor: buyerActor, titleId: "title-123", legal: false, qc: false, denied: true },
+      { name: "Investor", actor: investorActor, titleId: "title-123", legal: false, qc: false, denied: true },
+      { name: "Admin", actor: adminActor, titleId: "title-123", legal: true, qc: true, denied: false },
+      { name: "Legal Reviewer", actor: legalActor, titleId: "title-123", legal: true, qc: false, denied: false },
+      { name: "QC Reviewer", actor: qcActor, titleId: "title-123", legal: false, qc: true, denied: false },
+      { name: "Viewer", actor: viewerActor, titleId: "title-123", legal: false, qc: false, denied: false },
+      { name: "Super Admin", actor: superAdminActor, titleId: "title-123", legal: true, qc: true, denied: false },
+    ] as const;
+
+    for (const item of matrix) {
+      f.actors.set(item.actor.userId, item.actor);
+      const before = f.queryLog.length;
+      if (item.denied) {
+        await assert.rejects(
+          f.getWorkflow({ context: { userId: item.actor.userId }, data: { titleId: item.titleId } }),
+          /Not found/,
+          item.name,
+        );
+        assert.equal(f.queryLog.length, before, `${item.name} must be denied before workflow data queries`);
+        continue;
+      }
+      const result = await f.getWorkflow({
+        context: { userId: item.actor.userId },
+        data: { titleId: item.titleId },
+      }) as {
+        grants: Array<{ evidence: Array<{ agreementReference?: string }> }>;
+        qc: { status: string; reviewer_findings?: Array<{ note: string }> } | null;
+        legal: { status: string } | null;
+      };
+      const statements = f.queryLog.slice(before);
+      assert.equal(result.grants.length > 0, item.legal, `${item.name} legal grant visibility`);
+      assert.equal(Boolean(result.legal), item.legal, `${item.name} legal case visibility`);
+      assert.equal(Boolean(result.qc?.reviewer_findings), item.qc, `${item.name} QC findings visibility`);
+      assert.equal(
+        statements.some((query) => /select .*evidence from bridge_rights_grants/i.test(query)),
+        item.legal,
+        `${item.name} must not query legal grant evidence without read permission`,
+      );
+      assert.equal(
+        statements.some((query) => /reviewer_findings/i.test(query)),
+        item.qc,
+        `${item.name} must not query QC findings without read permission`,
+      );
+      assert.equal(
+        statements.some((query) => /from bridge_legal_cases/i.test(query)),
+        item.legal,
+        `${item.name} must not query legal case details without read permission`,
+      );
+    }
   } finally {
     await f.db.close();
   }
