@@ -190,9 +190,10 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
   return sql<TitleRow>`
     select t.* from bridge_titles t
     where to_jsonb(t)->>'record_classification' is distinct from 'TEST'
-        and t.owner_user_id = ${userId}
-      or (
-        t.owner_account_type = 'studio'
+      and (
+        t.owner_user_id = ${userId}
+        or (
+          t.owner_account_type = 'studio'
         and t.owner_organization_id = ${orgId}
         and exists (
           select 1 from bridge_organization_memberships m
@@ -200,6 +201,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
             and m.user_id = ${userId}
             and m.status = 'active'
         )
+      )
       )
     order by t.updated_at desc limit 200
   `;
