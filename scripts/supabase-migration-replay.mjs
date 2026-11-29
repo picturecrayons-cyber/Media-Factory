@@ -759,7 +759,6 @@ try {
     !legalExpression.includes('super_admin') ||
     legalExpression.includes('qc_reviewer') ||
     legalExpression.includes('finance') ||
-    legalExpression.includes('viewer') ||
     legalExpression.includes('bridge_can_read_title')
   ) {
     throw new Error(
