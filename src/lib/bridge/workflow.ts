@@ -116,6 +116,11 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
       values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
       ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
+    await tx`
+      insert into bridge_legal_review_events
+        (title_id,grant_id,reviewer_user_id,decision,reviewer_note)
+      values (${data.titleId},${data.grantId},${actor.userId},${data.decision},${data.note})
+    `;
     await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
   }
   const next =
