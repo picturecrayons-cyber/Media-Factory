@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Replay the recovered Supabase Production migration source against a fresh,
- * local Supabase stack. This never connects to the Production or staging DB.
+ * Replay the recovered 70-version Production migration source plus the pending
+ * Story/Concept Sales candidate against a fresh local Supabase stack. This never
+ * connects to Production or Testing.
  *
  * The historical StreamVista Studio owner mapping migration requires one
  * verified, unmapped Studio profile. Inject a synthetic fixture only in this
