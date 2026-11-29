@@ -4,8 +4,9 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, type Actor } from "./rbac";
+import { assertLicensingReady } from "./licensing-ready";
 import { loadTitle } from "./titles";
-import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
+import { loopLicenseInput, loopLicenseReviewBlockers, titleLegalEvidenceBlockers, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 
@@ -27,17 +28,48 @@ export async function saveLoopLicense(
     owner_organization_id: string | null;
     status: string;
   }>`select owner_user_id,owner_account_type,owner_organization_id,status from bridge_titles where id=${data.titleId} for update`;
-  if (
-    !title ||
-    !canOperateOnTitle(
-      actor,
-      { ownerUserId: title.owner_user_id, ownerAccountType: title.owner_account_type as "independent_creator" | "studio" | "buyer" | "investor", ownerOrganizationId: title.owner_organization_id },
-      "title.update_own",
-      "title.license",
-    )
-  )
-    throw new Error("Forbidden");
+  if (!title || !actor.emailVerified || actor.internalRole !== "super_admin")
+    throw new Error("Verified Super Admin access required to create Loop rights drafts.");
   if (new Date(data.windowEnd) <= new Date()) throw new Error("License window has expired");
+  const [intake] = await tx<{ buyer_channels: string[] }>`select buyer_channels from bridge_title_submission_intake where title_id=${data.titleId} limit 1`;
+  if (!intake?.buyer_channels?.some((channel) => ["Crayons Loop", "Open to qualified buyers"].includes(channel)))
+    throw new Error("The submitted buyer-access scope does not include Crayons Loop.");
+  const declarations = await tx<{
+    territories: string[];
+    languages: string[];
+    media: string[];
+    window_start: string | Date;
+    window_end: string | Date;
+    exclusivity: string;
+    evidence: Array<{
+      type?: string;
+      sublicensing?: "ALLOWED" | "PROHIBITED" | "NEGOTIABLE";
+      promotionalRights?: "INCLUDED" | "LIMITED" | "EXCLUDED";
+    }>;
+  }>`select territories,languages,media,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc`;
+  const declarationRow = declarations.find((row) =>
+    (Array.isArray(row.evidence) ? row.evidence : []).some(
+      (item) => Boolean(item.type && item.sublicensing && item.promotionalRights),
+    ),
+  );
+  const declaredTerms = declarationRow?.evidence?.find(
+    (item) => Boolean(item.type && item.sublicensing && item.promotionalRights),
+  );
+  if (!declarationRow || !declaredTerms)
+    throw new Error("Complete the submitted sublicensing and promotional-rights declarations before creating a Loop license draft.");
+  if (!declarationRow.territories?.includes("WORLDWIDE"))
+    throw new Error("Loop TVOD requires the submitted rights scope to include WORLDWIDE territory.");
+  if (!data.languages.every((language) => declarationRow.languages?.includes(language)))
+    throw new Error("The Loop license language must be included in the submitted rights languages.");
+  if (!declarationRow.media?.includes("TVOD"))
+    throw new Error("Loop TVOD requires TVOD exploitation to be included in the submitted rights scope.");
+  if (declarationRow.exclusivity !== "NON_EXCLUSIVE")
+    throw new Error("Loop's non-exclusive TVOD draft cannot exceed an exclusive-only submission.");
+  if (
+    new Date(data.windowStart) < new Date(declarationRow.window_start) ||
+    new Date(data.windowEnd) > new Date(declarationRow.window_end)
+  )
+    throw new Error("Loop license dates must remain within the submitted rights window.");
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
@@ -46,6 +78,8 @@ export async function saveLoopLicense(
         {
           agreementReference: data.agreementReference,
           ownershipReference: data.ownershipReference,
+          sublicensing: declaredTerms.sublicensing,
+          promotionalRights: declaredTerms.promotionalRights,
           commercialTerms: {
             rightsOwnerSharePct: data.rightsOwnerSharePct,
             distributorSharePct: data.distributorSharePct,
@@ -75,6 +109,7 @@ const reviewInput = z.object({
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
   assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
+  if (data.stage === "LEGAL" && actor.internalRole !== "super_admin") throw new Error("Verified Super Admin access required to approve a rights grant.");
   const [title] = await tx<{
     status: string;
     master_key: string | null;
@@ -88,7 +123,12 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       id: string;
       kind: string;
       s3_key: string;
-    }>`select id,kind,s3_key from bridge_assets where title_id=${data.titleId} and byte_size>0`;
+      sha256: string | null;
+      checksum_sha256: string | null;
+    }>`select id,kind,s3_key,
+      to_jsonb(bridge_assets)->>'sha256' as sha256,
+      to_jsonb(bridge_assets)->>'checksum_sha256' as checksum_sha256
+      from bridge_assets where title_id=${data.titleId} and byte_size>0`;
     if (
       data.decision === "APPROVE" &&
       !hasVerifiedMasterAndArtwork(assets, title.master_key, title.poster_key)
@@ -101,18 +141,64 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     if (!data.grantId) throw new Error("Select a license draft");
     const [grant] = await tx<{
       status: string;
-      window_end: string;
+      window_start: string | Date | null;
+      window_end: string | Date | null;
       created_by: string;
-    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
+      territories: string[];
+      languages: string[];
+      media: string[];
+      exclusivity: string;
+      evidence: Array<{
+        agreementReference?: string;
+        ownershipReference?: string;
+        commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number };
+      }>;
+    }>`select status,window_start,window_end,created_by,territories,languages,media,exclusivity,evidence
+      from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
     if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
       throw new Error("Only the verified Super Admin may approve their own license draft");
-    if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
-      throw new Error("License has expired");
-    await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
-      values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
-      ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
+    if (data.decision === "APPROVE") {
+      const blockers = loopLicenseReviewBlockers(grant);
+      if (blockers.length)
+        throw new Error(`License evidence incomplete: ${blockers.join(" ")}`);
+      const documents = await tx<{ id: string; evidence_type: string; upload_status: string; review_status: string }>`
+        select id,evidence_type,upload_status,review_status
+        from bridge_title_legal_evidence
+        where title_id=${data.titleId} and rights_grant_id=${data.grantId}
+        order by created_at
+        for update
+      `;
+      const documentBlockers = titleLegalEvidenceBlockers(documents);
+      if (documentBlockers.length)
+        throw new Error(`Private legal documents incomplete: ${documentBlockers.join(" ")}`);
+      const [submission] = await tx<{
+        authority_type: string;
+        authorization_evidence_type: string;
+        authorization_confirmed: boolean;
+      }>`select authority_type,authorization_evidence_type,authorization_confirmed
+        from bridge_title_submission_intake where title_id=${data.titleId} limit 1`;
+      if (!submission?.authority_type || submission.authorization_confirmed !== true)
+        throw new Error("Verified authority declaration is required before Legal approval.");
+      if (!documents.some((document) =>
+        document.evidence_type === submission.authorization_evidence_type &&
+        document.upload_status === "VERIFIED" &&
+        document.review_status === "ACCEPTED"
+      ))
+        throw new Error("The declared authorization evidence type must be verified and Legal-accepted for this rights grant.");
+      const acceptedEvidenceIds = documents
+        .filter((document) => document.upload_status === "VERIFIED" && document.review_status === "ACCEPTED")
+        .map((document) => document.id);
+      await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
+        values (${data.titleId},'APPROVED',
+        ${JSON.stringify([{ grantId: data.grantId, note: data.note, acceptedEvidenceIds }])}::jsonb,${actor.userId},now())`;
+    } else {
+      await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
+        values (${data.titleId},'REJECTED',
+        ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
+    }
     await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
+    if (data.decision === "APPROVE") await assertLicensingReady(data.titleId, data.grantId, tx);
   }
   const next =
     data.decision === "REJECT"
@@ -153,20 +239,25 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     )
       throw new Error("Not found");
     const sql = await getSql();
-    const grants = await sql<{
+    const canReadRights = actor.internalRole === "super_admin" || actor.internalRole === "legal_reviewer" || (!actor.internalRole && (actor.accountType === "independent_creator" || actor.accountType === "studio"));
+    const grants = canReadRights ? await sql<{
       id: string;
       status: string;
       territories: string[];
       languages: string[];
+      media: string[];
       window_start: string | Date;
       window_end: string | Date;
       exclusivity: string;
       evidence: Array<{
         agreementReference?: string;
         ownershipReference?: string;
+        authorityType?: string;
+        sublicensing?: "ALLOWED" | "PROHIBITED" | "NEGOTIABLE";
+        promotionalRights?: "INCLUDED" | "LIMITED" | "EXCLUDED";
         commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number };
       }>;
-    }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc`;
+    }>`select id,status,territories,languages,media,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
     const qc = await sql<{
       status: string;
       reviewed_at: string | Date;
@@ -176,10 +267,10 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         posterKey: string | null;
       }>;
     }>`select status,reviewed_at,reviewer_findings from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
-    const legal = await sql<{
+    const legal = canReadRights ? await sql<{
       status: string;
       reviewed_at: string | Date;
-    }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1`;
+    }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
     return {
       grants: grants.map((g) => ({
         ...g,

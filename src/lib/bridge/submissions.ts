@@ -38,15 +38,23 @@ const submissionSchema = z.object({
     "OTHER",
   ]),
   authorizationConfirmed: z.literal(true),
-  buyerChannels: z.array(z.string().trim().min(2).max(80)).max(30),
+  buyerChannels: z.array(z.string().trim().min(2).max(80)).min(1).max(30),
+  sublicensing: z.enum(["ALLOWED", "PROHIBITED", "NEGOTIABLE"]),
+  promotionalRights: z.enum(["INCLUDED", "LIMITED", "EXCLUDED"]),
   screenerMode: z.enum(["NONE", "PRIVATE_BRIDGE", "SECURE_EXTERNAL"]),
   screenerUrl: z.string().url().max(2000).optional(),
 }).superRefine((data, ctx) => {
   if (new Date(data.windowEnd) <= new Date(data.windowStart)) {
     ctx.addIssue({ code: "custom", path: ["windowEnd"], message: "Rights end must be after rights start" });
   }
+  if (new Date(data.windowEnd) <= new Date()) {
+    ctx.addIssue({ code: "custom", path: ["windowEnd"], message: "Rights end must be in the future" });
+  }
   if (data.screenerMode === "SECURE_EXTERNAL" && !data.screenerUrl) {
     ctx.addIssue({ code: "custom", path: ["screenerUrl"], message: "Secure screener URL is required" });
+  }
+  if (data.screenerMode === "SECURE_EXTERNAL" && data.screenerUrl && new URL(data.screenerUrl).protocol !== "https:") {
+    ctx.addIssue({ code: "custom", path: ["screenerUrl"], message: "External screener links must use HTTPS" });
   }
 });
 
@@ -88,7 +96,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
         ${id}, 'DISTRIBUTION', ${JSON.stringify(data.territories)}::jsonb,
         ${JSON.stringify(data.rightsLanguages)}::jsonb, ${JSON.stringify(data.exploitation)}::jsonb,
         ${data.windowStart}, ${data.windowEnd}, ${data.exclusivity},
-        ${JSON.stringify([{ type: data.authorizationEvidenceType, status: "PENDING_REVIEW" }])}::jsonb,
+        ${JSON.stringify([{ type: data.authorizationEvidenceType, status: "PENDING_REVIEW", authorityType: data.authorityType, sublicensing: data.sublicensing, promotionalRights: data.promotionalRights }])}::jsonb,
         'DRAFT', ${actor.userId}
       )
       returning id::text

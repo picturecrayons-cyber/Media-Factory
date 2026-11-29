@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 export const Route = createFileRoute("/submit-film")({ component: RightsReadySubmission });
 
 const LANGUAGES = ["Malayalam", "Tamil", "Telugu", "Kannada", "Hindi", "English"];
-const TERRITORIES = ["IN", "GCC", "US", "CA", "GB", "AU", "Worldwide"];
+const TERRITORIES = ["IN", "GCC", "US", "CA", "GB", "AU", "WORLDWIDE"];
 const EXPLOITATION = ["OTT / Streaming", "SVOD", "TVOD", "AVOD", "FAST", "Broadcast / TV", "Theatrical", "Educational", "Airline / Ancillary", "Festival / Screening"];
 const BUYERS = ["OTT platform", "Broadcaster", "Distributor", "Aggregator", "International buyer", "Educational buyer", "Festival / screening", "Crayons Loop", "Open to qualified buyers"];
 
@@ -30,6 +30,8 @@ function RightsReadySubmission() {
   const [windowStart, setWindowStart] = useState("");
   const [windowEnd, setWindowEnd] = useState("");
   const [exclusivity, setExclusivity] = useState<"EXCLUSIVE" | "NON_EXCLUSIVE">("NON_EXCLUSIVE");
+  const [sublicensing, setSublicensing] = useState<"ALLOWED" | "PROHIBITED" | "NEGOTIABLE">("NEGOTIABLE");
+  const [promotionalRights, setPromotionalRights] = useState<"INCLUDED" | "LIMITED" | "EXCLUDED">("LIMITED");
   const [authorityType, setAuthorityType] = useState("RIGHTS_OWNER");
   const [evidenceType, setEvidenceType] = useState("RIGHTS_AGREEMENT");
   const [buyers, setBuyers] = useState<string[]>(["Open to qualified buyers"]);
@@ -65,6 +67,8 @@ function RightsReadySubmission() {
           windowStart,
           windowEnd,
           exclusivity,
+          sublicensing,
+          promotionalRights,
           authorityType: authorityType as "RIGHTS_OWNER",
           authorizationEvidenceType: evidenceType as "RIGHTS_AGREEMENT",
           authorizationConfirmed: true,
@@ -83,11 +87,12 @@ function RightsReadySubmission() {
 
   const checks = [
     ["Title identity", Boolean(name && synopsis && originalLanguage && country && year && runtime)],
-    ["Rights scope", rightsLanguages.length > 0 && territories.length > 0 && exploitation.length > 0 && Boolean(windowStart && windowEnd)],
+    ["Rights scope", rightsLanguages.length > 0 && territories.length > 0 && exploitation.length > 0 && Boolean(windowStart && windowEnd && new Date(windowEnd) > new Date(windowStart))],
     ["Authorization", Boolean(authorityType && evidenceType && confirmed)],
     ["Buyer intent", buyers.length > 0],
     ["Screener", screenerMode !== "SECURE_EXTERNAL" || Boolean(screenerUrl)],
   ];
+  const allChecksPass = checks.every(([, ok]) => Boolean(ok));
 
   return (
     <main className="min-h-screen bg-bg p-6">
@@ -116,12 +121,24 @@ function RightsReadySubmission() {
           <h2 className="font-display text-xl">02 · Rights scope</h2>
           <div className="space-y-3">
             <div><p className="text-sm font-medium">Rights languages</p><div className="mt-2 flex flex-wrap gap-2">{LANGUAGES.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={rightsLanguages.includes(x)} onChange={() => toggle(x, rightsLanguages, setRightsLanguages)} />{x}</label>)}</div></div>
-            <div><p className="text-sm font-medium">Territories</p><div className="mt-2 flex flex-wrap gap-2">{TERRITORIES.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={territories.includes(x)} onChange={() => toggle(x, territories, setTerritories)} />{x}</label>)}</div></div>
+            <div><p className="text-sm font-medium">Territories</p><div className="mt-2 flex flex-wrap gap-2">{TERRITORIES.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={territories.includes(x)} onChange={() => toggle(x, territories, setTerritories)} />{x === "WORLDWIDE" ? "Worldwide" : x}</label>)}</div></div>
             <div><p className="text-sm font-medium">Exploitation</p><div className="mt-2 flex flex-wrap gap-2">{EXPLOITATION.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={exploitation.includes(x)} onChange={() => toggle(x, exploitation, setExploitation)} />{x}</label>)}</div></div>
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="text-sm">Rights start<input required type="date" value={windowStart.slice(0, 10)} onChange={(e) => setWindowStart(e.target.value + "T00:00:00.000Z")} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
               <label className="text-sm">Rights end<input required type="date" value={windowEnd.slice(0, 10)} onChange={(e) => setWindowEnd(e.target.value + "T23:59:59.999Z")} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
               <label className="text-sm">Exclusivity<select value={exclusivity} onChange={(e) => setExclusivity(e.target.value as typeof exclusivity)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"><option value="NON_EXCLUSIVE">Non-exclusive</option><option value="EXCLUSIVE">Exclusive</option></select></label>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-sm">Sublicensing
+                <select value={sublicensing} onChange={(e) => setSublicensing(e.target.value as typeof sublicensing)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3">
+                  <option value="ALLOWED">Allowed within licensed scope</option><option value="PROHIBITED">Prohibited</option><option value="NEGOTIABLE">Requires separate approval / negotiation</option>
+                </select>
+              </label>
+              <label className="text-sm">Promotional rights
+                <select value={promotionalRights} onChange={(e) => setPromotionalRights(e.target.value as typeof promotionalRights)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3">
+                  <option value="INCLUDED">Included within licensed scope</option><option value="LIMITED">Limited to approved title artwork / clips</option><option value="EXCLUDED">Excluded</option>
+                </select>
+              </label>
             </div>
           </div>
         </section>
@@ -153,7 +170,7 @@ function RightsReadySubmission() {
         </section>
 
         {error ? <p role="alert" className="text-sm text-accent">{error}</p> : null}
-        <Button type="submit" disabled={busy || !confirmed} className="w-full rounded-full">{busy ? "Creating submission…" : "Submit for Bridge review"}</Button>
+        <Button type="submit" disabled={busy || !confirmed || !allChecksPass} className="w-full rounded-full">{busy ? "Creating submission…" : "Submit for Bridge review"}</Button>
         <p className="text-center text-xs text-muted">Crayons Bridge is operated by StreamVista OPC Pvt Ltd.</p>
       </form>
     </main>

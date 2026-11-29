@@ -40,13 +40,15 @@ import {
   sessionStorageKey,
 } from "@/lib/bridge/multipart-upload";
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
+import { TitleLegalDocuments } from "@/components/bridge/title-legal-documents";
+import { TitleRightsPanel } from "@/components/bridge/title-rights-panel";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
   component: TitlePage,
 });
 
-const WORKSPACE_TABS = ["Overview", "Files", "Production"] as const;
+const WORKSPACE_TABS = ["Overview", "Files", "Production", "Documents", "Legal", "Rights"] as const;
 type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
 
 function LaneStore({ titleId, stored, locked }: { titleId: string; stored: string; locked: boolean }) {
@@ -131,7 +133,9 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const activeTab: WorkspaceTab = buyerView
     ? "Overview"
     : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
-  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS;
+  const canSeePrivateWorkspace = actor.internalRole === "super_admin" || actor.internalRole === "legal_reviewer" || (!actor.internalRole && (actor.accountType === "independent_creator" || actor.accountType === "studio"));
+  const canSeeRights = canSeePrivateWorkspace;
+  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS.filter((tab) => (tab !== "Rights" || canSeeRights) && (canSeePrivateWorkspace || (tab !== "Documents" && tab !== "Legal")));
 
   if (titleQ.isPending) return <p className="text-sm text-muted">Loading title workspace…</p>;
   if (titleQ.isError)
@@ -280,6 +284,12 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           assets={assets}
           onAssetsChanged={() => assetsQ.refetch()}
         />
+      ) : activeTab === "Documents" && !buyerView ? (
+        <TitleLegalDocuments title={title} actor={actor} />
+      ) : activeTab === "Legal" && !buyerView ? (
+        <TitleLegalDocuments title={title} actor={actor} mode="legal" />
+      ) : activeTab === "Rights" && !buyerView && canSeeRights ? (
+        <TitleRightsPanel title={title} />
       ) : activeTab === "Production" && !buyerView ? (
         <ProductionAssetsPanel
           titleId={title.id}
