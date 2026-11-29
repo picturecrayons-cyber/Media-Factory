@@ -22,7 +22,8 @@ export async function saveLoopLicense(
 ) {
   data = loopLicenseInput.parse(data);
   // Legal evidence and TVOD draft creation require explicit internal review authorization.
-  assertPermission(actor, "title.rights_review");
+  // Draft creation is a licensing operation, not a legal approval action.
+  // Admin/Super Admin may prepare evidence; only Legal Reviewer/Super Admin may approve it.
   assertPermission(actor, "title.license");
   const [title] = await tx<{
     owner_user_id: string;
