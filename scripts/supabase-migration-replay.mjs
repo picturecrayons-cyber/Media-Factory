@@ -842,7 +842,35 @@ try {
         JSON.stringify(legalVault.rows),
     );
   }
+
+  const legalTriggerPrivileges = await client.query(`
+    select
+      not has_function_privilege('anon', 'private.bridge_reject_legal_evidence_event_mutation()', 'execute')
+        and not has_function_privilege('authenticated', 'private.bridge_reject_legal_evidence_event_mutation()', 'execute')
+        and has_function_privilege('service_role', 'private.bridge_reject_legal_evidence_event_mutation()', 'execute')
+        as event_trigger_privileges,
+      not has_function_privilege('anon', 'private.bridge_guard_legal_evidence_document_update()', 'execute')
+        and not has_function_privilege('authenticated', 'private.bridge_guard_legal_evidence_document_update()', 'execute')
+        and has_function_privilege('service_role', 'private.bridge_guard_legal_evidence_document_update()', 'execute')
+        as update_trigger_privileges,
+      not has_function_privilege('anon', 'private.bridge_reject_legal_evidence_document_delete()', 'execute')
+        and not has_function_privilege('authenticated', 'private.bridge_reject_legal_evidence_document_delete()', 'execute')
+        and has_function_privilege('service_role', 'private.bridge_reject_legal_evidence_document_delete()', 'execute')
+        as delete_trigger_privileges
+  `);
+  const triggerPrivileges = legalTriggerPrivileges.rows[0];
+  if (
+    !triggerPrivileges?.event_trigger_privileges ||
+    !triggerPrivileges?.update_trigger_privileges ||
+    !triggerPrivileges?.delete_trigger_privileges
+  ) {
+    throw new Error(
+      "Legal evidence trigger execution privileges are not service-role-only: " +
+        JSON.stringify(legalTriggerPrivileges.rows),
+    );
+  }
   console.log("[migration-replay] verified private legal evidence vault RLS, zero browser grants, and immutable event triggers");
+
 
 
   console.log(
