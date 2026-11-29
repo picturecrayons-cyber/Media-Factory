@@ -39,6 +39,12 @@ test("customer responses hide internal reviewer notes; finance report excludes u
   assert.match(api, /netCollectedPaise/);
 });
 
+test("customer checkout is locked to the approved fee and Story Concept-specific GST rate", () => {
+  assert.match(payments, /subtotalPaise !== 149900/);
+  assert.match(payments, /service_code=\$1/);
+  assert.match(payments, /STORY_CONCEPT_NETWORK_SUBMISSION/);
+});
+
 test("review and refund event ledgers are server-only under RLS", () => {
   assert.match(migration, /alter table public\.bridge_story_concept_review_events enable row level security/);
   assert.match(migration, /alter table public\.bridge_story_concept_refunds enable row level security/);
