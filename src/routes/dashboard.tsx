@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
@@ -36,6 +37,7 @@ function Dashboard() {
 }
 
 function DashboardBody() {
+  const [portfolioView, setPortfolioView] = useState<"gallery" | "list">("gallery");
   const dashboardQ = useQuery({
     queryKey: ["bridge-dashboard-session"],
     queryFn: () => getDashboardSession(),
@@ -127,7 +129,7 @@ function DashboardBody() {
         ) : titlesQ.isPending ? (
           <p className="py-4 text-sm text-muted">Loading production gallery…</p>
         ) : (
-          <TitlePosterGallery titles={titles} />
+          {portfolioView === "gallery" ? <TitlePosterGallery titles={titles} /> : <div className="divide-y divide-line rounded-xl border border-line">{titles.map((title) => <div key={title.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"><div><p className="text-sm font-semibold">{title.name}</p><p className="mt-1 text-xs text-muted">{[title.language, title.year].filter(Boolean).join(" · ")}</p></div><div className="flex items-center gap-3"><span className="text-xs text-muted">{title.status.replaceAll("_", " ")}</span><Link to="/title/$id" params={{ id: title.id }} className="text-sm font-semibold text-accent hover:underline">Open →</Link></div></div>)}</div>}
         )}
       </section>
 
