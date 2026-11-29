@@ -13,6 +13,7 @@ import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
+import { ownerWorkspaceCanSeeRecord } from "./record-classification";
 
 type TitleRow = {
   id: string;
@@ -37,6 +38,7 @@ type TitleRow = {
   credits: Array<{ role: string; name: string }>;
   created_at: string | Date;
   updated_at: string | Date;
+  record_classification?: "PRODUCTION" | "TEST" | "LEGACY" | "UNCLASSIFIED" | null;
 };
 
 function asIso(v: string | Date | null | undefined): string {
@@ -68,6 +70,7 @@ export function mapTitle(r: TitleRow): BridgeTitle {
     credits: r.credits,
     createdAt: asIso(r.created_at),
     updatedAt: asIso(r.updated_at),
+    recordClassification: r.record_classification ?? "UNCLASSIFIED",
   };
 }
 
@@ -364,7 +367,7 @@ export const listTitles = createServerFn({ method: "GET" })
       }
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null, data?.submissionType);
+      rows = (await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null, data?.submissionType)).filter((row) => ownerWorkspaceCanSeeRecord(row.record_classification));
     }
     return { titles: rows.flatMap((row) => {
       try {
