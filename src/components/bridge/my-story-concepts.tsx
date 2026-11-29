@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { listMyStoryConcepts } from "@/lib/bridge/story-concept-api";
 import { STORY_CONCEPT_ENABLED } from "@/lib/bridge/story-concept";
+import { workspaceConceptsQueryKey, withQueryTimeout, type WorkspaceQueryActor } from "@/lib/bridge/creator-query-policy";
 
 const STATUS_LABEL: Record<string, string> = {
   PENDING: "Pending review",
@@ -17,16 +18,28 @@ function listLogline(value: string | null | undefined) {
   return text.length > 80 ? `${text.slice(0, 80)}…` : text;
 }
 
-export function MyStoryConcepts() {
+export function MyStoryConcepts({ actor }: { actor: WorkspaceQueryActor }) {
   const query = useQuery({
-    queryKey: ["my-story-concepts"],
-    queryFn: () => listMyStoryConcepts(),
+    queryKey: workspaceConceptsQueryKey(actor),
+    queryFn: () => withQueryTimeout(listMyStoryConcepts(), "Story & Concept"),
     enabled: STORY_CONCEPT_ENABLED,
+    retry: 0,
+    staleTime: 15_000,
+    gcTime: 5 * 60_000,
   });
 
   if (!STORY_CONCEPT_ENABLED) return null;
-  if (query.isLoading) return <p className="text-sm text-muted">Loading concepts…</p>;
-  if (query.isError) return null;
+  if (query.isPending) return <p className="text-sm text-muted" role="status">Loading concepts…</p>;
+  if (query.isError) {
+    return (
+      <div role="alert" className="rounded-xl border border-line bg-surface p-4 text-sm">
+        <p>Story & Concept records could not be loaded. Your submissions have not been changed.</p>
+        <button type="button" onClick={() => void query.refetch()} className="mt-3 font-semibold text-accent underline">
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   const concepts = query.data?.concepts ?? [];
   if (!concepts.length) return null;
