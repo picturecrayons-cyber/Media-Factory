@@ -6,7 +6,7 @@ import { assertNotDevUser } from "@/lib/bridge/guards";
 import { requireVerifiedActor } from "@/lib/bridge/session";
 import { getSql } from "@/lib/db";
 import { signUpload, signDownload, verifyObject, verifyObjectSha256 } from "@/lib/bridge/oci-object-storage.server";
-import { canSubmitIndependentClaim, canReviewIndependentClaim, CLAIM_RELATIONSHIPS, CLAIM_EVIDENCE_CATEGORIES, CLAIM_EVIDENCE_CONTENT_TYPES, MAX_CLAIM_EVIDENCE_BYTES, isClaimDecision } from "@/lib/bridge/claims-policy";
+import { canSubmitIndependentClaim, canReviewIndependentClaim, CLAIM_RELATIONSHIPS, CLAIM_EVIDENCE_CATEGORIES, CLAIM_EVIDENCE_CONTENT_TYPES, MAX_CLAIM_EVIDENCE_BYTES, MAX_CLAIM_EVIDENCE_FILES, isClaimDecision } from "@/lib/bridge/claims-policy";
 import { bridgeEnv } from "@/lib/bridge/env";
 
 
@@ -251,7 +251,7 @@ export const Route = createFileRoute("/api/claims")({
             const fileName = boundedString(body.fileName, 180);
             const contentType = boundedString(body.contentType, 100)?.toLowerCase();
             const byteSize = Number(body.byteSize);
-            if (!claimId || !category || !(CLAIM_EVIDENCE_CATEGORIES as readonly string[]).includes(category) || !fileName ||
+            if (!claimId || !isUuid(claimId) || !category || !(CLAIM_EVIDENCE_CATEGORIES as readonly string[]).includes(category) || !fileName ||
                 !contentType || !CLAIM_EVIDENCE_CONTENT_TYPES.has(contentType) || !Number.isSafeInteger(byteSize) ||
                 byteSize <= 0 || byteSize > MAX_CLAIM_EVIDENCE_BYTES) return jsonError("Invalid evidence metadata", 400);
             const owned = await sql<{ id: string; title_id: string }>`
@@ -261,7 +261,6 @@ export const Route = createFileRoute("/api/claims")({
               limit 1
             `;
             if (!owned[0]) return jsonError("Claim not found or not accepting evidence", 404);
-            if (!isUuid(claimId)) return jsonError("Invalid claim ID", 400);
             const bucket = requireEvidenceBucket();
             const evidenceId = randomUUID();
             const objectKey = `bridge-private/claims/${claimId}/${evidenceId}`;
@@ -274,6 +273,11 @@ export const Route = createFileRoute("/api/claims")({
                 for update
               `;
               if (!eligible[0]) return false;
+              const count = await tx<{ count: number }>`
+                select count(*)::int as count from bridge_independent_title_claim_evidence
+                where claim_id = ${claimId}::uuid
+              `;
+              if ((count[0]?.count ?? 0) >= MAX_CLAIM_EVIDENCE_FILES) return false;
               await tx`
                 insert into bridge_independent_title_claim_evidence
                   (id, claim_id, uploaded_by, category, original_file_name, object_key, storage_bucket,

@@ -43,3 +43,8 @@ test("claim decision values are allow-listed and reject caller-invented states",
   assert.equal(isClaimDecision("VALID_RIGHTS_GRANT"), false);
   assert.equal(isClaimDecision("PENDING"), false);
 });
+
+test("claim evidence upload limits are bounded", () => {
+  assert.equal(MAX_CLAIM_EVIDENCE_FILES, 10);
+  assert.equal(MAX_CLAIM_EVIDENCE_BYTES, 25 * 1024 * 1024);
+});

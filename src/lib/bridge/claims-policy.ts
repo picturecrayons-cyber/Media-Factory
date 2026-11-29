@@ -37,6 +37,7 @@ export const CLAIM_EVIDENCE_CONTENT_TYPES = new Set([
 ]);
 
 export const MAX_CLAIM_EVIDENCE_BYTES = 25 * 1024 * 1024;
+export const MAX_CLAIM_EVIDENCE_FILES = 10;
 
 export function isClaimDecision(value: unknown): value is "UNDER_REVIEW" | "NEEDS_INFORMATION" | "REJECTED" | "APPROVED" {
   return typeof value === "string" &&
