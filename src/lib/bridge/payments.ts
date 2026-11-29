@@ -914,6 +914,7 @@ type StoryConceptProviderRefund = {
   payment_id: string;
   amount: number;
   status: string;
+  notes?: Record<string, string>;
 };
 
 async function processStoryConceptRefundWebhook(opts: {
@@ -960,7 +961,7 @@ async function processStoryConceptRefundWebhook(opts: {
       "insert into public.bridge_story_concept_review_events(submission_id,event_type,actor_user_id,payload) values($1,'REFUND_CONFIRMED','razorpay-webhook',$2::jsonb)",
       [refund.submission_id, JSON.stringify({ refundId: opts.refundId, amountPaise: opts.amountPaise, fullyRefunded })],
     );
-    return { submissionId: refund.submission_id, paymentId: refund.payment_id, fullyRefunded, refundedPaise: Number(total.refunded) };
+    return { submissionId: refund.submission_id, paymentId: refund.payment_id, userId: total.user_id, fullyRefunded, refundedPaise: Number(total.refunded) };
   });
   if (result) {
     await writeAudit({
@@ -970,6 +971,15 @@ async function processStoryConceptRefundWebhook(opts: {
       entityId: result.submissionId,
       metadata: { paymentId: result.paymentId, refundId: opts.refundId, fullyRefunded: result.fullyRefunded, refundedPaise: result.refundedPaise },
     });
+    await queueStoryConceptNotification(
+      sql,
+      result.userId,
+      `story-concept-refund:${opts.refundId}`,
+      "Crayons Bridge Story & Concept refund update",
+      result.fullyRefunded
+        ? "Your Story / Concept submission refund has been processed. The submission payment status is now REFUNDED."
+        : "A Story / Concept refund has been processed against your payment.",
+    );
   }
   return result;
 }
@@ -988,6 +998,7 @@ export const requestStoryConceptRefund = createServerFn({ method: "POST" })
     }
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Story/Concept submission not found");
+    requireRazorpayKeys();
     const sql = await getSql();
     const concepts = await sql.query<{
       id: string; payment_status: string; review_status: string; review_started_at: Date | string | null;
@@ -1077,4 +1088,87 @@ export const requestStoryConceptRefund = createServerFn({ method: "POST" })
       );
       throw error;
     }
+  });
+
+
+export const reconcileStoryConceptRefunds = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ limit: z.number().int().min(1).max(50).default(20) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "finance.read");
+    requireRazorpayKeys();
+    const sql = await getSql();
+    const rows = await sql.query<{
+      id: string; submission_id: string; payment_id: string; amount_paise: number;
+      provider_refund_id: string | null; provider_payment_id: string | null;
+    }>(
+      "select r.id,r.submission_id,r.payment_id,r.amount_paise,r.provider_refund_id,p.provider_payment_id from public.bridge_story_concept_refunds r join public.bridge_payments p on p.id=r.payment_id where r.status in ('REQUESTED','PROCESSING') and p.purpose='story_concept_submission' order by r.created_at asc limit $1",
+      [data.limit],
+    );
+    let processed = 0;
+    let failed = 0;
+    let stillPending = 0;
+    for (const row of rows) {
+      if (!row.provider_payment_id) {
+        stillPending += 1;
+        continue;
+      }
+      let providerRefund: StoryConceptProviderRefund | undefined;
+      if (row.provider_refund_id) {
+        providerRefund = await razorpayFetch<StoryConceptProviderRefund>(
+          "/refunds/" + encodeURIComponent(row.provider_refund_id),
+        );
+      } else {
+        const listing = await razorpayFetch<{ items?: StoryConceptProviderRefund[] }>(
+          "/payments/" + encodeURIComponent(row.provider_payment_id) + "/refunds",
+        );
+        providerRefund = (listing.items ?? []).find((item) => item.notes?.refundRequestId === row.id);
+      }
+      if (!providerRefund) {
+        stillPending += 1;
+        continue;
+      }
+      if (providerRefund.payment_id !== row.provider_payment_id || providerRefund.amount !== Number(row.amount_paise)) {
+        throw new Error("Razorpay refund reconciliation mismatch; Finance review required.");
+      }
+      if (providerRefund.status === "processed") {
+        await processStoryConceptRefundWebhook({
+          refundId: providerRefund.id,
+          paymentId: providerRefund.payment_id,
+          amountPaise: providerRefund.amount,
+          providerStatus: providerRefund.status,
+        });
+        processed += 1;
+      } else if (providerRefund.status === "failed") {
+        await sql.query(
+          "update public.bridge_story_concept_refunds set provider_refund_id=$1,status='FAILED',provider_status=$2,updated_at=now() where id=$3 and status in ('REQUESTED','PROCESSING')",
+          [providerRefund.id, providerRefund.status, row.id],
+        );
+        await sql.query(
+          "update public.bridge_story_concept_submissions set refund_requested_at=null,updated_at=now() where id=$1 and payment_status='PAID'",
+          [row.submission_id],
+        );
+        await sql.query(
+          "insert into public.bridge_story_concept_review_events(submission_id,event_type,actor_user_id,payload) values($1,'REFUND_FAILED',$2,$3::jsonb)",
+          [row.submission_id, actor.userId, JSON.stringify({ refundId: providerRefund.id, providerStatus: providerRefund.status })],
+        );
+        failed += 1;
+      } else {
+        await sql.query(
+          "update public.bridge_story_concept_refunds set provider_refund_id=$1,status='PROCESSING',provider_status=$2,updated_at=now() where id=$3",
+          [providerRefund.id, providerRefund.status, row.id],
+        );
+        stillPending += 1;
+      }
+    }
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "story_concept.refunds_reconciled",
+      entityType: "bridge_story_concept_refund",
+      entityId: "batch",
+      metadata: { checked: rows.length, processed, failed, stillPending },
+    });
+    return { checked: rows.length, processed, failed, stillPending };
   });
