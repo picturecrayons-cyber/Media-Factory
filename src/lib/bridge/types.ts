@@ -86,6 +86,7 @@ export const PERMISSIONS = [
   "title.read_catalog",
   "title.update_own",
   "title.merge_duplicate",
+  "title.classify_record",
   "title.advance_upload",
   "title.qc_review",
   "title.rights_review",
