@@ -102,12 +102,12 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
 }
 
 /**
- * Super Admin is an internal grant, not an account-type default. Block the
- * known invalid Studio/Buyer/Investor combinations while preserving the
- * explicitly assigned independent-creator founder dual-capability account.
+ * Internal roles are explicit server-managed grants, independent of the
+ * public workspace account type. In particular, a Studio profile may be
+ * Super Admin without inheriting Studio organization access.
  */
-export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
-  return !(internalRole === "super_admin" && accountType !== "independent_creator");
+export function isValidInternalRoleAssignment(_accountType: AccountType, internalRole: InternalRole | null): boolean {
+  return internalRole === null || Object.hasOwn(INTERNAL_PERMISSIONS, internalRole);
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
@@ -251,6 +251,7 @@ export function canOperateOnTitle(
 export function workspaceHome(actor: Actor): string {
   // Resolve the post-auth destination from the server-backed Bridge profile.
   // Signup query parameters are intent only and never grant privileges.
+  if (actor.internalRole === "super_admin") return "/internal";
   if (canAccessDashboard(actor)) return "/dashboard";
   if (actor.internalRole === "qc_reviewer") return "/internal?desk=qc";
   if (actor.internalRole) return "/internal";
