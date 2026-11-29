@@ -667,7 +667,7 @@ export const getStoryConceptSalesReport = createServerFn({ method: "GET" })
 export const setStoryConceptHoliday = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({
-    holidayDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+    holidayDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     holidayName: z.string().min(2).max(120),
     active: z.boolean().default(true),
   }))
