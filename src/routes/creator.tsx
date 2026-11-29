@@ -7,6 +7,7 @@ import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { listTitles } from "@/lib/bridge/titles";
+import { dashboardQueryKey, withDashboardTimeout } from "@/lib/bridge/dashboard-query";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
@@ -43,9 +44,9 @@ function CreatorDashboard({
   actor: { userId: string; organizationId?: string | null };
 }) {
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles", actor.userId, actor.organizationId],
-    queryFn: () => listTitles(),
-    retry: 1,
+    queryKey: dashboardQueryKey("titles", actor.userId, actor.organizationId),
+    queryFn: () => withDashboardTimeout(() => listTitles(), "Title records"),
+    retry: false,
   });
   const titles = titlesQ.data?.titles ?? [];
   const inProgress = titles.filter((title) => IN_PROGRESS.has(title.status));
@@ -159,7 +160,7 @@ function CreatorDashboard({
           </a>
         </div>
         <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-          <TitleList empty="No titles are available for this account yet. Start a submission to add your first title." />
+          <TitleList scope={{ userId: actor.userId, organizationId: actor.organizationId }} empty="No titles are available for this account yet. Start a submission to add your first title." />
         </div>
       </section>
 
@@ -180,7 +181,7 @@ function CreatorDashboard({
             Keep story concepts separate from finished-film title records. A concept submission is not a
             finished film or a license-ready asset.
           </p>
-          <MyStoryConcepts />
+          <MyStoryConcepts scope={{ userId: actor.userId, organizationId: actor.organizationId }} />
         </div>
       </section>
 
