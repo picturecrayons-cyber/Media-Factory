@@ -43,9 +43,7 @@ function istParts(date: Date) {
   return { year: value("year"), month: value("month"), day: value("day") };
 }
 
-/** Ten Monday-Friday working days, deadline at 18:00 IST on day ten.
- * Public holidays are not excluded until a formally maintained holiday calendar exists.
- */
+/** Ten Monday-Friday working days, excluding configured holidays; deadline is 18:00 IST. */
 export function storyConceptWorkingDayDeadline(
   start: Date,
   workingDays = 10,
@@ -66,18 +64,6 @@ export function storyConceptWorkingDayDeadline(
   }
   // 18:00 IST = 12:30 UTC.
   return new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth(), cursor.getUTCDate(), 12, 30));
-}
-
-function istClock(date: Date) {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const value = (type: string) => Number(parts.find((part) => part.type === type)?.value);
-  return { hour: value("hour"), minute: value("minute"), second: value("second") };
 }
 
 function istOfficeWindow(date: Date, holidays: Set<string> = new Set()) {
