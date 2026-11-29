@@ -35,9 +35,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
       { to: "/deliveries", label: "Updates & Deliveries" },
     ],
     studio: [
-      { to: "/studio", label: "Studio Home" },
-      { to: "/workspace", label: "Titles" },
-      { to: "/deliveries", label: "Deliveries" },
+      { to: "/studio", label: "Production & DIT" },
     ],
     buyer: [{ to: "/buyer", label: "Buyer Desk" }],
     investor: [{ to: "/investor", label: "Portfolio" }],
@@ -73,9 +71,9 @@ export function BrandMark({ className }: { className?: string }) {
   );
 }
 
-export function BridgeShell({ actor, title, children }: { actor: BridgeActor; title: string; children: ReactNode }) {
+export function BridgeShell({ actor, title, children, themeClassName }: { actor: BridgeActor; title: string; children: ReactNode; themeClassName?: string }) {
   return (
-    <div className="min-h-screen bg-bg text-fg">
+    <div className={cn("min-h-screen bg-bg text-fg", themeClassName)}>
       <header className="sticky top-0 z-50 border-b border-line bg-surface/88 backdrop-blur-xl">
         <div className="mx-auto flex max-w-[1440px] items-center gap-6 px-4 py-3.5 sm:px-6 lg:px-8">
           <BrandMark />
