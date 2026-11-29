@@ -339,11 +339,13 @@ export async function sealVerifiedObject(
   expectedEtag: string,
   pollOpts?: { propagationGracePeriodMs?: number; pollIntervalMs?: number },
   destinationBucket?: string,
+  sourceBucket?: string,
 ) {
   const cfg = config();
   const targetBucket = destinationBucket?.trim() || cfg.bucket;
+  const fromBucket = sourceBucket?.trim() || cfg.bucket;
   const namespace = await resolveNamespace(cfg);
-  const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(cfg.bucket)}/actions/copyObject`;
+  const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(fromBucket)}/actions/copyObject`;
   const res = await signedFetch({
     cfg,
     method: "POST",

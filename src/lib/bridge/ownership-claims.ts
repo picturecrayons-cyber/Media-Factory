@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
@@ -310,7 +310,7 @@ export const confirmOwnershipDocumentUpload = createServerFn({ method: "POST" })
     }
     await verifyObjectSha256(doc.storage_key, data.expectedSha256, data.expectedByteSize, doc.storage_bucket);
     const sealedKey = `${doc.storage_key}.verified/${doc.id}`;
-    const sealed = await sealVerifiedObject(doc.storage_key, sealedKey, source.etag, undefined, doc.storage_bucket);
+    const sealed = await sealVerifiedObject(doc.storage_key, sealedKey, source.etag, undefined, doc.storage_bucket, doc.storage_bucket);
     if (sealed.byteSize !== data.expectedByteSize) throw new Error("Sealed document size mismatch");
     const verified = await verifyObjectSha256(sealedKey, data.expectedSha256, data.expectedByteSize, doc.storage_bucket);
     await sql.transaction(async (tx) => {
