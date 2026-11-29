@@ -108,16 +108,15 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
   const orgId = organizationId || null;
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
   const submissionTypeAvailable = await hasSubmissionTypeColumn(sql);
-  const activeTitleFilter = submissionTypeAvailable ? sql`coalesce(t.submission_type, 'finished_film') <> 'story_concept'` : sql`true`;
   if (!orgId) {
     if (mergeColumnAvailable && submissionTypeAvailable) {
-      return sql<TitleRow>`select t.* from bridge_titles t where t.owner_user_id = ${userId} and t.merged_into_title_id is null and ${activeTitleFilter} order by t.updated_at desc limit 200`;
+      return sql<TitleRow>`select t.* from bridge_titles t where t.owner_user_id = ${userId} and t.merged_into_title_id is null and t.submission_type is distinct from 'story_concept' order by t.updated_at desc limit 200`;
     }
     if (mergeColumnAvailable) {
       return sql<TitleRow>`select t.* from bridge_titles t where t.owner_user_id = ${userId} and t.merged_into_title_id is null order by t.updated_at desc limit 200`;
     }
     if (submissionTypeAvailable) {
-      return sql<TitleRow>`select t.* from bridge_titles t where t.owner_user_id = ${userId} and ${activeTitleFilter} order by t.updated_at desc limit 200`;
+      return sql<TitleRow>`select t.* from bridge_titles t where t.owner_user_id = ${userId} and t.submission_type is distinct from 'story_concept' order by t.updated_at desc limit 200`;
     }
     return sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
   }
@@ -125,7 +124,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
     return sql<TitleRow>`
       select t.* from bridge_titles t
       where t.merged_into_title_id is null
-        and ${activeTitleFilter}
+        and t.submission_type is distinct from 'story_concept'
         and (
           t.owner_user_id = ${userId}
           or (
@@ -165,7 +164,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
   if (submissionTypeAvailable) {
     return sql<TitleRow>`
       select t.* from bridge_titles t
-      where ${activeTitleFilter}
+      where t.submission_type is distinct from 'story_concept'
         and (
           t.owner_user_id = ${userId}
           or (
