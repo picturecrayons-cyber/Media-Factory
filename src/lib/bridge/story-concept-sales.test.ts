@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  addStoryConceptBusinessSeconds,
   assertStoryConceptReviewTransition,
+  storyConceptBusinessSecondsBetween,
   storyConceptPauseSeconds,
   storyConceptWorkingDayDeadline,
   summarizeStoryConceptSales,
@@ -55,6 +57,19 @@ test("ten working days are calculated in IST and skip weekends", () => {
   // Friday 2026-11-27 10:00 IST -> Friday 2026-12-11 18:00 IST.
   const deadline = storyConceptWorkingDayDeadline(new Date("2026-11-27T04:30:00.000Z"));
   assert.equal(deadline.toISOString(), "2026-12-11T12:30:00.000Z");
+});
+
+test("customer pauses count IST office hours only and extend the due date by business time", () => {
+  // Friday 16:00 IST to Monday 12:00 IST = 2 hours Friday + 2 hours Monday.
+  const pausedAt = new Date("2026-11-27T10:30:00.000Z");
+  const resumedAt = new Date("2026-11-30T06:30:00.000Z");
+  const pausedSeconds = storyConceptBusinessSecondsBetween(pausedAt, resumedAt);
+  assert.equal(pausedSeconds, 4 * 60 * 60);
+  const dueAt = new Date("2026-12-11T12:30:00.000Z");
+  assert.equal(
+    addStoryConceptBusinessSeconds(dueAt, pausedSeconds).toISOString(),
+    "2026-12-14T12:30:00.000Z",
+  );
 });
 
 test("invalid SLA windows and negative pauses are rejected", () => {
