@@ -199,11 +199,10 @@ export async function verifyDistributionPreflight(
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
   if (
     !commercialTerms ||
-    !Number.isInteger(commercialTerms.rightsOwnerSharePct) ||
-    !Number.isInteger(commercialTerms.distributorSharePct) ||
-    (commercialTerms.rightsOwnerSharePct ?? 0) + (commercialTerms.distributorSharePct ?? 0) !== 100
+    commercialTerms.rightsOwnerSharePct !== 80 ||
+    commercialTerms.distributorSharePct !== 20
   )
-    reasons.push("Approved license revenue shares are required.");
+    reasons.push("Approved TVOD revenue share must match the agreed 80% rightsholder / 20% Loop commission.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -219,6 +218,66 @@ export async function verifyDistributionPreflight(
   };
 }
 
+export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ bridgeTitleId: z.string().min(1) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "loop.publish");
+    const sql = await getSql();
+
+    const titleRows = await sql<{ id: string; language: string; name: string }>`
+      select id, language, name from bridge_titles where id = ${data.bridgeTitleId} limit 1
+    `;
+    const title = titleRows[0];
+    if (!title) return { eligible: false, reasons: ["Bridge title record does not exist."], request: null };
+
+    const grants = await sql<BridgeRightsGrant>`
+      select id, status, territories, languages, media, window_start, window_end, exclusivity
+      from bridge_rights_grants
+      where title_id = ${data.bridgeTitleId} and status = 'VALID'
+        and window_start is not null and window_end is not null
+      order by created_at desc
+    `;
+
+    let request: {
+      destination: "CRAYONS_LOOP";
+      territories: string[];
+      languages: string[];
+      exploitationModels: string[];
+      windowStart: string;
+      windowEnd: string;
+    } | null = null;
+
+    for (const grant of grants) {
+      const candidate = {
+        destination: "CRAYONS_LOOP" as const,
+        territories: ["WORLDWIDE"],
+        languages: [title.language],
+        exploitationModels: ["TVOD"],
+        windowStart: iso(grant.window_start)!,
+        windowEnd: iso(grant.window_end)!,
+      };
+      if (findCoveringRightsGrant([grant], candidate)) {
+        request = candidate;
+        break;
+      }
+    }
+
+    if (!request) {
+      return {
+        eligible: false,
+        reasons: ["No current VALID Bridge grant covers WORLDWIDE TVOD in the title's original language with an explicit active window."],
+        title,
+        request: null,
+      };
+    }
+
+    const result = await verifyDistributionPreflight(sql, data.bridgeTitleId, request);
+    return { ...result, request };
+  });
+
 export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
@@ -226,21 +285,6 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "title.read_catalog");
     const sql = await getSql();
-
-    // Auto-reevaluate any expired distribution windows
-    await sql`
-      update bridge_loop_publications
-      set authorization_status = 'expired', updated_at = now()
-      where window_end is not null and window_end < now() and authorization_status in ('authorized', 'live')
-    `.catch(() => {});
-
-    await sql`
-      update loop_titles
-      set status = 'expired', published = false, listed = false, updated_at = now()
-      where bridge_title_id in (
-        select bridge_title_id from bridge_loop_publications where authorization_status = 'expired'
-      ) and published = true
-    `.catch(() => {});
 
     const rows = await sql<{
       id: string;
@@ -296,8 +340,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       limit 200
     `;
 
-    const grants = await sql<BridgeRightsGrant & { title_id: string }>`
-      select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity
+    const grants = await sql<BridgeRightsGrant & { title_id: string; evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null }>`
+      select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
       from bridge_rights_grants where status = 'VALID'
     `;
 
@@ -318,14 +362,31 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           : null;
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
+        const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
+        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
+          commercialTerms?.distributorSharePct === 20;
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
           r.curation_status === "APPROVED" &&
           r.delivery_status === "READY";
+        const publicationWindowEnded = Boolean(
+          r.window_end && new Date(r.window_end).getTime() <= Date.now(),
+        );
+        const publicationWindowOpen = Boolean(
+          r.window_start && r.window_end &&
+          new Date(r.window_start).getTime() <= Date.now() &&
+          new Date(r.window_end).getTime() > Date.now(),
+        );
+        const effectiveAuthorizationStatus =
+          publicationWindowEnded && ["AUTHORIZED", "LIVE"].includes((r.authorization_status || "").toUpperCase())
+            ? "EXPIRED"
+            : (r.authorization_status?.toUpperCase() || "PENDING");
         const isReady =
           Boolean(coveringGrant) &&
+          publicationWindowOpen &&
           legalApproved &&
+          commercialTermsValid &&
           Boolean(r.qc_approved) &&
           gatesReady &&
           [
@@ -341,8 +402,11 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const blockers: string[] = [];
         if (!coveringGrant)
           blockers.push("A matching rights grant and explicit publication dimensions are required");
+        if (!publicationWindowOpen)
+          blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
+        if (!commercialTermsValid) blockers.push("Approved TVOD revenue share must match 80% rightsholder / 20% Loop commission");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
@@ -375,16 +439,15 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
             ? {
                 destination: "CRAYONS_LOOP" as const,
                 loopTitleId: r.loop_title_id,
-                authorizationStatus: (r.authorization_status?.toUpperCase() ||
-                  "PENDING") as DistributionAuthorizationStatus,
+                authorizationStatus: effectiveAuthorizationStatus as DistributionAuthorizationStatus,
                 territories: r.territories || ["IN"],
                 languages: r.languages || [r.language],
                 exploitationModels: r.exploitation_models || ["SVOD"],
                 windowStart: iso(r.window_start),
                 windowEnd: iso(r.window_end),
-                loopStatus: r.loop_status,
-                listed: Boolean(r.listed),
-                published: Boolean(r.published),
+                loopStatus: publicationWindowEnded && r.published ? "expired" : r.loop_status,
+                listed: Boolean(r.listed) && !publicationWindowEnded,
+                published: Boolean(r.published) && !publicationWindowEnded,
                 playbackPath: r.playback_path,
               }
             : null,

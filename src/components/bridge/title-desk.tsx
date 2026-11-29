@@ -3,8 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { StatusChip } from "@/components/bridge/status-rail";
+import { AssetPosterSlot } from "@/components/bridge/asset-preview-gallery";
 import { createTitle, listTitles } from "@/lib/bridge/titles";
+import { listTitleAssets } from "@/lib/bridge/assets";
+import type { BridgeTitle } from "@/lib/bridge/types";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
 
 export function TitleList({ empty, query = "" }: { empty: string; query?: string }) {
@@ -16,40 +18,60 @@ export function TitleList({ empty, query = "" }: { empty: string; query?: string
     refetchOnWindowFocus: false,
     retry: 1,
   });
-  const titles = (titlesQ.data?.titles ?? []).filter((t) => !query || `${t.name} ${t.language} ${t.year ?? ""}`.toLowerCase().includes(query.toLowerCase()));
-  if (titlesQ.isPending) return <p className="text-sm text-muted">Loading titles…</p>;
+  const titles = (titlesQ.data?.titles ?? []).filter((t) =>
+    !query || `${t.name} ${t.language} ${t.year ?? ""}`.toLowerCase().includes(query.toLowerCase())
+  );
+  if (titlesQ.isPending) return <p className="text-sm text-muted">Loading gallery…</p>;
   if (titlesQ.isError) {
     return (
       <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-accent">
-        <p>Could not load titles.</p>
+        <p>Could not load the title gallery.</p>
         <Button type="button" onClick={() => void titlesQ.refetch()}>Retry</Button>
       </div>
     );
   }
   if (!titles.length) return <p className="text-sm text-muted">{empty}</p>;
   return (
-    <ul className="divide-y divide-line rounded-sm border border-line">
-      {titles.map((t) => (
-        <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <Link
-            to="/title/$id"
-            params={{ id: t.id }}
-            className="min-w-0 flex-1 rounded-md py-1 hover:text-accent"
-          >
-            <p className="font-medium">{t.name}</p>
-            <p className="text-sm text-muted">
-              {t.contentType ? `${t.contentType} · ` : ""}
-              {t.language}
-              {t.year ? ` · ${t.year}` : ""}
-            </p>
-          </Link>
-          <div className="flex shrink-0 items-center gap-3">
-            <StatusChip status={t.status} />
-            
-          </div>
-        </li>
-      ))}
-    </ul>
+    <TitlePosterGallery titles={titles} />
+  );
+}
+
+export function TitlePosterGallery({ titles }: { titles: BridgeTitle[] }) {
+  if (!titles.length) return null;
+  return (
+    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+      {titles.map((title) => <TitleGalleryCard key={title.id} title={title} />)}
+    </div>
+  );
+}
+
+function TitleGalleryCard({ title }: { title: BridgeTitle }) {
+  const assetsQ = useQuery({
+    queryKey: ["bridge-title-gallery-assets", title.id],
+    queryFn: () => listTitleAssets({ data: { titleId: title.id } }),
+    staleTime: 60_000,
+    retry: 1,
+  });
+  return (
+    <Link
+      to="/title/$id"
+      params={{ id: title.id }}
+      className="group min-w-0 overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-accent"
+      aria-label={`Open ${title.name}`}
+    >
+      {assetsQ.isPending ? (
+        <div className="grid aspect-[2/3] place-items-center bg-elevated text-xs text-muted">Loading poster…</div>
+      ) : assetsQ.isError ? (
+        <div className="grid aspect-[2/3] place-items-center bg-elevated px-3 text-center text-xs text-muted">Poster unavailable</div>
+      ) : (
+        <AssetPosterSlot assets={assetsQ.data?.assets ?? []} />
+      )}
+      <div className="space-y-1 p-3">
+        <p className="line-clamp-2 min-h-10 text-sm font-semibold group-hover:text-accent">{title.name}</p>
+        <p className="truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</p>
+        <p className="text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</p>
+      </div>
+    </Link>
   );
 }
 
