@@ -23,6 +23,7 @@ export async function saveLoopLicense(
   data = loopLicenseInput.parse(data);
   // TVOD license drafts contain legal evidence and may only be created by authorized reviewers.
   assertPermission(actor, "title.rights_review");
+  assertPermission(actor, "title.license");
   const [title] = await tx<{
     owner_user_id: string;
     owner_account_type: string;
