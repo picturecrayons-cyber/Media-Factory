@@ -21,6 +21,8 @@ export async function saveLoopLicense(
   data: z.infer<typeof loopLicenseInput>,
 ) {
   data = loopLicenseInput.parse(data);
+  // TVOD license drafts contain legal evidence and may only be created by authorized reviewers.
+  assertPermission(actor, "title.rights_review");
   const [title] = await tx<{
     owner_user_id: string;
     owner_account_type: string;
@@ -184,10 +186,12 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         posterKey: string | null;
       }>;
     }>`select status,reviewed_at,reviewer_findings from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
-    const legal = await sql<{
-      status: string;
-      reviewed_at: string | Date;
-    }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1`;
+    const legal = canReviewRights
+      ? await sql<{
+          status: string;
+          reviewed_at: string | Date;
+        }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1`
+      : [];
     return {
       licenseSummary,
       grants: grants.map((g) => ({
