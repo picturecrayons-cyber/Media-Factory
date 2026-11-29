@@ -65,10 +65,69 @@ export function storyConceptWorkingDayDeadline(
   return new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth(), cursor.getUTCDate(), 12, 30));
 }
 
+function istClock(date: Date) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const value = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+  return { hour: value("hour"), minute: value("minute"), second: value("second") };
+}
+
+function istOfficeWindow(date: Date) {
+  const local = istParts(date);
+  const weekday = new Date(Date.UTC(local.year, local.month - 1, local.day)).getUTCDay();
+  if (weekday === 0 || weekday === 6) return null;
+  return {
+    start: new Date(Date.UTC(local.year, local.month - 1, local.day, 4, 30)),
+    end: new Date(Date.UTC(local.year, local.month - 1, local.day, 12, 30)),
+  };
+}
+
+export function storyConceptBusinessSecondsBetween(start: Date, end: Date): number {
+  if (end.getTime() < start.getTime()) throw new Error("Resume time cannot precede pause time.");
+  const first = istParts(start);
+  const last = istParts(end);
+  const cursor = new Date(Date.UTC(first.year, first.month - 1, first.day));
+  const lastDay = Date.UTC(last.year, last.month - 1, last.day);
+  let totalMs = 0;
+  while (cursor.getTime() <= lastDay) {
+    const window = istOfficeWindow(cursor);
+    if (window) {
+      const from = Math.max(start.getTime(), window.start.getTime());
+      const to = Math.min(end.getTime(), window.end.getTime());
+      if (to > from) totalMs += to - from;
+    }
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return Math.floor(totalMs / 1000);
+}
+
+export function addStoryConceptBusinessSeconds(start: Date, seconds: number): Date {
+  if (!Number.isFinite(seconds) || seconds < 0) throw new Error("Business seconds must be non-negative.");
+  let remainingMs = Math.floor(seconds) * 1000;
+  let cursor = new Date(start);
+  while (remainingMs > 0) {
+    const window = istOfficeWindow(cursor);
+    if (!window || cursor.getTime() >= window.end.getTime()) {
+      const local = istParts(cursor);
+      cursor = new Date(Date.UTC(local.year, local.month - 1, local.day + 1, 4, 30));
+      continue;
+    }
+    if (cursor.getTime() < window.start.getTime()) cursor = window.start;
+    const available = window.end.getTime() - cursor.getTime();
+    const consumed = Math.min(remainingMs, available);
+    cursor = new Date(cursor.getTime() + consumed);
+    remainingMs -= consumed;
+  }
+  return cursor;
+}
+
 export function storyConceptPauseSeconds(pausedAt: Date, resumedAt: Date): number {
-  const seconds = Math.floor((resumedAt.getTime() - pausedAt.getTime()) / 1000);
-  if (seconds < 0) throw new Error("Resume time cannot precede pause time.");
-  return seconds;
+  return storyConceptBusinessSecondsBetween(pausedAt, resumedAt);
 }
 
 export type StoryConceptSalesEvent = {
