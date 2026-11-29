@@ -35,6 +35,7 @@ function harness() {
     values.forEach((_, index) => { query += `$${index + 1}${strings[index + 1]}`; });
     queries.push(query);
     if (/from bridge_legal_evidence_documents/i.test(query)) return evidence as T[];
+    if (/update bridge_legal_evidence_documents/i.test(query)) return [evidence[0] as T];
     return [] as T[];
   }) as unknown as import("../db").Sql;
   sql.query = async <T = Record<string, unknown>>(query: string) => {
