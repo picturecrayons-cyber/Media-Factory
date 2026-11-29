@@ -23,7 +23,7 @@ const manifestInput = z.object({
   root: z.string().min(1).max(1000).optional(),
   files: z.array(manifestFile).min(1).max(10000),
 });
-const copyType = z.enum(["PRIMARY", "RECOVERY"]);
+const copyType = z.enum(["PRIMARY", "HDD", "RECOVERY"]);
 const createInput = z.object({
   titleId: z.string().min(8).max(160),
   cameraUnit: z.enum(["A", "B", "C"]),
@@ -402,29 +402,32 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
     const files = normalizeDitFiles(data.manifest.files);
     const digest = ditManifestDigest(files);
     const totals = ditManifestTotals(files);
-    const { bridgeEnv } = await loadDitOciStorage();
     if (data.copyType === "RECOVERY") {
-      throw new Error("Cloud Recovery verification is retired. Physical HDD verification is required.");
+      throw new Error("Cloud Recovery verification is retired. Select and scan the physical HDD.");
     }
-    const expectedBucket = bridgeEnv.ociBucket();
-    if (!expectedBucket) throw new Error("OCI Primary bucket is not configured");
-
-    const evidence = await sql<{ count: number }>`
-      select count(*)::int as count
-      from bridge_dit_ingest_files f
-      join bridge_dit_storage_objects o
-        on o.session_id = f.session_id and o.relative_path = f.relative_path
-      where f.session_id = ${data.sessionId}::uuid
-        and o.copy_type = ${data.copyType}
-        and o.bucket_name = ${expectedBucket}
-        and o.status = 'VERIFIED'
-        and o.sha256 = f.sha256
-        and o.byte_size = f.byte_size
-    `;
+    let verifiedObjects = 0;
+    if (data.copyType === "PRIMARY") {
+      const { bridgeEnv } = await loadDitOciStorage();
+      const expectedBucket = bridgeEnv.ociBucket();
+      if (!expectedBucket) throw new Error("OCI Primary bucket is not configured");
+      const evidence = await sql<{ count: number }>`
+        select count(*)::int as count
+        from bridge_dit_ingest_files f
+        join bridge_dit_storage_objects o
+          on o.session_id = f.session_id and o.relative_path = f.relative_path
+        where f.session_id = ${data.sessionId}::uuid
+          and o.copy_type = 'PRIMARY'
+          and o.bucket_name = ${expectedBucket}
+          and o.status = 'VERIFIED'
+          and o.sha256 = f.sha256
+          and o.byte_size = f.byte_size
+      `;
+      verifiedObjects = Number(evidence[0]?.count ?? 0);
+    }
     const verified = digest === session.source_manifest_sha256
       && totals.fileCount === Number(session.source_file_count)
       && totals.totalBytes === Number(session.source_total_bytes)
-      && Number(evidence[0]?.count ?? 0) === totals.fileCount;
+      && (data.copyType === "HDD" || verifiedObjects === totals.fileCount);
     await sql.transaction(async (tx) => {
       await tx`
         insert into bridge_dit_copy_verifications (
