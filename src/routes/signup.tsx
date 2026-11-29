@@ -233,7 +233,7 @@ function Signup() {
         <form className="space-y-4" onSubmit={(e) => void onSubmit(e)}>
           <label className="block text-sm font-medium text-fg">
             Full name
-            <input
+            <input id="bridge-name-1" name="name"
               required
               autoComplete="name"
               type="text"
@@ -246,7 +246,7 @@ function Signup() {
 
           <label className="block text-sm font-medium text-fg">
             Email address
-            <input
+            <input id="bridge-email-2" name="email"
               required
               autoComplete="email"
               type="email"
@@ -276,7 +276,7 @@ function Signup() {
                       : "border-line bg-elevated text-muted hover:border-line-strong hover:text-fg"
                   }`}
                 >
-                  <input
+                  <input id={`bridge-id-${opt.id}`}
                     className="sr-only"
                     type="radio"
                     name="accountType"
@@ -296,7 +296,7 @@ function Signup() {
 
           <label className="block text-sm font-medium text-fg">
             Password
-            <input
+            <input id="bridge-password-4" name="password"
               required
               autoComplete="new-password"
               type="password"
@@ -310,7 +310,7 @@ function Signup() {
 
           <label className="block text-sm font-medium text-fg">
             Confirm password
-            <input
+            <input id="bridge-confirmpassword-5" name="confirmPassword"
               required
               autoComplete="new-password"
               type="password"
