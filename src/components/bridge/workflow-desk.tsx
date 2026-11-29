@@ -20,6 +20,11 @@ import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
 const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
+
+function formatGrantDate(value: string): string {
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? new Date(timestamp).toLocaleDateString() : "Date not recorded";
+}
 export function WorkflowDesk({ title, actor, mode = "full" }: { title: BridgeTitle; actor: BridgeActor; mode?: "full" | "prepare-only" }) {
   const [stage, setStage] = useState<(typeof stages)[number]>("Prepare");
   const [settlementRef, setSettlementRef] = useState("");
@@ -294,7 +299,7 @@ export function WorkflowDesk({ title, actor, mode = "full" }: { title: BridgeTit
                       >
                         {agreementGrants.map((grant, index) => (
                           <option key={grant.id} value={grant.id}>
-                            {index + 1}. {grant.status} · {grant.exclusivity} · {grant.languages.join(", ")} · {new Date(grant.window_start).toLocaleDateString()}
+                            {index + 1}. {grant.status} · {grant.exclusivity} · {grant.languages.join(", ")} · {formatGrantDate(grant.window_start)}
                           </option>
                         ))}
                       </select>
@@ -308,7 +313,7 @@ export function WorkflowDesk({ title, actor, mode = "full" }: { title: BridgeTit
                           <span>· {selectedGrant.languages.join(", ")}</span>
                         </div>
                         <p className="text-xs text-muted">
-                          {selectedGrant.window_start} → {selectedGrant.window_end}
+                          {formatGrantDate(selectedGrant.window_start)} → {formatGrantDate(selectedGrant.window_end)}
                         </p>
                         <p className="break-all text-xs text-muted">Grant record: {selectedGrant.id}</p>
                         <div className="space-y-2 rounded-lg border border-line bg-surface p-3">
