@@ -214,7 +214,7 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
               and org_m.user_id = ${actor.userId}
               and org_m.status = 'active'
           )
-        )
+        ))
           and coalesce(t.record_classification, 'PRODUCTION') <> 'TEST'
         order by c.created_at desc
         limit 100
