@@ -7,6 +7,9 @@ export type FinishedFilmRecord = {
 export function isFinishedFilmCatalogueRecord(
   record: FinishedFilmRecord,
   conceptTitleIds: ReadonlySet<string>,
+  conceptIndexAvailable = true,
 ): boolean {
-  return record.submission_type === "finished_film" && !conceptTitleIds.has(record.id);
+  // If the concept index cannot be checked, never expose a possibly misclassified
+  // concept in the finished-film catalogue.
+  return conceptIndexAvailable && record.submission_type === "finished_film" && !conceptTitleIds.has(record.id);
 }
