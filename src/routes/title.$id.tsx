@@ -131,7 +131,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const activeTab: WorkspaceTab = buyerView
     ? "Overview"
     : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
-  const canReviewRights = hasPermission(actor, "title.rights_review") || hasPermission(actor, "title.license");
+  const canReviewRights = hasPermission(actor, "title.rights_review");
   const canManageDistribution = hasPermission(actor, "loop.publish") || hasPermission(actor, "loop.revoke");
   const visibleTabs = buyerView
     ? (["Overview"] as const)
