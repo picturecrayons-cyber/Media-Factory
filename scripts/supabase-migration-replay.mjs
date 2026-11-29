@@ -472,6 +472,59 @@ try {
     console.log(`[migration-replay] applied Testing-only migration ${name}`);
   }
 
+  const ownershipSecurity = await client.query(`
+    select c.relname,c.relrowsecurity as rls_enabled,
+      exists (
+        select 1 from pg_policy p
+        where p.polrelid=c.oid and p.polname='deny_browser_access'
+          and p.polcmd='*'
+          and position('false' in coalesce(pg_get_expr(p.polqual,p.polrelid),'')) > 0
+          and position('false' in coalesce(pg_get_expr(p.polwithcheck,p.polrelid),'')) > 0
+          and (select count(*) from unnest(p.polroles) role_id
+            join pg_roles r on r.oid=role_id
+            where r.rolname in ('anon','authenticated')) = 2
+      ) as deny_policy_valid,
+      has_table_privilege('anon',c.oid,'SELECT') as anon_select,
+      has_table_privilege('authenticated',c.oid,'SELECT') as authenticated_select,
+      has_table_privilege('service_role',c.oid,'SELECT') as service_select,
+      has_table_privilege('service_role',c.oid,'INSERT') as service_insert,
+      has_table_privilege('service_role',c.oid,'UPDATE') as service_update,
+      has_table_privilege('service_role',c.oid,'DELETE') as service_delete
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public'
+      and c.relname in ('bridge_ownership_claim_reviews','bridge_ownership_claim_audit')
+    order by c.relname
+  `);
+  const appendOnlyTriggers = await client.query(`
+    select count(*)::int as count from pg_trigger
+    where not tgisinternal and tgname in (
+      'bridge_ownership_claim_reviews_append_only',
+      'bridge_ownership_claim_audit_append_only'
+    )
+  `);
+  const documentColumns = await client.query(`
+    select
+      exists (select 1 from information_schema.columns where table_schema='public'
+        and table_name='bridge_creator_documents' and column_name='checksum_sha256') as checksum_ready,
+      exists (select 1 from information_schema.columns where table_schema='public'
+        and table_name='bridge_creator_documents' and column_name='storage_bucket') as bucket_ready
+  `);
+  if (
+    ownershipSecurity.rows.length !== 2 ||
+    ownershipSecurity.rows.some((row) =>
+      !row.rls_enabled || !row.deny_policy_valid || row.anon_select ||
+      row.authenticated_select || !row.service_select || !row.service_insert ||
+      row.service_update || row.service_delete
+    ) ||
+    appendOnlyTriggers.rows[0]?.count !== 2 ||
+    !documentColumns.rows[0]?.checksum_ready ||
+    !documentColumns.rows[0]?.bucket_ready
+  ) {
+    throw new Error("Testing-only ownership workflow RLS, append-only or document-integrity checks failed: " +
+      JSON.stringify({ ownershipSecurity: ownershipSecurity.rows, appendOnlyTriggers: appendOnlyTriggers.rows, documentColumns: documentColumns.rows }));
+  }
+  console.log("[migration-replay] verified deny-by-default ownership tables, append-only legal/audit triggers and document integrity columns");
+
   // Production's current Bridge Data API security baseline is not fully
   // represented by the 69-row migration ledger. Recreate it locally after
   // replay from read-only Production catalog evidence only.

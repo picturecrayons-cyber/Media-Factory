@@ -67,3 +67,11 @@ test("Testing-only ownership workflow migration is replayed separately from the 
   assert.match(replaySource, /Testing-only migration \$\{name\}/);
   assert.match(replaySource, /20261129170000_bridge_ownership_claim_workflow\.sql/);
 });
+
+test("Testing-only ownership workflow replay asserts private table grants, deny policies and append-only triggers", () => {
+  assert.match(replaySource, /ownershipSecurity/);
+  assert.match(replaySource, /deny_policy_valid/);
+  assert.match(replaySource, /service_update/);
+  assert.match(replaySource, /appendOnlyTriggers/);
+  assert.match(replaySource, /verified deny-by-default ownership tables/);
+});
