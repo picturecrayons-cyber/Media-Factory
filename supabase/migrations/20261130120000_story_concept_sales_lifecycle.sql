@@ -112,6 +112,18 @@ create table if not exists public.bridge_story_concept_refunds (
 create index if not exists bridge_story_concept_refunds_submission_idx
   on public.bridge_story_concept_refunds (submission_id, created_at desc);
 
+create table if not exists public.bridge_story_concept_holidays (
+  holiday_date date primary key,
+  holiday_name text not null,
+  active boolean not null default true,
+  created_by text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.bridge_story_concept_holidays enable row level security;
+revoke all on table public.bridge_story_concept_holidays from public, anon, authenticated;
+grant all on table public.bridge_story_concept_holidays to postgres, service_role;
+
 alter table public.bridge_story_concept_review_events enable row level security;
 alter table public.bridge_story_concept_refunds enable row level security;
 revoke all on table public.bridge_story_concept_review_events from public, anon, authenticated;
