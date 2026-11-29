@@ -3,46 +3,8 @@ import type { ReactNode } from "react";
 import { UserButton } from "@/lib/auth/gates";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { cn } from "@/lib/cn";
+import { navigationFor } from "@/lib/bridge/workspace-navigation";
 
-type NavItem = { to: string; label: string };
-
-function navigationFor(actor: BridgeActor): NavItem[] {
-  if (actor.internalRole) {
-    const items: NavItem[] = [
-      { to: "/internal", label: "Operations" },
-      { to: "/workspace", label: "Titles" },
-    ];
-
-    if (actor.internalRole === "admin" || actor.internalRole === "super_admin") {
-      items.push(
-        { to: "/admin", label: "Admin" },
-        { to: "/admin-cms", label: "Website CMS" },
-      );
-    }
-
-    if (actor.internalRole === "super_admin") {
-      items.unshift({ to: "/dashboard", label: "Founder Centre" });
-      items.push({ to: "/cms", label: "Loop Gateway" });
-    }
-
-    return [...items, { to: "/account", label: "Account" }];
-  }
-
-  const accountNavigation: Record<BridgeActor["accountType"], NavItem[]> = {
-    independent_creator: [
-      { to: "/creator", label: "Creator Home" },
-      { to: "/workspace", label: "My Titles" },
-      { to: "/deliveries", label: "Updates & Deliveries" },
-    ],
-    studio: [
-      { to: "/studio", label: "Production & DIT" },
-    ],
-    buyer: [{ to: "/buyer", label: "Buyer Desk" }],
-    investor: [{ to: "/investor", label: "Portfolio" }],
-  };
-
-  return [...accountNavigation[actor.accountType], { to: "/account", label: "Account" }];
-}
 
 function NavLink({ item }: { item: NavItem }) {
   return (
