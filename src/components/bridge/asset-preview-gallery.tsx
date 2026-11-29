@@ -67,25 +67,29 @@ export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
 }
 
 function AssetPreviewCard({ asset, onOpen, disabled, loading }: {
-  asset: PreviewAsset; onOpen: () => void; disabled: boolean; loading: boolean;
+  asset: PreviewAsset; onOpen: () => Promise<string | null>; disabled: boolean; loading: boolean;
 }) {
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
   const [thumbnailFailed, setThumbnailFailed] = useState(false);
-  useEffect(() => {
-    let active = true;
-    setThumbnailUrl(null);
+
+  async function openOnDemand() {
+    if (disabled || thumbnailUrl) {
+      if (thumbnailUrl) await onOpen();
+      return;
+    }
     setThumbnailFailed(false);
-    void requestAssetDownload({ data: { assetId: asset.id } })
-      .then((signed) => {
-        if (active && signed?.url) setThumbnailUrl(previewUrlFor(signed.url, asset.kind, asset.contentType));
-        else if (active) setThumbnailFailed(true);
-      })
-      .catch(() => { if (active) setThumbnailFailed(true); });
-    return () => { active = false; };
-  }, [asset.id, asset.kind, asset.contentType]);
+    try {
+      const url = await onOpen();
+      if (url) setThumbnailUrl(url);
+      else setThumbnailFailed(true);
+    } catch {
+      setThumbnailFailed(true);
+    }
+  }
+
   return (
     <article className="overflow-hidden rounded-xl border border-line bg-elevated/30">
-      <button type="button" onClick={onOpen} disabled={disabled}
+      <button type="button" onClick={() => void openOnDemand()} disabled={disabled}
         className="group block w-full text-left disabled:cursor-wait"
         aria-label={`Preview ${asset.kind.replaceAll("_", " ")}`}>
         <div className={`relative grid place-items-center overflow-hidden bg-black/10 ${isVideo(asset) ? "aspect-video" : "aspect-[4/3]"}`}>
@@ -102,7 +106,7 @@ function AssetPreviewCard({ asset, onOpen, disabled, loading }: {
               onError={() => setThumbnailFailed(true)} aria-hidden="true" />
           ) : (
             <span className="px-4 text-center text-xs text-muted">
-              {thumbnailFailed ? "Thumbnail unavailable" : "Loading thumbnail…"}
+              {thumbnailFailed ? "Thumbnail unavailable" : "Select to load secure preview"}
             </span>
           )}
           <span className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-line bg-surface/95 px-4 py-2 text-sm font-semibold shadow">
@@ -123,15 +127,21 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
-  async function openPreview(asset: PreviewAsset) {
-    if (!asset.verified || loadingId) return;
+  async function openPreview(asset: PreviewAsset): Promise<string | null> {
+    if (!asset.verified || loadingId) return null;
     setSelected(asset); setPreviewUrl(null); setFailedId(null); setLoadingId(asset.id);
     try {
       const signed = await requestAssetDownload({ data: { assetId: asset.id } });
       if (!signed?.url) throw new Error("Preview URL unavailable");
-      setPreviewUrl(previewUrlFor(signed.url, asset.kind, asset.contentType));
-    } catch { setFailedId(asset.id); }
-    finally { setLoadingId(null); }
+      const url = previewUrlFor(signed.url, asset.kind, asset.contentType);
+      setPreviewUrl(url);
+      return url;
+    } catch {
+      setFailedId(asset.id);
+      return null;
+    } finally {
+      setLoadingId(null);
+    }
   }
   function closePreview() {
     setSelected(null); setPreviewUrl(null); setFailedId(null); setLoadingId(null);
