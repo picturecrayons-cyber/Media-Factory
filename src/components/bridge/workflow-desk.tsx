@@ -20,8 +20,14 @@ import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
 const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
-export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
-  const [stage, setStage] = useState<(typeof stages)[number]>("Prepare");
+type WorkflowStage = (typeof stages)[number];
+export function WorkflowDesk({ title, actor, initialStage = "Prepare", allowedStages = stages }: {
+  title: BridgeTitle;
+  actor: BridgeActor;
+  initialStage?: WorkflowStage;
+  allowedStages?: readonly WorkflowStage[];
+}) {
+  const [stage, setStage] = useState<WorkflowStage>(initialStage);
   const [settlementRef, setSettlementRef] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
   const [statementRef, setStatementRef] = useState("");
@@ -128,8 +134,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   return (
     <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
       <h2 className="font-display text-xl">Title operations</h2>
-      <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
-        {stages.map((s) => (
+      {allowedStages.length > 1 ? <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
+        {allowedStages.map((s) => (
           <button
             type="button"
             key={s}
@@ -140,7 +146,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
             {s}
           </button>
         ))}
-      </nav>
+      </nav> : null}
       {error ? (
         <p role="alert" className="text-sm text-red-500">
           {error}
