@@ -199,13 +199,19 @@ export const requestOwnershipDocumentUpload = createServerFn({ method: "POST" })
     const actor = await requireClaimant(context.userId);
     if (!allowedMime.has(data.contentType.toLowerCase())) throw new Error("Only PDF, JPEG or PNG evidence files are accepted");
     const sql = await getSql();
-    const claims = await sql<{ id: string }>`
-      select id from bridge_title_owner_submissions
-      where title_id=${data.titleId} and owner_user_id=${actor.userId}
-        and details->>'claimType'='OWNERSHIP' and submission_status='SUBMITTED'
+    const claims = await sql<{ id: string; latest_decision: string | null }>`
+      select s.id,
+        (select r.decision from bridge_ownership_claim_reviews r
+          where r.submission_id=s.id order by r.created_at desc limit 1) as latest_decision
+      from bridge_title_owner_submissions s
+      where s.title_id=${data.titleId} and s.owner_user_id=${actor.userId}
+        and s.details->>'claimType'='OWNERSHIP' and s.submission_status='SUBMITTED'
       limit 1
     `;
     if (!claims[0]) throw new Error("Active ownership claim not found");
+    if (claims[0].latest_decision === "APPROVED" || claims[0].latest_decision === "REJECTED") {
+      throw new Error("This ownership claim has a final Legal decision; further uploads are closed");
+    }
     const documentId = randomBytes(16).toString("hex");
     const safeName = data.filename.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80) || "evidence";
     const storageKey = `bridge-private/ownership-claims/${actor.userId}/${data.titleId}/${documentId}/${safeName}`;
@@ -215,10 +221,10 @@ export const requestOwnershipDocumentUpload = createServerFn({ method: "POST" })
       await tx`
         insert into bridge_creator_documents (
           id,owner_user_id,owner_account_type,owner_organization_id,document_type,
-          file_name,content_type,byte_size,storage_key,status,created_by
+          file_name,content_type,storage_key,status,created_by
         ) values (
           ${documentId},${actor.userId},'independent_creator',null,${data.documentType},
-          ${safeName},${data.contentType},${data.byteSize},${storageKey},'PENDING_UPLOAD',${actor.userId}
+          ${safeName},${data.contentType},${storageKey},'PENDING_UPLOAD',${actor.userId}
         )
       `;
       await tx`
@@ -254,9 +260,11 @@ export const confirmOwnershipDocumentUpload = createServerFn({ method: "POST" })
     const sql = await getSql();
     const docs = await sql<{
       id: string; storage_key: string; content_type: string; byte_size: number | null;
-      title_id: string; submission_id: string;
+      title_id: string; submission_id: string; latest_decision: string | null;
     }>`
-      select d.id,d.storage_key,d.content_type,d.byte_size,l.title_id,s.id as submission_id
+      select d.id,d.storage_key,d.content_type,d.byte_size,l.title_id,s.id as submission_id,
+        (select r.decision from bridge_ownership_claim_reviews r
+          where r.submission_id=s.id order by r.created_at desc limit 1) as latest_decision
       from bridge_creator_documents d
       join bridge_title_document_links l on l.document_id=d.id
       join bridge_title_owner_submissions s on s.title_id=l.title_id
@@ -266,6 +274,9 @@ export const confirmOwnershipDocumentUpload = createServerFn({ method: "POST" })
     `;
     const doc = docs[0];
     if (!doc) throw new Error("Document not found");
+    if (doc.latest_decision === "APPROVED" || doc.latest_decision === "REJECTED") {
+      throw new Error("This ownership claim has a final Legal decision; document changes are closed");
+    }
     if (doc.byte_size && doc.byte_size > 0) return { documentId: doc.id, verified: true as const };
     if (data.expectedByteSize <= 0) throw new Error("Document is empty");
     const { verifyObject, verifyObjectSha256, sealVerifiedObject, deleteObject } =
@@ -425,15 +436,20 @@ export const reviewOwnershipClaim = createServerFn({ method: "POST" })
     const actor = await requireLegalReviewer(context.userId);
     const sql = await getSql();
     const result = await sql.transaction(async (tx) => {
-      const claims = await tx<{ id: string; title_id: string; owner_user_id: string; submission_status: string }>`
-        select id,title_id,owner_user_id,submission_status
-        from bridge_title_owner_submissions
-        where id=${data.submissionId} and details->>'claimType'='OWNERSHIP'
+      const claims = await tx<{ id: string; title_id: string; owner_user_id: string; submission_status: string; latest_decision: string | null }>`
+        select s.id,s.title_id,s.owner_user_id,s.submission_status,
+          (select r.decision from bridge_ownership_claim_reviews r
+            where r.submission_id=s.id order by r.created_at desc limit 1) as latest_decision
+        from bridge_title_owner_submissions s
+        where s.id=${data.submissionId} and s.details->>'claimType'='OWNERSHIP'
         for update
       `;
       const claim = claims[0];
       if (!claim) throw new Error("Claim not found");
       if (claim.submission_status !== "SUBMITTED") throw new Error("Claim is not open for legal review");
+      if (claim.latest_decision === "APPROVED" || claim.latest_decision === "REJECTED") {
+        throw new Error("A final Legal decision already exists for this claim");
+      }
       if (data.decision === "APPROVED") {
         const docs = await tx<{ total: number; verified: number }>`
           select count(*)::int as total,
