@@ -9,9 +9,17 @@ import { listTitleAssets } from "@/lib/bridge/assets";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
 
-export function TitleList({ empty, query = "" }: { empty: string; query?: string }) {
+export function TitleList({
+  empty,
+  query = "",
+  actor,
+}: {
+  empty: string;
+  query?: string;
+  actor: { userId: string; accountType: string; organizationId?: string | null };
+}) {
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles"],
+    queryKey: ["bridge-titles", actor.userId, actor.accountType, actor.organizationId ?? null],
     queryFn: () => listTitles(),
     staleTime: 30_000,
     gcTime: 5 * 60_000,
