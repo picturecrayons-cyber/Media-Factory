@@ -28,7 +28,7 @@ type BridgeProfileRow = {
 
 function mapRow(r: BridgeProfileRow): BridgeActor {
   let internalRole = (r.internal_role as InternalRole | null) ?? null;
-  if (!isValidInternalRoleAssignment(r.account_type as AccountType, internalRole)) {
+  if (!isValidInternalRoleAssignment(r.account_type as AccountType, internalRole, r.email)) {
     // Preserve the valid account workspace, but never inherit a conflicting
     // Super Admin grant. This is an in-memory fail-closed resolution only;
     // the stored profile is not changed by session loading.
@@ -54,7 +54,7 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   const sql = await getSql();
 
   // Profile resolution must not depend on optional Studio organization schema.
-  // In particular, the production super-admin profile is an independent_creator.
+  // Super Admin is an internal authority independent of account classification.
   const rows = await sql<BridgeProfileRow>`
     select bp.user_id, bp.email, bp.display_name, bp.account_type, bp.organization_name,
       null::text as organization_id, bp.internal_role, bp.email_verified
