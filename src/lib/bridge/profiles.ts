@@ -527,24 +527,25 @@ export const inviteInternalRole = createServerFn({ method: "POST" })
     }
     const normalizedEmail = data.email.trim().toLowerCase();
     const sql = await getSql();
-    const existingProfile = await sql<{ user_id: string }>`
-      select user_id from bridge_profiles where lower(trim(email)) = ${normalizedEmail} limit 1
-    `;
-    if (existingProfile.length) {
-      throw new Error("This email already has a Bridge profile. Use the existing team access workflow instead of sending a new invitation.");
-    }
-    const existingInvite = await sql<{ id: string }>`
-      select id from bridge_invites
-      where lower(trim(email)) = ${normalizedEmail}
-        and accepted_at is null
-        and expires_at > now()
-      limit 1
-    `;
-    if (existingInvite.length) throw new Error("An active invitation already exists for this email.");
-
     const { token, hash } = tokenPair();
     const id = randomBytes(16).toString("hex");
     await sql.transaction(async (tx) => {
+      // Serialize invitations for the same mailbox to prevent concurrent duplicate invites.
+      await tx`select pg_advisory_xact_lock(hashtextextended(${`bridge-invite:${normalizedEmail}`}, 0))`;
+      const existingProfile = await tx<{ user_id: string }>`
+        select user_id from bridge_profiles where lower(trim(email)) = ${normalizedEmail} limit 1
+      `;
+      if (existingProfile.length) {
+        throw new Error("This email already has a Bridge profile. Use the existing team access workflow instead of sending a new invitation.");
+      }
+      const existingInvite = await tx<{ id: string }>`
+        select id from bridge_invites
+        where lower(trim(email)) = ${normalizedEmail}
+          and accepted_at is null
+          and expires_at > now()
+        limit 1
+      `;
+      if (existingInvite.length) throw new Error("An active invitation already exists for this email.");
       await tx`
         insert into bridge_invites (id, email, internal_role, invited_by, token_hash, expires_at)
         values (${id}, ${normalizedEmail}, ${data.role}, ${context.userId}, ${hash}, ${new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString()})
@@ -566,16 +567,18 @@ export const inviteInternalRole = createServerFn({ method: "POST" })
         text: `You were invited as ${data.role}. Accept:\n\n${url}\n`,
       });
     } catch {
-      await sql`
-        update bridge_invites set expires_at = now()
-        where id = ${id} and accepted_at is null
-      `;
-      await writeAudit({
-        actorUserId: context.userId,
-        action: "users.invite_internal_delivery_failed",
-        entityType: "bridge_invite",
-        entityId: id,
-        metadata: { role: data.role, email: normalizedEmail },
+      await sql.transaction(async (tx) => {
+        await tx`
+          update bridge_invites set expires_at = now()
+          where id = ${id} and accepted_at is null
+        `;
+        await writeAudit({
+          actorUserId: context.userId,
+          action: "users.invite_internal_delivery_failed",
+          entityType: "bridge_invite",
+          entityId: id,
+          metadata: { role: data.role, email: normalizedEmail },
+        }, tx);
       });
       throw new Error("Invitation email could not be delivered. The invite was invalidated; check mail configuration before retrying.");
     }
