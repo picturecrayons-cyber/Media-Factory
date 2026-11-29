@@ -1068,13 +1068,12 @@ export const requestStoryConceptRefund = createServerFn({ method: "POST" })
       });
       return { refundRequestId: reserved[0].id, providerRefundId: providerRefund.id, status, amountPaise };
     } catch (error) {
+      // The provider may have accepted the refund even if the HTTP response was lost.
+      // Keep the request PROCESSING and the review lock in place until Finance reconciles
+      // the provider refund list; never risk issuing a second refund after an ambiguous timeout.
       await sql.query(
-        "update public.bridge_story_concept_refunds set status='FAILED',failure_reason=$1,updated_at=now() where id=$2 and status='REQUESTED'",
-        [(error instanceof Error ? error.message : "provider_refund_failed").slice(0, 500), reserved.id],
-      );
-      await sql.query(
-        "update public.bridge_story_concept_submissions set refund_requested_at=null,updated_at=now() where id=$1 and payment_status='PAID'",
-        [concept.id],
+        "update public.bridge_story_concept_refunds set status='PROCESSING',failure_reason=$1,updated_at=now() where id=$2 and status='REQUESTED'",
+        [(error instanceof Error ? error.message : "provider_refund_response_unknown").slice(0, 500), reserved.id],
       );
       throw error;
     }
