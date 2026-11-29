@@ -317,7 +317,7 @@ test("OCI copy fails closed when copyObject returns precondition error 412", asy
 
 
 
-test("OCI Recovery copy uses a distinct destination bucket and verifies the Recovery object", async () => {
+test("OCI object copy supports an explicit destination bucket and verifies that object", async () => {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const values = {
     OCI_TENANCY_OCID: "test-tenancy",
@@ -327,7 +327,6 @@ test("OCI Recovery copy uses a distinct destination bucket and verifies the Reco
     OCI_REGION: "ap-mumbai-1",
     OCI_NAMESPACE: "test-namespace",
     OCI_BUCKET_NAME: "primary-vault",
-    OCI_RECOVERY_BUCKET_NAME: "recovery-vault",
   };
   const saved = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
   const originalFetch = globalThis.fetch;
@@ -341,19 +340,19 @@ test("OCI Recovery copy uses a distinct destination bucket and verifies the Reco
       if (method === "POST") {
         assert.equal(url.pathname, "/n/test-namespace/b/primary-vault/actions/copyObject");
         const body = JSON.parse(String(init?.body));
-        assert.equal(body.destinationBucket, "recovery-vault");
+        assert.equal(body.destinationBucket, "verified-bucket");
         assert.equal(body.sourceObjectIfMatch, "source-etag");
-        return new Response(null, { status: 202, headers: { "opc-work-request-id": "recovery-copy/1" } });
+        return new Response(null, { status: 202, headers: { "opc-work-request-id": "copy/1" } });
       }
       if (method === "GET") {
-        assert.equal(url.pathname, "/workRequests/recovery-copy%2F1");
+        assert.equal(url.pathname, "/workRequests/copy%2F1");
         return Response.json({ status: "COMPLETED" });
       }
       assert.equal(method, "HEAD");
-      assert.equal(url.pathname, "/n/test-namespace/b/recovery-vault/o/recovery-key");
+      assert.equal(url.pathname, "/n/test-namespace/b/verified-bucket/o/sealed-key");
       return new Response(null, { status: 200, headers: { "content-length": "12", etag: '"recovery-etag"' } });
     };
-    const result = await sealVerifiedObject("source-key", "recovery-key", "source-etag", undefined, "recovery-vault");
+    const result = await sealVerifiedObject("source-key", "sealed-key", "source-etag", undefined, "verified-bucket");
     assert.equal(result.byteSize, 12);
     assert.equal(result.etag, "recovery-etag");
     assert.deepEqual(calls.map((call) => call.method), ["POST", "GET", "HEAD"]);
@@ -376,7 +375,6 @@ test("OCI SHA-256 read-back streams object bytes from the specified bucket", asy
     OCI_REGION: "ap-mumbai-1",
     OCI_NAMESPACE: "test-namespace",
     OCI_BUCKET_NAME: "primary-vault",
-    OCI_RECOVERY_BUCKET_NAME: "recovery-vault",
   };
   const saved = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
   const originalFetch = globalThis.fetch;
@@ -385,15 +383,15 @@ test("OCI SHA-256 read-back streams object bytes from the specified bucket", asy
     globalThis.fetch = async (input, init) => {
       const url = new URL(String(input));
       assert.equal(init?.method, "GET");
-      assert.equal(url.pathname, "/n/test-namespace/b/recovery-vault/o/verified-key");
+      assert.equal(url.pathname, "/n/test-namespace/b/verified-bucket/o/verified-key");
       return new Response("hello world!", { status: 200, headers: { "content-length": "12" } });
     };
     const { createHash } = await import("node:crypto");
     const sha256 = createHash("sha256").update("hello world!").digest("hex");
     const result = await (await import("./oci-object-storage.server.ts")).verifyObjectSha256(
-      "verified-key", sha256, 12, "recovery-vault",
+      "verified-key", sha256, 12, "verified-bucket",
     );
-    assert.equal(result.bucket, "recovery-vault");
+    assert.equal(result.bucket, "verified-bucket");
     assert.equal(result.byteSize, 12);
     assert.equal(result.sha256, sha256);
   } finally {

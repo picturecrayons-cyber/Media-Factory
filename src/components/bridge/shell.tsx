@@ -25,7 +25,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
       items.push({ to: "/cms", label: "Loop Gateway" });
     }
 
-    return [...items, { to: "/account", label: "Account" }];
+    return [...items, { to: "/help", label: "Help" }, { to: "/account", label: "Account" }];
   }
 
   const accountNavigation: Record<BridgeActor["accountType"], NavItem[]> = {
@@ -33,17 +33,19 @@ function navigationFor(actor: BridgeActor): NavItem[] {
       { to: "/creator", label: "Creator Home" },
       { to: "/workspace", label: "My Titles" },
       { to: "/deliveries", label: "Updates & Deliveries" },
+      { to: "/captions", label: "Caption Tools" },
     ],
     studio: [
       { to: "/studio", label: "Studio Home" },
       { to: "/workspace", label: "Titles" },
       { to: "/deliveries", label: "Deliveries" },
+      { to: "/captions", label: "Caption Tools" },
     ],
     buyer: [{ to: "/buyer", label: "Buyer Desk" }],
     investor: [{ to: "/investor", label: "Portfolio" }],
   };
 
-  return [...accountNavigation[actor.accountType], { to: "/account", label: "Account" }];
+  return [...accountNavigation[actor.accountType], { to: "/help", label: "Help" }, { to: "/account", label: "Account" }];
 }
 
 function NavLink({ item }: { item: NavItem }) {
