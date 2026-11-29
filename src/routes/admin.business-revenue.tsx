@@ -78,13 +78,15 @@ function BusinessRevenueBody() {
         </div>
         {revenueQ.isError ? (
           <p role="alert" className="text-sm text-accent">Revenue source unavailable. No zero revenue is assumed.</p>
+        ) : !revenueQ.data ? (
+          <p className="text-sm text-muted">Loading revenue source…</p>
         ) : (
           <>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <Metric label="Captured receipt events" value={loadingRevenue ? "…" : String(revenueQ.data.capturedReceiptCount)} />
-              <Metric label="Known INR captured amount" value={loadingRevenue ? "…" : formatINRPaise(revenueQ.data.knownInrAmountPaise)} />
-              <Metric label="Amount evidence missing" value={loadingRevenue ? "…" : String(revenueQ.data.missingAmountCount)} />
-              <Metric label="Non-INR / currency unknown" value={loadingRevenue ? "…" : String(revenueQ.data.nonInrReceiptCount)} />
+              <Metric label="Captured receipt events" value={String(revenueQ.data.capturedReceiptCount)} />
+              <Metric label="Known INR captured amount" value={formatINRPaise(revenueQ.data.knownInrAmountPaise)} />
+              <Metric label="Amount evidence missing" value={String(revenueQ.data.missingAmountCount)} />
+              <Metric label="Non-INR / currency unknown" value={String(revenueQ.data.nonInrReceiptCount)} />
             </div>
             {revenueQ.data.capturedReceiptCount === 0 ? (
               <p className="text-sm text-muted">No matching captured receipts found. This does not prove payment-system failure.</p>
