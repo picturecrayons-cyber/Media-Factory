@@ -47,6 +47,13 @@ test("customer checkout is locked to the approved fee and Story Concept-specific
   assert.match(payments, /STORY_CONCEPT_NETWORK_SUBMISSION/);
 });
 
+test("Finance can configure service-specific GST without overwriting global INR tax rates", () => {
+  const finance = readFileSync(new URL("./commercial-admin.ts", import.meta.url), "utf8");
+  assert.match(finance, /serviceCode: z\.string\(\)\.min\(1\)\.max\(100\)\.optional\(\)/);
+  assert.match(finance, /service_code is not distinct from \$1/);
+  assert.match(finance, /created_by,service_code/);
+});
+
 test("review and refund event ledgers are server-only under RLS", () => {
   assert.match(migration, /alter table public\.bridge_story_concept_review_events enable row level security/);
   assert.match(migration, /alter table public\.bridge_story_concept_refunds enable row level security/);
