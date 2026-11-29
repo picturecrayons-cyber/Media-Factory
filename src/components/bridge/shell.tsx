@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { UserButton } from "@/lib/auth/gates";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { cn } from "@/lib/cn";
-import { navigationFor } from "@/lib/bridge/workspace-navigation";
+import { navigationFor, type NavItem } from "@/lib/bridge/workspace-navigation";
 
 
 function NavLink({ item }: { item: NavItem }) {
