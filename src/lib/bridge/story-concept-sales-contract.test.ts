@@ -29,8 +29,8 @@ test("refund request and review start serialize through the submission row", () 
   assert.match(api, /review_status = 'NOT_STARTED' and refund_requested_at is null/);
   assert.match(payments, /eventName === "refund\.processed"/);
   assert.match(payments, /processStoryConceptRefundWebhook/);
-  assert.match(payments, /eventName === "payment\\.failed"/);
-  assert.match(payments, /eventName === "payment\\.captured"/);
+  assert.ok(payments.includes('eventName === "payment.failed"'));
+  assert.ok(payments.includes('eventName === "payment.captured"'));
 });
 
 test("customer responses hide internal reviewer notes; finance report excludes unverified orders", () => {
