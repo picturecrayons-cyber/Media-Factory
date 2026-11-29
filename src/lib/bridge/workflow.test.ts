@@ -320,7 +320,7 @@ test("workflow GET API returns legal and QC evidence only to Admin or the explic
       const statements = f.queryLog.slice(before);
       assert.equal(result.grants.length > 0, item.legal, `${item.name} legal grant visibility`);
       assert.equal(Boolean(result.legal), item.legal, `${item.name} legal case visibility`);
-      assert.equal(Boolean(result.qc?.reviewer_findings), item.qc, `${item.name} QC findings visibility`);
+      assert.equal(Boolean(result.qc?.reviewer_findings?.length), item.qc, `${item.name} QC findings visibility`);
       assert.equal(
         statements.some((query) => /select .*evidence from bridge_rights_grants/i.test(query)),
         item.legal,
