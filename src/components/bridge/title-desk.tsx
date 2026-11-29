@@ -7,21 +7,41 @@ import { StatusChip } from "@/components/bridge/status-rail";
 import { createTitle, listTitles } from "@/lib/bridge/titles";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
 
+const TITLE_LIST_TIMEOUT_MS = 10_000;
+
+async function loadTitlesWithTimeout(): Promise<Awaited<ReturnType<typeof listTitles>>> {
+  return new Promise((resolve, reject) => {
+    const timeoutId = setTimeout(() => {
+      reject(new Error("Titles are taking longer than expected. Check your connection and retry."));
+    }, TITLE_LIST_TIMEOUT_MS);
+    listTitles().then(
+      (result) => {
+        clearTimeout(timeoutId);
+        resolve(result);
+      },
+      (error: unknown) => {
+        clearTimeout(timeoutId);
+        reject(error);
+      },
+    );
+  });
+}
+
 export function TitleList({ empty, query = "" }: { empty: string; query?: string }) {
   const titlesQ = useQuery({
     queryKey: ["bridge-titles"],
-    queryFn: () => listTitles(),
+    queryFn: loadTitlesWithTimeout,
     staleTime: 30_000,
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,
-    retry: 1,
+    retry: false,
   });
   const titles = (titlesQ.data?.titles ?? []).filter((t) => !query || `${t.name} ${t.language} ${t.year ?? ""}`.toLowerCase().includes(query.toLowerCase()));
   if (titlesQ.isPending) return <p className="text-sm text-muted">Loading titles…</p>;
   if (titlesQ.isError) {
     return (
       <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-accent">
-        <p>Could not load titles.</p>
+        <p>{titlesQ.error instanceof Error ? titlesQ.error.message : "Could not load titles."}</p>
         <Button type="button" onClick={() => void titlesQ.refetch()}>Retry</Button>
       </div>
     );
