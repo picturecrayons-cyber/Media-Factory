@@ -201,7 +201,7 @@ function Home() {
                 <div>
                   <h3 className="font-display text-2xl font-semibold text-fg">Investors</h3>
                   <p className="mt-3 text-sm leading-relaxed text-muted">
-                    Track approved title participation and investment records.
+                    Investor workspace is private and available only by invitation from a Crayons Bridge Super Admin.
                   </p>
                 </div>
                 <div className="mt-8 pt-5 border-t border-line">
@@ -209,7 +209,7 @@ function Home() {
                     to="/contact"
                     className="inline-flex items-center text-xs font-semibold text-accent hover:underline"
                   >
-                    Request Investor Access →
+                    Private invitation only →
                   </Link>
                 </div>
               </div>
@@ -237,6 +237,36 @@ function Home() {
                 </div>
               </div>
             </div>
+          </div>
+        </section>
+
+        <section id="products-services" className="border-b border-line bg-white py-14 sm:py-18">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div className="max-w-2xl">
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Products & services</p>
+                <h2 className="mt-2 font-display text-3xl font-semibold tracking-tight text-fg sm:text-4xl">The work behind every release.</h2>
+                <p className="mt-3 text-sm leading-relaxed text-muted">Choose the support your title needs. Scope, availability, approved pricing and applicable tax are confirmed before any order or payment.</p>
+              </div>
+              <Link to="/contact" className="inline-flex min-h-10 items-center text-sm font-semibold text-accent transition-colors hover:text-fg">Discuss a requirement <span aria-hidden="true" className="ml-2">↗</span></Link>
+            </div>
+            <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                { title: "Prepare & master", items: ["Content preparation", "Video mastering", "Audio mastering", "Format conversion"] },
+                { title: "Quality & rights", items: ["Technical QC", "Re-QC and correction", "Rights / legal review"] },
+                { title: "Localize & package", items: ["Subtitle translation", "Subtitle correction", "Dubbing", "OTT / app / store packaging"] },
+                { title: "Deliver & archive", items: ["Buyer delivery", "OTT / app / broadcaster delivery", "Digital / theatrical delivery", "Master archive & transfer"] },
+              ].map((group) => (
+                <article key={group.title} className="group rounded-2xl border border-line bg-surface p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-sm">
+                  <h3 className="font-display text-lg font-semibold text-fg">{group.title}</h3>
+                  <ul className="mt-4 space-y-2.5">
+                    {group.items.map((item) => <li key={item} className="flex items-start gap-2 text-sm text-muted"><span aria-hidden="true" className="mt-1 text-accent">↗</span><span>{item}</span></li>)}
+                  </ul>
+                  <Link to="/contact" className="mt-5 inline-flex text-xs font-semibold text-accent transition-colors hover:text-fg">Request scope & quote →</Link>
+                </article>
+              ))}
+            </div>
+            <p className="mt-5 text-xs leading-relaxed text-muted">No fixed prices are displayed until Finance activates a verified rate and tax configuration. A request is not an order; payment is collected only against a confirmed quote.</p>
           </div>
         </section>
 
