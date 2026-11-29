@@ -36,6 +36,24 @@ create table if not exists public.bridge_legal_evidence_events (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.bridge_legal_review_events (
+  id uuid primary key default gen_random_uuid(),
+  title_id text not null references public.bridge_titles(id) on delete restrict,
+  grant_id uuid not null references public.bridge_rights_grants(id) on delete restrict,
+  reviewer_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
+  decision text not null check (decision in ('APPROVE','REJECT')),
+  reviewer_note text not null check (length(trim(reviewer_note)) between 8 and 2000),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists bridge_legal_review_events_title_created_idx
+  on public.bridge_legal_review_events(title_id, created_at desc);
+
+alter table public.bridge_legal_review_events enable row level security;
+alter table public.bridge_legal_review_events force row level security;
+revoke all privileges on table public.bridge_legal_review_events from public, anon, authenticated;
+grant select, insert on table public.bridge_legal_review_events to service_role;
+
 create index if not exists bridge_legal_evidence_events_document_created_idx
   on public.bridge_legal_evidence_events(document_id, created_at);
 
@@ -62,6 +80,9 @@ $$;
 
 revoke all on function private.bridge_reject_legal_evidence_event_mutation() from public, anon, authenticated;
 create trigger bridge_legal_evidence_events_immutable
+create trigger bridge_legal_review_events_immutable
+before update or delete on public.bridge_legal_review_events
+for each row execute function private.bridge_reject_legal_evidence_event_mutation();
 before update or delete on public.bridge_legal_evidence_events
 for each row execute function private.bridge_reject_legal_evidence_event_mutation();
 
