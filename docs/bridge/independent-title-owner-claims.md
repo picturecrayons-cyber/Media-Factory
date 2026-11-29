@@ -23,7 +23,7 @@ A claim record must include:
 - status constrained to `PENDING`, `UNDER_REVIEW`, `NEEDS_INFORMATION`, `REJECTED`, or `APPROVED`;
 - submitted/updated timestamps and reviewer identity/timestamps for internal decisions.
 
-Evidence must be stored as private document references with uploader, document category, storage object key, checksum, upload timestamp, and verification status. Never expose storage object keys or legal document content to Creator, Studio, Buyer, or Investor APIs.
+Evidence must be stored as private document references with uploader, document category, storage object key, checksum, upload timestamp, and verification status. Never expose storage object keys or legal document content to Creator, Studio, Buyer, or Investor APIs. Testing evidence uses a distinct private OCI bucket and a dedicated staging IAM identity/key; it must never fall back to the Primary bucket credentials.
 
 Maintain append-only claim events for submission, evidence additions, reviewer assignment, request-for-information, decision, and administrative correction. Events must preserve actor, timestamp, event type, and minimal non-sensitive metadata. Do not place document contents or secrets in audit metadata.
 
@@ -68,18 +68,22 @@ Maintain append-only claim events for submission, evidence additions, reviewer a
 
 Do not fabricate or copy Production personal records. Before a title-specific test, create an explicitly synthetic TEST title and synthetic TEST claimant identity, clearly marked as test data. Do not map K. M. Mathew or the Production title ID into Testing without a separate approved data-handling procedure.
 
-## Migration and verification procedure
+## Implementation status — 29 November 2026
 
-The Supabase skill requires generating migration files with the Supabase CLI workflow, not inventing migration filenames. In the repository execution workspace:
-1. Check `supabase --version` and discover relevant CLI options with `--help`.
-2. Verify current Supabase changelog and relevant RLS/function documentation.
-3. Use local isolated database iteration; do not target Production.
-4. Generate the final migration through the prescribed CLI workflow.
-5. Run migration replay, typecheck, lint, unit tests, PostgreSQL/RLS authorization tests, and Supabase advisors.
-6. Inspect the complete diff and ensure no Production secrets, identities, or data are included.
-7. Open/retain a Draft PR until all required checks pass. No merge or deployment is authorized by this work item.
+- API implementation: `src/routes/api/claims.ts`.
+- Policy unit tests: `src/lib/bridge/claims-policy.test.ts`.
+- Testing schema migration: `supabase/migrations/20261129171500_bridge_independent_title_claims.sql`, applied to Testing project `jbymleftneggcgutlcqu` only.
+- Four private claim/evidence/review/event tables have RLS enabled, browser-role access denied, limited server-role grants, and append-only review/event triggers.
+- CI and the Testing migration replay passed on the earlier code revision. The dedicated OCI identity hardening is now awaiting a fresh CI run.
+- A branch-scoped Vercel Preview binding now targets the Testing Supabase project. Production variables were not changed.
 
-## Current blockers
+## Migration provenance caveat
 
-- Testing currently lacks the real Malayalakkara title and Mathew profile. No identity mapping may be fabricated.
-- The connected GitHub interface does not provide a checked-out repository shell or Supabase CLI execution. This document is a scoped implementation contract, not evidence that schema or API implementation is complete.
+The connected execution tools did not provide a checked-out repository shell or Supabase CLI. The migration SQL is tracked and has been applied to Testing, but CLI-generated migration provenance is not verified. Keep the PR Draft and reconcile the migration with the Supabase CLI workflow before merge. Do not reapply the same migration to Testing or apply it to Production.
+
+## Remaining blockers
+
+- Production contains Mathew's verified Creator profile; Testing has neither the matching Auth user/profile nor the Malayalakkara Residency title row. No Production identity or title data has been copied and no synthetic claim has been created.
+- A distinct private OCI Testing bucket and dedicated staging IAM identity/key are not provisioned. Required Preview variables are `OCI_STAGING_TENANCY_OCID`, `OCI_STAGING_USER_OCID`, `OCI_STAGING_PRIVATE_KEY`, `OCI_STAGING_FINGERPRINT`, `OCI_STAGING_REGION`, `OCI_STAGING_NAMESPACE`, and `OCI_STAGING_BUCKET_NAME`.
+- Authenticated Creator, Studio, Legal Reviewer, Buyer, and Investor direct-API isolation tests remain pending.
+- Authenticated Preview runtime verification remains pending.
