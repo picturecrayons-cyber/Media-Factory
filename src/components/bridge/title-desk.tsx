@@ -20,7 +20,7 @@ function TitlePoster({ titleId, title, index, compact = false }: { titleId: stri
   const posterQ = useQuery({
     queryKey: ["bridge-title-poster", titleId],
     queryFn: () => listTitlePoster({ data: { titleId } }),
-    staleTime: 60_000,
+    staleTime: 10 * 60_000,
     retry: 1,
   });
   const [url, setUrl] = useState<string | null>(null);
@@ -55,7 +55,7 @@ export function TitleList({ empty, query = "", limit, compact = false }: { empty
   const titlesQ = useQuery({
     queryKey: ["bridge-titles"],
     queryFn: () => listTitles(),
-    staleTime: 30_000,
+    staleTime: 120_000,
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,
     retry: 1,
