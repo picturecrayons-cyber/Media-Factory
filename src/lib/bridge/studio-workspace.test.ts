@@ -7,8 +7,9 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 describe("Studio workspace page structure", () => {
   it("keeps the overview compact and links to the dedicated Studio modules", () => {
     const studio = read("../../routes/studio.tsx");
+    const shell = read("../../components/bridge/shell.tsx");
     for (const route of ["/studio/films", "/studio/stories", "/studio/qc-rights", "/studio/dit", "/deliveries", "/account"]) {
-      assert.ok(studio.includes(route), `missing Studio module route: ${route}`);
+      assert.ok(shell.includes(route), `missing Studio module route: ${route}`);
     }
     assert.ok(!studio.includes("DitAgentDesk"));
     assert.ok(!studio.includes("MyStoryConcepts"));
@@ -21,7 +22,7 @@ describe("Studio workspace page structure", () => {
     assert.ok(shell.includes('{ to: "/studio/films", label: "Films" }'));
     assert.ok(shell.includes('{ to: "/studio/stories", label: "Stories" }'));
     assert.ok(shell.includes('{ to: "/studio/qc-rights", label: "QC & Rights" }'));
-    assert.ok(shell.includes('{ to: "/studio/dit", label: "DIT" }'));
+    assert.ok(shell.includes('{ to: "/studio/dit", label: "DIT & Storage" }'));
     assert.ok(shell.includes('return [...accountNavigation[actor.accountType], { to: "/account", label: "Account" }]'));
   });
 
