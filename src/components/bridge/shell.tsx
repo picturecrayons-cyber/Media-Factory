@@ -33,7 +33,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
       { to: "/studio/films", label: "Films" },
       { to: "/studio/stories", label: "Stories" },
       { to: "/studio/qc-rights", label: "QC & Rights" },
-      { to: "/studio/dit", label: "DIT" },
+      { to: "/studio/dit", label: "DIT & Storage" },
       { to: "/deliveries", label: "Deliveries" },
     ],
     buyer: [{ to: "/buyer", label: "Buyer Desk" }],
