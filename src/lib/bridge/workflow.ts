@@ -189,7 +189,8 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       reviewed_at: string | Date;
     }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1`;
     return {
-      licenseSummary,\n      grants: grants.map((g) => ({
+      licenseSummary,
+      grants: grants.map((g) => ({
         ...g,
         window_start: g.window_start ? new Date(g.window_start).toISOString() : "",
         window_end: g.window_end ? new Date(g.window_end).toISOString() : "",
