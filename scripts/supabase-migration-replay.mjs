@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Replay the recovered 70-version Production migration source plus the pending
- * Story/Concept Sales candidate against a fresh local Supabase stack. This never
+ * Story/Concept Razorpay and Sales lifecycle candidates against a fresh local Supabase stack. This never
  * connects to Production or Testing.
  *
  * The historical StreamVista Studio owner mapping migration requires one
@@ -18,7 +18,7 @@ const { Pool } = pg;
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
-const EXPECTED_MIGRATIONS = 71;
+const EXPECTED_MIGRATIONS = 72;
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -776,7 +776,7 @@ try {
   }
 
   console.log(
-    `[migration-replay] PASS: all ${names.length} versioned migrations (70 remote + pending Story/Concept candidate) replayed in a fresh local Supabase stack.`,
+    `[migration-replay] PASS: all ${names.length} versioned migrations (70 remote + 2 pending Story/Concept candidates) replayed in a fresh local Supabase stack.`,
   );
 } finally {
   client.release();
