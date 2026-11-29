@@ -1,4 +1,4 @@
-import { canOperateOnTitle } from "@/lib/bridge/rbac";
+import { canOperateOnTitle, hasPermission } from "@/lib/bridge/rbac";
 import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
@@ -46,7 +46,7 @@ export const Route = createFileRoute("/title/$id")({
   component: TitlePage,
 });
 
-const WORKSPACE_TABS = ["Overview", "Files", "Production"] as const;
+const WORKSPACE_TABS = ["Overview", "QC", "Rights & Licensing", "Files", "Distribution", "Production"] as const;
 type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
 
 function LaneStore({ titleId, stored, locked }: { titleId: string; stored: string; locked: boolean }) {
@@ -131,7 +131,14 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const activeTab: WorkspaceTab = buyerView
     ? "Overview"
     : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
-  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS;
+  const canReviewRights = hasPermission(actor, "title.rights_review") || hasPermission(actor, "title.license");
+  const canManageDistribution = hasPermission(actor, "loop.publish") || hasPermission(actor, "loop.revoke");
+  const visibleTabs = buyerView
+    ? (["Overview"] as const)
+    : WORKSPACE_TABS.filter((tab) =>
+        (tab !== "Rights & Licensing" || canReviewRights) &&
+        (tab !== "Distribution" || canManageDistribution),
+      );
 
   if (titleQ.isPending) return <p className="text-sm text-muted">Loading title workspace…</p>;
   if (titleQ.isError)
@@ -158,7 +165,6 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
 
   return (
     <div className="space-y-5">
-      <WorkflowDesk title={title} actor={actor} />
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <div className="grid gap-5 md:grid-cols-[180px_1fr]">
@@ -239,37 +245,26 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
 
       {activeTab === "Overview" ? (
         <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Metadata</p>
-              <h2 className="mt-1 font-display text-xl font-semibold">OTT title details</h2>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Release readiness</p>
+              <h2 className="mt-1 font-display text-xl font-semibold">Workflow overview</h2>
             </div>
-            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{title.status}</span>
+            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{title.status.replaceAll("_", " ")}</span>
           </div>
           <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Metric label="Original title" value={title.nameMl || "—"} />
-            <Metric label="Content type" value={loopStageType(title.contentType)} />
-            <Metric label="Language" value={title.language || "—"} />
-            <Metric label="Year" value={title.year ? String(title.year) : "—"} />
-            <Metric label="Runtime" value={title.runtimeMinutes ? `${title.runtimeMinutes} min` : "—"} />
-            <Metric label="Country" value={title.countryOfOrigin || "—"} />
-            <Metric label="Release date" value={title.releaseDate || "—"} />
-            <Metric label="Director" value={title.credits?.filter((c) => c.role === "Director").map((c) => c.name).join(", ") || "—"} />
-            <Metric label="Producer" value={title.credits?.filter((c) => c.role === "Producer").map((c) => c.name).join(", ") || "—"} />
+            <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
+            <Metric label="Rights" value={rightsReady ? "READY" : "PENDING"} />
+            <Metric label="Licensing" value={legalReady ? "READY" : "PENDING"} />
+            <Metric label="Distribution" value={distributionReady ? "LIVE" : "NOT PUBLISHED"} />
           </div>
-          {!buyerView ? (
-            <>
-              <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
-              {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
-              <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
-                <Metric label="Rights" value={rightsReady ? "READY" : "PENDING"} />
-                <Metric label="Licensing" value={legalReady ? "READY" : "PENDING"} />
-                <Metric label="Publish" value={distributionReady ? "LIVE" : packageReady ? "READY" : "PENDING"} />
-              </div>
-            </>
-          ) : null}
         </section>
+      ) : activeTab === "QC" && !buyerView ? (
+        <WorkflowDesk title={title} actor={actor} initialStage="Prepare" allowedStages={["Prepare"]} />
+      ) : activeTab === "Rights & Licensing" && !buyerView && canReviewRights ? (
+        <WorkflowDesk title={title} actor={actor} initialStage="Business" allowedStages={["Business"]} />
+      ) : activeTab === "Distribution" && !buyerView && canManageDistribution ? (
+        <WorkflowDesk title={title} actor={actor} initialStage="Distribution" allowedStages={["Distribution", "Revenue"]} />
       ) : activeTab === "Files" && !buyerView ? (
         <FilesPanel
           canUpload={
@@ -970,7 +965,10 @@ function FilesPanel({
           Still processing: {assets.filter((asset) => !asset.verified).map((asset) => displayKind(asset.kind)).join(", ")}. For a large film, choose the same file to continue. Do not upload it again from the start.
         </p>
       ) : null}
-      <AssetPreviewGallery assets={assets} />
+      <details className="mt-4 rounded-xl border border-line p-3">
+        <summary className="cursor-pointer text-sm font-semibold">Preview gallery · {assets.filter((asset) => asset.verified).length} verified items</summary>
+        <div className="pt-3"><AssetPreviewGallery assets={assets} /></div>
+      </details>
     </section>
   );
 }
