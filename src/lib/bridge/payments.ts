@@ -11,6 +11,7 @@ import { loadTitle, recordTransition } from "./titles";
 import { writeAudit } from "./audit";
 import { assertBuyerPublishable } from "./buyer-visibility";
 import { assertNotDevUser } from "./guards";
+import { captureServicePayment } from "./service-revenue";
 
 
 function requireRazorpayKeys() {
@@ -487,10 +488,26 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
   if (!claim[0]) throw new Error("Webhook event is already processing");
   try {
     if (eventName === "payment.captured" && payment?.id && payment.order_id) {
-      await grantFromCapturedPayment({
-        orderId: payment.order_id,
-        paymentId: payment.id,
-      });
+      const localPayments = await sql<{ purpose: string }>`
+        select purpose
+        from bridge_payments
+        where provider_order_id = ${payment.order_id}
+        limit 1
+      `;
+      const purpose = localPayments[0]?.purpose;
+
+      if (purpose === "service_order") {
+        await captureServicePayment({
+          orderId: payment.order_id,
+          paymentId: payment.id,
+          sourceEventId: eventId,
+        });
+      } else {
+        await grantFromCapturedPayment({
+          orderId: payment.order_id,
+          paymentId: payment.id,
+        });
+      }
     }
     const completed = await sql<{ event_id: string }>`
       update bridge_webhook_events
