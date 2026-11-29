@@ -20,7 +20,7 @@ test("SLA begins only after paid intake completion and is paused for information
   assert.match(api, /payment_status = 'PAID'[\s\S]*intake_completed_at is null/);
   assert.match(api, /sla_clock_started_at = now\(\)/);
   assert.match(api, /review_due_at = \$\{dueAt\}/);
-  assert.match(api, /review_due_at = review_due_at \+ make_interval/);
+  assert.match(api, /review_due_at = \$\{adjustedDueAt\}/);
   assert.match(api, /review_paused_seconds = review_paused_seconds \+/);
 });
 
