@@ -101,6 +101,25 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
   return TRANSITION_PERMISSION[`${from}->${to}`] ?? null;
 }
 
+/**
+ * The Super Admin authority is an internal role, never an automatic consequence
+ * of an account type. Studio, Buyer and Investor profiles cannot carry it.
+ * The independent-creator + Super Admin combination remains available only
+ * for an explicitly assigned dual-capability founder account.
+ */
+export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
+  return !(internalRole === "super_admin" && accountType !== "independent_creator");
+}
+
+/** Restricted reviewer payload scopes. These are server-side data gates, not UI flags. */
+export function canReadLegalReviewData(actor: Actor): boolean {
+  return hasPermission(actor, "title.rights_review");
+}
+
+export function canReadQcReviewData(actor: Actor): boolean {
+  return hasPermission(actor, "title.qc_review");
+}
+
 export function permissionsFor(actor: Actor): Set<Permission> {
   // Internal staff identities are governed by their explicit staff role.
   // Account-type powers must never silently widen a staff role (for example,
