@@ -381,6 +381,25 @@ function requireStoryConceptStaff(actor: Parameters<typeof requireCurationStaff>
   requireCurationStaff(actor);
 }
 
+async function queueStoryConceptCustomerMessage(
+  sql: Awaited<ReturnType<typeof getSql>>,
+  userId: string,
+  eventKey: string,
+  subject: string,
+  textBody: string,
+) {
+  const profiles = await sql<{ email: string | null }>`
+    select email from bridge_profiles where user_id = ${userId} limit 1
+  `;
+  const email = profiles[0]?.email?.trim();
+  if (!email) return;
+  await sql`
+    insert into bridge_notification_outbox(event_key,recipient_email,subject,text_body,html_body)
+    values (${eventKey},${email},${subject},${textBody},null)
+    on conflict (event_key) do nothing
+  `;
+}
+
 export const completeStoryConceptIntake = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ id: z.string().uuid(), internalNote: z.string().max(2000).optional() }))
@@ -463,6 +482,13 @@ export const requestStoryConceptInformation = createServerFn({ method: "POST" })
       values (${concept.id}, 'INFORMATION_REQUESTED', ${actor.userId}, ${data.customerMessage}, ${data.internalNote ?? null})
     `;
     await writeAudit({ actorUserId: actor.userId, action: "story_concept.information_requested", entityType: "bridge_story_concept_submission", entityId: concept.id, metadata: {} });
+    await queueStoryConceptCustomerMessage(
+      sql,
+      (await sql<{ owner_user_id: string }>`select owner_user_id from bridge_titles where id = ${concept.title_id} limit 1`)[0]?.owner_user_id ?? "",
+      `story-concept-info:${concept.id}:${asIso(concept.updated_at)}`,
+      "Crayons Bridge needs additional information",
+      data.customerMessage,
+    );
     return { concept: mapConcept(concept, true) };
   });
 
@@ -535,6 +561,14 @@ export const recordStoryConceptOutcome = createServerFn({ method: "POST" })
         ${JSON.stringify({ outcome: data.outcome })}::jsonb)
     `;
     await writeAudit({ actorUserId: actor.userId, action: "story_concept.outcome_recorded", entityType: "bridge_story_concept_submission", entityId: concept.id, metadata: { outcome: data.outcome } });
+    const owner = await sql<{ owner_user_id: string }>`select t.owner_user_id from bridge_titles t where t.id = ${concept.title_id} limit 1`;
+    await queueStoryConceptCustomerMessage(
+      sql,
+      owner[0]?.owner_user_id ?? "",
+      `story-concept-outcome:${concept.id}`,
+      "Crayons Bridge written curation outcome",
+      data.customerOutcome,
+    );
     return { concept: mapConcept(concept, true) };
   });
 
