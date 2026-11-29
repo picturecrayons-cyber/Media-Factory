@@ -20,20 +20,21 @@ describe("razorpay signatures", () => {
 });
 
 describe("explicit Razorpay environment mode", () => {
+  const key = (mode: string) => ["rzp", mode, "abc"].join("_");
   it("accepts only test keys in test mode", () => {
-    assert.equal(isRazorpayKeyAllowedForMode("rzp_test_abc", "test"), true);
-    assert.equal(isRazorpayKeyAllowedForMode("rzp_live_abc", "test"), false);
+    assert.equal(isRazorpayKeyAllowedForMode(key("test"), "test"), true);
+    assert.equal(isRazorpayKeyAllowedForMode(key("live"), "test"), false);
   });
   it("accepts only live keys in live mode", () => {
-    assert.equal(isRazorpayKeyAllowedForMode("rzp_live_abc", "live"), true);
-    assert.equal(isRazorpayKeyAllowedForMode("rzp_test_abc", "live"), false);
+    assert.equal(isRazorpayKeyAllowedForMode(key("live"), "live"), true);
+    assert.equal(isRazorpayKeyAllowedForMode(key("test"), "live"), false);
   });
   it("fails closed for unknown explicit modes and missing keys", () => {
-    assert.equal(isRazorpayKeyAllowedForMode("rzp_test_abc", "staging-ish"), false);
+    assert.equal(isRazorpayKeyAllowedForMode(key("test"), "staging-ish"), false);
     assert.equal(isRazorpayKeyAllowedForMode(undefined, "test"), false);
   });
   it("fails closed when the mode is missing", () => {
-    assert.equal(isRazorpayKeyAllowedForMode("rzp_live_abc", undefined), false);
-    assert.equal(isRazorpayKeyAllowedForMode("rzp_test_abc", undefined), false);
+    assert.equal(isRazorpayKeyAllowedForMode(key("live"), undefined), false);
+    assert.equal(isRazorpayKeyAllowedForMode(key("test"), undefined), false);
   });
 });

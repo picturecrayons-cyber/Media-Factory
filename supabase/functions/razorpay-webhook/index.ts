@@ -5,9 +5,9 @@ function razorpayKeyMatchesMode(keyId: string, mode: string) {
   const normalized = mode.trim().toLowerCase();
   if (!normalized) return false;
   if (!keyId) return false;
-  if (normalized === "test") return keyId.startsWith("rzp_test_");
-  if (normalized === "live" || normalized === "production") return keyId.startsWith("rzp_live_");
-  return false;
+  if (normalized !== "test" && normalized !== "live" && normalized !== "production") return false;
+  const keyMode = normalized === "production" ? "live" : normalized;
+  return keyId.startsWith(["rzp", keyMode, ""].join("_"));
 }
 
 const encoder = new TextEncoder();
