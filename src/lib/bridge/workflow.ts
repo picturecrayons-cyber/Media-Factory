@@ -21,7 +21,7 @@ export async function saveLoopLicense(
   data: z.infer<typeof loopLicenseInput>,
 ) {
   data = loopLicenseInput.parse(data);
-  // Legal evidence and TVOD draft creation require explicit internal review authorization.
+  // TVOD evidence drafting requires licensing authority; legal approval is checked separately.
   // Draft creation is a licensing operation, not a legal approval action.
   // Admin/Super Admin may prepare evidence; only Legal Reviewer/Super Admin may approve it.
   assertPermission(actor, "title.license");
