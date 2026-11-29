@@ -49,7 +49,9 @@ function istParts(date: Date) {
 export function storyConceptWorkingDayDeadline(
   start: Date,
   workingDays = 10,
+  holidayDates: string[] = [],
 ): Date {
+  const holidays = new Set(holidayDates);
   if (!Number.isInteger(workingDays) || workingDays < 1 || workingDays > 60) {
     throw new Error("Working-day SLA must be between 1 and 60 days.");
   }
@@ -59,7 +61,8 @@ export function storyConceptWorkingDayDeadline(
   while (counted < workingDays) {
     cursor.setUTCDate(cursor.getUTCDate() + 1);
     const day = cursor.getUTCDay();
-    if (day !== 0 && day !== 6) counted += 1;
+    const key = cursor.toISOString().slice(0, 10);
+    if (day !== 0 && day !== 6 && !holidays.has(key)) counted += 1;
   }
   // 18:00 IST = 12:30 UTC.
   return new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth(), cursor.getUTCDate(), 12, 30));
@@ -77,17 +80,19 @@ function istClock(date: Date) {
   return { hour: value("hour"), minute: value("minute"), second: value("second") };
 }
 
-function istOfficeWindow(date: Date) {
+function istOfficeWindow(date: Date, holidays: Set<string> = new Set()) {
   const local = istParts(date);
   const weekday = new Date(Date.UTC(local.year, local.month - 1, local.day)).getUTCDay();
-  if (weekday === 0 || weekday === 6) return null;
+  const key = `${local.year}-${String(local.month).padStart(2, "0")}-${String(local.day).padStart(2, "0")}`;
+  if (weekday === 0 || weekday === 6 || holidays.has(key)) return null;
   return {
     start: new Date(Date.UTC(local.year, local.month - 1, local.day, 4, 30)),
     end: new Date(Date.UTC(local.year, local.month - 1, local.day, 12, 30)),
   };
 }
 
-export function storyConceptBusinessSecondsBetween(start: Date, end: Date): number {
+export function storyConceptBusinessSecondsBetween(start: Date, end: Date, holidayDates: string[] = []): number {
+  const holidays = new Set(holidayDates);
   if (end.getTime() < start.getTime()) throw new Error("Resume time cannot precede pause time.");
   const first = istParts(start);
   const last = istParts(end);
@@ -95,7 +100,7 @@ export function storyConceptBusinessSecondsBetween(start: Date, end: Date): numb
   const lastDay = Date.UTC(last.year, last.month - 1, last.day);
   let totalMs = 0;
   while (cursor.getTime() <= lastDay) {
-    const window = istOfficeWindow(cursor);
+    const window = istOfficeWindow(cursor, holidays);
     if (window) {
       const from = Math.max(start.getTime(), window.start.getTime());
       const to = Math.min(end.getTime(), window.end.getTime());
@@ -106,12 +111,13 @@ export function storyConceptBusinessSecondsBetween(start: Date, end: Date): numb
   return Math.floor(totalMs / 1000);
 }
 
-export function addStoryConceptBusinessSeconds(start: Date, seconds: number): Date {
+export function addStoryConceptBusinessSeconds(start: Date, seconds: number, holidayDates: string[] = []): Date {
+  const holidays = new Set(holidayDates);
   if (!Number.isFinite(seconds) || seconds < 0) throw new Error("Business seconds must be non-negative.");
   let remainingMs = Math.floor(seconds) * 1000;
   let cursor = new Date(start);
   while (remainingMs > 0) {
-    const window = istOfficeWindow(cursor);
+    const window = istOfficeWindow(cursor, holidays);
     if (!window || cursor.getTime() >= window.end.getTime()) {
       const local = istParts(cursor);
       cursor = new Date(Date.UTC(local.year, local.month - 1, local.day + 1, 4, 30));
@@ -126,8 +132,8 @@ export function addStoryConceptBusinessSeconds(start: Date, seconds: number): Da
   return cursor;
 }
 
-export function storyConceptPauseSeconds(pausedAt: Date, resumedAt: Date): number {
-  return storyConceptBusinessSecondsBetween(pausedAt, resumedAt);
+export function storyConceptPauseSeconds(pausedAt: Date, resumedAt: Date, holidayDates: string[] = []): number {
+  return storyConceptBusinessSecondsBetween(pausedAt, resumedAt, holidayDates);
 }
 
 export type StoryConceptSalesEvent = {
