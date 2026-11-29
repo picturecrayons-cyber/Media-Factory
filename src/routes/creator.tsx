@@ -45,6 +45,9 @@ function CreatorDashboard({
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", actor.userId, actor.accountType, actor.organizationId ?? null],
     queryFn: () => listTitles(),
+    staleTime: 30_000,
+    gcTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
     retry: 1,
   });
   const titles = titlesQ.data?.titles ?? [];
