@@ -451,6 +451,9 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
   if (!secret) throw new Error("Razorpay webhook is not configured");
   const ok = verifyRazorpaySignature({ secret, body: rawBody, signature });
   if (!ok) throw new Error("Invalid webhook signature");
+  if (!isRazorpayKeyAllowedForMode(bridgeEnv.razorpayKeyId(), bridgeEnv.razorpayMode())) {
+    throw new Error("Razorpay key does not match the explicitly configured payment mode");
+  }
   const payload = JSON.parse(rawBody) as {
     event?: string;
     payload?: { payment?: { entity?: RzPayment & { notes?: Record<string, string> } } };
