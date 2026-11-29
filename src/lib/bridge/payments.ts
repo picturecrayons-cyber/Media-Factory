@@ -683,147 +683,17 @@ export const getStoryConceptFee = createServerFn({ method: "GET" })
     }
   });
 
+/** Story / Concept Network submissions are free; no new checkout orders may be created. */
 export const createStoryConceptOrder = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({
     titleId: z.string().min(8).max(80),
     idempotencyKey: z.string().min(8).max(80),
   }))
-  .handler(async ({ context, data }) => {
+  .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) {
-      throw new Error("Creator or Studio account required");
-    }
-    assertPermission(actor, "title.create");
-    const title = await loadTitle(data.titleId);
-    if (!title || !canReadTitle(actor, title)) {
-      throw new Error("Story / Concept submission not found");
-    }
-    const sql = await getSql();
-    const typeRows = await sql<{ submission_type: string | null }>`
-      select submission_type from bridge_titles where id = ${title.id} limit 1
-    `;
-    if (typeRows[0]?.submission_type !== "story_concept") {
-      throw new Error("Story / Concept submission not found");
-    }
-    const conceptRows = await sql<{ id: string; payment_status: string }>`
-      select c.id, c.payment_status
-      from bridge_story_concept_submissions c
-      where c.title_id = ${title.id}
-      limit 1
-    `;
-    const concept = conceptRows[0];
-    if (!concept || concept.payment_status === "REFUNDED") {
-      throw new Error("This Story / Concept submission cannot be paid");
-    }
-    if (concept.payment_status === "PAID") {
-      throw new Error("This Story / Concept submission is already paid");
-    }
-
-    const pricing = await loadStoryConceptPricing(sql);
-    const amountPaise = pricing.totalPaise;
-    const { keyId } = requireRazorpayKeys();
-    const existing = await sql<{
-      id: string; title_id: string | null; provider_order_id: string | null; amount_paise: number; status: string;
-    }>`
-      select id, title_id, provider_order_id, amount_paise, status
-      from bridge_payments
-      where user_id = ${actor.userId}
-        and purpose = 'story_concept_submission'
-        and idempotency_key = ${data.idempotencyKey}
-      limit 1
-    `;
-    if (existing[0]) {
-      if (existing[0].title_id !== title.id) {
-        throw new Error("Idempotency key belongs to another Story / Concept submission");
-      }
-      if (Number(existing[0].amount_paise) !== amountPaise) {
-        throw new Error("The configured fee changed. Start a fresh payment attempt.");
-      }
-      if (existing[0].provider_order_id) {
-        return {
-          orderId: existing[0].provider_order_id,
-          amountPaise: Number(existing[0].amount_paise),
-          currency: "INR",
-          keyId,
-          paymentRecordId: existing[0].id,
-        };
-      }
-    }
-
-    const rz = await razorpayFetch<{ id: string; amount: number; currency: string }>("/orders", {
-      method: "POST",
-      body: JSON.stringify({
-        amount: amountPaise,
-        currency: "INR",
-        receipt: data.idempotencyKey.slice(0, 40),
-        notes: {
-          purpose: "story_concept_submission",
-          titleId: title.id,
-          conceptId: concept.id,
-          userId: actor.userId,
-          rateVersion: String(pricing.rateVersion),
-          subtotalPaise: String(pricing.subtotalPaise),
-          taxPaise: String(pricing.taxPaise),
-          taxRateId: pricing.taxRateId,
-        },
-      }),
-    });
-    if (rz.amount !== amountPaise || rz.currency !== "INR") {
-      throw new Error("Razorpay order amount verification failed");
-    }
-
-    const paymentId = randomBytes(16).toString("hex");
-    const inserted = await sql<{ id: string }>`
-      insert into bridge_payments (
-        id, user_id, title_id, purpose, provider, provider_order_id,
-        amount_paise, currency, status, idempotency_key, service_code,
-        subtotal_paise, tax_paise, pricing_rate_version, tax_rate_id
-      ) values (
-        ${paymentId}, ${actor.userId}, ${title.id}, 'story_concept_submission',
-        'razorpay', ${rz.id}, ${amountPaise}, 'INR', 'created', ${data.idempotencyKey},
-        'STORY_CONCEPT_NETWORK_SUBMISSION', ${pricing.subtotalPaise},
-        ${pricing.taxPaise}, ${pricing.rateVersion}, ${pricing.taxRateId}
-      )
-      on conflict (user_id, purpose, idempotency_key) do nothing
-      returning id
-    `;
-    if (!inserted[0]) {
-      const winner = await sql<{ id: string; title_id: string | null; provider_order_id: string | null; amount_paise: number }>`
-        select id, title_id, provider_order_id, amount_paise
-        from bridge_payments
-        where user_id = ${actor.userId}
-          and purpose = 'story_concept_submission'
-          and idempotency_key = ${data.idempotencyKey}
-        limit 1
-      `;
-      if (!winner[0]?.provider_order_id || winner[0].title_id !== title.id || Number(winner[0].amount_paise) !== amountPaise) {
-        throw new Error("A payment order is already being created. Retry shortly.");
-      }
-      return {
-        orderId: winner[0].provider_order_id,
-        amountPaise,
-        currency: "INR",
-        keyId,
-        paymentRecordId: winner[0].id,
-      };
-    }
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "story_concept.payment_order_created",
-      entityType: "bridge_story_concept_submission",
-      entityId: concept.id,
-      metadata: {
-        titleId: title.id, paymentId, orderId: rz.id, amountPaise,
-        subtotalPaise: pricing.subtotalPaise, taxPaise: pricing.taxPaise,
-        rateVersion: pricing.rateVersion, taxRateId: pricing.taxRateId,
-      },
-    });
-    return {
-      orderId: rz.id, amountPaise, currency: "INR", keyId, paymentRecordId: paymentId,
-      rateVersion: pricing.rateVersion, taxRateId: pricing.taxRateId,
-    };
+    await requireVerifiedActor(context.userId);
+    throw new Error("Story / Concept Network submissions are free. Payment checkout is not available.");
   });
 
 export const verifyStoryConceptPayment = createServerFn({ method: "POST" })
