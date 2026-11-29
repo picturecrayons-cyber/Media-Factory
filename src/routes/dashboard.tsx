@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
@@ -36,6 +37,7 @@ function Dashboard() {
 }
 
 function DashboardBody() {
+  const [portfolioView, setPortfolioView] = useState<"gallery" | "list">("gallery");
   const dashboardQ = useQuery({
     queryKey: ["bridge-dashboard-session"],
     queryFn: () => getDashboardSession(),
@@ -118,16 +120,22 @@ function DashboardBody() {
       </section>
 
       <section aria-labelledby="portfolio-title" className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="portfolio-title" className="font-display text-xl font-semibold">Production portfolio</h2>
-          <span className="text-xs text-muted">{unavailable ? "—" : `${titles.length} titles`}</span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-muted">{unavailable ? "—" : `${titles.length} titles`}</span>
+            <div role="group" aria-label="Portfolio view" className="inline-flex rounded-full border border-line p-1">
+              <button type="button" aria-pressed={portfolioView === "gallery"} onClick={() => setPortfolioView("gallery")} className={`rounded-full px-3 py-1.5 text-xs font-semibold ${portfolioView === "gallery" ? "bg-fg text-bg" : "text-muted hover:text-fg"}`}>Gallery</button>
+              <button type="button" aria-pressed={portfolioView === "list"} onClick={() => setPortfolioView("list")} className={`rounded-full px-3 py-1.5 text-xs font-semibold ${portfolioView === "list" ? "bg-fg text-bg" : "text-muted hover:text-fg"}`}>List</button>
+            </div>
+          </div>
         </div>
         {titlesQ.isError ? (
           <p role="alert" className="text-sm text-accent">Production catalog unavailable.</p>
         ) : titlesQ.isPending ? (
           <p className="py-4 text-sm text-muted">Loading production gallery…</p>
         ) : (
-          <TitlePosterGallery titles={titles} />
+          (portfolioView === "gallery" ? <TitlePosterGallery titles={titles} /> : <div className="divide-y divide-line rounded-xl border border-line">{titles.map((title) => <div key={title.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"><div><p className="text-sm font-semibold">{title.name}</p><p className="mt-1 text-xs text-muted">{[title.language, title.year].filter(Boolean).join(" · ")}</p></div><div className="flex items-center gap-3"><span className="text-xs text-muted">{title.status.replaceAll("_", " ")}</span><Link to="/title/$id" params={{ id: title.id }} className="text-sm font-semibold text-accent hover:underline">Open →</Link></div></div>)}</div>)
         )}
       </section>
 

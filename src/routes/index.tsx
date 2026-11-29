@@ -1,5 +1,6 @@
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { BrandMark } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
 import { SignedOut } from "@/lib/auth/gates";
@@ -42,6 +43,69 @@ const WORKFLOW_STEPS = [
   },
 ];
 
+
+type PublicFilm = { id: string; title: string; language: string; year: number; label: string };
+const PUBLIC_FILMS: PublicFilm[] = [
+  { id: "cb8c141dc72d727a53a4f35d8851e100", title: "Jananam 1947 Pranayam Thudarunnu", language: "Malayalam", year: 2024, label: "Malayalam cinema" },
+  { id: "f15e0a5385aaf8365f6ad730de747da0", title: "Pranayam 1947", language: "Telugu", year: 2024, label: "Telugu edition" },
+  { id: "858f0ec5a11bc9acd2e9c20266541a3", title: "Malayalakkara Residency", language: "Malayalam", year: 2014, label: "Malayalam cinema" },
+];
+
+function FeaturedFilmCarousel() {
+  const [active, setActive] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setActive((current) => (current + 1) % PUBLIC_FILMS.length), 5000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const film = PUBLIC_FILMS[active];
+  const previous = PUBLIC_FILMS[(active + PUBLIC_FILMS.length - 1) % PUBLIC_FILMS.length];
+  const next = PUBLIC_FILMS[(active + 1) % PUBLIC_FILMS.length];
+  return (
+    <section aria-labelledby="featured-films-title" className="overflow-hidden border-b border-[#29251f] bg-[#11100f] py-12 text-white sm:py-16">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#c9a96e]">Crayons Pictures · Film showcase</p>
+            <h2 id="featured-films-title" className="mt-2 font-display text-3xl font-semibold sm:text-4xl">Featured Films</h2>
+            <p className="mt-2 text-sm text-white/60">Discover films represented in the Bridge catalogue.</p>
+          </div>
+          <Link to="/films" className="text-sm font-semibold text-[#e0c18a] hover:underline">Explore all films →</Link>
+        </div>
+        <div className="mt-8 grid gap-4 md:grid-cols-[1fr_minmax(0,2fr)_1fr] md:items-center">
+          <div className="hidden min-h-56 flex-col justify-center rounded-2xl border border-white/10 bg-white/[0.03] p-6 opacity-60 md:flex">
+            <span className="text-[10px] uppercase tracking-[0.2em] text-[#c9a96e]">Previous</span>
+            <p className="mt-4 font-display text-xl font-semibold">{previous.title}</p>
+            <p className="mt-2 text-xs text-white/50">{previous.language} · {previous.year}</p>
+          </div>
+          <article className="relative flex min-h-[310px] flex-col justify-between overflow-hidden rounded-3xl border border-[#8c744b]/50 bg-[radial-gradient(ellipse_at_top_right,_rgba(171,132,73,0.25),_transparent_55%),linear-gradient(145deg,#29231b,#11100f_65%)] p-7 sm:min-h-[350px] sm:p-10">
+            <div aria-hidden="true" className="absolute -right-12 -top-12 h-56 w-56 rounded-full border border-[#c9a96e]/20" />
+            <div className="relative">
+              <span className="inline-flex rounded-full border border-[#c9a96e]/50 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#e0c18a]">{film.label}</span>
+              <p className="mt-7 text-xs uppercase tracking-[0.18em] text-white/55">Crayons Pictures · {film.language} · {film.year}</p>
+              <h3 className="mt-3 max-w-xl font-display text-3xl font-semibold leading-tight sm:text-5xl">{film.title}</h3>
+            </div>
+            <div className="relative mt-8 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2" aria-label={`Slide ${active + 1} of ${PUBLIC_FILMS.length}`}>
+                {PUBLIC_FILMS.map((item, index) => <button key={item.id} type="button" onClick={() => setActive(index)} aria-label={`Show ${item.title}`} aria-current={active === index ? "true" : undefined} className={`h-1.5 rounded-full transition-all ${active === index ? "w-9 bg-[#e0c18a]" : "w-3 bg-white/30"}`} />)}
+              </div>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setActive((active + PUBLIC_FILMS.length - 1) % PUBLIC_FILMS.length)} aria-label="Previous film" className="grid h-10 w-10 place-items-center rounded-full border border-white/25 hover:border-[#e0c18a]">←</button>
+                <button type="button" onClick={() => setActive((active + 1) % PUBLIC_FILMS.length)} aria-label="Next film" className="grid h-10 w-10 place-items-center rounded-full border border-white/25 hover:border-[#e0c18a]">→</button>
+              </div>
+            </div>
+          </article>
+          <div className="hidden min-h-56 flex-col justify-center rounded-2xl border border-white/10 bg-white/[0.03] p-6 opacity-60 md:flex">
+            <span className="text-[10px] uppercase tracking-[0.2em] text-[#c9a96e]">Next</span>
+            <p className="mt-4 font-display text-xl font-semibold">{next.title}</p>
+            <p className="mt-2 text-xs text-white/50">{next.language} · {next.year}</p>
+          </div>
+        </div>
+        <p className="mt-4 text-center text-[11px] text-white/40">Catalogue showcase only · Streaming and playback are provided by Crayons Loop after separate authorization.</p>
+      </div>
+    </section>
+  );
+}
+
 function Home() {
   const { user, isPending } = useCurrentUserState();
   const sessionQ = useQuery({
@@ -72,6 +136,7 @@ function Home() {
             <BrandMark />
           </div>
 
+          <nav aria-label="Main navigation" className="hidden items-center gap-5 text-sm font-medium text-muted md:flex"><Link to="/films" className="hover:text-fg">Films</Link><a href="#how-it-works" className="hover:text-fg">How it works</a><a href="#our-productions" className="hover:text-fg">Our Productions</a><a href="https://crayonsloop.in" target="_blank" rel="noreferrer" className="hover:text-fg">Crayons Loop OTT ↗</a></nav>
           <div className="flex items-center gap-3 text-sm">
             <SignedOut>
               <Link to="/signup">
@@ -106,6 +171,26 @@ function Home() {
                 </Link>
                 <Link to="/login" className="px-2 text-sm font-semibold text-muted hover:text-fg transition-colors">Sign in</Link>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <FeaturedFilmCarousel />
+
+        <section id="our-productions" className="border-b border-line bg-[#171513] py-12 text-white sm:py-16">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div><p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#c9a96e]">Crayons Pictures</p><h2 className="mt-2 font-display text-3xl font-semibold sm:text-4xl">Our Productions</h2><p className="mt-2 text-sm text-white/60">A selection from the film catalogue.</p></div>
+              <Link to="/films" className="text-sm font-semibold text-[#e0c18a] hover:underline">View film catalogue →</Link>
+            </div>
+            <div className="mt-7 grid gap-3 sm:grid-cols-3">
+              {PUBLIC_FILMS.map((film) => (
+                <Link key={film.id} to="/films/$id" params={{ id: film.id }} className="rounded-2xl border border-white/10 bg-white/[0.035] p-5 transition hover:border-[#9d8155]/70">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#c9a96e]">{film.language} · {film.year}</p>
+                  <h3 className="mt-3 font-display text-xl font-semibold leading-snug">{film.title}</h3>
+                  <p className="mt-5 text-xs font-semibold text-[#e0c18a]">View film profile →</p>
+                </Link>
+              ))}
             </div>
           </div>
         </section>
