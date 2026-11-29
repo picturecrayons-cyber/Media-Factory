@@ -116,9 +116,10 @@ test("Legal evidence review API rejects all non-legal roles before document quer
       await assert.rejects(handler({ context: { userId: candidate.userId }, data: { titleId: "title-123" } }), /Forbidden/, name);
       assert.equal(h.queries.length, before, `${name} must be rejected before evidence query`);
     } else {
-      const result = await handler({ context: { userId: candidate.userId }, data: { titleId: "title-123" } }) as { documents: unknown[] };
+      const result = await handler({ context: { userId: candidate.userId }, data: { titleId: "title-123" } }) as { documents: unknown[]; events: unknown[] };
       assert.equal(result.documents.length, evidence.length, name);
-      assert.equal(h.queries.length, before + 1, `${name} evidence query count`);
+      assert.equal(h.queries.length, before + 2, `${name} evidence and immutable event-history query count`);
+      assert.equal(h.queries.some((query) => /from bridge_legal_evidence_events/i.test(query)), true, `${name} audit-history query`);
     }
   }
 });
