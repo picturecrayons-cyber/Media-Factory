@@ -51,7 +51,7 @@ create index if not exists bridge_legal_review_events_title_created_idx
 
 alter table public.bridge_legal_review_events enable row level security;
 alter table public.bridge_legal_review_events force row level security;
-revoke all privileges on table public.bridge_legal_review_events from public, anon, authenticated;
+revoke all privileges on table public.bridge_legal_review_events from public, anon, authenticated, service_role;
 grant select, insert on table public.bridge_legal_review_events to service_role;
 
 create index if not exists bridge_legal_evidence_events_document_created_idx
@@ -62,8 +62,8 @@ alter table public.bridge_legal_evidence_documents force row level security;
 alter table public.bridge_legal_evidence_events enable row level security;
 alter table public.bridge_legal_evidence_events force row level security;
 
-revoke all privileges on table public.bridge_legal_evidence_documents from public, anon, authenticated;
-revoke all privileges on table public.bridge_legal_evidence_events from public, anon, authenticated;
+revoke all privileges on table public.bridge_legal_evidence_documents from public, anon, authenticated, service_role;
+revoke all privileges on table public.bridge_legal_evidence_events from public, anon, authenticated, service_role;
 grant select, insert, update on table public.bridge_legal_evidence_documents to service_role;
 grant select, insert on table public.bridge_legal_evidence_events to service_role;
 
@@ -78,7 +78,7 @@ begin
 end;
 $$;
 
-revoke all on function private.bridge_reject_legal_evidence_event_mutation() from public, anon, authenticated;
+revoke all on function private.bridge_reject_legal_evidence_event_mutation() from public, anon, authenticated, service_role;
 create trigger bridge_legal_evidence_events_immutable
 before update or delete on public.bridge_legal_evidence_events
 for each row execute function private.bridge_reject_legal_evidence_event_mutation();
@@ -122,7 +122,7 @@ begin
 end;
 $$;
 
-revoke all on function private.bridge_guard_legal_evidence_document_update() from public, anon, authenticated;
+revoke all on function private.bridge_guard_legal_evidence_document_update() from public, anon, authenticated, service_role;
 create trigger bridge_legal_evidence_documents_guard_update
 before update on public.bridge_legal_evidence_documents
 for each row execute function private.bridge_guard_legal_evidence_document_update();
@@ -138,7 +138,7 @@ begin
 end;
 $$;
 
-revoke all on function private.bridge_reject_legal_evidence_document_delete() from public, anon, authenticated;
+revoke all on function private.bridge_reject_legal_evidence_document_delete() from public, anon, authenticated, service_role;
 create trigger bridge_legal_evidence_documents_no_delete
 before delete on public.bridge_legal_evidence_documents
 for each row execute function private.bridge_reject_legal_evidence_document_delete();
