@@ -195,6 +195,7 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
         where t.submission_type = 'story_concept'
+          and t.record_classification = 'PRODUCTION'
           and (
             (
               ${actor.accountType} = 'independent_creator'
