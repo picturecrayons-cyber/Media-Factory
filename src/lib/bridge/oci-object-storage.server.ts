@@ -64,15 +64,24 @@ function config(requestedBucket?: string): OciConfig {
     const user = bridgeEnv.ociStagingUserOcid();
     const privateKey = bridgeEnv.ociStagingPrivateKey();
     const region = bridgeEnv.ociStagingRegion();
+    const fingerprint = privateKey
+      ? bridgeEnv.ociStagingFingerprint() || derivedFingerprint(privateKey)
+      : undefined;
+    const primaryPrivateKey = bridgeEnv.ociPrivateKey();
+    const primaryFingerprint = primaryPrivateKey
+      ? bridgeEnv.ociFingerprint() || derivedFingerprint(primaryPrivateKey)
+      : undefined;
     if (!tenancy || !user || !privateKey || !region || !stagingBucket ||
-        stagingBucket === bridgeEnv.ociBucket()) {
-      throw new Error("OCI Testing evidence storage requires a separate bucket and dedicated staging identity");
+        stagingBucket === bridgeEnv.ociBucket() ||
+        user === bridgeEnv.ociUserOcid() ||
+        (fingerprint && primaryFingerprint && fingerprint === primaryFingerprint)) {
+      throw new Error("OCI Testing evidence storage requires a separate bucket, IAM user, and signing key");
     }
     return {
       tenancy,
       user,
       privateKey: normalizePrivateKey(privateKey),
-      fingerprint: bridgeEnv.ociStagingFingerprint() || derivedFingerprint(privateKey),
+      fingerprint: fingerprint!,
       region,
       bucket: stagingBucket,
       namespace: bridgeEnv.ociStagingNamespace(),

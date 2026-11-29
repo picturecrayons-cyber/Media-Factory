@@ -507,3 +507,36 @@ test("OCI Testing evidence bucket refuses to fall back to Primary credentials", 
     }
   }
 });
+
+
+test("OCI Testing evidence rejects reuse of the Primary IAM user", async () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+  const values = {
+    OCI_TENANCY_OCID: "primary-tenancy",
+    OCI_USER_OCID: "same-user",
+    OCI_PRIVATE_KEY: pem,
+    OCI_FINGERPRINT: "same-fingerprint",
+    OCI_REGION: "ap-mumbai-1",
+    OCI_BUCKET_NAME: "primary-bucket",
+    OCI_STAGING_TENANCY_OCID: "staging-tenancy",
+    OCI_STAGING_USER_OCID: "same-user",
+    OCI_STAGING_PRIVATE_KEY: pem,
+    OCI_STAGING_FINGERPRINT: "same-fingerprint",
+    OCI_STAGING_REGION: "ap-south-1",
+    OCI_STAGING_BUCKET_NAME: "staging-bucket",
+  };
+  const saved = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  const originalFetch = globalThis.fetch;
+  Object.assign(process.env, values);
+  globalThis.fetch = async () => { throw new Error("fetch must not run with a reused identity"); };
+  try {
+    await assert.rejects(verifyObject("evidence-key", undefined, "staging-bucket"), /separate bucket, IAM user, and signing key/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
