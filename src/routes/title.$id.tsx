@@ -1,4 +1,4 @@
-import { canOperateOnTitle } from "@/lib/bridge/rbac";
+import { canOperateOnTitle, hasPermission } from "@/lib/bridge/rbac";
 import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
@@ -46,7 +46,7 @@ export const Route = createFileRoute("/title/$id")({
   component: TitlePage,
 });
 
-const WORKSPACE_TABS = ["Overview", "Files", "Production"] as const;
+const WORKSPACE_TABS = ["Overview", "Files", "Production & QC", "Rights & Deals"] as const;
 type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
 
 function LaneStore({ titleId, stored, locked }: { titleId: string; stored: string; locked: boolean }) {
@@ -131,7 +131,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const activeTab: WorkspaceTab = buyerView
     ? "Overview"
     : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
-  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS;
+  const canViewRights = hasPermission(actor, "title.rights_review");
+  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS.filter((tab) => tab !== "Rights & Deals" || canViewRights);
 
   if (titleQ.isPending) return <p className="text-sm text-muted">Loading title workspace…</p>;
   if (titleQ.isError)
@@ -158,70 +159,25 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
 
   return (
     <div className="space-y-5">
-      <WorkflowDesk title={title} actor={actor} />
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
-      <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-        <div className="grid gap-5 md:grid-cols-[180px_1fr]">
-          <AssetPosterSlot assets={assets} />
+      <section className="rounded-2xl border border-line bg-surface px-5 py-4 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-accent">
-                  Title
-                </p>
-                <h1 className="mt-1 font-display text-2xl font-semibold text-fg sm:text-3xl">
-                  {title.name}
-                </h1>
-                <p className="mt-1 text-sm text-muted">
-                  {title.language}
-                  {title.year ? ` · ${title.year}` : ""}
-                  {title.runtimeMinutes ? ` · ${title.runtimeMinutes} min` : ""}
-                </p>
-              </div>
-              <span className="rounded-full border border-line bg-elevated px-3 py-1.5 text-xs font-semibold">
-                {title.status}
-              </span>
-            </div>
-            {title.synopsis ? (
-              <p className="mt-4 max-w-3xl text-sm leading-6 text-muted">{title.synopsis}</p>
-            ) : null}
-            <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-              {title.credits?.some((c) => c.role === "Director") ? (
-                <span>
-                  <span className="text-muted">Director</span> ·{" "}
-                  {title.credits
-                    .filter((c) => c.role === "Director")
-                    .map((c) => c.name)
-                    .join(", ")}
-                </span>
-              ) : null}
-              {title.credits?.some((c) => c.role === "Cast") ? (
-                <span>
-                  <span className="text-muted">Cast</span> ·{" "}
-                  {title.credits
-                    .filter((c) => c.role === "Cast")
-                    .map((c) => c.name)
-                    .join(", ")}
-                </span>
-              ) : null}
-            </div>
-            {!buyerView ? (
-              <div className="mt-5 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setChosenTab("Files")}
-                  className="rounded-full bg-fg px-5 py-2.5 text-sm font-semibold text-bg"
-                >
-                  Upload Files
-                </button>
-                
-              </div>
-            ) : null}
+            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-accent">Title Workspace</p>
+            <h1 className="mt-1 truncate font-display text-2xl font-semibold text-fg">{title.name}</h1>
+            <p className="mt-1 text-sm text-muted">{title.language}{title.year ? ` · ${title.year}` : ""}{title.runtimeMinutes ? ` · ${title.runtimeMinutes} min` : ""}</p>
           </div>
+          <span className="rounded-full border border-line bg-elevated px-3 py-1.5 text-xs font-semibold">{title.status}</span>
         </div>
-      </section>
-
-      <nav
+        {!buyerView ? (
+          <div className="mt-4 flex flex-wrap gap-2 text-xs">
+            <span className="rounded-full border border-line px-3 py-1.5">QC · {qcReady ? "READY" : "PENDING"}</span>
+            <span className="rounded-full border border-line px-3 py-1.5">Rights · {rightsReady ? "READY" : "PENDING"}</span>
+            <span className="rounded-full border border-line px-3 py-1.5">Licensing · {legalReady ? "READY" : "PENDING"}</span>
+            <span className="rounded-full border border-line px-3 py-1.5">Publish · {distributionReady ? "LIVE" : packageReady ? "READY" : "BLOCKED"}</span>
+          </div>
+        ) : null}
+      </section>      <nav
         aria-label="Title Workspace Sections"
         className="flex gap-1 overflow-x-auto border-b border-line pb-3"
       >
@@ -239,6 +195,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
 
       {activeTab === "Overview" ? (
         <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+          <div className="mb-5"><AssetPosterSlot assets={assets} /></div>
+          {title.synopsis ? <p className="mb-5 max-w-3xl text-sm leading-6 text-muted">{title.synopsis}</p> : null}
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Metadata</p>
@@ -280,7 +238,9 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           assets={assets}
           onAssetsChanged={() => assetsQ.refetch()}
         />
-      ) : activeTab === "Production" && !buyerView ? (
+      ) : activeTab === "Production & QC" && !buyerView ? (
+        <>
+        <WorkflowDesk title={title} actor={actor} mode="prepare-only" />
         <ProductionAssetsPanel
           titleId={title.id}
           masterLanguage={title.masterLanguage ?? null}
@@ -289,6 +249,9 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           loading={productionAssetsQ.isPending}
           error={productionAssetsQ.error instanceof Error ? productionAssetsQ.error.message : null}
         />
+        </>
+      ) : activeTab === "Rights & Deals" && !buyerView && canViewRights ? (
+        <WorkflowDesk title={title} actor={actor} />
       ) : null}
     </div>
   );
