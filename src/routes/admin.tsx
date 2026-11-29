@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
+import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { listTitles } from "@/lib/bridge/titles";
 import { listLoopPublicationReadiness } from "@/lib/bridge/loop-publication";
 
@@ -67,12 +68,7 @@ function AdminBody({ actor }: { actor: any }) {
           </div>
           {titlesQ.isPending ? <p className="text-sm text-muted">Loading production titles…</p> : null}
           {!titlesQ.isPending && !titlesQ.isError && !titles.length ? <p className="text-sm text-muted">No production title records returned. Database contents are not inferred.</p> : null}
-          {titles.map((title) => (
-            <Link key={title.id} to="/title/$id" params={{ id: title.id }} className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-4 hover:border-line-strong sm:flex-row sm:items-center sm:justify-between">
-              <span className="font-medium">{title.name}</span>
-              <span className="text-xs text-muted">{title.status.replaceAll("_", " ")}</span>
-            </Link>
-          ))}
+          <TitlePosterGallery titles={titles} />
         </section>
       </div>
     </BridgeShell>
