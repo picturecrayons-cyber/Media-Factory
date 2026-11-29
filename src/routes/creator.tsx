@@ -171,7 +171,20 @@ function CreatorDashboard({
             Submit a finished film through the existing Bridge form. Submission creates a record; it does
             not itself approve QC, ownership, licensing or publication.
           </p>
-          <NewSubmissionPanel />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-line bg-surface p-4">
+              <h3 className="font-semibold">Finished Film</h3>
+              <p className="mt-1 text-sm text-muted">Submit a completed film and prepare its verified title package.</p>
+              <NewSubmissionPanel />
+            </div>
+            <div className="rounded-xl border border-line bg-surface p-4">
+              <h3 className="font-semibold">Story / Concept</h3>
+              <p className="mt-1 text-sm text-muted">Submit a story proposal as a separate paid product. The approved fee and tax are shown before payment; payment does not guarantee approval.</p>
+              <Link to="/submit-concept" className="mt-3 inline-flex min-h-10 items-center rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg hover:opacity-90">
+                Submit Story / Concept
+              </Link>
+            </div>
+          </div>
         </div>
         <div className="space-y-3 rounded-2xl border border-line bg-surface p-5">
           <p className="text-xs font-semibold uppercase tracking-widest text-muted">Separate submission path</p>
@@ -179,6 +192,15 @@ function CreatorDashboard({
           <p className="text-sm leading-relaxed text-muted">
             Keep story concepts separate from finished-film title records. A concept submission is not a
             finished film or a license-ready asset.
+          </p>
+          <Link
+            to="/submit-concept"
+            className="inline-flex min-h-10 items-center justify-center rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg transition hover:opacity-90"
+          >
+            Submit a Story / Concept
+          </Link>
+          <p className="text-xs text-muted">
+            Separate internal-curation workflow. Payment remains locked until Finance certifies the fee and tax configuration.
           </p>
           <MyStoryConcepts />
         </div>
@@ -275,7 +297,7 @@ function CreatorDashboard({
           are not treated as creator earnings.
         </p>
         <p className="mt-4 inline-flex rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
-          NOT VERIFIED · No statement feed connected
+          NOT VERIFIED · No verified creator-payable entries
         </p>
       </section>
 

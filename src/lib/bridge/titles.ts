@@ -91,20 +91,26 @@ async function listCatalog(sql: Sql): Promise<TitleRow[]> {
   return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
 }
 
-async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
+async function listOwned(sql: Sql, userId: string, accountType: AccountType, organizationId: string | null | undefined): Promise<TitleRow[]> {
   const orgId = organizationId || null;
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
+  // Studio-owned titles are organization-scoped. Without an organization context,
+  // fail closed rather than falling back to owner_user_id and bypassing membership.
+  if (accountType === "studio" && !orgId) return [];
   if (!orgId) {
     return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null order by updated_at desc limit 200`
-      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
+      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and owner_account_type <> 'studio' and submission_type is distinct from 'story_concept' and slug not like 'test-fixture-%' and (to_jsonb(bridge_titles)->>'record_classification') is distinct from 'TEST' and merged_into_title_id is null order by updated_at desc limit 200`
+      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and owner_account_type <> 'studio' and submission_type is distinct from 'story_concept' and slug not like 'test-fixture-%' and (to_jsonb(bridge_titles)->>'record_classification') is distinct from 'TEST' order by updated_at desc limit 200`;
   }
   return mergeColumnAvailable
     ? sql<TitleRow>`
         select t.* from bridge_titles t
         where t.merged_into_title_id is null
+          and t.slug not like 'test-fixture-%'
+          and (to_jsonb(t)->>'record_classification') is distinct from 'TEST'
+          and (t.owner_account_type <> 'studio' or t.submission_type = 'finished_film')
           and (
-            t.owner_user_id = ${userId}
+            (t.owner_user_id = ${userId} and t.owner_account_type <> 'studio')
             or (
               t.owner_account_type = 'studio'
               and t.owner_organization_id = ${orgId}
@@ -120,15 +126,20 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
       `
     : sql<TitleRow>`
         select t.* from bridge_titles t
-        where t.owner_user_id = ${userId}
-          or (
-            t.owner_account_type = 'studio'
-            and t.owner_organization_id = ${orgId}
-            and exists (
-              select 1 from bridge_organization_memberships m
-              where m.organization_id = ${orgId}
-                and m.user_id = ${userId}
-                and m.status = 'active'
+        where t.slug not like 'test-fixture-%'
+          and (to_jsonb(t)->>'record_classification') is distinct from 'TEST'
+          and (t.owner_account_type <> 'studio' or t.submission_type = 'finished_film')
+          and (
+            (t.owner_user_id = ${userId} and t.owner_account_type <> 'studio')
+            or (
+              t.owner_account_type = 'studio'
+              and t.owner_organization_id = ${orgId}
+              and exists (
+                select 1 from bridge_organization_memberships m
+                where m.organization_id = ${orgId}
+                  and m.user_id = ${userId}
+                  and m.status = 'active'
+              )
             )
           )
         order by t.updated_at desc limit 200
@@ -361,7 +372,7 @@ export const listTitles = createServerFn({ method: "GET" })
       }
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      rows = await listOwned(sql, actor.userId, actor.accountType, actor.accountType === "studio" ? actor.organizationId : null);
     }
     return { titles: rows.flatMap((row) => {
       try {
@@ -381,6 +392,7 @@ export const getTitle = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.id);
     if (!title) throw new Error("Not found");
+    if (!actor.internalRole && (title.slug.startsWith("test-fixture-") || (title as BridgeTitle & { recordClassification?: string }).recordClassification === "TEST")) throw new Error("Not found");
     const sql = await getSql();
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
     if (buyerView) {
