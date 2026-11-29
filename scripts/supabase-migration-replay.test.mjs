@@ -60,3 +60,10 @@ for (const [label, databaseUrl] of rejectedTargets) {
     assert.doesNotMatch(result.stderr, /ECONNREFUSED|ENOTFOUND|ETIMEDOUT/);
   });
 }
+
+test("Testing-only ownership workflow migration is replayed separately from the historical Production ledger", () => {
+  assert.match(replaySource, /TESTING_ONLY_MIGRATIONS/);
+  assert.match(replaySource, /testingOnlyNames = allMigrationNames\.filter/);
+  assert.match(replaySource, /Testing-only migration \$\{name\}/);
+  assert.match(replaySource, /20261129170000_bridge_ownership_claim_workflow\.sql/);
+});

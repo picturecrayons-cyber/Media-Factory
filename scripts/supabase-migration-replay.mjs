@@ -18,6 +18,11 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
 const EXPECTED_MIGRATIONS = 70;
+// These additive Preview-only migrations are replayed after the immutable
+// historical Production ledger and are deliberately excluded from its manifest.
+const TESTING_ONLY_MIGRATIONS = new Set([
+  "20261129170000_bridge_ownership_claim_workflow.sql",
+]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -50,16 +55,21 @@ if (
   );
 }
 
-const names = (await readdir(MIGRATIONS_DIR))
+const allMigrationNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
+const testingOnlyNames = allMigrationNames.filter((name) => TESTING_ONLY_MIGRATIONS.has(name));
+const names = allMigrationNames.filter((name) => !TESTING_ONLY_MIGRATIONS.has(name));
 
+if (testingOnlyNames.length !== TESTING_ONLY_MIGRATIONS.size) {
+  throw new Error("A declared Testing-only migration is missing from supabase/migrations");
+}
 if (names.length !== EXPECTED_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
+    `Expected ${EXPECTED_MIGRATIONS} historical Production-ledger migrations; found ${names.length}`,
   );
 }
-if (new Set(names).size !== names.length) {
+if (new Set(allMigrationNames).size !== allMigrationNames.length) {
   throw new Error("Duplicate migration filenames detected");
 }
 
@@ -447,6 +457,21 @@ try {
     console.log(`[migration-replay] applied ${name}`);
   }
 
+  // Apply Preview-only additions only after the historical ledger has replayed.
+  // This executes solely against the guarded disposable local Supabase database.
+  for (const name of testingOnlyNames) {
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(sql);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error(`Testing-only migration failed: ${name}: ${error?.message || error}`);
+    }
+    console.log(`[migration-replay] applied Testing-only migration ${name}`);
+  }
+
   // Production's current Bridge Data API security baseline is not fully
   // represented by the 69-row migration ledger. Recreate it locally after
   // replay from read-only Production catalog evidence only.
@@ -732,7 +757,7 @@ try {
   }
 
   console.log(
-    `[migration-replay] PASS: all ${names.length} Production-ledger migrations replayed in a fresh local Supabase stack.`,
+    `[migration-replay] PASS: all ${names.length} historical Production-ledger migrations and ${testingOnlyNames.length} Testing-only migrations replayed in a fresh local Supabase stack.`,
   );
 } finally {
   client.release();
