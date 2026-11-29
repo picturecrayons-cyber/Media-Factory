@@ -449,7 +449,7 @@ try {
   }
 
   // Production's current Bridge Data API security baseline is not fully
-  // represented by the 69-row migration ledger. Recreate it locally after
+  // represented by the 70-row remote migration ledger. Recreate it locally after
   // replay from read-only Production catalog evidence only.
   await client.query(`
     do $bridge_rls_baseline$
@@ -638,6 +638,9 @@ try {
     "private.bridge_inbound_mail_events",
     "public.bridge_production_assets",
     "public.bridge_delivery_jobs",
+    "public.bridge_story_concept_review_events",
+    "public.bridge_story_concept_refunds",
+    "public.bridge_story_concept_holidays",
   ];
   const tableCheck = await client.query(
     "select name, to_regclass(name) is not null as exists from unnest($1::text[]) as t(name)",
@@ -650,6 +653,46 @@ try {
         missingTables.map((row) => row.name).join(", "),
     );
   }
+
+  const storyConceptPrivate = await client.query(`
+    select
+      c.relname,
+      c.relrowsecurity as rls_enabled,
+      has_table_privilege('anon', c.oid, 'SELECT') as anon_select,
+      has_table_privilege('authenticated', c.oid, 'SELECT') as authenticated_select,
+      exists (select 1 from pg_policy p where p.polrelid=c.oid) as has_client_policy
+    from pg_class c
+    join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public'
+      and c.relname in (
+        'bridge_story_concept_review_events',
+        'bridge_story_concept_refunds',
+        'bridge_story_concept_holidays'
+      )
+    order by c.relname
+  `);
+  const storyConceptColumns = await client.query(`
+    select
+      exists(select 1 from information_schema.columns where table_schema='public' and table_name='bridge_payments' and column_name='service_code') as payment_service_code,
+      exists(select 1 from information_schema.columns where table_schema='public' and table_name='bridge_tax_rates' and column_name='service_code') as tax_service_code,
+      exists(select 1 from information_schema.columns where table_schema='public' and table_name='bridge_story_concept_submissions' and column_name='payment_status') as payment_status,
+      exists(select 1 from information_schema.columns where table_schema='public' and table_name='bridge_story_concept_submissions' and column_name='review_status') as review_status,
+      exists(select 1 from information_schema.columns where table_schema='public' and table_name='bridge_story_concept_submissions' and column_name='review_due_at') as review_due_at,
+      exists(select 1 from information_schema.columns where table_schema='public' and table_name='bridge_story_concept_submissions' and column_name='refund_requested_at') as refund_lock
+  `);
+  if (
+    storyConceptPrivate.rows.length !== 3 ||
+    storyConceptPrivate.rows.some((row) =>
+      !row.rls_enabled || row.anon_select || row.authenticated_select || row.has_client_policy
+    ) ||
+    Object.values(storyConceptColumns.rows[0] ?? {}).some((value) => value !== true)
+  ) {
+    throw new Error(
+      "Story/Concept lifecycle schema or private-ledger RLS verification failed: " +
+      JSON.stringify({ storyConceptPrivate: storyConceptPrivate.rows, storyConceptColumns: storyConceptColumns.rows }),
+    );
+  }
+  console.log("[migration-replay] verified Story/Concept payment/review columns and server-only event/refund/holiday ledgers");
 
   const baselineRls = await client.query(`
     select
@@ -733,7 +776,7 @@ try {
   }
 
   console.log(
-    `[migration-replay] PASS: all ${names.length} Production-ledger migrations replayed in a fresh local Supabase stack.`,
+    `[migration-replay] PASS: all ${names.length} versioned migrations (70 remote + pending Story/Concept candidate) replayed in a fresh local Supabase stack.`,
   );
 } finally {
   client.release();
