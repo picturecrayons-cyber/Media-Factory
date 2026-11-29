@@ -6,7 +6,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { Button } from "@/components/ui/button";
-import { inviteInternalRole } from "@/lib/bridge/profiles";
+import { inviteInternalRole, listAdminProfiles, listInternalInvites } from "@/lib/bridge/profiles";
 import { listAuditLogs, listTitles } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
@@ -16,7 +16,7 @@ import {
   extendDistributionWindow,
   type ExploitationModel,
 } from "@/lib/bridge/loop-publication";
-import { INTERNAL_ROLES } from "@/lib/bridge/types";
+import { INTERNAL_ROLES, type InternalRole } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
@@ -658,17 +658,58 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
   );
 }
 
+const INTERNAL_ROLE_DETAILS: Record<InternalRole, { label: string; description: string }> = {
+  admin: {
+    label: "Operations Admin",
+    description: "Internal operations, licensing, delivery coordination and team invitations. Cannot publish to LOOP or perform Super Admin-only approvals.",
+  },
+  super_admin: {
+    label: "Super Admin",
+    description: "Full internal control, including final approvals and publication gates. Assign only to the system owner or a specifically authorized deputy.",
+  },
+  qc_reviewer: {
+    label: "QC Reviewer",
+    description: "Review technical and creative QC evidence, inspect approved assets and record QC decisions. No Legal, Licensing or Finance mutation access.",
+  },
+  legal_reviewer: {
+    label: "Legal Reviewer",
+    description: "Review rights declarations, contracts and legal evidence. No QC decisions, licensing execution or financial mutation access.",
+  },
+  licensing_reviewer: {
+    label: "Licensing Reviewer",
+    description: "Review licensing terms and negotiation workflow. Cannot perform QC, Legal approval, final approval or LOOP publication.",
+  },
+  finance: {
+    label: "Finance Viewer",
+    description: "Read financial and delivery settlement information only. Cannot record settlements, configure finance or initiate payments.",
+  },
+  viewer: {
+    label: "Catalog Viewer",
+    description: "Read the internal title catalog and audit trail only. No workflow or financial mutation access.",
+  },
+};
+
 function InviteForm() {
   const qc = useQueryClient();
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<(typeof INTERNAL_ROLES)[number]>("viewer");
+  const [role, setRole] = useState<InternalRole>("viewer");
+  const profilesQ = useQuery({
+    queryKey: ["bridge-internal-team"],
+    queryFn: () => listAdminProfiles(),
+  });
+  const invitesQ = useQuery({
+    queryKey: ["bridge-internal-invites"],
+    queryFn: () => listInternalInvites(),
+  });
 
   const mut = useMutation({
     mutationFn: () => inviteInternalRole({ data: { email, role } }),
     onSuccess: () => {
-      toast.success("Internal role invite sent");
+      toast.success("Internal invitation sent");
       setEmail("");
       void qc.invalidateQueries({ queryKey: ["bridge-audit"] });
+      void qc.invalidateQueries({ queryKey: ["bridge-internal-invites"] });
+      void qc.invalidateQueries({ queryKey: ["bridge-internal-team"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Invite failed"),
   });
@@ -678,54 +719,111 @@ function InviteForm() {
     mut.mutate();
   }
 
+  const team = profilesQ.data?.profiles.filter((profile) => profile.internalRole) ?? [];
+  const pendingInvites = invitesQ.data?.invites.filter((invite) => invite.status === "pending") ?? [];
+
   return (
-    <form
-      onSubmit={onSubmit}
-      className="grid gap-4 rounded-2xl border border-line bg-surface p-5 sm:grid-cols-3"
-    >
-      <div className="sm:col-span-3">
-        <h3 className="font-display text-lg font-semibold text-fg">Team & Permissions</h3>
-        <p className="text-xs text-muted">
-          Invite internal team reviewers for QC, Legal, Licensing or Operations.
+    <section className="space-y-5 rounded-2xl border border-line bg-surface p-5">
+      <div>
+        <h3 className="font-display text-xl font-semibold text-fg">Team & Permissions</h3>
+        <p className="text-sm text-muted">
+          Invite internal reviewers for QC, Legal, Licensing, Finance or Operations. Access is granted only after the invite is accepted with the invited email.
         </p>
       </div>
 
-      <label className="text-xs font-semibold text-muted sm:col-span-2">
-        Team member email
-        <input
-          required
-          type="email"
-          placeholder="colleague@crayonspictures.com"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className="mt-1 h-10 w-full rounded-xl border border-line bg-elevated px-3 text-sm text-fg placeholder:text-faint focus:border-accent focus:outline-none"
-        />
-      </label>
+      <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-3">
+        <label className="text-xs font-semibold text-muted sm:col-span-2">
+          Team member email
+          <input
+            required
+            type="email"
+            placeholder="colleague@crayonspictures.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="mt-1 h-10 w-full rounded-xl border border-line bg-elevated px-3 text-sm text-fg placeholder:text-faint focus:border-accent focus:outline-none"
+          />
+        </label>
 
-      <label className="text-xs font-semibold text-muted">
-        Internal Role
-        <select
-          value={role}
-          onChange={(e) => setRole(e.target.value as (typeof INTERNAL_ROLES)[number])}
-          className="mt-1 h-10 w-full rounded-xl border border-line bg-elevated px-3 text-sm text-fg focus:border-accent focus:outline-none"
-        >
-          {INTERNAL_ROLES.map((r) => (
-            <option key={r} value={r}>
-              {r.replaceAll("_", " ")}
-            </option>
-          ))}
-        </select>
-      </label>
+        <label className="text-xs font-semibold text-muted">
+          Internal Role
+          <select
+            value={role}
+            onChange={(e) => setRole(e.target.value as InternalRole)}
+            className="mt-1 h-10 w-full rounded-xl border border-line bg-elevated px-3 text-sm text-fg focus:border-accent focus:outline-none"
+          >
+            {INTERNAL_ROLES.map((item) => (
+              <option key={item} value={item}>
+                {INTERNAL_ROLE_DETAILS[item].label}
+              </option>
+            ))}
+          </select>
+        </label>
 
-      <div className="sm:col-span-3">
-        <Button
-          type="submit"
-          disabled={mut.isPending}
-          className="rounded-full px-5 text-xs font-semibold"
-        >
-          {mut.isPending ? "Sending invite…" : "Send internal invitation"}
-        </Button>
+        <p className="text-xs leading-relaxed text-muted sm:col-span-3" aria-live="polite">
+          **{INTERNAL_ROLE_DETAILS[role].label}:** {INTERNAL_ROLE_DETAILS[role].description}
+        </p>
+
+        <div className="sm:col-span-3">
+          <Button type="submit" disabled={mut.isPending} className="rounded-full px-5 text-xs font-semibold">
+            {mut.isPending ? "Sending invitation…" : "Send internal invitation"}
+          </Button>
+        </div>
+      </form>
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {INTERNAL_ROLES.map((item) => (
+          <article key={item} className="rounded-xl border border-line/70 bg-elevated/40 p-3">
+            <h4 className="text-sm font-semibold text-fg">{INTERNAL_ROLE_DETAILS[item].label}</h4>
+            <p className="mt-1 text-xs leading-relaxed text-muted">{INTERNAL_ROLE_DETAILS[item].description}</p>
+          </article>
+        ))}
       </div>
-    </form>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h4 className="text-sm font-semibold text-fg">Internal team</h4>
+            <span className="text-xs text-muted">{team.length} member{team.length === 1 ? "" : "s"}</span>
+          </div>
+          {profilesQ.isPending ? <p className="text-xs text-muted">Loading team…</p> : null}
+          {profilesQ.isError ? <p className="text-xs text-muted" role="alert">Team list unavailable. Refresh to retry.</p> : null}
+          {team.map((member) => (
+            <div key={member.userId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line/70 px-3 py-2">
+              <div className="min-w-0">
+                <p className="truncate text-sm text-fg">{member.displayName || member.email}</p>
+                <p className="truncate text-xs text-muted">{member.email}</p>
+              </div>
+              <span className="text-xs font-medium text-muted">{INTERNAL_ROLE_DETAILS[member.internalRole!].label}</span>
+            </div>
+          ))}
+          {!profilesQ.isPending && !profilesQ.isError && team.length === 0 ? (
+            <p className="text-xs text-muted">No internal team profiles found.</p>
+          ) : null}
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h4 className="text-sm font-semibold text-fg">Pending invitations</h4>
+            <span className="text-xs text-muted">{pendingInvites.length} pending</span>
+          </div>
+          {invitesQ.isPending ? <p className="text-xs text-muted">Loading invitations…</p> : null}
+          {invitesQ.isError ? <p className="text-xs text-muted" role="alert">Invitation list unavailable. Refresh to retry.</p> : null}
+          {pendingInvites.map((invite) => (
+            <div key={invite.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line/70 px-3 py-2">
+              <div className="min-w-0">
+                <p className="truncate text-sm text-fg">{invite.email}</p>
+                <p className="text-xs text-muted">Expires {new Date(invite.expiresAt).toLocaleDateString()}</p>
+              </div>
+              <span className="text-xs font-medium text-muted">
+                {INTERNAL_ROLE_DETAILS[invite.role as InternalRole]?.label ?? invite.role}
+              </span>
+            </div>
+          ))}
+          {!invitesQ.isPending && !invitesQ.isError && pendingInvites.length === 0 ? (
+            <p className="text-xs text-muted">No pending invitations.</p>
+          ) : null}
+        </div>
+      </div>
+    </section>
   );
 }
