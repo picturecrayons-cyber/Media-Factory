@@ -44,7 +44,7 @@ function CreatorDashboard({
 }) {
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", actor.userId, actor.organizationId],
-    queryFn: () => listTitles(),
+    queryFn: () => listTitles({ data: { submissionType: "finished_film" } }),
     retry: 1,
   });
   const titles = titlesQ.data?.titles ?? [];
@@ -159,7 +159,7 @@ function CreatorDashboard({
           </a>
         </div>
         <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-          <TitleList empty="No titles are available for this account yet. Start a submission to add your first title." />
+          <TitleList submissionType="finished_film" empty="No finished films are available for this account yet. Start a finished-film submission to add your first title." />
         </div>
       </section>
 
