@@ -295,7 +295,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         >
                           {agreementGrants.map((grant, index) => (
                             <option key={grant.id} value={grant.id}>
-                              {index + 1}. {grant.status} · {grant.exclusivity} · {grant.languages.join(", ")} · {new Date(grant.window_start).toLocaleDateString()}
+                              {index + 1}. {grant.status} · {grant.exclusivity} · {grant.languages.join(", ")} · {grant.window_start && Number.isFinite(new Date(grant.window_start).getTime()) ? new Date(grant.window_start).toLocaleDateString() : "Start date not recorded"}
                             </option>
                           ))}
                         </select>
@@ -412,8 +412,6 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   );
                 })}
                 {!grants.length ? <p>No license draft recorded.</p> : null}
-              </div>
-            ) : null}
                 </>
               ) : (
                 <section className="rounded-xl border border-line p-3" aria-live="polite">
@@ -428,6 +426,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   <p className="mt-2 text-xs text-muted">Agreement documents and internal legal-review details are available only to authorized reviewers.</p>
                 </section>
               )}
+            </div>
+          ) : null}
           {stage === "Distribution" ? (
             <div className="space-y-3">
               {publication.isError ? (
