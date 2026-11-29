@@ -125,9 +125,9 @@ async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, title
 
 async function requireSession(sql: Awaited<ReturnType<typeof getSql>>, sessionId: string, organizationId: string) {
   const rows = await sql<SessionRow>`
-    select id, title_id, organization_id, camera_unit, camera_label, card_label, shoot_date,
-      source_volume, source_root, source_manifest_sha256, source_file_count, source_total_bytes,
-      status, signoff_note, created_at, signed_off_at
+    select s.id, s.title_id, s.organization_id, s.camera_unit, s.camera_label, s.card_label, s.shoot_date,
+      s.source_volume, s.source_root, s.source_manifest_sha256, s.source_file_count, s.source_total_bytes,
+      s.status, s.signoff_note, s.created_at, s.signed_off_at
     from bridge_dit_ingest_sessions s
     join bridge_titles t on t.id = s.title_id
     where s.id = ${sessionId}::uuid
