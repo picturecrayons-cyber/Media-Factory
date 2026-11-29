@@ -14,7 +14,7 @@ create table if not exists public.bridge_legal_evidence_documents (
   etag text,
   status text not null default 'PENDING_UPLOAD'
     check (status in ('PENDING_UPLOAD','UPLOAD_VERIFIED','UPLOAD_REJECTED')),
-  verified_by text references public.bridge_profiles(user_id) on delete restrict,
+  confirmed_by text references public.bridge_profiles(user_id) on delete restrict,
   verified_at timestamptz,
   created_at timestamptz not null default now(),
   check (
@@ -111,9 +111,9 @@ begin
   end if;
   if new.status = 'UPLOAD_VERIFIED' and (
     new.byte_size is null or new.byte_size <> old.expected_byte_size or
-    new.etag is null or new.verified_by is null or new.verified_at is null
+    new.etag is null or new.confirmed_by is null or new.verified_at is null
   ) then
-    raise exception 'Verified upload requires matching size, ETag, reviewer and timestamp';
+    raise exception 'Verified upload requires matching size, ETag, confirming actor and timestamp';
   end if;
   if new.status = 'UPLOAD_REJECTED' and new.verified_at is not null then
     raise exception 'Rejected upload cannot have a verification timestamp';
