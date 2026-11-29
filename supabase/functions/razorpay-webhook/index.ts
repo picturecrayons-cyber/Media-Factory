@@ -1,6 +1,15 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
+function razorpayKeyMatchesMode(keyId: string, mode: string) {
+  const normalized = mode.trim().toLowerCase();
+  if (!normalized) return true;
+  if (!keyId) return false;
+  if (normalized === "test") return keyId.startsWith("rzp_test_");
+  if (normalized === "live" || normalized === "production") return keyId.startsWith("rzp_live_");
+  return false;
+}
+
 const encoder = new TextEncoder();
 
 async function hmacHex(secret: string, body: string) {
@@ -73,6 +82,10 @@ Deno.serve(async (req: Request) => {
 
   const expected = await hmacHex(webhookSecret, raw);
   if (!safeEqualHex(expected, signature)) return new Response("Invalid signature", { status: 401 });
+  if (!razorpayKeyMatchesMode(
+    Deno.env.get("RAZORPAY_KEY_ID") ?? "",
+    Deno.env.get("RAZORPAY_MODE") ?? "",
+  )) return new Response("Razorpay key does not match configured payment mode", { status: 503 });
 
   let payload: any;
   try { payload = JSON.parse(raw); } catch { return new Response("Invalid JSON", { status: 400 }); }

@@ -9,7 +9,7 @@ import { loadTitle } from "./titles";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import { bridgeEnv } from "./env";
-import { paymentVerifyBody, verifyRazorpaySignature } from "./razorpay-crypto";
+import { paymentVerifyBody, verifyRazorpaySignature, isRazorpayKeyAllowedForMode } from "./razorpay-crypto";
 import { destinationSchema, detectRequiredWork, type DetectedAsset, type RequiredWork } from "./service-pricing";
 import { calculateServiceLine, calculateRefundSplit, calculateNetProfit } from "./commercial-math";
 
@@ -462,6 +462,7 @@ export const acceptServiceQuote = createServerFn({ method: "POST" })
 async function razorpayFetch<T>(path: string, init: RequestInit = {}) {
   const keyId = bridgeEnv.razorpayKeyId();
   const keySecret = bridgeEnv.razorpayKeySecret();
+  if (!isRazorpayKeyAllowedForMode(keyId, bridgeEnv.razorpayMode())) throw new Error("Razorpay key does not match the explicitly configured payment mode");
   if (!keyId || !keySecret) throw new Error("Razorpay is not configured");
 
   const auth = Buffer.from(keyId + ":" + keySecret).toString("base64");
@@ -518,6 +519,7 @@ export async function createServicePaymentOrder(opts: {
   );
 
   const keyId = bridgeEnv.razorpayKeyId();
+  if (!isRazorpayKeyAllowedForMode(keyId, bridgeEnv.razorpayMode())) throw new Error("Razorpay key does not match the explicitly configured payment mode");
   if (!keyId) throw new Error("Razorpay is not configured");
 
   if (existing[0]?.provider_order_id) {

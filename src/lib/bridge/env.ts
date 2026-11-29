@@ -1,5 +1,6 @@
 import { resolveBridgeConfiguredOrigin } from "./origin.ts";
 import { resolveCanonicalSupabaseUrl } from "../supabase-url.ts";
+import { isRazorpayKeyAllowedForMode } from "./razorpay-crypto.ts";
 function read(key: string): string | undefined {
   const v = typeof process === "undefined" ? undefined : process.env[key]?.trim();
   return v || undefined;
@@ -11,6 +12,7 @@ export const bridgeEnv = {
   supabaseService: () => read("SUPABASE_SECRET_KEY") || read("SUPABASE_SERVICE_ROLE_KEY"),
   razorpayKeyId: () => read("RAZORPAY_KEY_ID"),
   razorpayKeySecret: () => read("RAZORPAY_KEY_SECRET"),
+  razorpayMode: () => read("RAZORPAY_MODE"),
   razorpayWebhookSecret: () => read("RAZORPAY_WEBHOOK_SECRET"),
   ociTenancyOcid: () => read("OCI_TENANCY_OCID"),
   ociUserOcid: () => read("OCI_USER_OCID"),
@@ -42,7 +44,7 @@ export function integrationStatus() {
   return {
     postgres: Boolean(bridgeEnv.databaseUrl()),
     supabase: Boolean(bridgeEnv.supabaseUrl() && (bridgeEnv.supabaseAnon() || bridgeEnv.supabaseService())),
-    razorpay: Boolean(bridgeEnv.razorpayKeyId() && bridgeEnv.razorpayKeySecret()),
+    razorpay: Boolean(bridgeEnv.razorpayKeyId() && bridgeEnv.razorpayKeySecret() && isRazorpayKeyAllowedForMode(bridgeEnv.razorpayKeyId(), bridgeEnv.razorpayMode())),
     razorpayWebhook: Boolean(bridgeEnv.razorpayWebhookSecret()),
     // OCI namespace is optional: the storage adapter resolves it through OCI when omitted.
     oci: Boolean(
