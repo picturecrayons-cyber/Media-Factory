@@ -57,6 +57,10 @@ function asIso(v: string | Date | null | undefined): string | null {
   return v instanceof Date ? v.toISOString() : String(v);
 }
 
+function asDate(v: string | Date): Date {
+  return v instanceof Date ? v : new Date(v);
+}
+
 function mapConcept(r: ConceptRow, includeInternal = false): StoryConceptSubmission {
   return {
     id: r.id,
@@ -517,8 +521,8 @@ export const resumeStoryConceptReview = createServerFn({ method: "POST" })
       [],
     );
     const holidayDates = holidayRows.map((row) => row.holiday_date);
-    const pausedBusinessSeconds = storyConceptPauseSeconds(new Date(paused.review_paused_at), resumedAt, holidayDates);
-    const adjustedDueAt = addStoryConceptBusinessSeconds(new Date(paused.review_due_at), pausedBusinessSeconds, holidayDates);
+    const pausedBusinessSeconds = storyConceptPauseSeconds(asDate(paused.review_paused_at), resumedAt, holidayDates);
+    const adjustedDueAt = addStoryConceptBusinessSeconds(asDate(paused.review_due_at), pausedBusinessSeconds, holidayDates);
     const rows = await sql<ConceptRow>`
       update bridge_story_concept_submissions
       set review_status = 'IN_REVIEW',
@@ -667,8 +671,8 @@ export const getStoryConceptSalesReport = createServerFn({ method: "GET" })
     );
     const averageTurnaroundHours = turnaroundRows.length
       ? turnaroundRows.reduce((sum, row) => Math.max(0, storyConceptBusinessSecondsBetween(
-          new Date(row.intake_completed_at),
-          new Date(row.outcome_recorded_at),
+          asDate(row.intake_completed_at),
+          asDate(row.outcome_recorded_at),
           holidayDates,
         ) - Number(row.review_paused_seconds ?? 0)) / 3600 + sum, 0) / turnaroundRows.length
       : null;
