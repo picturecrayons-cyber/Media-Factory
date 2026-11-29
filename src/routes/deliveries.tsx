@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
@@ -32,7 +32,6 @@ function Deliveries() {
       {(actor) => (
         <BridgeShell actor={actor} title="Deliveries">
           {actor.internalRole === "admin" || actor.internalRole === "super_admin" ? <VendorJobs actor={actor} /> : actor.internalRole ? null : <CustomerDeliveryTracking />}
-          <DeliveryList />
         </BridgeShell>
       )}
     </RequireBridge>
@@ -201,45 +200,25 @@ function DeliveryJobActions({
 
 function CustomerDeliveryTracking() {
   const q = useQuery({ queryKey: ["bridge-my-delivery-requests"], queryFn: () => listMyBridgeDeliveryRequests(), staleTime: 30_000, retry: 1 });
-  if (q.isPending) return <section className="rounded-2xl border border-line bg-surface p-5"><h2 className="font-display text-xl font-semibold">My delivery requests</h2><p className="mt-2 text-sm text-muted">Loading your delivery updates…</p></section>;
-  if (q.isError) return <section className="rounded-2xl border border-line bg-surface p-5"><h2 className="font-display text-xl font-semibold">My delivery requests</h2><p role="alert" className="mt-2 text-sm text-red-600">Delivery updates are unavailable. <button className="underline" onClick={() => void q.refetch()}>Retry</button></p></section>;
+  if (q.isPending) return <section className="rounded-2xl border border-line bg-surface p-5"><h2 className="font-display text-xl font-semibold">Delivery requests</h2><p className="mt-2 text-sm text-muted">Loading your delivery updates…</p></section>;
+  if (q.isError) return <section className="rounded-2xl border border-line bg-surface p-5"><h2 className="font-display text-xl font-semibold">Delivery requests</h2><p role="alert" className="mt-2 text-sm text-red-600">Delivery updates are unavailable. <button className="underline" onClick={() => void q.refetch()}>Retry</button></p></section>;
   const requests = q.data?.requests ?? [];
-  return <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6"><h2 className="font-display text-xl font-semibold">My delivery requests</h2><p className="mt-1 text-sm text-muted">Only requests linked to your account or active Studio membership are shown. Vendor assignment and internal sign-off controls stay private.</p>{requests.length ? <ul className="mt-4 divide-y divide-line">{requests.map((request) => <li key={request.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="text-sm font-semibold">{request.titleName}</p><p className="mt-1 text-xs text-muted">{LABELS[request.type as VendorJobType] ?? request.type} · {new Date(request.createdAt).toLocaleString()}</p></div><span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{request.status.replaceAll("_", " ").toUpperCase()}</span></li>)}</ul> : <p className="mt-4 rounded-xl border border-dashed border-line p-4 text-sm text-muted">No delivery requests have been recorded for your titles.</p>}</section>;
-}
-
-function DeliveryList() {
-  const q = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
-  const titles = q.data?.titles ?? [];
-  if (q.isError) return <p role="alert">Delivery data is unavailable. Refresh to retry.</p>;
-  if (q.isPending) return <p className="text-sm text-muted">Loading deliveries…</p>;
-  return (
-    <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-      <h2 className="font-display text-xl font-semibold">My title workspaces</h2>
-      <p className="mt-1 text-sm text-muted">
-        Open one of your authorized titles to review its current delivery readiness and canonical workspace.
-      </p>
-      <div className="mt-5 divide-y divide-line rounded-xl border border-line">
-        {titles.map((t) => (
-          <Link
-            key={t.id}
-            to="/title/$id"
-            params={{ id: t.id }}
-            className="flex items-center justify-between gap-3 p-4 hover:bg-fg/5"
-          >
-            <div>
-              <p className="text-sm font-semibold">{t.name}</p>
-              <p className="text-xs text-muted">
-                {t.language}
-                {t.year ? ` · ${t.year}` : ""}
-              </p>
-            </div>
-            <span className="rounded-full border border-line px-3 py-1 text-[10px] font-semibold">
-              {t.status === "DELIVERED" ? "DELIVERED" : "OPEN TITLE"}
-            </span>
-          </Link>
-        ))}
-      </div>
-      {!titles.length ? <p className="mt-5 text-sm text-muted">No titles available.</p> : null}
-    </section>
-  );
+  const groups = [
+    { title: "Pending", states: ["requested", "quoted", "payment_pending", "paid", "in_review"] },
+    { title: "In Progress", states: ["in_progress"] },
+    { title: "Delivered", states: ["approved", "delivered", "signed_off"] },
+    { title: "Rejected / Action Required", states: ["rejected", "blocked", "failed", "action_required"] },
+  ];
+  const grouped = groups.map((group) => ({ ...group, requests: requests.filter((request) => group.states.includes(request.status.toLowerCase())) }));
+  const knownStatuses = new Set(groups.flatMap((group) => group.states));
+  const otherRequests = requests.filter((request) => !knownStatuses.has(request.status.toLowerCase()));
+  return <section className="space-y-5">
+    <div><h2 className="font-display text-xl font-semibold">Delivery requests</h2><p className="mt-1 text-sm text-muted">Only requests linked to your account or active Studio membership are shown. Vendor assignment and internal sign-off controls remain private.</p></div>
+    {!requests.length ? <div className="rounded-2xl border border-line bg-surface p-6"><p className="font-semibold">No active deliveries</p><p className="mt-1 text-sm text-muted">Delivery requests associated with this Studio will appear here.</p></div> : null}
+    {grouped.map((group) => <section key={group.title} className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+      <div className="flex items-center justify-between gap-3"><h3 className="font-semibold">{group.title}</h3><span className="rounded-full border border-line px-2.5 py-1 text-xs text-muted">{group.requests.length}</span></div>
+      {group.requests.length ? <ul className="mt-3 divide-y divide-line">{group.requests.map((request) => <li key={request.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="text-sm font-semibold">{request.titleName}</p><p className="mt-1 text-xs text-muted">{LABELS[request.type as VendorJobType] ?? request.type} · {new Date(request.createdAt).toLocaleString()}</p></div><span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{request.status.replaceAll("_", " ").toUpperCase()}</span></li>)}</ul> : <p className="mt-3 text-sm text-muted">No {group.title.toLowerCase()} deliveries.</p>}
+    </section>)}
+    {otherRequests.length ? <section className="rounded-2xl border border-line bg-surface p-5"><h3 className="font-semibold">Delivery History / Other Status</h3><ul className="mt-3 divide-y divide-line">{otherRequests.map((request) => <li key={request.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="text-sm font-semibold">{request.titleName}</p><p className="mt-1 text-xs text-muted">{LABELS[request.type as VendorJobType] ?? request.type} · {new Date(request.createdAt).toLocaleString()}</p></div><span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{request.status.replaceAll("_", " ").toUpperCase()}</span></li>)}</ul></section> : null}
+  </section>;
 }
