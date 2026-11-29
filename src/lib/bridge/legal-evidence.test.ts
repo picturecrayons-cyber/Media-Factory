@@ -56,6 +56,7 @@ function harness() {
   const modules: Record<string, unknown> = {
     "@tanstack/react-start": { createServerFn: builder },
     zod: { z },
+    "node:crypto": { randomUUID: () => "00000000-0000-4000-8000-000000000099" },
     "@/lib/auth/middleware": { authMiddleware: {} },
     "@/lib/db": { getSql: async () => sql },
     "./guards": { assertNotDevUser: () => undefined },
