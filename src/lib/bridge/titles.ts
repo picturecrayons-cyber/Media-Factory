@@ -146,9 +146,9 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
   // Keep a misclassified concept out of the finished-film workspace as well.
   if (!rows.length) return rows;
   const conceptTable = await sql<{ exists: boolean }>`
-    select to_regclass('public.bridge_story_concept_submissions') is not null as exists
+    select to_regclass('public.bridge_story_concept_submissions') is not null as available
   `;
-  if (!conceptTable[0]?.exists) return rows;
+  if (!conceptTable[0]?.available) return rows;
   const conceptRows = await sql<{ title_id: string }>`
     select title_id::text as title_id
     from bridge_story_concept_submissions
