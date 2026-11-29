@@ -26,11 +26,15 @@ const allowedMime = new Set([
 ]);
 const MAX_DOCUMENT_BYTES = 25 * 1024 * 1024;
 
-function assertOwnershipTestingEnvironment(): string {
+function assertOwnershipTestingEnvironment(): void {
   const env = typeof process === "undefined" ? {} : process.env;
   if (env.VERCEL_ENV !== "preview" || env.BRIDGE_DATABASE_TARGET !== "staging") {
     throw new Error("Ownership claims are enabled only on a Testing-bound Preview deployment");
   }
+}
+
+function requireOwnershipEvidenceBucket(): string {
+  assertOwnershipTestingEnvironment();
   const bucket = bridgeEnv.ociStagingBucket();
   const productionBucket = bridgeEnv.ociBucket();
   if (!bucket || !productionBucket || bucket === productionBucket) {
@@ -213,7 +217,7 @@ export const requestOwnershipDocumentUpload = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }) => {
     const actor = await requireClaimant(context.userId);
-    const storageBucket = assertOwnershipTestingEnvironment();
+    const storageBucket = requireOwnershipEvidenceBucket();
     if (!allowedMime.has(data.contentType.toLowerCase())) throw new Error("Only PDF, JPEG or PNG evidence files are accepted");
     const sql = await getSql();
     const claims = await sql<{ id: string; latest_decision: string | null }>`
@@ -274,7 +278,7 @@ export const confirmOwnershipDocumentUpload = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }) => {
     const actor = await requireClaimant(context.userId);
-    assertOwnershipTestingEnvironment();
+    const expectedBucket = requireOwnershipEvidenceBucket();
     const sql = await getSql();
     const docs = await sql<{
       id: string; storage_key: string; storage_bucket: string; content_type: string; byte_size: number | null;
@@ -292,6 +296,7 @@ export const confirmOwnershipDocumentUpload = createServerFn({ method: "POST" })
     `;
     const doc = docs[0];
     if (!doc) throw new Error("Document not found");
+    if (doc.storage_bucket !== expectedBucket) throw new Error("Evidence document is not stored in the configured Testing bucket");
     if (doc.latest_decision === "APPROVED" || doc.latest_decision === "REJECTED") {
       throw new Error("This ownership claim has a final Legal decision; document changes are closed");
     }
@@ -428,7 +433,7 @@ export const requestOwnershipEvidenceReviewDownload = createServerFn({ method: "
   .validator(z.object({ submissionId: z.string().min(8), documentId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     await requireLegalReviewer(context.userId);
-    assertOwnershipTestingEnvironment();
+    const expectedBucket = requireOwnershipEvidenceBucket();
     const sql = await getSql();
     const rows = await sql<{ storage_key: string; storage_bucket: string; status: string }>`
       select d.storage_key,d.storage_bucket,d.status
@@ -439,7 +444,7 @@ export const requestOwnershipEvidenceReviewDownload = createServerFn({ method: "
         and d.id=${data.documentId} and d.status='VERIFIED'
       limit 1
     `;
-    if (!rows[0]) throw new Error("Verified evidence document not found");
+    if (!rows[0] || rows[0].storage_bucket !== expectedBucket) throw new Error("Verified Testing evidence document not found");
     const { signDownload } = await import("./oci-object-storage.server");
     const signed = await signDownload({ key: rows[0].storage_key, expiresIn: 300, bucket: rows[0].storage_bucket });
     return { url: signed.url, expiresInSeconds: 300 };
