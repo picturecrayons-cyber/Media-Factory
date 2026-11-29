@@ -7,11 +7,10 @@ import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
-type Panel = "films" | "stories" | "deliveries" | "members";
+type Panel = "films" | "stories" | "members";
 const PANELS: Array<{ id: Panel; label: string }> = [
   { id: "films", label: "Films" },
   { id: "stories", label: "Stories" },
-  { id: "deliveries", label: "Deliveries" },
   { id: "members", label: "Members" },
 ];
 
@@ -30,6 +29,7 @@ function Studio() {
                   {item.label}
                 </button>
               ))}
+              <Link to="/deliveries" className="rounded-lg border border-line px-4 py-2 text-sm font-semibold text-muted hover:text-fg">Deliveries</Link>
             </nav>
             {panel === "films" ? (
               <section className="min-h-0 flex-1 rounded-xl border border-line bg-surface p-4">
@@ -47,15 +47,6 @@ function Studio() {
                   <Link to="/submit-concept" className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-bg">＋ Submit Story</Link>
                 </div>
                 <MyStoryConcepts />
-              </section>
-            ) : null}
-            {panel === "deliveries" ? (
-              <section className="min-h-0 flex-1 rounded-xl border border-line bg-surface p-4">
-                <div className="mb-3 flex items-center justify-between gap-3">
-                  <h2 className="font-display text-xl font-semibold">Deliveries</h2>
-                  <Link to="/deliveries" className="text-sm font-semibold text-accent">Open deliveries →</Link>
-                </div>
-                <p className="text-sm text-muted">Delivery status</p>
               </section>
             ) : null}
             {panel === "members" ? (
