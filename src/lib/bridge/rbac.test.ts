@@ -268,3 +268,42 @@ it("reserves final approval, duplicate merge, and Loop publication to Super Admi
   assert.equal(hasPermission(qc, "title.rights_review"), false);
   assert.equal(hasPermission(legal, "title.qc_review"), false);
 });
+
+
+describe("server-side reviewer data isolation", () => {
+  it("isolates legal evidence and QC findings across all seven non-super-admin roles", () => {
+    const roles = [
+      ["Creator", creator(), false, false],
+      ["Studio", studio(), false, false],
+      ["Buyer", buyer(), false, false],
+      ["Investor", investor(), false, false],
+      ["Admin", admin(), false, false],
+      ["Legal Reviewer", legal, true, false],
+      ["QC Reviewer", qc, false, true],
+    ] as const;
+    for (const [name, actorValue, legalAccess, qcAccess] of roles) {
+      assert.equal(canReadLegalReviewData(actorValue), legalAccess, `${name} legal data scope`);
+      assert.equal(canReadQcReviewData(actorValue), qcAccess, `${name} QC data scope`);
+    }
+    assert.equal(canReadLegalReviewData(superAdmin()), true);
+    assert.equal(canReadQcReviewData(superAdmin()), true);
+    assert.equal(canReadLegalReviewData(viewer()), false);
+    assert.equal(canReadQcReviewData(viewer()), false);
+  });
+
+  it("does not grant restricted evidence scopes from ownership or account type", () => {
+    for (const actorValue of [creator(), studio(), buyer(), investor(), admin(), viewer()]) {
+      assert.equal(canReadLegalReviewData(actorValue), false);
+      assert.equal(canReadQcReviewData(actorValue), false);
+    }
+  });
+
+  it("rejects Super Admin role on Studio, Buyer and Investor profiles without changing account type", () => {
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
+    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
+    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
+    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
+    assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
+    assert.equal(isValidInternalRoleAssignment("studio", null), true);
+  });
+});
