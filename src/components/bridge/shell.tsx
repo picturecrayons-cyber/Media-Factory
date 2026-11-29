@@ -82,7 +82,7 @@ export function BridgeShell({ actor, title, children }: { actor: BridgeActor; ti
           <nav aria-label="Primary navigation" className="hidden flex-1 items-center gap-1 overflow-x-auto md:flex">
             {navigationFor(actor).map((item) => <NavLink key={item.to} item={item} />)}
           </nav>
-          <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="hidden text-sm font-semibold text-muted transition hover:text-fg lg:inline">Open Crayons Loop ↗</a>
+          <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" aria-label="Crayons Loop" title="Crayons Loop" className="hidden items-center gap-2 rounded-full border border-line px-3 py-2 transition hover:border-accent lg:inline-flex"><svg viewBox="0 0 34 34" role="img" aria-label="Crayons Loop logo" className="h-7 w-7"><circle cx="17" cy="17" r="11.5" fill="none" stroke="#0b7894" strokeWidth="4"/><path d="M22.8 8.2A11.5 11.5 0 0 1 25 23" fill="none" stroke="#7c4dba" strokeWidth="4" strokeLinecap="round"/><circle cx="25.5" cy="24" r="3" fill="#7c4dba"/></svg><span className="font-display text-sm font-semibold tracking-tight">crayons <span className="text-accent">loop</span></span></a>
           <div className="ml-auto flex items-center gap-3">
             {actor.internalRole ? <span className="hidden rounded-full border border-line px-3 py-1 text-xs text-muted sm:inline">{actor.internalRole.replaceAll("_", " ")}</span> : null}
             <UserButton />
