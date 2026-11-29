@@ -11,5 +11,5 @@ export type RecordClassification = (typeof RECORD_CLASSIFICATIONS)[number];
 export function ownerWorkspaceCanSeeRecord(
   classification: RecordClassification | string | null | undefined,
 ): boolean {
-  return classification !== "TEST";
+  return classification === "PRODUCTION";
 }
