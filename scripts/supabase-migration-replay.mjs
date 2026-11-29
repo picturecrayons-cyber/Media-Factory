@@ -463,6 +463,102 @@ try {
     const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
     await client.query("BEGIN");
     try {
+      if (name === "20261129170000_bridge_ownership_claim_workflow.sql") {
+        // These ownership workflow tables predate the reconciled Production
+        // migration ledger. Recreate only their empty, verified schemas for the
+        // disposable local replay; never copy claimant, title or document rows.
+        await client.query(`
+          create table if not exists public.bridge_creator_documents (
+            id text primary key,
+            owner_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
+            owner_account_type text not null
+              check (owner_account_type in ('independent_creator','studio')),
+            owner_organization_id text,
+            document_type text not null
+              check (document_type in ('FINISHED_FILM_AGREEMENT','STORY_CONCEPT_AGREEMENT',
+                'DISTRIBUTION_AGREEMENT','OWNERSHIP_CHAIN_OF_TITLE','AUTHOR_ASSIGNMENT','MUSIC_RIGHTS','OTHER')),
+            file_name text not null,
+            content_type text not null,
+            byte_size bigint,
+            storage_key text not null unique,
+            status text not null default 'PENDING_UPLOAD'
+              check (status in ('PENDING_UPLOAD','VERIFIED','REVOKED')),
+            created_by text not null references public.bridge_profiles(user_id) on delete restrict,
+            verified_at timestamptz,
+            revoked_at timestamptz,
+            created_at timestamptz not null default now(),
+            updated_at timestamptz not null default now(),
+            check ((owner_account_type='independent_creator' and owner_organization_id is null)
+              or owner_account_type='studio')
+          );
+          create table if not exists public.bridge_title_document_links (
+            id text primary key,
+            title_id text not null references public.bridge_titles(id) on delete cascade,
+            document_id text not null references public.bridge_creator_documents(id) on delete restrict,
+            evidence_type text not null
+              check (evidence_type in ('FINISHED_FILM_AGREEMENT','STORY_CONCEPT_AGREEMENT',
+                'DISTRIBUTION_AGREEMENT','OWNERSHIP_CHAIN_OF_TITLE','AUTHOR_ASSIGNMENT','MUSIC_RIGHTS','OTHER')),
+            linked_by text not null references public.bridge_profiles(user_id) on delete restrict,
+            created_at timestamptz not null default now(),
+            unique (title_id,document_id,evidence_type)
+          );
+          create table if not exists public.bridge_title_owner_submissions (
+            id text primary key,
+            title_id text not null unique references public.bridge_titles(id) on delete cascade,
+            owner_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
+            owner_organization_id uuid references public.bridge_organizations(id) on delete restrict,
+            details jsonb not null default '{}'::jsonb,
+            submission_status text not null default 'DRAFT'
+              check (submission_status in ('DRAFT','SUBMITTED','NEEDS_CORRECTION',
+                'ACCEPTED_INTAKE','WITHDRAWN','REJECTED','ARCHIVED')),
+            submitted_at timestamptz,
+            submitted_by text references public.bridge_profiles(user_id) on delete restrict,
+            updated_by text not null references public.bridge_profiles(user_id) on delete restrict,
+            created_at timestamptz not null default now(),
+            updated_at timestamptz not null default now()
+          );
+          create table if not exists public.bridge_owner_submission_events (
+            id bigserial primary key,
+            title_id text not null references public.bridge_titles(id) on delete restrict,
+            submission_kind text not null check (submission_kind in ('finished_film','story_concept')),
+            action text not null check (action in ('SUBMITTED','RESUBMITTED','ACCEPTED_INTAKE',
+              'REQUEST_CHANGES','WITHDRAWN','REJECTED','ARCHIVED')),
+            from_status text,
+            to_status text not null check (to_status in ('DRAFT','SUBMITTED','NEEDS_CORRECTION',
+              'ACCEPTED_INTAKE','WITHDRAWN','REJECTED','ARCHIVED')),
+            actor_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
+            reason text check (reason is null or length(reason)<=2000),
+            created_at timestamptz not null default now()
+          );
+          create index if not exists bridge_creator_documents_owner_idx
+            on public.bridge_creator_documents(owner_user_id,created_at desc);
+          create index if not exists bridge_title_document_links_title_idx
+            on public.bridge_title_document_links(title_id,created_at desc);
+          create index if not exists bridge_title_owner_submissions_owner_idx
+            on public.bridge_title_owner_submissions(owner_user_id,created_at desc);
+          create index if not exists bridge_owner_submission_events_title_idx
+            on public.bridge_owner_submission_events(title_id,created_at desc);
+          do $ownership_baseline$
+          declare table_name text;
+          begin
+            foreach table_name in array array[
+              'bridge_creator_documents','bridge_title_document_links',
+              'bridge_title_owner_submissions','bridge_owner_submission_events'
+            ] loop
+              execute format('alter table public.%I enable row level security',table_name);
+              execute format('revoke all on table public.%I from public, anon, authenticated',table_name);
+              execute format('grant all on table public.%I to postgres, service_role',table_name);
+              execute format('drop policy if exists deny_browser_access on public.%I',table_name);
+              execute format(
+                'create policy deny_browser_access on public.%I for all to anon, authenticated using (false) with check (false)',
+                table_name
+              );
+            end loop;
+          end
+          $ownership_baseline$;
+        `);
+        console.log("[migration-replay] restored four empty pre-ledger ownership workflow tables locally");
+      }
       await client.query(sql);
       await client.query("COMMIT");
     } catch (error) {
