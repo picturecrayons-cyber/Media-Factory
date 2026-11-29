@@ -1,9 +1,9 @@
--- Additive DIT evidence migration: allow a physical HDD manifest record while retaining legacy Recovery history.
+-- Additive DIT evidence migration: classify verification method while retaining legacy Recovery history. HDD writes remain disabled until trusted scanner enrollment is implemented.
 alter table bridge_dit_copy_verifications
   drop constraint if exists bridge_dit_copy_verifications_copy_type_check;
 alter table bridge_dit_copy_verifications
   add constraint bridge_dit_copy_verifications_copy_type_check
-  check (copy_type in ('PRIMARY', 'HDD', 'RECOVERY'));
+  check (copy_type in ('PRIMARY', 'RECOVERY'));
 
 alter table bridge_dit_copy_verifications
   add column if not exists verification_method text not null default 'legacy_unclassified';
