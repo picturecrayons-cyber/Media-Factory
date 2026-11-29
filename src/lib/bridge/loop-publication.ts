@@ -219,6 +219,65 @@ export async function verifyDistributionPreflight(
   };
 }
 
+export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ bridgeTitleId: z.string().min(1) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "loop.publish");
+    const sql = await getSql();
+
+    const titleRows = await sql<{ id: string; language: string; name: string }>`
+      select id, language, name from bridge_titles where id = ${data.bridgeTitleId} limit 1
+    `;
+    const title = titleRows[0];
+    if (!title) return { eligible: false, reasons: ["Bridge title record does not exist."] };
+
+    const grants = await sql<BridgeRightsGrant>`
+      select id, status, territories, languages, media, window_start, window_end, exclusivity
+      from bridge_rights_grants
+      where title_id = ${data.bridgeTitleId} and status = 'VALID'
+        and window_start is not null and window_end is not null
+      order by created_at desc
+    `;
+
+    let request: {
+      destination: "CRAYONS_LOOP";
+      territories: string[];
+      languages: string[];
+      exploitationModels: string[];
+      windowStart: string;
+      windowEnd: string;
+    } | null = null;
+
+    for (const grant of grants) {
+      const candidate = {
+        destination: "CRAYONS_LOOP" as const,
+        territories: ["WORLDWIDE"],
+        languages: [title.language],
+        exploitationModels: ["TVOD"],
+        windowStart: iso(grant.window_start)!,
+        windowEnd: iso(grant.window_end)!,
+      };
+      if (findCoveringRightsGrant([grant], candidate)) {
+        request = candidate;
+        break;
+      }
+    }
+
+    if (!request) {
+      return {
+        eligible: false,
+        reasons: ["No current VALID Bridge grant covers WORLDWIDE TVOD in the title's original language with an explicit active window."],
+        title,
+      };
+    }
+
+    const result = await verifyDistributionPreflight(sql, data.bridgeTitleId, request);
+    return { ...result, request };
+  });
+
 export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
