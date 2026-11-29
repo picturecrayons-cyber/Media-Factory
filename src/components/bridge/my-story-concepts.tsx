@@ -54,7 +54,6 @@ export function MyStoryConcepts({ actor }: { actor: { userId: string; organizati
                     {logline ? ` · ${logline}` : ""}
                     {c.updated_at ? ` · Updated ${formatConceptDate(c.updated_at)}` : ""}
                   </p>
-                  {c.admin_notes ? <p className="mt-2 text-xs leading-relaxed text-muted">Review update: {c.admin_notes}</p> : null}
                 </div>
               </Link>
             </li>

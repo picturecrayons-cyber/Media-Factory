@@ -17,6 +17,7 @@ import {
   CURATION_TRANSITIONS,
   type CurationStatus,
   type StoryConceptSubmission,
+  toCreatorStoryConceptSubmission,
 } from "./story-concept";
 
 type ConceptRow = {
@@ -204,7 +205,7 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
 
       return {
         concepts: rows.map((r) => ({
-          ...mapConcept(r),
+          ...toCreatorStoryConceptSubmission(mapConcept(r)),
           titleName: r.title_name,
         })),
       };

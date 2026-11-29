@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadInternalTitleNotes, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -267,4 +267,17 @@ it("reserves final approval, duplicate merge, and Loop publication to Super Admi
   assert.equal(hasPermission(admin(), "title.rights_review"), false);
   assert.equal(hasPermission(qc, "title.rights_review"), false);
   assert.equal(hasPermission(legal, "title.qc_review"), false);
+});
+
+
+describe("internal title-note visibility", () => {
+  it("limits internal notes to verified Admin, Super Admin, QC and Legal reviewers", () => {
+    for (const allowed of [admin(), superAdmin(), qc, legal]) {
+      assert.equal(canReadInternalTitleNotes(allowed), true);
+    }
+    for (const denied of [creator(), studio(), buyer(), investor(), viewer(), finance]) {
+      assert.equal(canReadInternalTitleNotes(denied), false);
+    }
+    assert.equal(canReadInternalTitleNotes(actor("unverified-legal", "independent_creator", "legal_reviewer", false)), false);
+  });
 });

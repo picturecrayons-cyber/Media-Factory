@@ -82,3 +82,27 @@ export const CURATION_TRANSITIONS: Record<CurationStatus, CurationStatus[]> = {
   REJECTED: ["UNDER_REVIEW", "PENDING"],
   INTRODUCED_TO_BUYERS: [],
 };
+
+
+/** Public Creator/Studio projection: reviewer notes must never cross this boundary. */
+export type CreatorStoryConceptSubmission = Omit<StoryConceptSubmission, "admin_notes">;
+
+export function toCreatorStoryConceptSubmission(
+  concept: StoryConceptSubmission,
+): CreatorStoryConceptSubmission {
+  return {
+    id: concept.id,
+    title_id: concept.title_id,
+    logline: concept.logline,
+    synopsis: concept.synopsis,
+    treatment_url: concept.treatment_url,
+    screenplay_url: concept.screenplay_url,
+    genre: concept.genre,
+    estimated_budget_range: concept.estimated_budget_range,
+    target_platforms: concept.target_platforms,
+    curation_status: concept.curation_status,
+    introduced_to_buyers_at: concept.introduced_to_buyers_at,
+    created_at: concept.created_at,
+    updated_at: concept.updated_at,
+  };
+}

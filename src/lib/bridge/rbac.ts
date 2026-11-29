@@ -114,6 +114,16 @@ export function canAccessDashboard(actor: Actor): boolean {
   return actor.emailVerified && actor.internalRole === "super_admin";
 }
 
+/** Internal reviewer notes are limited to verified Admin and explicitly assigned QC/Legal reviewers. */
+export function canReadInternalTitleNotes(actor: Actor): boolean {
+  return actor.emailVerified && (
+    actor.internalRole === "admin" ||
+    actor.internalRole === "super_admin" ||
+    actor.internalRole === "qc_reviewer" ||
+    actor.internalRole === "legal_reviewer"
+  );
+}
+
 /** Broad internal workstation datasets are restricted to verified Admin roles. */
 export function canAccessAdminWorkstations(actor: Actor): boolean {
   return actor.emailVerified &&

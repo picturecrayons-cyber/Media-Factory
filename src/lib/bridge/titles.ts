@@ -6,7 +6,7 @@ import { getSql, type Sql } from "@/lib/db";
 import type { AccountType, MasterLanguage, TitleStatus } from "./types";
 import { MASTER_LANGUAGES, TITLE_STATUSES, type BridgeTitle } from "./types";
 import { assertTransition, nextStatus } from "./lifecycle";
-import { assertPermission, canMutateTitle, canReadTitle, hasPermission, hasStaffPermission, permissionForTransition } from "./rbac";
+import { assertPermission, canMutateTitle, canReadTitle, canReadInternalTitleNotes, hasPermission, hasStaffPermission, permissionForTransition } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
@@ -396,8 +396,9 @@ export const getTitle = createServerFn({ method: "GET" })
     } else if (!canReadTitle(actor, title)) {
       throw new Error("Not found");
     }
-    // Buyer listings are not an operational workspace. Do not return internal
-    // lifecycle notes, actor IDs, or storage object keys to a buyer session.
+    // Lifecycle status is visible to authorized owners, but internal event notes
+    // and actor identities are restricted to Admin and explicitly authorized reviewers.
+    const canSeeInternalNotes = canReadInternalTitleNotes(actor);
     const events = buyerView ? [] : await sql<{
       from_status: string | null;
       to_status: string;
@@ -415,8 +416,7 @@ export const getTitle = createServerFn({ method: "GET" })
       events: events.map((e) => ({
         from: e.from_status,
         to: e.to_status,
-        actorUserId: e.actor_user_id,
-        note: e.note,
+        ...(canSeeInternalNotes ? { actorUserId: e.actor_user_id, note: e.note } : {}),
         createdAt: asIso(e.created_at),
       })),
     };
