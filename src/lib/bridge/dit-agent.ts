@@ -431,10 +431,11 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
     await sql.transaction(async (tx) => {
       await tx`
         insert into bridge_dit_copy_verifications (
-          session_id, copy_type, copy_root, manifest_sha256, file_count, total_bytes, verified, created_by
+          session_id, copy_type, copy_root, manifest_sha256, file_count, total_bytes, verified, created_by, verification_method
         ) values (
           ${data.sessionId}::uuid, ${data.copyType}, ${data.copyRoot}, ${digest},
-          ${totals.fileCount}, ${totals.totalBytes}, ${verified}, ${actor.userId}
+          ${totals.fileCount}, ${totals.totalBytes}, ${verified}, ${actor.userId},
+          ${data.copyType === "HDD" ? "browser_directory_sha256" : "oci_primary_readback"}
         )
         on conflict (session_id, copy_type) do update set
           copy_root = excluded.copy_root,
@@ -443,11 +444,8 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
           total_bytes = excluded.total_bytes,
           verified = excluded.verified,
           created_by = excluded.created_by,
+          verification_method = excluded.verification_method,
           created_at = now()
-      `;
-      const matches = await tx<{ count: number }>`
-        select count(*)::int as count from bridge_dit_copy_verifications
-        where session_id = ${data.sessionId}::uuid and verified = true
       `;
       await tx`
         update bridge_dit_ingest_sessions set status = 'SOURCE_VERIFIED',
@@ -456,10 +454,14 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
       `;
       await audit(tx, actor.userId, verified ? "dit.copy_verified" : "dit.copy_mismatch", data.sessionId, {
         copyType: data.copyType, fileCount: totals.fileCount, totalBytes: totals.totalBytes,
-        manifestSha256: digest, verified, verifiedObjects: Number(evidence[0]?.count ?? 0),
+        manifestSha256: digest, verified,
+        verificationMethod: data.copyType === "HDD" ? "browser_directory_sha256" : "oci_primary_readback",
+        verifiedObjects,
       });
     });
-    if (!verified) throw new Error("Copy verification is incomplete: every source file must exist in the configured OCI vault with matching size and SHA-256");
+    if (!verified) throw new Error(data.copyType === "HDD"
+      ? "Physical HDD manifest mismatch: paths, file count, total bytes and SHA-256 must match the registered source."
+      : "OCI Primary verification is incomplete: every source object must match size and SHA-256.");
     return { verified, copyType: data.copyType, fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest };
   });
 
@@ -486,7 +488,24 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
         where session_id = ${data.sessionId}::uuid
       `;
       const verifiedTypes = new Set(copies.filter((copy) => copy.verified).map((copy) => copy.copy_type));
-      throw new Error("DIT sign-off is blocked until a separately scanned physical HDD manifest matches OCI Primary by every relative path, byte size and SHA-256. Cloud Recovery copies are not accepted.");
+      const { bridgeEnv } = await loadDitOciStorage();
+      const primaryBucket = bridgeEnv.ociBucket();
+      if (!primaryBucket) throw new Error("OCI Primary bucket is not configured");
+      const evidence = await tx<{ primary_count: number; source_count: number }>`
+        select
+          (select count(*)::int from bridge_dit_ingest_files f
+            join bridge_dit_storage_objects o on o.session_id=f.session_id and o.relative_path=f.relative_path
+            where f.session_id=${data.sessionId}::uuid and o.copy_type='PRIMARY'
+              and o.bucket_name=${primaryBucket} and o.status='VERIFIED'
+              and o.sha256=f.sha256 and o.byte_size=f.byte_size) as primary_count,
+          (select count(*)::int from bridge_dit_ingest_files f
+            where f.session_id=${data.sessionId}::uuid) as source_count
+      `;
+      const sourceCount = Number(evidence[0]?.source_count ?? 0);
+      if (sourceCount === 0 || !verifiedTypes.has("PRIMARY") || !verifiedTypes.has("HDD") ||
+          Number(evidence[0]?.primary_count ?? 0) !== sourceCount) {
+        throw new Error("Sign-off requires OCI Primary read-back verification and a matching physical HDD directory SHA-256 scan.");
+      }
       await tx`
         update bridge_dit_ingest_sessions set status = 'SIGNED_OFF', signoff_note = ${data.signoffNote},
           signed_off_by = ${actor.userId}, signed_off_at = now(), updated_at = now()
@@ -496,8 +515,9 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
         folderStructurePreserved: true,
         originalFilenamesPreserved: true,
         cameraCardRetained: true,
-        primaryVerified: false,
-        physicalHddVerified: false,
+        primaryVerified: true,
+        physicalHddVerified: true,
+        physicalHddVerificationMethod: "browser_directory_sha256",
         note: data.signoffNote,
       });
     });
