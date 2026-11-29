@@ -45,6 +45,20 @@ describe("Studio workspace page structure", () => {
     assert.match(alias, /throw redirect\(\{ to: "\/title\/\$id", params: \{ id: params\.id \} \}\)/);
   });
 
+  it("keeps customer Deliveries focused on persisted requests, not the full title catalogue", () => {
+    const deliveries = read("../../routes/deliveries.tsx");
+    assert.ok(deliveries.includes("listMyBridgeDeliveryRequests"));
+    assert.ok(deliveries.includes("No active deliveries"));
+    assert.ok(deliveries.includes("Pending"));
+    assert.ok(deliveries.includes("In Progress"));
+    assert.ok(deliveries.includes("Delivered"));
+    assert.ok(deliveries.includes("Rejected / Action Required"));
+    assert.ok(!deliveries.includes("function DeliveryList"));
+    assert.ok(!deliveries.includes("My title workspaces"));
+    assert.ok(!deliveries.includes('to="/title/$id"'));
+    assert.match(deliveries, /actor\.internalRole === "admin" \|\| actor\.internalRole === "super_admin"/);
+  });
+
   it("keeps QC and Rights page informational rather than adding Studio approval actions", () => {
     const review = read("../../routes/studio.qc-rights.tsx");
     assert.ok(review.includes("REVIEW_STAGES"));
