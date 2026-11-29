@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { AssetPosterSlot } from "@/components/bridge/asset-preview-gallery";
 import { createTitle, listTitles } from "@/lib/bridge/titles";
 import { listTitleAssets } from "@/lib/bridge/assets";
+import type { BridgeTitle } from "@/lib/bridge/types";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
 
 export function TitleList({ empty, query = "" }: { empty: string; query?: string }) {
@@ -37,7 +38,7 @@ export function TitleList({ empty, query = "" }: { empty: string; query?: string
   );
 }
 
-function TitleGalleryCard({ title }: { title: NonNullable<ReturnType<typeof listTitles> extends Promise<infer R> ? R["titles"] : never>[number] }) {
+function TitleGalleryCard({ title }: { title: BridgeTitle }) {
   const assetsQ = useQuery({
     queryKey: ["bridge-title-gallery-assets", title.id],
     queryFn: () => listTitleAssets({ data: { titleId: title.id } }),
@@ -51,15 +52,13 @@ function TitleGalleryCard({ title }: { title: NonNullable<ReturnType<typeof list
       className="group min-w-0 overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-accent"
       aria-label={`Open ${title.name}`}
     >
-      <div className="aspect-[2/3] overflow-hidden bg-elevated">
-        {assetsQ.isPending ? (
-          <div className="grid h-full place-items-center text-xs text-muted">Loading poster…</div>
-        ) : assetsQ.isError ? (
-          <div className="grid h-full place-items-center px-3 text-center text-xs text-muted">Poster unavailable</div>
-        ) : (
-          <AssetPosterSlot assets={assetsQ.data?.assets ?? []} />
-        )}
-      </div>
+      {assetsQ.isPending ? (
+        <div className="grid aspect-[2/3] place-items-center bg-elevated text-xs text-muted">Loading poster…</div>
+      ) : assetsQ.isError ? (
+        <div className="grid aspect-[2/3] place-items-center bg-elevated px-3 text-center text-xs text-muted">Poster unavailable</div>
+      ) : (
+        <AssetPosterSlot assets={assetsQ.data?.assets ?? []} />
+      )}
       <div className="space-y-1 p-3">
         <p className="line-clamp-2 min-h-10 text-sm font-semibold group-hover:text-accent">{title.name}</p>
         <p className="truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</p>
