@@ -70,6 +70,8 @@ function TitleGalleryCard({ title }: { title: BridgeTitle }) {
         <p className="line-clamp-2 min-h-10 text-sm font-semibold group-hover:text-accent">{title.name}</p>
         <p className="truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</p>
         <p className="text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</p>
+        {title.recordClassification === "TEST" && <p className="text-[10px] font-semibold uppercase tracking-wider text-warning">Test record · internal only</p>}
+        {title.recordClassification === "UNCLASSIFIED" && <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Classification pending</p>}
       </div>
     </Link>
   );
