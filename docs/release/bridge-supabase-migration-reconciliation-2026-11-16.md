@@ -89,6 +89,7 @@
 | 20261116090923 | bridge_title_owner_helper_search_path_hardening_20261116 | 824 | `486eba102805b78a28a4509466eecab3f2557cb4093dac20d619f51c6a946fba` |
 | 20261118123335 | bridge_master_language | 459 | `3a22cd57e41d7b0cbf0a40489c9b448981a9540bec672b0be34768213fc6b53c` |
 | 20261129190000 | restrict_legal_case_read_to_internal_legal | 641 | `a005bfdecc94378071e3c72d6f0096235351570d28320ef8ca967575419f752d` |
+| 20261129200000 | bridge_legal_evidence_vault | 7385 | `a9e97f2bcad4f29cf1b13d4a499035caae57bf713190288eef5f093025a14441` |
 
 ## Previously committed files
 
