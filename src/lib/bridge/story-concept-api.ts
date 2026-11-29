@@ -44,7 +44,7 @@ function asIso(v: string | Date | null | undefined): string | null {
   return v instanceof Date ? v.toISOString() : String(v);
 }
 
-function mapConcept(r: ConceptRow): StoryConceptSubmission {
+function mapConcept(r: ConceptRow, includeInternal = false): StoryConceptSubmission {
   return {
     id: r.id,
     title_id: r.title_id,
@@ -255,7 +255,7 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
 
       return {
         concepts: rows.map((r) => ({
-          ...mapConcept(r),
+          ...mapConcept(r, true),
           titleName: r.title_name,
           ownerUserId: r.owner_user_id,
         })),
@@ -287,17 +287,27 @@ export const updateStoryConceptCuration = createServerFn({ method: "POST" })
       const current = existing[0];
       if (!current) throw new Error("Not found");
 
+      if (current.payment_status !== "PAID") {
+        throw new Error("Verified payment is required before curation can begin.");
+      }
+
       const from = current.curation_status as CurationStatus;
       const allowed = CURATION_TRANSITIONS[from] ?? [];
       if (!allowed.includes(data.status)) {
         throw new Error(`Invalid curation transition: ${from} → ${data.status}`);
       }
 
+      if (data.status === "APPROVED" || data.status === "REJECTED") {
+        if (from !== "UNDER_REVIEW") {
+          throw new Error("A reviewer must explicitly start the review before recording an outcome.");
+        }
+      }
+
       const rows = await sql<ConceptRow>`
         update bridge_story_concept_submissions
         set
           curation_status = ${data.status},
-          admin_notes = ${data.adminNotes ?? null},
+          admin_notes = coalesce(${data.adminNotes ?? null}, admin_notes),
           updated_at = now(),
           introduced_to_buyers_at = case
             when ${data.status} = 'INTRODUCED_TO_BUYERS' then coalesce(introduced_to_buyers_at, now())
@@ -318,7 +328,7 @@ export const updateStoryConceptCuration = createServerFn({ method: "POST" })
         metadata: { from, status: data.status },
       });
 
-      return { concept: mapConcept(concept) };
+      return { concept: mapConcept(concept, true) };
     } catch (err) {
       migrationHint(err);
     }
