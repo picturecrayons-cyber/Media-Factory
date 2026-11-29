@@ -31,10 +31,10 @@ describe("PRD authorization matrix", () => {
     for (const owner of [creator(), studio()]) {
       assert.equal(hasPermission(owner, "title.create"), true);
       assert.equal(hasPermission(owner, "asset.sign_upload"), true);
-      assert.equal(canReadTitle(owner, { ownerUserId: owner.userId, status: "DRAFT" }), true);
+      assert.equal(canReadTitle(owner, { ownerUserId: owner.userId, status: "DRAFT", recordClassification: "PRODUCTION" }), true);
       assert.equal(canReadTitle(owner, { ownerUserId: "other-org-user", status: "DRAFT" }), false);
       assert.equal(
-        canReadTitle(owner, { ownerUserId: "other-org-user", status: "LIVE_FOR_BUYERS" }),
+        canReadTitle(owner, { ownerUserId: "other-org-user", status: "LIVE_FOR_BUYERS", recordClassification: "PRODUCTION" }),
         false,
       );
       assert.equal(hasPermission(owner, "title.qc_review"), false);
@@ -195,6 +195,15 @@ describe("PRD authorization matrix", () => {
     assert.equal(canReadOwnerWorkspace(admin()), false);
     assert.equal(canReadOwnerWorkspace(viewer()), false);
     assert.equal(canReadOwnerWorkspace(actor("unverified-creator", "independent_creator", null, false)), false);
+  });
+
+  it("fails closed for TEST, LEGACY and UNCLASSIFIED owner title access and mutations", () => {
+    for (const classification of ["TEST", "LEGACY", "UNCLASSIFIED", null, undefined]) {
+      const title = { ownerUserId: "creator-a", ownerAccountType: "independent_creator" as const, status: "DRAFT" as const, recordClassification: classification };
+      assert.equal(canReadTitle(creator(), title), false);
+      assert.equal(canMutateTitle(creator(), title, "title.update_own", "title.license"), false);
+      assert.equal(canOperateOnTitle(creator(), title, "asset.sign_upload"), false);
+    }
   });
 
   it("hides TEST-classified titles from owners but preserves internal reviewer access", () => {
