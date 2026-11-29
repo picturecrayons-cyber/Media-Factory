@@ -12,6 +12,7 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission } from "./rbac";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
+import { storyConceptWorkingDayDeadline, storyConceptPauseSeconds } from "./story-concept-sales";
 import {
   STORY_CONCEPT_ENABLED,
   CURATION_TRANSITIONS,
@@ -37,6 +38,18 @@ type ConceptRow = {
   payment_status: string;
   payment_id: string | null;
   paid_at: string | Date | null;
+  review_status: string;
+  intake_completed_at: string | Date | null;
+  sla_clock_started_at: string | Date | null;
+  review_started_at: string | Date | null;
+  review_started_by: string | null;
+  review_due_at: string | Date | null;
+  review_paused_at: string | Date | null;
+  review_paused_seconds: number;
+  review_completed_at: string | Date | null;
+  outcome_code: string | null;
+  outcome_text: string | null;
+  outcome_recorded_at: string | Date | null;
 };
 
 function asIso(v: string | Date | null | undefined): string | null {
@@ -64,6 +77,18 @@ function mapConcept(r: ConceptRow, includeInternal = false): StoryConceptSubmiss
     payment_status: r.payment_status,
     payment_id: r.payment_id,
     paid_at: asIso(r.paid_at),
+    review_status: r.review_status,
+    intake_completed_at: asIso(r.intake_completed_at),
+    sla_clock_started_at: asIso(r.sla_clock_started_at),
+    review_started_at: asIso(r.review_started_at),
+    review_started_by: includeInternal ? r.review_started_by : null,
+    review_due_at: asIso(r.review_due_at),
+    review_paused_at: includeInternal ? asIso(r.review_paused_at) : null,
+    review_paused_seconds: includeInternal ? Number(r.review_paused_seconds ?? 0) : 0,
+    review_completed_at: asIso(r.review_completed_at),
+    outcome_code: r.outcome_code,
+    outcome_text: r.outcome_text,
+    outcome_recorded_at: asIso(r.outcome_recorded_at),
   };
 }
 
@@ -249,7 +274,7 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
         where c.payment_status = 'PAID'
-          and c.curation_status in ('PENDING', 'UNDER_REVIEW', 'APPROVED')
+          and c.review_status <> 'CLOSED'
         order by c.created_at asc
         limit 200
       `;
@@ -333,4 +358,237 @@ export const updateStoryConceptCuration = createServerFn({ method: "POST" })
     } catch (err) {
       migrationHint(err);
     }
+  });
+
+
+function requireStoryConceptStaff(actor: Parameters<typeof requireCurationStaff>[0]) {
+  requireCurationStaff(actor);
+}
+
+export const completeStoryConceptIntake = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ id: z.string().uuid(), internalNote: z.string().max(2000).optional() }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireStoryConceptStaff(actor);
+    const sql = await getSql();
+    const dueAt = storyConceptWorkingDayDeadline(new Date(), 10);
+    const rows = await sql<ConceptRow>`
+      update bridge_story_concept_submissions
+      set intake_completed_at = now(),
+          intake_completed_by = ${actor.userId},
+          sla_clock_started_at = now(),
+          review_due_at = ${dueAt},
+          owner_submission_status = 'ACCEPTED_INTAKE',
+          updated_at = now()
+      where id = ${data.id}
+        and payment_status = 'PAID'
+        and review_status = 'NOT_STARTED'
+        and intake_completed_at is null
+        and nullif(trim(logline), '') is not null
+        and nullif(trim(synopsis), '') is not null
+      returning *
+    `;
+    const concept = rows[0];
+    if (!concept) throw new Error("Paid submission with complete story details is required; intake may already be complete.");
+    await sql`
+      insert into bridge_story_concept_review_events(submission_id,event_type,actor_user_id,internal_note,payload)
+      values (${concept.id}, 'INTAKE_COMPLETED', ${actor.userId}, ${data.internalNote ?? null},
+        ${JSON.stringify({ reviewDueAt: dueAt.toISOString(), slaWorkingDays: 10, timezone: "Asia/Kolkata" })}::jsonb)
+    `;
+    await writeAudit({ actorUserId: actor.userId, action: "story_concept.intake_completed", entityType: "bridge_story_concept_submission", entityId: concept.id, metadata: { reviewDueAt: dueAt.toISOString() } });
+    return { concept: mapConcept(concept, true) };
+  });
+
+export const startStoryConceptReview = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ id: z.string().uuid(), internalNote: z.string().max(2000).optional() }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireStoryConceptStaff(actor);
+    const sql = await getSql();
+    const rows = await sql<ConceptRow>`
+      update bridge_story_concept_submissions
+      set review_status = 'IN_REVIEW', review_started_at = now(), review_started_by = ${actor.userId}, updated_at = now()
+      where id = ${data.id} and payment_status = 'PAID'
+        and intake_completed_at is not null and review_status = 'NOT_STARTED'
+      returning *
+    `;
+    const concept = rows[0];
+    if (!concept) throw new Error("Verified payment, completed intake and NOT_STARTED review are required.");
+    await sql`
+      insert into bridge_story_concept_review_events(submission_id,event_type,actor_user_id,internal_note)
+      values (${concept.id}, 'REVIEW_STARTED', ${actor.userId}, ${data.internalNote ?? null})
+    `;
+    await writeAudit({ actorUserId: actor.userId, action: "story_concept.review_started", entityType: "bridge_story_concept_submission", entityId: concept.id, metadata: { reviewStartedAt: asIso(concept.review_started_at) } });
+    return { concept: mapConcept(concept, true) };
+  });
+
+export const requestStoryConceptInformation = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ id: z.string().uuid(), customerMessage: z.string().min(10).max(2000), internalNote: z.string().max(2000).optional() }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireStoryConceptStaff(actor);
+    const sql = await getSql();
+    const rows = await sql<ConceptRow>`
+      update bridge_story_concept_submissions
+      set review_status = 'NEEDS_INFO', review_paused_at = now(), updated_at = now()
+      where id = ${data.id} and review_status = 'IN_REVIEW' and review_paused_at is null
+      returning *
+    `;
+    const concept = rows[0];
+    if (!concept) throw new Error("Only an active review can be paused for customer information.");
+    await sql`
+      insert into bridge_story_concept_review_events(submission_id,event_type,actor_user_id,customer_message,internal_note)
+      values (${concept.id}, 'INFORMATION_REQUESTED', ${actor.userId}, ${data.customerMessage}, ${data.internalNote ?? null})
+    `;
+    await writeAudit({ actorUserId: actor.userId, action: "story_concept.information_requested", entityType: "bridge_story_concept_submission", entityId: concept.id, metadata: {} });
+    return { concept: mapConcept(concept, true) };
+  });
+
+export const resumeStoryConceptReview = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ id: z.string().uuid(), internalNote: z.string().max(2000).optional() }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireStoryConceptStaff(actor);
+    const sql = await getSql();
+    const rows = await sql<ConceptRow>`
+      update bridge_story_concept_submissions
+      set review_status = 'IN_REVIEW',
+          review_paused_seconds = review_paused_seconds + greatest(0, floor(extract(epoch from (now() - review_paused_at)))::bigint),
+          review_paused_at = null, updated_at = now()
+      where id = ${data.id} and review_status = 'NEEDS_INFO' and review_paused_at is not null
+      returning *
+    `;
+    const concept = rows[0];
+    if (!concept) throw new Error("Submission is not paused awaiting customer information.");
+    await sql`
+      insert into bridge_story_concept_review_events(submission_id,event_type,actor_user_id,internal_note,payload)
+      values (${concept.id}, 'INFORMATION_RECEIVED', ${actor.userId}, ${data.internalNote ?? null},
+        ${JSON.stringify({ totalPausedSeconds: Number(concept.review_paused_seconds) })}::jsonb)
+    `;
+    await writeAudit({ actorUserId: actor.userId, action: "story_concept.review_resumed", entityType: "bridge_story_concept_submission", entityId: concept.id, metadata: { totalPausedSeconds: Number(concept.review_paused_seconds) } });
+    return { concept: mapConcept(concept, true) };
+  });
+
+export const recordStoryConceptOutcome = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    id: z.string().uuid(),
+    outcome: z.enum(["SELECTED", "REVISION_REQUESTED", "NOT_SELECTED", "INCOMPLETE_OR_WITHDRAWN"]),
+    customerOutcome: z.string().min(20).max(5000),
+    internalNote: z.string().max(4000).optional(),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireStoryConceptStaff(actor);
+    const legacyStatus = data.outcome === "SELECTED" ? "APPROVED" : data.outcome === "NOT_SELECTED" || data.outcome === "INCOMPLETE_OR_WITHDRAWN" ? "REJECTED" : "PENDING";
+    const sql = await getSql();
+    const rows = await sql<ConceptRow>`
+      update bridge_story_concept_submissions
+      set review_status = 'OUTCOME_RECORDED',
+          outcome_code = ${data.outcome},
+          outcome_text = ${data.customerOutcome},
+          outcome_recorded_at = now(),
+          outcome_recorded_by = ${actor.userId},
+          review_completed_at = now(),
+          curation_status = ${legacyStatus},
+          reviewed_by = ${actor.userId},
+          reviewed_at = now(),
+          editorial_status = case when ${data.outcome} = 'SELECTED' then 'APPROVED'
+            when ${data.outcome} = 'NOT_SELECTED' or ${data.outcome} = 'INCOMPLETE_OR_WITHDRAWN' then 'REJECTED'
+            else 'NEEDS_INFO' end,
+          editorial_reviewed_by = ${actor.userId},
+          editorial_reviewed_at = now(),
+          updated_at = now()
+      where id = ${data.id} and review_status = 'IN_REVIEW' and payment_status = 'PAID'
+      returning *
+    `;
+    const concept = rows[0];
+    if (!concept) throw new Error("Only a paid, actively reviewed submission can receive a written outcome.");
+    await sql`
+      insert into bridge_story_concept_review_events(submission_id,event_type,actor_user_id,customer_message,internal_note,payload)
+      values (${concept.id}, 'OUTCOME_RECORDED', ${actor.userId}, ${data.customerOutcome}, ${data.internalNote ?? null},
+        ${JSON.stringify({ outcome: data.outcome })}::jsonb)
+    `;
+    await writeAudit({ actorUserId: actor.userId, action: "story_concept.outcome_recorded", entityType: "bridge_story_concept_submission", entityId: concept.id, metadata: { outcome: data.outcome } });
+    return { concept: mapConcept(concept, true) };
+  });
+
+export const closeStoryConceptReview = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ id: z.string().uuid(), internalNote: z.string().max(2000).optional() }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireStoryConceptStaff(actor);
+    const sql = await getSql();
+    const rows = await sql<ConceptRow>`
+      update bridge_story_concept_submissions
+      set review_status = 'CLOSED', updated_at = now()
+      where id = ${data.id} and review_status = 'OUTCOME_RECORDED'
+      returning *
+    `;
+    const concept = rows[0];
+    if (!concept) throw new Error("A recorded outcome is required before closing a review.");
+    await sql`
+      insert into bridge_story_concept_review_events(submission_id,event_type,actor_user_id,internal_note)
+      values (${concept.id}, 'CLOSED', ${actor.userId}, ${data.internalNote ?? null})
+    `;
+    await writeAudit({ actorUserId: actor.userId, action: "story_concept.review_closed", entityType: "bridge_story_concept_submission", entityId: concept.id, metadata: { outcome: concept.outcome_code } });
+    return { concept: mapConcept(concept, true) };
+  });
+
+export const getStoryConceptSalesReport = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "finance.read");
+    const sql = await getSql();
+    const rows = await sql.query<{
+      enquiries: number; submissions_started: number; verified_paid_submissions: number;
+      captured_paise: number; refunded_paise: number; in_review: number;
+      outcomes_recorded: number; average_turnaround_hours: number | null;
+    }>(
+      `select
+        count(*)::int as enquiries,
+        count(*) filter (where c.owner_submission_status <> 'DRAFT')::int as submissions_started,
+        count(*) filter (where p.status in ('captured','refunded') and p.verified_at is not null)::int as verified_paid_submissions,
+        coalesce(sum(p.amount_paise) filter (where p.status in ('captured','refunded') and p.verified_at is not null),0)::bigint as captured_paise,
+        coalesce(sum(p.refunded_amount_paise) filter (where p.status in ('captured','refunded') and p.verified_at is not null),0)::bigint as refunded_paise,
+        count(*) filter (where c.review_status in ('IN_REVIEW','NEEDS_INFO'))::int as in_review,
+        count(*) filter (where c.outcome_recorded_at is not null)::int as outcomes_recorded,
+        avg(extract(epoch from (c.outcome_recorded_at - c.intake_completed_at))/3600)
+          filter (where c.outcome_recorded_at is not null and c.intake_completed_at is not null) as average_turnaround_hours
+      from bridge_story_concept_submissions c
+      join bridge_titles t on t.id=c.title_id and t.record_classification is distinct from 'TEST'
+      left join lateral (
+        select p1.* from bridge_payments p1
+        where p1.title_id=t.id and p1.purpose='story_concept_submission'
+        order by p1.created_at desc limit 1
+      ) p on true
+      where c.created_at >= now() - interval '90 days'`,
+      [],
+    );
+    const report = rows[0];
+    return {
+      windowDays: 90,
+      enquiries: Number(report?.enquiries ?? 0),
+      submissionsStarted: Number(report?.submissions_started ?? 0),
+      verifiedPaidSubmissions: Number(report?.verified_paid_submissions ?? 0),
+      capturedPaise: Number(report?.captured_paise ?? 0),
+      refundedPaise: Number(report?.refunded_paise ?? 0),
+      netCollectedPaise: Number(report?.captured_paise ?? 0) - Number(report?.refunded_paise ?? 0),
+      reviewsInProgress: Number(report?.in_review ?? 0),
+      outcomesRecorded: Number(report?.outcomes_recorded ?? 0),
+      averageTurnaroundHours: report?.average_turnaround_hours == null ? null : Number(report.average_turnaround_hours),
+    };
   });
