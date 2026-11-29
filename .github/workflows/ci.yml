@@ -101,7 +101,7 @@ jobs:
             mv "$RUNNER_TEMP/bridge-production-ledger-migrations" supabase/migrations
           fi
 
-      - name: Replay all recovered Production-ledger migrations
+      - name: Replay 70 recovered Production migrations plus pending Story Concept candidate
         run: node scripts/supabase-migration-replay.mjs
         env:
           SUPABASE_REPLAY_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
