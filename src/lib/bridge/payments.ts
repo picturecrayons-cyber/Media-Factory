@@ -927,7 +927,7 @@ async function processStoryConceptRefundWebhook(opts: {
     const rows = await tx.query<{
       id: string; submission_id: string; payment_id: string; amount_paise: number; status: string;
     }>(
-      "select id,submission_id,payment_id,amount_paise,status from public.bridge_story_concept_refunds where provider_refund_id=$1 or payment_id=$2 and amount_paise=$3 and status in ('REQUESTED','PROCESSING') order by created_at desc limit 1 for update",
+      "select id,submission_id,payment_id,amount_paise,status from public.bridge_story_concept_refunds where (provider_refund_id=$1 or (payment_id=$2 and amount_paise=$3)) and status in ('REQUESTED','PROCESSING') order by created_at desc limit 1 for update",
       [opts.refundId, opts.paymentId, opts.amountPaise],
     );
     const refund = rows[0];
