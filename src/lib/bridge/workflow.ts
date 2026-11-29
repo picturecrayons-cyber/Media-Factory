@@ -208,6 +208,15 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       reviewed_at: string | Date;
     }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
 
+    const legalReviewHistory = canReadLegal ? await sql<{
+      decision: string;
+      reviewer_note: string;
+      reviewer_user_id: string;
+      created_at: string | Date;
+    }>`select decision,reviewer_note,reviewer_user_id,created_at
+      from bridge_legal_review_events where title_id=${data.titleId}
+      order by created_at desc limit 100` : [];
+
     return {
       grants: grants.map((g) => ({
         ...g,
@@ -218,7 +227,14 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         ? { ...qcFindings[0], reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString() }
         : qcStatus[0] ? { status: qcStatus[0].status, reviewer_findings: [] } : null,
       legal: canReadLegal && legal[0]
-        ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
+        ? {
+            ...legal[0],
+            reviewed_at: new Date(legal[0].reviewed_at).toISOString(),
+            reviewHistory: legalReviewHistory.map((event) => ({
+              ...event,
+              created_at: new Date(event.created_at).toISOString(),
+            })),
+          }
         : null,
     };
   });
