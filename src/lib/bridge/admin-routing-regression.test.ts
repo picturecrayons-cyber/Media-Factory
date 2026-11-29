@@ -97,3 +97,16 @@ test("Open Titles permits authorised internal catalog readers without weakening 
   assert.match(rbac, /if \(actor\.internalRole\) return hasPermission\(actor, "title\.read_catalog"\)/);
   assert.match(rbac, /actor\.internalRole === "super_admin"/);
 });
+
+
+test("Studio account can hold a separate Super Admin grant and routes only to the internal desk", () => {
+  const rbac = read("./rbac.ts");
+  const session = read("./session.ts");
+
+  // Internal grants are independent of the public account type. The account
+  // type does not confer Studio access when the organization scope is absent.
+  assert.match(rbac, /export function isValidInternalRoleAssignment\(_accountType: AccountType, internalRole: InternalRole \| null\): boolean \{\s*return internalRole === null \|\| Object\.hasOwn\(INTERNAL_PERMISSIONS, internalRole\);/);
+  assert.match(session, /if \(!isValidInternalRoleAssignment\(r\.account_type as AccountType, internalRole\)\)\s*\{/);
+  assert.match(rbac, /if \(actor\.internalRole === "super_admin"\) return "\/internal";/);
+  assert.match(rbac, /if \(actor\.internalRole\) return "\/internal";/);
+});
