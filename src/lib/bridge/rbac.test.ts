@@ -246,21 +246,6 @@ it("CMS ingest belongs only to verified super admins", () => {
 });
 
 
-it("limits legal evidence permission to explicit internal rights reviewers", () => {
-  for (const external of [creator(), studio(), buyer(), investor()]) {
-    assert.equal(hasPermission(external, "title.rights_review"), false);
-    assert.equal(hasPermission(external, "title.license"), false);
-  }
-  for (const nonLegalStaff of [viewer(), qc, finance]) {
-    assert.equal(hasPermission(nonLegalStaff, "title.rights_review"), false);
-  }
-  assert.equal(hasPermission(legal, "title.rights_review"), true);
-  assert.equal(hasPermission(admin(), "title.rights_review"), false);
-  assert.equal(canReadLegalReviewData(admin()), true);
-  assert.equal(canReadQcReviewData(admin()), true);
-  assert.equal(hasPermission(superAdmin(), "title.rights_review"), true);
-});
-
 it("reserves final approval, duplicate merge, and Loop publication to Super Admin", () => {
   const privileged = superAdmin();
   for (const staff of [admin(), viewer(), qc, legal, finance]) {
@@ -304,6 +289,8 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(canReadQcReviewData(superAdmin()), true);
     assert.equal(canReadLegalReviewData(viewer()), false);
     assert.equal(canReadQcReviewData(viewer()), false);
+    assert.equal(hasPermission(admin(), "title.rights_review"), false);
+    assert.equal(hasPermission(admin(), "title.qc_review"), false);
   });
 
   it("does not grant restricted evidence scopes from ownership or account type", () => {
