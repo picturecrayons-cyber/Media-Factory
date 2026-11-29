@@ -4,7 +4,10 @@ import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { StatusChip } from "@/components/bridge/status-rail";
+import { AssetPosterSlot } from "@/components/bridge/asset-preview-gallery";
 import { createTitle, listTitles } from "@/lib/bridge/titles";
+import { listTitleAssets } from "@/lib/bridge/assets";
+import type { BridgeTitle } from "@/lib/bridge/types";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
 
 export function TitleList({ empty, query = "", view = "list" }: { empty: string; query?: string; view?: "list" | "gallery" }) {
@@ -27,38 +30,7 @@ export function TitleList({ empty, query = "", view = "list" }: { empty: string;
     );
   }
   if (!titles.length) return <p className="text-sm text-muted">{empty}</p>;
-  if (view === "gallery") {
-    return (
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-        {titles.map((t) => (
-          <Link
-            key={t.id}
-            to="/title/$id"
-            params={{ id: t.id }}
-            className="group overflow-hidden rounded-xl border border-line bg-surface transition hover:-translate-y-0.5 hover:border-accent"
-          >
-            <div className="relative flex aspect-[2/3] items-center justify-center overflow-hidden bg-gradient-to-br from-elevated via-surface to-bg p-4">
-              <div className="text-center">
-                <span aria-hidden="true" className="mx-auto grid h-12 w-12 place-items-center rounded-full border border-line text-2xl text-muted">▶</span>
-                <p className="mt-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted">Artwork preview unavailable</p>
-              </div>
-              <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-bg/90 to-transparent" />
-              <div className="absolute bottom-3 left-3 right-3">
-                <StatusChip status={t.status} />
-              </div>
-            </div>
-            <div className="space-y-1 p-3">
-              <p className="line-clamp-2 text-sm font-semibold group-hover:text-accent">{t.name}</p>
-              <p className="text-xs text-muted">
-                {t.contentType ? `${t.contentType} · ` : ""}{t.language}{t.year ? ` · ${t.year}` : ""}
-              </p>
-              <p className="pt-1 text-xs font-semibold text-accent">Open title →</p>
-            </div>
-          </Link>
-        ))}
-      </div>
-    );
-  }
+  if (view === "gallery") return <TitlePosterGallery titles={titles} />;
   return (
     <ul className="divide-y divide-line rounded-sm border border-line">
       {titles.map((t) => (
@@ -81,6 +53,45 @@ export function TitleList({ empty, query = "", view = "list" }: { empty: string;
         </li>
       ))}
     </ul>
+  );
+}
+
+
+export function TitlePosterGallery({ titles }: { titles: BridgeTitle[] }) {
+  return (
+    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+      {titles.map((title) => <TitleGalleryCard key={title.id} title={title} />)}
+    </div>
+  );
+}
+
+function TitleGalleryCard({ title }: { title: BridgeTitle }) {
+  const assetsQ = useQuery({
+    queryKey: ["bridge-title-gallery-assets", title.id],
+    queryFn: () => listTitleAssets({ data: { titleId: title.id } }),
+    staleTime: 60_000,
+    retry: 1,
+  });
+  return (
+    <Link
+      to="/title/$id"
+      params={{ id: title.id }}
+      className="group min-w-0 overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-accent"
+      aria-label={`Open ${title.name}`}
+    >
+      {assetsQ.isPending ? (
+        <div className="grid aspect-[2/3] place-items-center bg-elevated text-xs text-muted">Loading poster…</div>
+      ) : assetsQ.isError ? (
+        <div className="grid aspect-[2/3] place-items-center bg-elevated px-3 text-center text-xs text-muted">Poster unavailable</div>
+      ) : (
+        <AssetPosterSlot assets={assetsQ.data?.assets ?? []} />
+      )}
+      <div className="space-y-1 p-3">
+        <p className="line-clamp-2 min-h-10 text-sm font-semibold group-hover:text-accent">{title.name}</p>
+        <p className="truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</p>
+        <p className="text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</p>
+      </div>
+    </Link>
   );
 }
 
