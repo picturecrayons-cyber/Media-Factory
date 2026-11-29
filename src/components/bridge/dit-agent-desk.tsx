@@ -179,7 +179,10 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
           </div>
           <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">Camera A · B · C</span>
         </div>
-        <ol aria-label="Production media workflow" className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">\n          {[["01","Shoot","Camera cards"],["02","Upload","Original footage"],["03","Back up","Two copies"],["04","Verify","Ready for handover"]].map(([n,title,sub]) => <li key={n} className="rounded-xl border border-line bg-bg/60 p-3"><span className="text-[10px] font-semibold tracking-widest text-accent">{n}</span><p className="mt-1 text-sm font-semibold">{title}</p><p className="text-xs text-muted">{sub}</p></li>)}\n        </ol>\n        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ol aria-label="Production media workflow" className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[["01","Shoot","Camera cards"],["02","Upload","Original footage"],["03","Back up","Two copies"],["04","Verify","Ready for handover"]].map(([n,title,sub]) => <li key={n} className="rounded-xl border border-line bg-bg/60 p-3"><span className="text-[10px] font-semibold tracking-widest text-accent">{n}</span><p className="mt-1 text-sm font-semibold">{title}</p><p className="text-xs text-muted">{sub}</p></li>)}
+        </ol>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label className="space-y-1 text-sm">
             <span className="font-medium">Film</span>
             <select className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={titleId} onChange={(event) => setTitleId(event.target.value)}>
