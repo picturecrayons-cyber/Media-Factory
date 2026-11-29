@@ -101,7 +101,7 @@ export function addStoryConceptBusinessSeconds(start: Date, seconds: number, hol
   const holidays = new Set(holidayDates);
   if (!Number.isFinite(seconds) || seconds < 0) throw new Error("Business seconds must be non-negative.");
   let remainingMs = Math.floor(seconds) * 1000;
-  let cursor = new Date(start);
+  let cursor = new Date(start.getTime());
   while (remainingMs > 0) {
     const window = istOfficeWindow(cursor, holidays);
     if (!window || cursor.getTime() >= window.end.getTime()) {
