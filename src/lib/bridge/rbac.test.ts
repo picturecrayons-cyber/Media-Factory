@@ -197,6 +197,21 @@ describe("PRD authorization matrix", () => {
     assert.equal(canReadOwnerWorkspace(actor("unverified-creator", "independent_creator", null, false)), false);
   });
 
+  it("hides TEST-classified titles from owners but preserves internal reviewer access", () => {
+    const testTitle = {
+      ownerUserId: "creator-a",
+      ownerAccountType: "independent_creator" as const,
+      status: "DRAFT" as const,
+      recordClassification: "TEST",
+    };
+    assert.equal(canReadTitle(creator(), testTitle), false);
+    assert.equal(canOperateOnTitle(creator(), testTitle, "asset.sign_upload"), false);
+    assert.equal(canMutateTitle(creator(), testTitle, "title.update_own", "title.license"), false);
+    assert.equal(canReadTitle(studio(), { ...testTitle, ownerUserId: "studio-a", ownerAccountType: "studio" }), false);
+    assert.equal(canReadTitle(superAdmin(), testTitle), true);
+    assert.equal(canReadTitle(admin(), testTitle), true);
+  });
+
   it("restricts the shared title workspace to creators, studios, and catalog-authorized staff", () => {
     assert.equal(canAccessTitleWorkspace(creator()), true);
     assert.equal(canAccessTitleWorkspace(studio()), true);
