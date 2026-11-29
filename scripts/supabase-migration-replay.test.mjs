@@ -16,6 +16,15 @@ test("local replay restores Production Bridge RLS on every public Bridge table",
   assert.match(replaySource, /rls_disabled_tables !== 0/);
 });
 
+test("Story Concept lifecycle ledgers replay with server-only RLS and payment/review schema", () => {
+  assert.match(replaySource, /EXPECTED_MIGRATIONS = 71/);
+  assert.match(replaySource, /storyConceptPrivate/);
+  assert.match(replaySource, /has_table_privilege\('authenticated', c\.oid, 'SELECT'\)/);
+  assert.match(replaySource, /bridge_story_concept_review_events/);
+  assert.match(replaySource, /bridge_story_concept_refunds/);
+  assert.match(replaySource, /refund_requested_at/);
+});
+
 test("core Bridge client policies are authenticated-only and identity/owner scoped", () => {
   for (const policy of [
     "bridge_profiles_self_select",
