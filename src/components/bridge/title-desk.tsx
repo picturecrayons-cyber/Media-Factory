@@ -16,7 +16,7 @@ const ARTWORK = [
   "from-zinc-900 via-slate-800 to-blue-950",
 ];
 
-function TitlePoster({ titleId, title, index }: { titleId: string; title: string; index: number }) {
+function TitlePoster({ titleId, title, index, compact = false }: { titleId: string; title: string; index: number; compact?: boolean }) {
   const posterQ = useQuery({
     queryKey: ["bridge-title-poster", titleId],
     queryFn: () => listTitlePoster({ data: { titleId } }),
@@ -40,18 +40,18 @@ function TitlePoster({ titleId, title, index }: { titleId: string; title: string
     return () => { active = false; };
   }, [poster?.assetId, poster?.kind, poster?.contentType]);
   return (
-    <div className={`relative flex aspect-[4/5] max-h-72 items-end overflow-hidden bg-gradient-to-br ${ARTWORK[index % ARTWORK.length]} p-5`}>
+    <div className={`relative flex items-end overflow-hidden bg-gradient-to-br ${ARTWORK[index % ARTWORK.length]} ${compact ? "aspect-[16/7] max-h-28 p-3" : "aspect-[4/5] max-h-72 p-5"}`}>
       {url && !failed ? <img src={url} alt={`${title} poster`} className="absolute inset-0 h-full w-full object-cover" onError={() => setFailed(true)} /> : (
         <div aria-hidden="true" className="absolute inset-0 opacity-25" style={{backgroundImage:"linear-gradient(135deg, transparent 40%, rgba(255,255,255,.28) 40.5%, transparent 41%), radial-gradient(circle at 80% 20%, rgba(255,255,255,.24), transparent 35%)"}} />
       )}
       <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
-      <div className="relative"><p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/70">Crayons Bridge</p><p className="mt-2 max-w-[18rem] font-display text-2xl font-semibold leading-tight text-white">{title}</p></div>
+      <div className="relative"><p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/70">Crayons Bridge</p><p className={`mt-2 max-w-[18rem] font-display font-semibold leading-tight text-white ${compact ? "line-clamp-1 text-base" : "text-2xl"}`}>{title}</p></div>
       <span className="absolute right-4 top-4 rounded-full border border-white/25 bg-black/35 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/90">{posterQ.isError || failed ? "Artwork" : poster ? "Poster" : "Film"}</span>
     </div>
   );
 }
 
-export function TitleList({ empty, query = "" }: { empty: string; query?: string }) {
+export function TitleList({ empty, query = "", limit, compact = false }: { empty: string; query?: string; limit?: number; compact?: boolean }) {
   const titlesQ = useQuery({
     queryKey: ["bridge-titles"],
     queryFn: () => listTitles(),
@@ -60,21 +60,22 @@ export function TitleList({ empty, query = "" }: { empty: string; query?: string
     refetchOnWindowFocus: false,
     retry: 1,
   });
-  const titles = (titlesQ.data?.titles ?? []).filter((t) => !query || `${t.name} ${t.language} ${t.year ?? ""}`.toLowerCase().includes(query.toLowerCase()));
+  const filteredTitles = (titlesQ.data?.titles ?? []).filter((t) => !query || `${t.name} ${t.language} ${t.year ?? ""}`.toLowerCase().includes(query.toLowerCase()));
+  const titles = limit ? filteredTitles.slice(0, limit) : filteredTitles;
   if (titlesQ.isPending) return <p className="text-sm text-muted">Loading your films…</p>;
   if (titlesQ.isError) {
     return <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-accent"><p>Could not load your films.</p><Button type="button" onClick={() => void titlesQ.refetch()}>Retry</Button></div>;
   }
   if (!titles.length) return <div className="rounded-2xl border border-dashed border-line p-8 text-center"><div aria-hidden="true" className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-800 to-cyan-950 text-2xl text-white">▣</div><p className="mt-4 text-sm text-muted">{empty}</p></div>;
   return (
-    <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+    <ul className={`grid gap-3 ${compact ? "grid-cols-3" : "sm:grid-cols-2 xl:grid-cols-3"}`}>
       {titles.map((t, index) => (
-        <li key={t.id} className="overflow-hidden rounded-2xl border border-line bg-surface transition hover:-translate-y-0.5 hover:border-accent">
+        <li key={t.id} className="min-w-0 overflow-hidden rounded-2xl border border-line bg-surface transition duration-200 hover:-translate-y-0.5 hover:border-accent hover:shadow-lg">
           <Link to="/title/$id" params={{ id: t.id }} className="block">
-            <TitlePoster titleId={t.id} title={t.name} index={index} />
-            <div className="space-y-3 p-4">
+            <TitlePoster titleId={t.id} title={t.name} index={index} compact={compact} />
+            <div className={compact ? "space-y-2 p-2" : "space-y-3 p-4"}>
               <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted">{t.language}{t.year ? ` · ${t.year}` : ""}{t.runtimeMinutes ? ` · ${t.runtimeMinutes} min` : ""}</p><StatusChip status={t.status} /></div>
-              <p className="text-sm font-semibold text-accent">Open film workspace <span aria-hidden="true">→</span></p>
+              <p className={compact ? "text-xs font-semibold text-accent" : "text-sm font-semibold text-accent"}>Open film <span aria-hidden="true">→</span></p>
             </div>
           </Link>
         </li>
