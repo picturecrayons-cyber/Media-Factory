@@ -12,7 +12,7 @@ export function verifyLoopMediaSignature(
   secret: string,
   nowMs = Date.now(),
 ): boolean {
-  if (!/^\\d{10}$/.test(timestamp) || !/^[a-f0-9]{64}$/i.test(signature) || !secret) return false;
+  if (!/^\d{10}$/.test(timestamp) || !/^[a-f0-9]{64}$/i.test(signature) || !secret) return false;
   const requestTime = Number(timestamp);
   if (!Number.isSafeInteger(requestTime) || Math.abs(Math.floor(nowMs / 1000) - requestTime) > 60) return false;
   const expected = createHmac("sha256", secret).update(timestamp + "." + rawBody).digest("hex");
@@ -25,5 +25,5 @@ export function verifyLoopMediaSignature(
 export function parseSingleByteRange(value: string | null): string | null | undefined {
   if (value === null) return null;
   if (value.length > 100 || value.includes(",")) return undefined;
-  return /^bytes=(?:\\d+-\\d*|-\\d+)$/.test(value) ? value : undefined;
+  return /^bytes=(?:\d+-\d*|-\d+)$/.test(value) ? value : undefined;
 }
