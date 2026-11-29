@@ -192,12 +192,29 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
         select c.*, t.name as title_name
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
-        where t.owner_user_id = ${actor.userId}
-           or (
-             t.owner_account_type = 'studio'
-             and t.owner_organization_id is not null
-             and t.owner_organization_id = ${actor.organizationId ?? null}
-           )
+        where (
+          t.owner_user_id = ${actor.userId}
+          and (
+            t.owner_account_type <> 'studio'
+            or t.owner_organization_id is null
+            or exists (
+              select 1 from bridge_organization_memberships own_m
+              where own_m.organization_id = t.owner_organization_id
+                and own_m.user_id = ${actor.userId}
+                and own_m.status = 'active'
+            )
+          )
+        ) or (
+          t.owner_account_type = 'studio'
+          and t.owner_organization_id is not null
+          and t.owner_organization_id = ${actor.organizationId ?? null}
+          and exists (
+            select 1 from bridge_organization_memberships org_m
+            where org_m.organization_id = t.owner_organization_id
+              and org_m.user_id = ${actor.userId}
+              and org_m.status = 'active'
+          )
+        )
         order by c.created_at desc
         limit 100
       `;

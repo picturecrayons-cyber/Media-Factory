@@ -356,10 +356,6 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
     `;
     const primary = rows[0];
     if (!primary) throw new Error("Primary upload has not been registered");
-    if (primary.status === "VERIFIED") {
-      return { verified: true as const, alreadyVerified: true as const, relativePath: data.relativePath };
-    }
-
     const sourceMeta = await verifyObject(primary.object_key, "application/octet-stream", primaryBucket);
     if (sourceMeta.byteSize !== Number(primary.byte_size) || !sourceMeta.etag) {
       throw new Error("Primary OCI object size or ETag does not match the source manifest");
@@ -371,6 +367,28 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
       primaryBucket,
     );
     const recoveryKey = `bridge-dit/${actor.organizationId}/${data.sessionId}/RECOVERY/${data.relativePath}`;
+    const priorRecovery = await sql<{
+      object_key: string; sha256: string; byte_size: number | string; status: string;
+    }>`
+      select object_key, sha256, byte_size, status
+      from bridge_dit_storage_objects
+      where session_id = ${data.sessionId}::uuid
+        and relative_path = ${data.relativePath}
+        and copy_type = 'RECOVERY'
+        and bucket_name = ${recoveryBucket}
+      limit 1
+    `;
+    if (priorRecovery[0]?.status === "VERIFIED") {
+      const recoveryCheck = await verifyObjectSha256(
+        priorRecovery[0].object_key,
+        primary.sha256,
+        Number(primary.byte_size),
+        recoveryBucket,
+      );
+      if (recoveryCheck.sha256 === sourceHash.sha256) {
+        return { verified: true as const, alreadyVerified: true as const, relativePath: data.relativePath };
+      }
+    }
     await sealVerifiedObject(primary.object_key, recoveryKey, sourceMeta.etag, undefined, recoveryBucket);
     const recoveryMeta = await verifyObject(recoveryKey, "application/octet-stream", recoveryBucket);
     if (recoveryMeta.byteSize !== Number(primary.byte_size) || !recoveryMeta.etag) {
