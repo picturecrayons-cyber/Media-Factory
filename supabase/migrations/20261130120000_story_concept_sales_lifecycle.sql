@@ -10,6 +10,19 @@ alter table public.bridge_payments
   add column if not exists pricing_rate_version integer,
   add column if not exists tax_rate_id uuid;
 
+alter table public.bridge_tax_rates
+  add column if not exists service_code text;
+
+do $constraints$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'bridge_tax_rates_service_code_fkey') then
+    alter table public.bridge_tax_rates
+      add constraint bridge_tax_rates_service_code_fkey
+      foreign key (service_code) references public.bridge_service_catalog(code) on delete restrict;
+  end if;
+end
+$constraints$;
+
 do $constraints$
 begin
   if not exists (select 1 from pg_constraint where conname = 'bridge_payments_tax_rate_id_fkey') then
