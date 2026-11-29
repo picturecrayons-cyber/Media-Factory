@@ -7,8 +7,8 @@ export const Route = createFileRoute("/films")({
       { title: "Films | Crayons Bridge" },
       { name: "description", content: "Explore the Crayons Pictures film catalogue." },
     ],
-    component: FilmsPage,
   }),
+  component: FilmsPage,
 });
 
 const FILMS = [
