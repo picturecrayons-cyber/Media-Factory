@@ -5,7 +5,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
-import { canOperateOnTitle, canReadLegalReviewData } from "./rbac";
+import { canSubmitLegalEvidence, canReadLegalReviewData } from "./rbac";
 import { loadTitle } from "./titles";
 import { writeAudit } from "./audit";
 
@@ -19,15 +19,11 @@ const evidenceTypes = [
 const contentTypes = ["application/pdf", "image/jpeg", "image/png"] as const;
 const MAX_EVIDENCE_BYTES = 25 * 1024 * 1024;
 
-function assertClaimOwner(actor: Awaited<ReturnType<typeof requireVerifiedActor>>, title: NonNullable<Awaited<ReturnType<typeof loadTitle>>>) {
-  if (
-    actor.internalRole ||
-    !["independent_creator", "studio"].includes(actor.accountType) ||
-    !canOperateOnTitle(actor, title, "title.update_own") ||
-    title.ownerUserId !== actor.userId
-  ) {
-    throw new Error("Not found");
-  }
+function assertClaimOwner(
+  actor: Awaited<ReturnType<typeof requireVerifiedActor>>,
+  title: NonNullable<Awaited<ReturnType<typeof loadTitle>>>,
+) {
+  if (!canSubmitLegalEvidence(actor, title)) throw new Error("Not found");
 }
 
 export const requestLegalEvidenceUpload = createServerFn({ method: "POST" })
