@@ -736,8 +736,16 @@ try {
       c.relrowsecurity as rls_enabled,
       p.polname,
       p.polcmd,
+      p.polpermissive,
       p.polroles = ARRAY[(select oid from pg_roles where rolname = 'authenticated')] as exact_authenticated_role,
-      pg_get_expr(p.polqual, p.polrelid) as policy_expression
+      pg_get_expr(p.polqual, p.polrelid) as policy_expression,
+      (
+        select count(*)::integer
+        from pg_policy other_policy
+        where other_policy.polrelid = c.oid
+          and other_policy.polpermissive
+          and other_policy.polcmd in ('r', '*')
+      ) as permissive_select_policy_count
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
     left join pg_policy p
@@ -752,7 +760,9 @@ try {
     !legalPolicy?.rls_enabled ||
     legalPolicy.polname !== 'bridge_legal_cases_internal_legal_read' ||
     legalPolicy.polcmd !== 'r' ||
+    legalPolicy.polpermissive !== true ||
     !legalPolicy.exact_authenticated_role ||
+    legalPolicy.permissive_select_policy_count !== 1 ||
     !legalExpression.includes('private.bridge_current_internal_role') ||
     !legalExpression.includes('legal_reviewer') ||
     !legalExpression.includes('admin') ||
@@ -762,7 +772,8 @@ try {
     legalExpression.includes('bridge_can_read_title')
   ) {
     throw new Error(
-      "Legal evidence RLS policy verification failed: " + JSON.stringify(legalCasePolicy.rows),
+      "Legal evidence RLS policy verification failed (including alternate permissive SELECT/ALL policies): " +
+        JSON.stringify(legalCasePolicy.rows),
     );
   }
   console.log("[migration-replay] verified legal-case evidence is readable only by authenticated Legal Reviewer/Admin/Super Admin roles");
