@@ -109,3 +109,47 @@
     box-shadow: 0 12px 32px rgba(8, 80, 120, .08);
   }
 }
+
+
+/* Cinematic Creator / Studio workspaces: charcoal, deep navy and champagne. */
+@layer components {
+  .bridge-cinematic {
+    --color-bg: #0b1219;
+    --color-surface: #131e28;
+    --color-elevated: #1b2934;
+    --color-fg: #f3eee4;
+    --color-muted: #aab6bf;
+    --color-faint: #83919c;
+    --color-line: #2b3a46;
+    --color-line-strong: #485966;
+    --color-accent: #d0b477;
+    --color-accent-strong: #e3c98e;
+    --color-accent-soft: #302a1e;
+    --color-accent-fg: #111820;
+    background: var(--color-bg);
+    color: var(--color-fg);
+    color-scheme: dark;
+  }
+
+  .bridge-cinematic .bridge-nav-item:hover {
+    background: rgba(255, 255, 255, .06);
+  }
+
+  .bridge-cinematic .bridge-nav-active {
+    color: var(--color-accent-strong);
+  }
+
+  .bridge-cinematic .bridge-logo text:first-of-type {
+    fill: #c4ccd2;
+  }
+
+  .bridge-cinematic .bridge-logo text:last-of-type {
+    fill: #d0b477;
+  }
+
+  .bridge-cinematic input,
+  .bridge-cinematic select,
+  .bridge-cinematic textarea {
+    color-scheme: dark;
+  }
+}
