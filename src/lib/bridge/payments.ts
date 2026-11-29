@@ -596,6 +596,10 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
               "insert into public.bridge_story_concept_review_events(submission_id,event_type,actor_user_id,payload) values($1,'REFUND_FAILED','razorpay-webhook',$2::jsonb)",
               [failed[0].submission_id, JSON.stringify({ refundId: refund.id, providerStatus: refund.status ?? eventName })],
             );
+            await sql.query(
+              "update public.bridge_story_concept_submissions set refund_requested_at=null,updated_at=now() where id=$1 and payment_status='PAID'",
+              [failed[0].submission_id],
+            );
           }
         }
       }
@@ -985,19 +989,27 @@ export const requestStoryConceptRefund = createServerFn({ method: "POST" })
     }
     const amountPaise = Number(concept.amount_paise) - Number(concept.refunded_amount_paise ?? 0);
     if (amountPaise <= 0) throw new Error("No refundable captured balance remains.");
-    const reserved = await sql.query<{ id: string }>(
-      "insert into public.bridge_story_concept_refunds(submission_id,payment_id,user_id,amount_paise,idempotency_key,status) values($1,$2,$3,$4,$5,'REQUESTED') on conflict(user_id,idempotency_key) do nothing returning id",
-      [concept.id, concept.payment_id, actor.userId, amountPaise, data.idempotencyKey],
-    );
-    if (!reserved[0]) throw new Error("Refund request already exists; retry with the same idempotency key.");
-    await sql.query(
-      "insert into public.bridge_story_concept_review_events(submission_id,event_type,actor_user_id,payload) values($1,'REFUND_REQUESTED',$2,$3::jsonb)",
-      [concept.id, actor.userId, JSON.stringify({ amountPaise })],
-    );
+    const reserved = await sql.transaction(async (tx) => {
+      const locked = await tx.query<{ id: string }>(
+        "update public.bridge_story_concept_submissions set refund_requested_at=now(),updated_at=now() where id=$1 and payment_status='PAID' and review_status='NOT_STARTED' and review_started_at is null and refund_requested_at is null returning id",
+        [concept.id],
+      );
+      if (!locked[0]) throw new Error("Review or another refund request has already started; refund is not available.");
+      const inserted = await tx.query<{ id: string }>(
+        "insert into public.bridge_story_concept_refunds(submission_id,payment_id,user_id,amount_paise,idempotency_key,status) values($1,$2,$3,$4,$5,'REQUESTED') on conflict(user_id,idempotency_key) do nothing returning id",
+        [concept.id, concept.payment_id, actor.userId, amountPaise, data.idempotencyKey],
+      );
+      if (!inserted[0]) throw new Error("Refund request already exists; retry with the same idempotency key.");
+      await tx.query(
+        "insert into public.bridge_story_concept_review_events(submission_id,event_type,actor_user_id,payload) values($1,'REFUND_REQUESTED',$2,$3::jsonb)",
+        [concept.id, actor.userId, JSON.stringify({ amountPaise })],
+      );
+      return inserted[0];
+    });
     try {
       const providerRefund = await razorpayFetch<StoryConceptProviderRefund>(
         "/payments/" + encodeURIComponent(concept.provider_payment_id) + "/refund",
-        { method: "POST", body: JSON.stringify({ amount: amountPaise, notes: { purpose: "story_concept_submission", submissionId: concept.id, refundRequestId: reserved[0].id, idempotencyKey: data.idempotencyKey } }) },
+        { method: "POST", body: JSON.stringify({ amount: amountPaise, notes: { purpose: "story_concept_submission", submissionId: concept.id, refundRequestId: reserved.id, idempotencyKey: data.idempotencyKey } }) },
       );
       if (providerRefund.payment_id !== concept.provider_payment_id || providerRefund.amount !== amountPaise) {
         throw new Error("Razorpay refund response did not match the requested payment and amount.");
@@ -1012,6 +1024,10 @@ export const requestStoryConceptRefund = createServerFn({ method: "POST" })
         );
       }
       if (status === "FAILED") {
+        await sql.query(
+          "update public.bridge_story_concept_submissions set refund_requested_at=null,updated_at=now() where id=$1 and payment_status='PAID'",
+          [concept.id],
+        );
         await sql.query(
           "insert into public.bridge_story_concept_review_events(submission_id,event_type,actor_user_id,payload) values($1,'REFUND_FAILED',$2,$3::jsonb)",
           [concept.id, actor.userId, JSON.stringify({ refundId: providerRefund.id, providerStatus: providerRefund.status })],
@@ -1028,7 +1044,11 @@ export const requestStoryConceptRefund = createServerFn({ method: "POST" })
     } catch (error) {
       await sql.query(
         "update public.bridge_story_concept_refunds set status='FAILED',failure_reason=$1,updated_at=now() where id=$2 and status='REQUESTED'",
-        [(error instanceof Error ? error.message : "provider_refund_failed").slice(0, 500), reserved[0].id],
+        [(error instanceof Error ? error.message : "provider_refund_failed").slice(0, 500), reserved.id],
+      );
+      await sql.query(
+        "update public.bridge_story_concept_submissions set refund_requested_at=null,updated_at=now() where id=$1 and payment_status='PAID'",
+        [concept.id],
       );
       throw error;
     }
