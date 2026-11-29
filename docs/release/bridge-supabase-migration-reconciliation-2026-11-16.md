@@ -88,7 +88,7 @@
 | 20261115165233 | bridge_production_owner_helper_revoke_anon | 155 | `d4a980b33b895324231304f17fbaf912043d5659c6cf43e78421a00ed568a71e` |
 | 20261116090923 | bridge_title_owner_helper_search_path_hardening_20261116 | 824 | `486eba102805b78a28a4509466eecab3f2557cb4093dac20d619f51c6a946fba` |
 | 20261118123335 | bridge_master_language | 459 | `3a22cd57e41d7b0cbf0a40489c9b448981a9540bec672b0be34768213fc6b53c` |
-| 20261130120000 | story_concept_sales_lifecycle | 6060 | `e6dc403fe1daf76dea0df7e227ea054b49a35a9ebc4b83201907695622b253ef` |
+| 20261130120000 | story_concept_sales_lifecycle | 6609 | `7b762a03c0bab82cd5c81b21ff4e6544a70380eeb3e2a9bcd911b1d094c7193d` |
 
 The 2026-11-30 Story/Concept Sales lifecycle row is a **proposed, unapplied candidate migration** added for disposable CI replay only. The remote Production migration ledger remains at 70 recorded versions; this candidate is not evidence of a Production or Testing migration.
 
