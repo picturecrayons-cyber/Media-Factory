@@ -82,6 +82,12 @@ function AdminBody({ actor }: { actor: any }) {
 
 
 function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
+  const releaseTitleIds = new Set([
+    "f15e0a5385aaf8365f6ad730de747da0",
+    "cb8c141dc72d727a53a4f35d8851e100",
+    "858f0ec5a11bc9acd2e9c20266541a3",
+  ]);
+  const releaseTitles = titles.filter((title) => releaseTitleIds.has(title.id));
   const [results, setResults] = useState<Record<string, {
     eligible: boolean;
     reasons: string[];
@@ -152,7 +158,7 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Release Preflight</h3>
         <span className="text-[11px] text-muted">Read-only · No publication changes</span>
       </div>
-      {titles.map((title) => {
+      {releaseTitles.map((title) => {
         const result = results[title.id];
         return (
           <div key={title.id} className="border-t border-line pt-3">
