@@ -42,7 +42,7 @@ describe("Studio workspace page structure", () => {
 
   it("routes the Studio film URL to the canonical Bridge title workspace", () => {
     const alias = read("../../routes/studio.films.$id.tsx");
-    assert.match(alias, /throw redirect\(\{ to: "\/title\/\$id", params: \{ id \}, replace: true \}\)/);
+    assert.match(alias, /throw redirect\(\{ to: "\/title\/\$id", params: \{ id: params\.id \} \}\)/);
   });
 
   it("keeps QC and Rights page informational rather than adding Studio approval actions", () => {
