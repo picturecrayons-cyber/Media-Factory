@@ -1,11 +1,11 @@
 export type WorkspaceQueryActor = {
   userId: string;
-  accountType: string;
+  accountType?: string;
   organizationId?: string | null;
 };
 
 export function workspaceTitlesQueryKey(actor: WorkspaceQueryActor) {
-  return ["bridge-titles", actor.userId, actor.accountType, actor.organizationId ?? null] as const;
+  return ["bridge-titles", actor.userId, actor.accountType ?? "creator", actor.organizationId ?? null] as const;
 }
 
 export function workspaceConceptsQueryKey(actor: WorkspaceQueryActor) {
