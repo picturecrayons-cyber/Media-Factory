@@ -139,8 +139,13 @@ export const Route = createFileRoute("/api/claims")({
             const relationship = boundedString(body.relationship, 40);
             const scope = object(body.claimedRightsScope);
             if (!titleId || !relationship || !(CLAIM_RELATIONSHIPS as readonly string[]).includes(relationship)) return jsonError("Invalid claim details", 400);
-            const title = await sql<{ id: string }>`select id from bridge_titles where id = ${titleId} limit 1`;
-            if (!title[0]) return jsonError("Title not found", 404);
+            const title = await sql<{ id: string; owner_user_id: string }>`
+              select id, owner_user_id from bridge_titles
+              where id = ${titleId} and record_classification = 'TEST'
+              limit 1
+            `;
+            if (!title[0]) return jsonError("Testing title not found", 404);
+            if (title[0].owner_user_id === actor.userId) return jsonError("A current title owner cannot submit an independent ownership claim", 409);
             if (actor.accountType === "studio" && !actor.organizationId) return jsonError("Active Studio organization membership required", 403);
             const claimId = randomUUID();
             await sql.transaction(async (tx) => {
