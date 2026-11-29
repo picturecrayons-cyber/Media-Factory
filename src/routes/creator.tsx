@@ -42,8 +42,9 @@ function CreatorDashboard({
 }: {
   actor: { userId: string; organizationId?: string | null };
 }) {
+  const titlesQueryKey = ["bridge-titles", actor.userId, actor.organizationId] as const;
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles", actor.userId, actor.organizationId],
+    queryKey: titlesQueryKey,
     queryFn: () => listTitles(),
     retry: 1,
   });
@@ -159,7 +160,10 @@ function CreatorDashboard({
           </a>
         </div>
         <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-          <TitleList empty="No titles are available for this account yet. Start a submission to add your first title." />
+          <TitleList
+            empty="No titles are available for this account yet. Start a submission to add your first title."
+            queryKey={titlesQueryKey}
+          />
         </div>
       </section>
 
@@ -180,7 +184,7 @@ function CreatorDashboard({
             Keep story concepts separate from finished-film title records. A concept submission is not a
             finished film or a license-ready asset.
           </p>
-          <MyStoryConcepts />
+          <MyStoryConcepts userId={actor.userId} organizationId={actor.organizationId ?? null} />
         </div>
       </section>
 
@@ -246,7 +250,12 @@ function CreatorDashboard({
         {titlesQ.isPending ? (
           <p className="text-sm text-muted">Loading recent title updates…</p>
         ) : titlesQ.isError ? (
-          <p className="rounded-xl border border-line p-4 text-sm text-muted">Updates unavailable while title records cannot be loaded.</p>
+          <div role="alert" className="rounded-xl border border-line p-4 text-sm text-muted">
+            <p>Updates unavailable while title records cannot be loaded.</p>
+            <button type="button" onClick={() => void titlesQ.refetch()} className="mt-3 font-semibold text-accent underline">
+              Retry updates
+            </button>
+          </div>
         ) : recent.length ? (
           <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
             {recent.map((title) => (
