@@ -22,7 +22,6 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
     "service.order_create",
     "service.fulfill",
     "title.license",
-    "title.rights_review",
     "title.negotiate",
     "title.deliver",
     "service.quote_create",
@@ -100,6 +99,24 @@ const TRANSITION_PERMISSION: Record<string, Permission> = {
 
 export function permissionForTransition(from: TitleStatus, to: TitleStatus): Permission | null {
   return TRANSITION_PERMISSION[`${from}->${to}`] ?? null;
+}
+
+/**
+ * Super Admin is an internal grant, not an account-type default. Block the
+ * known invalid Studio/Buyer/Investor combinations while preserving the
+ * explicitly assigned independent-creator founder dual-capability account.
+ */
+export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
+  return !(internalRole === "super_admin" && accountType !== "independent_creator");
+}
+
+/** Server-side data scopes for sensitive workflow payloads. */
+export function canReadLegalReviewData(actor: Actor): boolean {
+  return hasPermission(actor, "title.rights_review");
+}
+
+export function canReadQcReviewData(actor: Actor): boolean {
+  return hasPermission(actor, "title.qc_review");
 }
 
 export function permissionsFor(actor: Actor): Set<Permission> {
