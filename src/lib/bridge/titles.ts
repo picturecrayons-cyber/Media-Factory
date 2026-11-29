@@ -119,6 +119,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
                 or exists (select 1 from bridge_organization_memberships own_m
                   where own_m.organization_id = t.owner_organization_id
                     and own_m.user_id = ${userId} and own_m.status = 'active')))
+            or
             or (
               t.owner_account_type = 'studio'
               and t.owner_organization_id = ${orgId}

@@ -11,8 +11,8 @@ as $$
     from public.bridge_titles t
     join public.bridge_title_gate_certifications g on g.title_id = t.id
     where t.id = p_title_id
-      and coalesce(t.record_classification, 'PRODUCTION') = 'PRODUCTION'
-      and coalesce(t.submission_type, 'finished_film') = 'finished_film'
+      and t.record_classification = 'PRODUCTION'
+      and t.submission_type = 'finished_film'
       and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
       and exists (select 1 from public.bridge_qc_cases q where q.title_id=t.id and q.status='PASSED')
       and exists (select 1 from public.bridge_legal_cases l where l.title_id=t.id and l.status='APPROVED')

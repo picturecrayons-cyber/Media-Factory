@@ -386,6 +386,14 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
         recoveryBucket,
       );
       if (recoveryCheck.sha256 === sourceHash.sha256) {
+        await sql`
+          update bridge_dit_storage_objects
+          set status = 'VERIFIED', etag = ${sourceMeta.etag}, verified_at = coalesce(verified_at, now()), updated_at = now()
+          where session_id = ${data.sessionId}::uuid
+            and relative_path = ${data.relativePath}
+            and copy_type = 'PRIMARY'
+            and bucket_name = ${primaryBucket}
+        `;
         return { verified: true as const, alreadyVerified: true as const, relativePath: data.relativePath };
       }
     }
