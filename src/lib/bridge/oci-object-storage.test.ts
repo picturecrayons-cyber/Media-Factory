@@ -465,7 +465,7 @@ test("OCI Testing evidence bucket uses a dedicated signing identity", async () =
       const headers = new Headers(init?.headers);
       const signature = headers.get("authorization")?.match(/signature="([^"]+)"/)?.[1];
       assert.ok(signature);
-      const signed = `(request-target): head ${url.pathname}\\nhost: ${url.host}\\ndate: ${headers.get("date")}`;
+      const signed = `(request-target): head ${url.pathname}\nhost: ${url.host}\ndate: ${headers.get("date")}`;
       assert.ok(verify("RSA-SHA256", Buffer.from(signed), staging.publicKey, Buffer.from(signature, "base64")));
       assert.equal(verify("RSA-SHA256", Buffer.from(signed), primary.publicKey, Buffer.from(signature, "base64")), false);
       return new Response(null, { status: 200, headers: { "content-length": "12", etag: '"staging-etag"' } });
