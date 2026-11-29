@@ -96,14 +96,14 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
   if (!orgId) {
     return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null and (${submissionType ?? null}::text is null or submission_type = ${submissionType ?? null}) order by updated_at desc limit 200`
+      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null and (${submissionType ?? null}::text is null or coalesce(submission_type, 'finished_film') = ${submissionType ?? null}) order by updated_at desc limit 200`
       : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and (${submissionType ?? null}::text is null or submission_type = ${submissionType ?? null}) order by updated_at desc limit 200`;
   }
   return mergeColumnAvailable
     ? sql<TitleRow>`
         select t.* from bridge_titles t
         where t.merged_into_title_id is null
-          and (${submissionType ?? null}::text is null or t.submission_type = ${submissionType ?? null})
+          and (${submissionType ?? null}::text is null or coalesce(t.submission_type, 'finished_film') = ${submissionType ?? null})
           and (
             t.owner_user_id = ${userId}
             or (
