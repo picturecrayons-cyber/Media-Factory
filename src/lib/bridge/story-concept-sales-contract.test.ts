@@ -52,6 +52,8 @@ test("Finance can configure service-specific GST without overwriting global INR 
   assert.match(finance, /serviceCode: z\.string\(\)\.min\(1\)\.max\(100\)\.optional\(\)/);
   assert.match(finance, /service_code is not distinct from \$1/);
   assert.match(finance, /created_by,service_code/);
+  const genericRevenue = readFileSync(new URL("./service-revenue.ts", import.meta.url), "utf8");
+  assert.match(genericRevenue, /service_code is null/);
 });
 
 test("review and refund event ledgers are server-only under RLS", () => {
