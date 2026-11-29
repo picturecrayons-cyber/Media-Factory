@@ -69,6 +69,27 @@ export const Route = createFileRoute("/api/claims")({
             return Response.json({ claims: rows }, { headers: privateHeaders() });
           }
 
+          if (claimId && canReviewIndependentClaim(actor)) {
+            const claims = await sql`
+              select id, title_id, claimant_user_id, claimant_account_type,
+                claimant_organization_id, claimed_relationship, claimed_rights_scope,
+                status, reviewer_user_id, reviewer_notes, decision_reason,
+                submitted_at, reviewed_at, updated_at
+              from bridge_independent_title_claims
+              where id = ${claimId}::uuid
+              limit 1
+            `;
+            if (!claims[0]) return jsonError("Claim not found", 404);
+            const evidence = await sql`
+              select id, category, original_file_name, content_type, expected_byte_size,
+                verification_status, sha256, created_at, verified_at
+              from bridge_independent_title_claim_evidence
+              where claim_id = ${claimId}::uuid
+              order by created_at asc
+            `;
+            return Response.json({ claim: claims[0], evidence }, { headers: privateHeaders() });
+          }
+
           if (claimId) {
             const rows = await sql<{
               id: string; title_id: string; status: string; claimed_relationship: string;
