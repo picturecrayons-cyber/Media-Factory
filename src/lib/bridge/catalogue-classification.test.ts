@@ -17,4 +17,8 @@ describe("Studio finished-film catalogue", () => {
     assert.equal(isFinishedFilmCatalogueRecord({ id: "unknown" }, new Set()), false);
     assert.equal(isFinishedFilmCatalogueRecord({ id: "story-2", submission_type: "finished_film" }, new Set(["story-2"])), false);
   });
+
+  it("fails closed when the concept-link index cannot be checked", () => {
+    assert.equal(isFinishedFilmCatalogueRecord({ id: "film-3", submission_type: "finished_film" }, new Set(), false), false);
+  });
 });
