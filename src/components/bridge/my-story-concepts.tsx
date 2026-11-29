@@ -28,7 +28,7 @@ export function MyStoryConcepts({ scope }: { scope: { userId: string; organizati
 
   if (!STORY_CONCEPT_ENABLED) return null;
   if (query.isLoading) return <p className="text-sm text-muted">Loading concepts…</p>;
-  if (query.isError) return <div role="alert" className="space-y-2 text-sm text-accent"><p>Story & Concept could not be loaded: {query.error instanceof Error ? query.error.message : "Service unavailable."}</p><button type="button" className="font-semibold underline" onClick={() => void query.refetch()}>Retry</button></div>;
+  if (query.isError) return <div role="alert" className="space-y-2 text-sm text-accent"><p>Story & Concept is temporarily unavailable. Please retry.</p><button type="button" className="font-semibold underline" onClick={() => void query.refetch()}>Retry</button></div>;
 
   const concepts = query.data?.concepts ?? [];
   if (!concepts.length) return null;
