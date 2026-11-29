@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
-import { ACCOUNT_TYPES, INTERNAL_ROLES } from "./types";
+import { ACCOUNT_TYPES, INTERNAL_ROLES, type InternalRole } from "./types";
 import { writeAudit } from "./audit";
 import { loadActor, requireVerifiedActor } from "./session";
 import { verificationProfileId } from "./verification-profile-id";
@@ -491,7 +491,7 @@ export const listInternalInvites = createServerFn({ method: "GET" })
     const rows = await sql<{
       id: string;
       email: string;
-      internal_role: string;
+      internal_role: InternalRole;
       invited_by: string;
       expires_at: string | Date;
       accepted_at: string | Date | null;
