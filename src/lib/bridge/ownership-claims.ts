@@ -274,6 +274,7 @@ export const confirmOwnershipDocumentUpload = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }) => {
     const actor = await requireClaimant(context.userId);
+    assertOwnershipTestingEnvironment();
     const sql = await getSql();
     const docs = await sql<{
       id: string; storage_key: string; storage_bucket: string; content_type: string; byte_size: number | null;
@@ -378,6 +379,7 @@ export const getOwnershipClaimForLegal = createServerFn({ method: "GET" })
   .validator(z.object({ submissionId: z.string().min(8).max(128) }))
   .handler(async ({ context, data }) => {
     await requireLegalReviewer(context.userId);
+    assertOwnershipTestingEnvironment();
     const sql = await getSql();
     const claims = await sql<{
       id: string; title_id: string; owner_user_id: string; details: Record<string, unknown>;
@@ -426,8 +428,9 @@ export const requestOwnershipEvidenceReviewDownload = createServerFn({ method: "
   .validator(z.object({ submissionId: z.string().min(8), documentId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     await requireLegalReviewer(context.userId);
+    assertOwnershipTestingEnvironment();
     const sql = await getSql();
-    const rows = await sql<{ storage_key: string; status: string }>`
+    const rows = await sql<{ storage_key: string; storage_bucket: string; status: string }>`
       select d.storage_key,d.storage_bucket,d.status
       from bridge_creator_documents d
       join bridge_title_document_links l on l.document_id=d.id
