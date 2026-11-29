@@ -27,9 +27,16 @@ type BridgeProfileRow = {
 };
 
 function mapRow(r: BridgeProfileRow): BridgeActor {
-  const internalRole = (r.internal_role as InternalRole | null) ?? null;
+  let internalRole = (r.internal_role as InternalRole | null) ?? null;
   if (!isValidInternalRoleAssignment(r.account_type as AccountType, internalRole)) {
-    throw new Error("Invalid internal role assignment: Super Admin cannot be assigned to Studio, Buyer or Investor accounts");
+    // Preserve the valid account workspace, but never inherit a conflicting
+    // Super Admin grant. This is an in-memory fail-closed resolution only;
+    // the stored profile is not changed by session loading.
+    console.warn("[bridge-session] invalid Super Admin/account-type combination; applying account-only permissions", {
+      userId: r.user_id,
+      accountType: r.account_type,
+    });
+    internalRole = null;
   }
   return {
     userId: r.user_id,
