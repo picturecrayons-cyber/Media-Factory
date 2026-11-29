@@ -4,6 +4,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listTitles } from "@/lib/bridge/titles";
 import { getDashboardSession } from "@/lib/bridge/session";
+import { TitlePosterGallery } from "@/components/bridge/title-desk";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -123,16 +124,10 @@ function DashboardBody() {
         </div>
         {titlesQ.isError ? (
           <p role="alert" className="text-sm text-accent">Production catalog unavailable.</p>
+        ) : titlesQ.isPending ? (
+          <p className="py-4 text-sm text-muted">Loading production gallery…</p>
         ) : (
-          <div className="divide-y divide-line border-y border-line">
-            {titlesQ.isPending ? <p className="py-4 text-sm text-muted">Loading production records…</p> : null}
-            {titles.map((title) => (
-              <Link key={title.id} to="/title/$id" params={{ id: title.id }} className="flex flex-wrap items-center justify-between gap-3 py-3 hover:text-accent">
-                <span className="font-medium">{title.name}</span>
-                <span className="text-xs text-muted">{title.status.replaceAll("_", " ")}</span>
-              </Link>
-            ))}
-          </div>
+          <TitlePosterGallery titles={titles} />
         )}
       </section>
 
