@@ -9,9 +9,9 @@ import { listTitleAssets } from "@/lib/bridge/assets";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
 
-export function TitleList({ empty, query = "", submissionType }: { empty: string; query?: string; submissionType?: "finished_film" | "story_concept" }) {
+export function TitleList({ empty, query = "", submissionType, cacheScope = "default" }: { empty: string; query?: string; submissionType?: "finished_film" | "story_concept"; cacheScope?: string }) {
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles", submissionType ?? "all"],
+    queryKey: ["bridge-titles", cacheScope, submissionType ?? "all"],
     queryFn: () => listTitles({ data: submissionType ? { submissionType } : {} }),
     staleTime: 30_000,
     gcTime: 5 * 60_000,
