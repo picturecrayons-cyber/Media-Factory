@@ -198,7 +198,7 @@ const license = {
 test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
   const f = await fixture();
   try {
-    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
       grantId: string;
     };
     await f.sql.transaction((tx) =>
@@ -231,20 +231,37 @@ test("real SQL services persist QC, independently approved license, lifecycle an
     await f.db.close();
   }
 });
-test("legal evidence draft creation is denied to all non-authorized account and staff roles", async () => {
+test("legal evidence draft creation is limited to Admin/Super Admin; approval remains a separate Legal action", async () => {
   const f = await fixture();
   try {
-    for (const actor of [owner, studio, buyer, investor, admin, legal, qc, viewer]) {
+    for (const actor of [owner, studio, buyer, investor, legal, qc, viewer]) {
       await assert.rejects(
         f.sql.transaction((tx) => f.save(tx, actor, license)),
         /Forbidden/,
       );
     }
-    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
+    const adminDraft = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
       grantId: string;
     };
-    assert.ok(saved.grantId);
-    assert.equal((await f.sql.query("select * from bridge_rights_grants")).length, 1);
+    assert.ok(adminDraft.grantId);
+    const superAdminDraft = (await f.sql.transaction((tx) => f.save(tx, superAdmin, {
+      ...license,
+      agreementReference: "agreement-superadmin",
+      ownershipReference: "ownership-superadmin",
+    }))) as { grantId: string };
+    assert.ok(superAdminDraft.grantId);
+    assert.equal((await f.sql.query("select * from bridge_rights_grants")).length, 2);
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, admin, {
+        titleId: "title-123",
+        stage: "LEGAL",
+        decision: "APPROVE",
+        note: "Admin cannot self-approve legal evidence",
+        grantId: adminDraft.grantId,
+      })),
+      /Forbidden/,
+    );
   } finally {
     await f.db.close();
   }
