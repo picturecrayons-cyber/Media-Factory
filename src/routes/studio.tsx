@@ -78,7 +78,7 @@ function Studio() {
                   <h4 className="font-semibold">Finished films</h4>
                   <span className="text-xs text-muted">Studio-authorized titles only</span>
                 </div>
-                <TitleList empty="No finished films are currently returned for this Studio account." />
+                <TitleList actor={actor} empty="No finished films are currently returned for this Studio account." />
               </div>
               <MyStoryConcepts actor={actor} />
               <p className="text-xs leading-5 text-muted">Submitting a title does not publish it or grant distribution rights. Bridge QC, legal and rights review remain separate approval steps.</p>
