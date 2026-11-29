@@ -17,7 +17,7 @@ test("local replay restores Production Bridge RLS on every public Bridge table",
 });
 
 test("Story Concept lifecycle ledgers replay with server-only RLS and payment/review schema", () => {
-  assert.match(replaySource, /EXPECTED_MIGRATIONS = 71/);
+  assert.match(replaySource, /EXPECTED_MIGRATIONS = 72/);
   assert.match(replaySource, /storyConceptPrivate/);
   assert.match(replaySource, /has_table_privilege\('authenticated', c\.oid, 'SELECT'\)/);
   assert.match(replaySource, /bridge_story_concept_review_events/);
