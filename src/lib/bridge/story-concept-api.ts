@@ -113,6 +113,14 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "title.create");
 
+    // Fail closed: the legacy endpoint created a title and curation record without
+    // requiring a captured Story / Concept submission payment. Until the dedicated
+    // Finance-certified fee + tax + Razorpay order/verification flow is available,
+    // no client may create a paid submission through this endpoint.
+    throw new Error(
+      "Story / Concept checkout is not available yet. A Finance-certified fee and tax configuration plus verified payment are required before submission.",
+    );
+
     const titleId = randomBytes(16).toString("hex");
     const slug = slugify(data.titleName, titleId);
     const sql = await getSql();
