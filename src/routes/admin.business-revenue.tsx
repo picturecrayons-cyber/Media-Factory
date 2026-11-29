@@ -38,7 +38,6 @@ function BusinessRevenueBody() {
   const count = (statuses: string[]) =>
     titles.filter((title) => statuses.includes(title.status)).length;
   const loadingTitles = titlesQ.isPending || titlesQ.isError;
-  const loadingRevenue = revenueQ.isPending || revenueQ.isError;
 
   return (
     <div className="space-y-8">
