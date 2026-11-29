@@ -778,6 +778,55 @@ try {
   }
   console.log("[migration-replay] verified legal-case evidence is readable only by authenticated Legal Reviewer/Admin/Super Admin roles");
 
+  const legalVault = await client.query(`
+    select
+      c.relname,
+      c.relrowsecurity as rls_enabled,
+      c.relforcerowsecurity as force_rls,
+      not has_table_privilege('anon', c.oid, 'select') as anon_select_blocked,
+      not has_table_privilege('authenticated', c.oid, 'select') as authenticated_select_blocked,
+      not has_table_privilege('authenticated', c.oid, 'insert') as authenticated_insert_blocked,
+      not has_table_privilege('authenticated', c.oid, 'update') as authenticated_update_blocked,
+      not has_table_privilege('authenticated', c.oid, 'delete') as authenticated_delete_blocked,
+      not exists (select 1 from pg_policy p where p.polrelid = c.oid) as no_client_policies,
+      exists (select 1 from pg_trigger t where t.tgrelid = c.oid and not t.tgisinternal
+        and t.tgname = case c.relname
+          when 'bridge_legal_evidence_documents' then 'bridge_legal_evidence_documents_guard_update'
+          when 'bridge_legal_evidence_events' then 'bridge_legal_evidence_events_immutable'
+          when 'bridge_legal_review_events' then 'bridge_legal_review_events_immutable'
+        end) as expected_guard_trigger
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relname = any($1::text[])
+    order by c.relname
+  `, [[
+    'bridge_legal_evidence_documents',
+    'bridge_legal_evidence_events',
+    'bridge_legal_review_events',
+  ]]);
+  if (
+    legalVault.rows.length !== 3 ||
+    legalVault.rows.some((row) =>
+      !row.rls_enabled ||
+      !row.force_rls ||
+      !row.anon_select_blocked ||
+      !row.authenticated_select_blocked ||
+      !row.authenticated_insert_blocked ||
+      !row.authenticated_update_blocked ||
+      !row.authenticated_delete_blocked ||
+      !row.no_client_policies ||
+      !row.expected_guard_trigger
+    )
+  ) {
+    throw new Error(
+      "Legal evidence vault RLS/grants/append-only trigger verification failed: " +
+        JSON.stringify(legalVault.rows),
+    );
+  }
+  console.log("[migration-replay] verified private legal evidence vault RLS, zero browser grants, and immutable event triggers");
+
+
   console.log(
     `[migration-replay] PASS: all ${names.length} active migration-source files replayed in a fresh local Supabase stack (including the proposed legal-evidence migration).`,
   );
