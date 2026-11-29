@@ -413,7 +413,7 @@ export const startStoryConceptReview = createServerFn({ method: "POST" })
       update bridge_story_concept_submissions
       set review_status = 'IN_REVIEW', review_started_at = now(), review_started_by = ${actor.userId}, updated_at = now()
       where id = ${data.id} and payment_status = 'PAID'
-        and intake_completed_at is not null and review_status = 'NOT_STARTED'
+        and intake_completed_at is not null and review_status = 'NOT_STARTED' and refund_requested_at is null
       returning *
     `;
     const concept = rows[0];
