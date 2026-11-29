@@ -152,6 +152,7 @@ const ROLE_GRANTS: Record<InternalRole, readonly InternalRole[]> = {
   viewer: [],
   qc_reviewer: [],
   legal_reviewer: [],
+  licensing_reviewer: [],
   finance: [],
   admin: ["viewer", "qc_reviewer", "legal_reviewer", "licensing_reviewer", "finance", "admin"],
   super_admin: ["viewer", "qc_reviewer", "legal_reviewer", "licensing_reviewer", "finance", "admin", "super_admin"],
