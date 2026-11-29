@@ -219,7 +219,7 @@ export function canReadTitle(
   title: { ownerUserId: string; status: TitleStatus; ownerAccountType?: AccountType; ownerOrganizationId?: string | null; recordClassification?: string | null },
 ): boolean {
   if (!actor.emailVerified) return false;
-  if (title.recordClassification === "TEST" && !actor.internalRole) return false;
+  if (!actor.internalRole && title.recordClassification !== "PRODUCTION") return false;
   if (
     (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
     !actor.internalRole
@@ -236,7 +236,7 @@ export function canMutateTitle(
   staffPermission: Permission,
 ): boolean {
   if (!actor.emailVerified) return false;
-  if (title.recordClassification === "TEST" && !actor.internalRole) return false;
+  if (!actor.internalRole && title.recordClassification !== "PRODUCTION") return false;
   if (actor.internalRole) return hasPermission(actor, staffPermission);
   return (
     (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
@@ -251,7 +251,7 @@ export function canOperateOnTitle(
   staffPermission: Permission | null = null,
 ): boolean {
   if (!actor.emailVerified) return false;
-  if (title.recordClassification === "TEST" && !actor.internalRole) return false;
+  if (!actor.internalRole && title.recordClassification !== "PRODUCTION") return false;
   if (actor.internalRole) return staffPermission ? hasPermission(actor, staffPermission) : false;
   return (
     (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
