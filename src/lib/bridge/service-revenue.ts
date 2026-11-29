@@ -95,7 +95,7 @@ async function getCatalog(serviceCode: string) {
 async function getTaxRate() {
   const sql = await getSql();
   const rows = await sql.query<{ id: string; rate_percent: number }>(
-    "select id,rate_percent from public.bridge_tax_rates where active=true and currency='INR' and effective_from<=now() and (effective_to is null or effective_to>now()) order by effective_from desc limit 1",
+    "select id,rate_percent from public.bridge_tax_rates where active=true and currency='INR' and service_code is null and effective_from<=now() and (effective_to is null or effective_to>now()) order by effective_from desc limit 1",
     [],
   );
   if (!rows[0]) throw new Error("TAX_CONFIGURATION_REQUIRED");
