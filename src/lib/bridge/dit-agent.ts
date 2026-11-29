@@ -5,7 +5,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
-import { ditManifestDigest, ditManifestTotals, normalizeDitFiles } from "./dit-manifest";
+import { ditManifestDigest, ditManifestFilesMatch, ditManifestTotals, normalizeDitFiles } from "./dit-manifest";
 import { DIT_MAX_FILE_SIZE, DIT_MULTIPART_THRESHOLD, validateDitMultipartSize } from "./dit-upload";
 const loadDitOciStorage = createServerOnlyFn(async () => {
   const [{ bridgeEnv }, storage] = await Promise.all([
@@ -583,7 +583,7 @@ export const recordDitHddVerification = createServerFn({ method: "POST" })
     const digest = ditManifestDigest(files);
     const totals = ditManifestTotals(files);
     const source = await sql<{ relative_path: string; byte_size: number | string; sha256: string }>`select relative_path, byte_size, sha256 from bridge_dit_ingest_files where session_id = ${data.sessionId}::uuid order by relative_path`;
-    const sameFiles = source.length === files.length && source.every((file, i) => file.relative_path === files[i]?.relativePath && Number(file.byte_size) === files[i]?.byteSize && file.sha256.toLowerCase() === files[i]?.sha256.toLowerCase());
+    const sameFiles = ditManifestFilesMatch(source.map((file) => ({ relativePath: file.relative_path, byteSize: Number(file.byte_size), sha256: file.sha256 })), files);
     const verified = sameFiles && digest === session.source_manifest_sha256 && totals.fileCount === Number(session.source_file_count) && totals.totalBytes === Number(session.source_total_bytes);
     const { bridgeEnv } = await loadDitOciStorage();
     const primaryBucket = bridgeEnv.ociBucket();
