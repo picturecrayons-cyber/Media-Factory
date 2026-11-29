@@ -32,6 +32,13 @@ export function TitleList({ empty, query = "" }: { empty: string; query?: string
   }
   if (!titles.length) return <p className="text-sm text-muted">{empty}</p>;
   return (
+    <TitlePosterGallery titles={titles} />
+  );
+}
+
+export function TitlePosterGallery({ titles }: { titles: BridgeTitle[] }) {
+  if (!titles.length) return null;
+  return (
     <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
       {titles.map((title) => <TitleGalleryCard key={title.id} title={title} />)}
     </div>
