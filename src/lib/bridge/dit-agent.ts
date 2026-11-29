@@ -76,6 +76,18 @@ type SessionRow = {
   signed_off_at: string | Date | null;
 };
 
+async function hasRecordClassificationColumn(sql: Awaited<ReturnType<typeof getSql>>): Promise<boolean> {
+  const rows = await sql<{ exists: boolean }>`
+    select exists (
+      select 1 from information_schema.columns
+      where table_schema = 'public'
+        and table_name = 'bridge_titles'
+        and column_name = 'record_classification'
+    ) as exists
+  `;
+  return Boolean(rows[0]?.exists);
+}
+
 async function requireDitOperator(userId: string) {
   const actor = await requireVerifiedActor(userId);
   if (actor.accountType !== "studio" || actor.internalRole || !actor.organizationId) {
@@ -97,41 +109,78 @@ async function requireDitOperator(userId: string) {
 }
 
 async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, titleId: string, organizationId: string) {
-  const rows = await sql<{ id: string; name: string }>`
-    select id, name
-    from bridge_titles
-    where id = ${titleId}
-      and owner_account_type = 'studio'
-      and (
-        owner_organization_id = ${organizationId}
-        or (
-          owner_organization_id is null
-          and exists (
-            select 1 from bridge_profiles owner_profile
-            where owner_profile.user_id = bridge_titles.owner_user_id
-              and owner_profile.account_type = 'studio'
-              and owner_profile.organization_id = ${organizationId}
+  const classificationAvailable = await hasRecordClassificationColumn(sql);
+  const rows = classificationAvailable
+    ? await sql<{ id: string; name: string }>`
+        select id, name
+        from bridge_titles
+        where id = ${titleId}
+          and owner_account_type = 'studio'
+          and coalesce(record_classification, 'UNCLASSIFIED') <> 'TEST'
+          and (
+            owner_organization_id = ${organizationId}
+            or (
+              owner_organization_id is null
+              and exists (
+                select 1 from bridge_profiles owner_profile
+                where owner_profile.user_id = bridge_titles.owner_user_id
+                  and owner_profile.account_type = 'studio'
+                  and owner_profile.organization_id = ${organizationId}
+              )
+            )
           )
-        )
-      )
-      and submission_type = 'finished_film'
-      and merged_into_title_id is null
-    limit 1
-  `;
-  if (!rows[0]) throw new Error("Finished film was not found in the active Studio organization");
+          and submission_type = 'finished_film'
+          and merged_into_title_id is null
+        limit 1
+      `
+    : await sql<{ id: string; name: string }>`
+        select id, name
+        from bridge_titles
+        where id = ${titleId}
+          and owner_account_type = 'studio'
+          and (
+            owner_organization_id = ${organizationId}
+            or (
+              owner_organization_id is null
+              and exists (
+                select 1 from bridge_profiles owner_profile
+                where owner_profile.user_id = bridge_titles.owner_user_id
+                  and owner_profile.account_type = 'studio'
+                  and owner_profile.organization_id = ${organizationId}
+              )
+            )
+          )
+          and submission_type = 'finished_film'
+          and merged_into_title_id is null
+        limit 1
+      `;
+  if (!rows[0]) throw new Error("Finished film was not found in the active Studio organization or is classified as TEST");
   return rows[0];
 }
 
 async function requireSession(sql: Awaited<ReturnType<typeof getSql>>, sessionId: string, organizationId: string) {
-  const rows = await sql<SessionRow>`
-    select id, title_id, organization_id, camera_unit, camera_label, card_label, shoot_date,
-      source_volume, source_root, source_manifest_sha256, source_file_count, source_total_bytes,
-      status, signoff_note, created_at, signed_off_at
-    from bridge_dit_ingest_sessions
-    where id = ${sessionId}::uuid and organization_id = ${organizationId}
-    limit 1
-  `;
-  if (!rows[0]) throw new Error("DIT ingest session was not found");
+  const classificationAvailable = await hasRecordClassificationColumn(sql);
+  const rows = classificationAvailable
+    ? await sql<SessionRow>`
+        select s.id, s.title_id, s.organization_id, s.camera_unit, s.camera_label, s.card_label, s.shoot_date,
+          s.source_volume, s.source_root, s.source_manifest_sha256, s.source_file_count, s.source_total_bytes,
+          s.status, s.signoff_note, s.created_at, s.signed_off_at
+        from bridge_dit_ingest_sessions s
+        join bridge_titles t on t.id = s.title_id
+        where s.id = ${sessionId}::uuid
+          and s.organization_id = ${organizationId}
+          and coalesce(t.record_classification, 'UNCLASSIFIED') <> 'TEST'
+        limit 1
+      `
+    : await sql<SessionRow>`
+        select id, title_id, organization_id, camera_unit, camera_label, card_label, shoot_date,
+          source_volume, source_root, source_manifest_sha256, source_file_count, source_total_bytes,
+          status, signoff_note, created_at, signed_off_at
+        from bridge_dit_ingest_sessions
+        where id = ${sessionId}::uuid and organization_id = ${organizationId}
+        limit 1
+      `;
+  if (!rows[0]) throw new Error("DIT ingest session was not found or its title is classified as TEST");
   return rows[0];
 }
 
@@ -148,37 +197,74 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
-    const titles = await sql<{ id: string; name: string; status: string; year: number | null }>`
-      select id, name, status, year
-      from bridge_titles
-      where owner_account_type = 'studio'
-        and (
-        owner_organization_id = ${actor.organizationId}
-        or (
-          owner_organization_id is null
-          and exists (
-            select 1 from bridge_profiles owner_profile
-            where owner_profile.user_id = bridge_titles.owner_user_id
-              and owner_profile.account_type = 'studio'
-              and owner_profile.organization_id = ${actor.organizationId}
-          )
-        )
-      )
-        and submission_type = 'finished_film'
-        and merged_into_title_id is null
-      order by updated_at desc
-      limit 200
-    `;
-    const sessions = await sql<SessionRow>`
-      select s.id, s.title_id, s.organization_id, s.camera_unit, s.camera_label, s.card_label,
-        s.shoot_date::text as shoot_date, s.source_volume, s.source_root,
-        s.source_manifest_sha256, s.source_file_count, s.source_total_bytes, s.status,
-        s.signoff_note, s.created_at, s.signed_off_at
-      from bridge_dit_ingest_sessions s
-      where s.organization_id = ${actor.organizationId}
-      order by s.created_at desc
-      limit 50
-    `;
+    const classificationAvailable = await hasRecordClassificationColumn(sql);
+    const titles = classificationAvailable
+      ? await sql<{ id: string; name: string; status: string; year: number | null }>`
+          select id, name, status, year
+          from bridge_titles
+          where owner_account_type = 'studio'
+            and coalesce(record_classification, 'UNCLASSIFIED') <> 'TEST'
+            and (
+              owner_organization_id = ${actor.organizationId}
+              or (
+                owner_organization_id is null
+                and exists (
+                  select 1 from bridge_profiles owner_profile
+                  where owner_profile.user_id = bridge_titles.owner_user_id
+                    and owner_profile.account_type = 'studio'
+                    and owner_profile.organization_id = ${actor.organizationId}
+                )
+              )
+            )
+            and submission_type = 'finished_film'
+            and merged_into_title_id is null
+          order by updated_at desc
+          limit 200
+        `
+      : await sql<{ id: string; name: string; status: string; year: number | null }>`
+          select id, name, status, year
+          from bridge_titles
+          where owner_account_type = 'studio'
+            and (
+              owner_organization_id = ${actor.organizationId}
+              or (
+                owner_organization_id is null
+                and exists (
+                  select 1 from bridge_profiles owner_profile
+                  where owner_profile.user_id = bridge_titles.owner_user_id
+                    and owner_profile.account_type = 'studio'
+                    and owner_profile.organization_id = ${actor.organizationId}
+                )
+              )
+            )
+            and submission_type = 'finished_film'
+            and merged_into_title_id is null
+          order by updated_at desc
+          limit 200
+        `;
+    const sessions = classificationAvailable
+      ? await sql<SessionRow>`
+          select s.id, s.title_id, s.organization_id, s.camera_unit, s.camera_label, s.card_label,
+            s.shoot_date::text as shoot_date, s.source_volume, s.source_root,
+            s.source_manifest_sha256, s.source_file_count, s.source_total_bytes, s.status,
+            s.signoff_note, s.created_at, s.signed_off_at
+          from bridge_dit_ingest_sessions s
+          join bridge_titles t on t.id = s.title_id
+          where s.organization_id = ${actor.organizationId}
+            and coalesce(t.record_classification, 'UNCLASSIFIED') <> 'TEST'
+          order by s.created_at desc
+          limit 50
+        `
+      : await sql<SessionRow>`
+          select s.id, s.title_id, s.organization_id, s.camera_unit, s.camera_label, s.card_label,
+            s.shoot_date::text as shoot_date, s.source_volume, s.source_root,
+            s.source_manifest_sha256, s.source_file_count, s.source_total_bytes, s.status,
+            s.signoff_note, s.created_at, s.signed_off_at
+          from bridge_dit_ingest_sessions s
+          where s.organization_id = ${actor.organizationId}
+          order by s.created_at desc
+          limit 50
+        `;
     const ids = sessions.map((session) => session.id);
     const copies = ids.length
       ? await sql<{
