@@ -32,7 +32,7 @@ export async function saveLoopLicense(
     !canOperateOnTitle(
       actor,
       { ownerUserId: title.owner_user_id, ownerAccountType: title.owner_account_type as "independent_creator" | "studio" | "buyer" | "investor", ownerOrganizationId: title.owner_organization_id },
-      "title.update_own",
+      "title.license",
       "title.license",
     )
   )

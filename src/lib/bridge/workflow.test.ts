@@ -168,10 +168,23 @@ const license = {
   distributorSharePct: 20,
 };
 
+test("Studio/creator title owners cannot create TVOD license drafts", async () => {
+  const f = await fixture();
+  try {
+    await assert.rejects(
+      f.sql.transaction((tx) => f.save(tx, owner, license)),
+      /Forbidden/,
+    );
+    assert.equal((await f.sql.query("select * from bridge_rights_grants")).length, 0);
+  } finally {
+    await f.db.close();
+  }
+});
+
 test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
   const f = await fixture();
   try {
-    const saved = (await f.sql.transaction((tx) => f.save(tx, owner, license))) as {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, { ...owner, internalRole: "admin" as const }, license))) as {
       grantId: string;
     };
     await f.sql.transaction((tx) =>
