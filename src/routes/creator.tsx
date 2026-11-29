@@ -180,7 +180,7 @@ function CreatorDashboard({
             Keep story concepts separate from finished-film title records. A concept submission is not a
             finished film or a license-ready asset.
           </p>
-          <MyStoryConcepts />
+          <MyStoryConcepts cacheScope={`${actor.userId}:${actor.organizationId ?? "none"}`} />
         </div>
       </section>
 
