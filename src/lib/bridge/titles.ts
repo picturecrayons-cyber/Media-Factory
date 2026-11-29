@@ -99,12 +99,12 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
       ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId}
           and coalesce(owner_account_type, '') <> 'studio'
           and coalesce(record_classification, 'PRODUCTION') <> 'TEST'
-          and coalesce(submission_type, 'finished_film') = 'finished_film'
+          and submission_type = 'finished_film'
           and merged_into_title_id is null order by updated_at desc limit 200`
       : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId}
           and coalesce(owner_account_type, '') <> 'studio'
           and coalesce(record_classification, 'PRODUCTION') <> 'TEST'
-          and coalesce(submission_type, 'finished_film') = 'finished_film'
+          and submission_type = 'finished_film'
           order by updated_at desc limit 200`;
   }
   return mergeColumnAvailable
@@ -112,7 +112,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
         select t.* from bridge_titles t
         where t.merged_into_title_id is null
           and coalesce(t.record_classification, 'PRODUCTION') <> 'TEST'
-          and coalesce(t.submission_type, 'finished_film') = 'finished_film'
+          and t.submission_type = 'finished_film'
           and (
             (t.owner_user_id = ${userId}
               and (t.owner_account_type <> 'studio' or t.owner_organization_id is null
@@ -135,7 +135,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
     : sql<TitleRow>`
         select t.* from bridge_titles t
         where coalesce(t.record_classification, 'PRODUCTION') <> 'TEST'
-          and coalesce(t.submission_type, 'finished_film') = 'finished_film'
+          and t.submission_type = 'finished_film'
           and (
           (t.owner_user_id = ${userId}
             and (t.owner_account_type <> 'studio' or t.owner_organization_id is null
