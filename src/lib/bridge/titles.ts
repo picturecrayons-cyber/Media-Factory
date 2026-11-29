@@ -91,18 +91,19 @@ async function listCatalog(sql: Sql): Promise<TitleRow[]> {
   return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
 }
 
-async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
+async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined, submissionType?: "finished_film" | "story_concept"): Promise<TitleRow[]> {
   const orgId = organizationId || null;
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
   if (!orgId) {
     return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null order by updated_at desc limit 200`
-      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
+      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null and (${submissionType ?? null}::text is null or submission_type = ${submissionType ?? null}) order by updated_at desc limit 200`
+      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and (${submissionType ?? null}::text is null or submission_type = ${submissionType ?? null}) order by updated_at desc limit 200`;
   }
   return mergeColumnAvailable
     ? sql<TitleRow>`
         select t.* from bridge_titles t
         where t.merged_into_title_id is null
+          and (${submissionType ?? null}::text is null or t.submission_type = ${submissionType ?? null})
           and (
             t.owner_user_id = ${userId}
             or (
@@ -120,7 +121,8 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
       `
     : sql<TitleRow>`
         select t.* from bridge_titles t
-        where t.owner_user_id = ${userId}
+        where (${submissionType ?? null}::text is null or t.submission_type = ${submissionType ?? null})
+          and (t.owner_user_id = ${userId}
           or (
             t.owner_account_type = 'studio'
             and t.owner_organization_id = ${orgId}
@@ -130,7 +132,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
                 and m.user_id = ${userId}
                 and m.status = 'active'
             )
-          )
+          ))
         order by t.updated_at desc limit 200
       `;
 }
@@ -334,7 +336,8 @@ export const createTitle = createServerFn({ method: "POST" })
 
 export const listTitles = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }) => {
+  .validator(z.object({ submissionType: z.enum(["finished_film", "story_concept"]).optional() }).optional())
+  .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
@@ -361,7 +364,7 @@ export const listTitles = createServerFn({ method: "GET" })
       }
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null, data?.submissionType);
     }
     return { titles: rows.flatMap((row) => {
       try {
