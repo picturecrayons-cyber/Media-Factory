@@ -574,6 +574,18 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
         orderId: payment.order_id,
         paymentId: payment.id,
       });
+    } else if (eventName === "refund.processed" || eventName === "refund.created") {
+      const refund = (payload.payload as {
+        refund?: { entity?: { id?: string; payment_id?: string; amount?: number; status?: string } };
+      } | undefined)?.refund?.entity;
+      if (refund?.id && refund.payment_id && refund.amount != null) {
+        await processStoryConceptRefundWebhook({
+          refundId: refund.id,
+          paymentId: refund.payment_id,
+          amountPaise: refund.amount,
+          providerStatus: refund.status ?? eventName,
+        });
+      }
     }
     const completed = await sql<{ event_id: string }>`
       update bridge_webhook_events
@@ -851,4 +863,158 @@ export const verifyStoryConceptPayment = createServerFn({ method: "POST" })
       paymentId: data.paymentId,
       actorUserId: actor.userId,
     });
+  });
+
+
+type StoryConceptProviderRefund = {
+  id: string;
+  payment_id: string;
+  amount: number;
+  status: string;
+};
+
+async function processStoryConceptRefundWebhook(opts: {
+  refundId: string;
+  paymentId: string;
+  amountPaise: number;
+  providerStatus: string;
+}) {
+  const sql = await getSql();
+  const result = await sql.transaction(async (tx) => {
+    const rows = await tx.query<{
+      id: string; submission_id: string; payment_id: string; amount_paise: number; status: string;
+    }>(
+      "select id,submission_id,payment_id,amount_paise,status from public.bridge_story_concept_refunds where provider_refund_id=$1 or payment_id=$2 and amount_paise=$3 and status in ('REQUESTED','PROCESSING') order by created_at desc limit 1 for update",
+      [opts.refundId, opts.paymentId, opts.amountPaise],
+    );
+    const refund = rows[0];
+    if (!refund) return null;
+    if (Number(refund.amount_paise) !== opts.amountPaise || refund.payment_id !== opts.paymentId) {
+      throw new Error("Story/Concept refund webhook amount or payment mismatch");
+    }
+    await tx.query(
+      "update public.bridge_story_concept_refunds set provider_refund_id=$1,status='PROCESSED',provider_status=$2,processed_at=coalesce(processed_at,now()),updated_at=now() where id=$3",
+      [opts.refundId, opts.providerStatus, refund.id],
+    );
+    const totals = await tx.query<{ refunded: number; amount: number; user_id: string; title_id: string }>(
+      "select coalesce(sum(r.amount_paise) filter (where r.status='PROCESSED'),0)::bigint as refunded,p.amount_paise as amount,p.user_id,p.title_id from public.bridge_story_concept_refunds r join public.bridge_payments p on p.id=r.payment_id where r.payment_id=$1 group by p.amount_paise,p.user_id,p.title_id",
+      [refund.payment_id],
+    );
+    const total = totals[0];
+    if (!total) throw new Error("Story/Concept refund payment record missing");
+    const fullyRefunded = Number(total.refunded) >= Number(total.amount);
+    await tx.query(
+      "update public.bridge_payments set refunded_amount_paise=$1,status=case when $2 then 'refunded' else status end where id=$3",
+      [Number(total.refunded), fullyRefunded, refund.payment_id],
+    );
+    if (fullyRefunded) {
+      await tx.query(
+        "update public.bridge_story_concept_submissions set payment_status='REFUNDED',updated_at=now() where id=$1",
+        [refund.submission_id],
+      );
+    }
+    await tx.query(
+      "insert into public.bridge_story_concept_review_events(submission_id,event_type,actor_user_id,payload) values($1,'REFUND_CONFIRMED','razorpay-webhook',$2::jsonb)",
+      [refund.submission_id, JSON.stringify({ refundId: opts.refundId, amountPaise: opts.amountPaise, fullyRefunded })],
+    );
+    return { submissionId: refund.submission_id, paymentId: refund.payment_id, fullyRefunded, refundedPaise: Number(total.refunded) };
+  });
+  if (result) {
+    await writeAudit({
+      actorUserId: "razorpay-webhook",
+      action: "story_concept.refund_processed",
+      entityType: "bridge_story_concept_submission",
+      entityId: result.submissionId,
+      metadata: { paymentId: result.paymentId, refundId: opts.refundId, fullyRefunded: result.fullyRefunded, refundedPaise: result.refundedPaise },
+    });
+  }
+  return result;
+}
+
+export const requestStoryConceptRefund = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    titleId: z.string().min(8).max(80),
+    idempotencyKey: z.string().min(8).max(80),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) {
+      throw new Error("Creator or Studio account required");
+    }
+    const title = await loadTitle(data.titleId);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Story/Concept submission not found");
+    const sql = await getSql();
+    const concepts = await sql.query<{
+      id: string; payment_status: string; review_status: string; review_started_at: Date | string | null;
+      payment_id: string | null; amount_paise: number; provider_payment_id: string | null;
+      refunded_amount_paise: number;
+    }>(
+      "select c.id,c.payment_status,c.review_status,c.review_started_at,p.id as payment_id,p.amount_paise,p.provider_payment_id,p.refunded_amount_paise from public.bridge_story_concept_submissions c join public.bridge_payments p on p.id=c.payment_id where c.title_id=$1 and p.purpose='story_concept_submission' and p.user_id=$2 order by p.created_at desc limit 1",
+      [title.id, actor.userId],
+    );
+    const concept = concepts[0];
+    if (!concept || concept.payment_status !== "PAID" || !concept.provider_payment_id) {
+      throw new Error("A verified captured Story/Concept payment is required for a refund.");
+    }
+    if (concept.review_status !== "NOT_STARTED" || concept.review_started_at) {
+      throw new Error("Refund is unavailable after review has started, subject to applicable law.");
+    }
+    const existing = await sql.query<{
+      id: string; provider_refund_id: string | null; status: string; amount_paise: number;
+    }>(
+      "select id,provider_refund_id,status,amount_paise from public.bridge_story_concept_refunds where user_id=$1 and idempotency_key=$2 limit 1",
+      [actor.userId, data.idempotencyKey],
+    );
+    if (existing[0]) {
+      return { refundRequestId: existing[0].id, providerRefundId: existing[0].provider_refund_id, status: existing[0].status, amountPaise: Number(existing[0].amount_paise) };
+    }
+    const amountPaise = Number(concept.amount_paise) - Number(concept.refunded_amount_paise ?? 0);
+    if (amountPaise <= 0) throw new Error("No refundable captured balance remains.");
+    const reserved = await sql.query<{ id: string }>(
+      "insert into public.bridge_story_concept_refunds(submission_id,payment_id,user_id,amount_paise,idempotency_key,status) values($1,$2,$3,$4,$5,'REQUESTED') on conflict(user_id,idempotency_key) do nothing returning id",
+      [concept.id, concept.payment_id, actor.userId, amountPaise, data.idempotencyKey],
+    );
+    if (!reserved[0]) throw new Error("Refund request already exists; retry with the same idempotency key.");
+    await sql.query(
+      "insert into public.bridge_story_concept_review_events(submission_id,event_type,actor_user_id,payload) values($1,'REFUND_REQUESTED',$2,$3::jsonb)",
+      [concept.id, actor.userId, JSON.stringify({ amountPaise })],
+    );
+    try {
+      const providerRefund = await razorpayFetch<StoryConceptProviderRefund>(
+        "/payments/" + encodeURIComponent(concept.provider_payment_id) + "/refund",
+        { method: "POST", body: JSON.stringify({ amount: amountPaise, notes: { purpose: "story_concept_submission", submissionId: concept.id, refundRequestId: reserved[0].id, idempotencyKey: data.idempotencyKey } }) },
+      );
+      if (providerRefund.payment_id !== concept.provider_payment_id || providerRefund.amount !== amountPaise) {
+        throw new Error("Razorpay refund response did not match the requested payment and amount.");
+      }
+      const status = providerRefund.status === "processed" ? "PROCESSED" : providerRefund.status === "failed" ? "FAILED" : "PROCESSING";
+      await sql.query(
+        "update public.bridge_story_concept_refunds set provider_refund_id=$1,status=$2,provider_status=$3,processed_at=case when $2='PROCESSED' then now() else null end,updated_at=now() where id=$4",
+        [providerRefund.id, status, providerRefund.status, reserved[0].id],
+      );
+      if (status === "PROCESSED") {
+        await processStoryConceptRefundWebhook({ refundId: providerRefund.id, paymentId: providerRefund.payment_id, amountPaise: providerRefund.amount, providerStatus: providerRefund.status });
+      } else if (status === "FAILED") {
+        await sql.query(
+          "insert into public.bridge_story_concept_review_events(submission_id,event_type,actor_user_id,payload) values($1,'REFUND_FAILED',$2,$3::jsonb)",
+          [concept.id, actor.userId, JSON.stringify({ refundId: providerRefund.id, providerStatus: providerRefund.status })],
+        );
+      }
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "story_concept.refund_requested",
+        entityType: "bridge_story_concept_submission",
+        entityId: concept.id,
+        metadata: { refundRequestId: reserved[0].id, providerRefundId: providerRefund.id, amountPaise, status },
+      });
+      return { refundRequestId: reserved[0].id, providerRefundId: providerRefund.id, status, amountPaise };
+    } catch (error) {
+      await sql.query(
+        "update public.bridge_story_concept_refunds set status='FAILED',failure_reason=$1,updated_at=now() where id=$2 and status='REQUESTED'",
+        [(error instanceof Error ? error.message : "provider_refund_failed").slice(0, 500), reserved[0].id],
+      );
+      throw error;
+    }
   });
