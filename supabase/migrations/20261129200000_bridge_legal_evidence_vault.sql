@@ -80,10 +80,11 @@ $$;
 
 revoke all on function private.bridge_reject_legal_evidence_event_mutation() from public, anon, authenticated;
 create trigger bridge_legal_evidence_events_immutable
+before update or delete on public.bridge_legal_evidence_events
+for each row execute function private.bridge_reject_legal_evidence_event_mutation();
+
 create trigger bridge_legal_review_events_immutable
 before update or delete on public.bridge_legal_review_events
-for each row execute function private.bridge_reject_legal_evidence_event_mutation();
-before update or delete on public.bridge_legal_evidence_events
 for each row execute function private.bridge_reject_legal_evidence_event_mutation();
 
 create or replace function private.bridge_guard_legal_evidence_document_update()
