@@ -628,19 +628,23 @@ export const getStoryConceptSalesReport = createServerFn({ method: "GET" })
     assertPermission(actor, "finance.read");
     const sql = await getSql();
     const rows = await sql.query<{
-      enquiries: number; submissions_started: number; verified_paid_submissions: number;
-      captured_paise: number; refunded_paise: number; service_revenue_paise: number;
-      tax_collected_paise: number; in_review: number; overdue_reviews: number;
-      pending_refunds: number; outcomes_recorded: number;
+      enquiries: number; submissions_started: number; qualified_submissions: number;
+      verified_paid_submissions: number; captured_paise: number; refunded_paise: number;
+      service_revenue_paise: number; tax_collected_paise: number;
+      refunded_service_fee_paise: number; refunded_tax_paise: number;
+      in_review: number; overdue_reviews: number; pending_refunds: number; outcomes_recorded: number;
     }>(
       `select
         count(*)::int as enquiries,
         count(*) filter (where c.owner_submission_status <> 'DRAFT')::int as submissions_started,
+        count(*) filter (where c.intake_completed_at is not null)::int as qualified_submissions,
         count(*) filter (where p.status in ('captured','refunded') and p.verified_at is not null)::int as verified_paid_submissions,
         coalesce(sum(p.amount_paise) filter (where p.status in ('captured','refunded') and p.verified_at is not null),0)::bigint as captured_paise,
         coalesce(sum(p.refunded_amount_paise) filter (where p.status in ('captured','refunded') and p.verified_at is not null),0)::bigint as refunded_paise,
         coalesce(sum(p.subtotal_paise) filter (where p.status in ('captured','refunded') and p.verified_at is not null),0)::bigint as service_revenue_paise,
         coalesce(sum(p.tax_paise) filter (where p.status in ('captured','refunded') and p.verified_at is not null),0)::bigint as tax_collected_paise,
+        (select coalesce(sum(l.amount_paise),0)::bigint from bridge_financial_ledger l where l.service_code='STORY_CONCEPT_NETWORK_SUBMISSION' and l.entry_type='REFUND' and l.classification='BILLABLE' and l.created_at >= now() - interval '90 days') as refunded_service_fee_paise,
+        (select coalesce(sum(l.amount_paise),0)::bigint from bridge_financial_ledger l where l.service_code='STORY_CONCEPT_NETWORK_SUBMISSION' and l.entry_type='REFUND' and l.classification='INTERNAL' and l.created_at >= now() - interval '90 days') as refunded_tax_paise,
         count(*) filter (where c.review_status in ('IN_REVIEW','NEEDS_INFO'))::int as in_review,
         count(*) filter (where c.review_status = 'IN_REVIEW' and c.review_due_at < now())::int as overdue_reviews,
         (select count(*)::int from bridge_story_concept_refunds r where r.status in ('REQUESTED','PROCESSING') and r.created_at >= now() - interval '90 days') as pending_refunds,
@@ -680,12 +684,15 @@ export const getStoryConceptSalesReport = createServerFn({ method: "GET" })
       windowDays: 90,
       enquiries: Number(report?.enquiries ?? 0),
       submissionsStarted: Number(report?.submissions_started ?? 0),
+      qualifiedSubmissions: Number(report?.qualified_submissions ?? 0),
       verifiedPaidSubmissions: Number(report?.verified_paid_submissions ?? 0),
       capturedPaise: Number(report?.captured_paise ?? 0),
       refundedPaise: Number(report?.refunded_paise ?? 0),
       netCollectedPaise: Number(report?.captured_paise ?? 0) - Number(report?.refunded_paise ?? 0),
       serviceRevenuePaise: Number(report?.service_revenue_paise ?? 0),
       taxCollectedPaise: Number(report?.tax_collected_paise ?? 0),
+      netServiceRevenuePaise: Number(report?.service_revenue_paise ?? 0) - Number(report?.refunded_service_fee_paise ?? 0),
+      netTaxCollectedPaise: Number(report?.tax_collected_paise ?? 0) - Number(report?.refunded_tax_paise ?? 0),
       reviewsInProgress: Number(report?.in_review ?? 0),
       overdueReviews: Number(report?.overdue_reviews ?? 0),
       pendingRefunds: Number(report?.pending_refunds ?? 0),
