@@ -37,7 +37,7 @@ function formatBytes(bytes: number) {
 export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   const queryClient = useQueryClient();
   const queryKey = ["bridge-dit-workspace", actor.userId, actor.organizationId];
-  const workspace = useQuery({ queryKey, queryFn: () => getDitWorkspace() });
+  const workspace = useQuery({ queryKey, queryFn: () => getDitWorkspace(), staleTime: 120_000, refetchOnWindowFocus: false, retry: 1 });
   const [titleId, setTitleId] = useState("");
   const [cameraUnit, setCameraUnit] = useState<"A" | "B" | "C">("A");
   const [cameraLabel, setCameraLabel] = useState("Main Camera");
