@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission } from "./rbac";
+import { assertPermission, canReadOwnerWorkspace } from "./rbac";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import {
@@ -186,10 +186,7 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (actor.accountType !== "independent_creator" && actor.accountType !== "studio") {
-      throw new Error("Forbidden");
-    }
-    assertPermission(actor, "title.read_own");
+    if (!canReadOwnerWorkspace(actor)) throw new Error("Forbidden");
     const sql = await getSql();
 
     try {
