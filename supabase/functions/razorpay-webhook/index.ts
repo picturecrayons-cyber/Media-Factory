@@ -3,7 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 function razorpayKeyMatchesMode(keyId: string, mode: string) {
   const normalized = mode.trim().toLowerCase();
-  if (!normalized) return true;
+  if (!normalized) return false;
   if (!keyId) return false;
   if (normalized === "test") return keyId.startsWith("rzp_test_");
   if (normalized === "live" || normalized === "production") return keyId.startsWith("rzp_live_");

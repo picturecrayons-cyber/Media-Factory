@@ -32,8 +32,8 @@ describe("explicit Razorpay environment mode", () => {
     assert.equal(isRazorpayKeyAllowedForMode("rzp_test_abc", "staging-ish"), false);
     assert.equal(isRazorpayKeyAllowedForMode(undefined, "test"), false);
   });
-  it("preserves legacy behavior when mode is unset", () => {
-    assert.equal(isRazorpayKeyAllowedForMode("rzp_live_abc", undefined), true);
-    assert.equal(isRazorpayKeyAllowedForMode(undefined, undefined), true);
+  it("fails closed when the mode is missing", () => {
+    assert.equal(isRazorpayKeyAllowedForMode("rzp_live_abc", undefined), false);
+    assert.equal(isRazorpayKeyAllowedForMode("rzp_test_abc", undefined), false);
   });
 });

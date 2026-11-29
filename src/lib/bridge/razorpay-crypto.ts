@@ -22,15 +22,15 @@ export function paymentVerifyBody(orderId: string, paymentId: string): string {
 }
 
 /**
- * When a deployment explicitly declares a Razorpay mode, the key prefix must
- * agree. An unset mode preserves existing deployment behavior; unknown modes fail closed.
+ * Every deployment must explicitly declare its Razorpay mode. Missing or
+ * unknown modes fail closed; key prefixes must agree with the declared mode.
  */
 export function isRazorpayKeyAllowedForMode(
   keyId: string | null | undefined,
   mode: string | null | undefined,
 ): boolean {
   const normalized = (mode || "").trim().toLowerCase();
-  if (!normalized) return true;
+  if (!normalized) return false;
   if (!keyId) return false;
   if (normalized === "test") return keyId.startsWith("rzp_test_");
   if (normalized === "live" || normalized === "production") return keyId.startsWith("rzp_live_");
