@@ -18,7 +18,6 @@ const evidence = [{
   content_type: "application/pdf",
   byte_size: 2048,
   status: "PENDING_UPLOAD",
-  submitted_by: "creator",
   created_at: new Date("2026-11-29T00:00:00.000Z"),
   verified_at: new Date("2026-11-29T00:01:00.000Z"),
 }];
