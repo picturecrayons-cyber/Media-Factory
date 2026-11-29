@@ -100,6 +100,7 @@ export const configureServiceRate = createServerFn({ method: "POST" })
 
 const taxInput = z.object({
   ratePercent: z.number().min(0).max(100),
+  serviceCode: z.string().min(1).max(100).optional(),
   activate: z.boolean().default(false),
 });
 
@@ -114,14 +115,14 @@ export const configureTaxRate = createServerFn({ method: "POST" })
     const sql = await getSql();
     if (data.activate) {
       await sql.query(
-        "update public.bridge_tax_rates set active=false,effective_to=coalesce(effective_to,now()) where currency='INR' and active=true",
-        [],
+        "update public.bridge_tax_rates set active=false,effective_to=coalesce(effective_to,now()) where currency='INR' and active=true and service_code is not distinct from $1",
+        [data.serviceCode ?? null],
       );
     }
 
     const rows = await sql.query<{ id: string }>(
-      "insert into public.bridge_tax_rates(currency,rate_percent,active,created_by) values('INR',$1,$2,$3) returning id",
-      [data.ratePercent, data.activate, actor.userId],
+      "insert into public.bridge_tax_rates(currency,rate_percent,active,created_by,service_code) values('INR',$1,$2,$3,$4) returning id",
+      [data.ratePercent, data.activate, actor.userId, data.serviceCode ?? null],
     );
 
     await writeAudit({
@@ -129,10 +130,10 @@ export const configureTaxRate = createServerFn({ method: "POST" })
       action: "finance.tax_rate_configured",
       entityType: "bridge_tax_rate",
       entityId: rows[0].id,
-      metadata: { ratePercent: data.ratePercent, activated: data.activate },
+      metadata: { ratePercent: data.ratePercent, serviceCode: data.serviceCode ?? null, activated: data.activate },
     });
 
-    return { taxRateId: rows[0].id, active: data.activate };
+    return { taxRateId: rows[0].id, serviceCode: data.serviceCode ?? null, active: data.activate };
   });
 
 
