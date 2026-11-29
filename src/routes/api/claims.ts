@@ -33,7 +33,7 @@ export const Route = createFileRoute("/api/claims")({
       GET: async ({ request }) => {
         try {
           assertSameSiteRequest();
-          const token = /^Bearer\\s+(.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+          const token = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
           if (!token) return jsonError("Unauthorized", 401);
           const user = await requireUser(token);
           assertNotDevUser(user.id);
@@ -124,7 +124,7 @@ export const Route = createFileRoute("/api/claims")({
       POST: async ({ request }) => {
         try {
           assertSameSiteRequest();
-          const token = /^Bearer\\s+(.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+          const token = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
           if (!token) return jsonError("Unauthorized", 401);
           const user = await requireUser(token);
           assertNotDevUser(user.id);
@@ -213,7 +213,7 @@ export const Route = createFileRoute("/api/claims")({
             const byteSize = Number(body.byteSize);
             if (!claimId || !evidenceId || !sha256 || !/^[a-f0-9]{64}$/.test(sha256) ||
                 !Number.isSafeInteger(byteSize) || byteSize <= 0 || byteSize > MAX_CLAIM_EVIDENCE_BYTES) return jsonError("Invalid verification details", 400);
-            const rows = await sql<{ object_key: string; expected_byte_size: number }>`
+            const rows = await sql<{ object_key: string; expected_byte_size: number; content_type: string }>`
               select e.object_key, e.expected_byte_size, e.content_type
               from bridge_independent_title_claim_evidence e
               join bridge_independent_title_claims c on c.id = e.claim_id
