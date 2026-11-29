@@ -32,7 +32,7 @@ describe("PRD authorization matrix", () => {
       assert.equal(hasPermission(owner, "title.create"), true);
       assert.equal(hasPermission(owner, "asset.sign_upload"), true);
       assert.equal(canReadTitle(owner, { ownerUserId: owner.userId, status: "DRAFT", recordClassification: "PRODUCTION" }), true);
-      assert.equal(canReadTitle(owner, { ownerUserId: "other-org-user", status: "DRAFT" }), false);
+      assert.equal(canReadTitle(owner, { ownerUserId: "other-org-user", status: "DRAFT", recordClassification: "PRODUCTION" }), false);
       assert.equal(
         canReadTitle(owner, { ownerUserId: "other-org-user", status: "LIVE_FOR_BUYERS", recordClassification: "PRODUCTION" }),
         false,
@@ -45,7 +45,7 @@ describe("PRD authorization matrix", () => {
   it("buyer sees buyer-visible catalog but cannot create, upload, QC, license, or administer", () => {
     const b = buyer();
     assert.equal(canReadTitle(b, { ownerUserId: "creator-a", status: "DRAFT" }), false);
-    assert.equal(canReadTitle(b, { ownerUserId: "creator-a", status: "LIVE_FOR_BUYERS" }), true);
+    assert.equal(canReadTitle(b, { ownerUserId: "creator-a", status: "LIVE_FOR_BUYERS", recordClassification: "PRODUCTION" }), true);
     for (const permission of [
       "title.create",
       "asset.sign_upload",
@@ -240,6 +240,7 @@ describe("PRD authorization matrix", () => {
       ownerAccountType: "studio" as const,
       ownerOrganizationId: "11111111-1111-4111-8111-111111111111",
       status: "DRAFT" as const,
+      recordClassification: "PRODUCTION" as const,
     };
     const otherOrgTitle = {
       ...sameOrgTitle,
