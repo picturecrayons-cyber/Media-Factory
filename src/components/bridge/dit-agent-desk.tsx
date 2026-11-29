@@ -331,7 +331,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                         if (files.length) hddMutation.mutate({ sessionId: session.id, files });
                       }}
                     />
-                    <span className="block text-xs text-muted">Files are hashed in this browser and are not uploaded. Each file is read sequentially for SHA-256 comparison.</span>
+                    <span className="block text-xs text-muted">Browser hashing is a diagnostic preview only. It is not accepted as physical-HDD verification because browser-submitted manifests can be forged. A trusted, device-authenticated scanner is required for DIT sign-off.</span>
                   </label>
                   {hddMutation.isPending ? <p className="mt-2 text-xs text-muted">Scanning and hashing selected HDD files…</p> : null}
                   {hddMutation.error ? <p role="alert" className="mt-2 text-xs text-red-600">{hddMutation.error.message}</p> : null}
@@ -361,7 +361,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         })}
       </section>
       <p className="rounded-xl border border-line p-4 text-xs leading-5 text-muted">
-        Storage policy: OCI Primary is the only cloud copy. A separate physical HDD must be scanned and SHA-256 matched against the registered source manifest before DIT sign-off. Cloud Recovery copies are not created or accepted.
+        Storage policy: OCI Primary is the only cloud copy. Physical-HDD evidence remains pending until a trusted, device-authenticated scanner is available. Browser-submitted manifests are not accepted for verification or DIT sign-off. Cloud Recovery copies are not created or accepted.
       </p>
     </div>
   );
