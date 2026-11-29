@@ -56,7 +56,8 @@ function mapConcept(r: ConceptRow, includeInternal = false): StoryConceptSubmiss
     estimated_budget_range: r.estimated_budget_range,
     target_platforms: r.target_platforms ?? [],
     curation_status: r.curation_status as CurationStatus,
-    // Internal reviewer notes are deliberately excluded from every serialized response.\n    admin_notes: null,
+    // Internal reviewer notes are returned only by staff-only handlers.
+    admin_notes: includeInternal ? r.admin_notes : null,
     introduced_to_buyers_at: asIso(r.introduced_to_buyers_at),
     created_at: asIso(r.created_at) ?? "",
     updated_at: asIso(r.updated_at) ?? "",
