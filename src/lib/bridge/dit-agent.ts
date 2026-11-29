@@ -25,7 +25,7 @@ const manifestInput = z.object({
 });
 const copyType = z.enum(["PRIMARY", "RECOVERY"]);
 const createInput = z.object({
-  titleId: z.string().min(8).max(160),
+  titleId: z.string().min(8).max(160).nullable().optional(),
   cameraUnit: z.enum(["A", "B", "C"]),
   cameraLabel: z.string().trim().min(1).max(160),
   cardLabel: z.string().trim().min(1).max(120),
@@ -59,7 +59,7 @@ const signoffInput = z.object({
 type DitRoleRow = { membership_role: string };
 type SessionRow = {
   id: string;
-  title_id: string;
+  title_id: string | null;
   organization_id: string;
   camera_unit: string;
   camera_label: string;
@@ -223,7 +223,7 @@ export const createDitIngestSession = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
-    const title = await requireStudioTitle(sql, data.titleId, actor.organizationId!);
+    const title = data.titleId ? await requireStudioTitle(sql, data.titleId, actor.organizationId!) : null;
     const files = normalizeDitFiles(data.manifest.files);
     const digest = ditManifestDigest(files);
     const totals = ditManifestTotals(files);
@@ -236,7 +236,7 @@ export const createDitIngestSession = createServerFn({ method: "POST" })
           shoot_date, source_volume, source_root, source_manifest_sha256, source_file_count,
           source_total_bytes, status
         ) values (
-          ${id}::uuid, ${title.id}, ${actor.organizationId}, ${actor.userId},
+          ${id}::uuid, ${title?.id ?? null}, ${actor.organizationId}, ${actor.userId},
           ${data.cameraUnit}, ${data.cameraLabel}, ${data.cardLabel}, ${data.shootDate},
           ${data.sourceVolume}, ${data.sourceRoot}, ${digest}, ${totals.fileCount},
           ${totals.totalBytes}, 'SOURCE_VERIFIED'
@@ -249,10 +249,10 @@ export const createDitIngestSession = createServerFn({ method: "POST" })
           as f(relative_path text, byte_size bigint, sha256 text)
       `;
       await audit(tx, actor.userId, "dit.source_manifest_registered", id, {
-        titleId: title.id, fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest,
+        titleId: title?.id ?? null, fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest,
       });
     });
-    return { sessionId: id, titleName: title.name, fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest };
+    return { sessionId: id, titleName: title?.name ?? null, fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest };
   });
 
 /** Issue a short-lived OCI upload URL for one manifest file in the Primary Vault. */
