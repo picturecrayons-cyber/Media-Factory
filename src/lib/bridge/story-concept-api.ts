@@ -343,12 +343,6 @@ export const updateStoryConceptCuration = createServerFn({ method: "POST" })
         throw new Error(`Invalid curation transition: ${from} → ${data.status}`);
       }
 
-      if (data.status === "APPROVED" || data.status === "REJECTED") {
-        if (from !== "UNDER_REVIEW") {
-          throw new Error("A reviewer must explicitly start the review before recording an outcome.");
-        }
-      }
-
       const rows = await sql<ConceptRow>`
         update bridge_story_concept_submissions
         set
