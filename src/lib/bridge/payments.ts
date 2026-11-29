@@ -600,6 +600,20 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
         orderId: payment.order_id,
         paymentId: payment.id,
       });
+    } else if (eventName === "payment.failed" && payment?.id && payment.order_id) {
+      const failed = await sql.query<{ id: string; user_id: string; title_id: string | null }>(
+        "update bridge_payments set status='failed',provider_failure_reason=$1 where provider_order_id=$2 and purpose='story_concept_submission' and status in ('created','failed') returning id,user_id,title_id",
+        [String((payment as RzPayment & { error_description?: string }).error_description ?? "razorpay_payment_failed").slice(0, 500), payment.order_id],
+      );
+      if (failed[0]) {
+        await writeAudit({
+          actorUserId: "razorpay-webhook",
+          action: "story_concept.payment_failed",
+          entityType: "bridge_payment",
+          entityId: failed[0].id,
+          metadata: { titleId: failed[0].title_id, providerPaymentId: payment.id },
+        });
+      }
     } else if (eventName === "refund.processed" || eventName === "refund.failed") {
       const refund = (payload.payload as {
         refund?: { entity?: { id?: string; payment_id?: string; amount?: number; status?: string } };
