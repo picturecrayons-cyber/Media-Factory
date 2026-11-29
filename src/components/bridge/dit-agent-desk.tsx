@@ -175,7 +175,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-xl font-semibold">DIT ingest desk</h2>
-            <p className="mt-1 text-sm text-muted">Camera-card inventory, checksum evidence and two-copy verification for {actor.organizationName || "this Studio"}.</p>
+            <p className="mt-1 text-sm text-muted">Camera-card inventory, OCI Primary checksum verification and independent physical-HDD verification for {actor.organizationName || "this Studio"}.</p>
           </div>
           <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">Camera A / B / C</span>
         </div>
@@ -244,7 +244,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
 
       <section className="space-y-3">
         <div className="flex items-end justify-between gap-3">
-          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify OCI Primary and the physical HDD independently before DIT sign-off.</p></div>
+          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify OCI Primary read-back and trusted physical-HDD evidence independently before DIT sign-off.</p></div>
           <Button size="sm" variant="outline" onClick={() => void refresh()}>Refresh</Button>
         </div>
         {workspace.isPending ? <p className="rounded-xl border border-line p-4 text-sm text-muted">Loading DIT sessions…</p> : null}
