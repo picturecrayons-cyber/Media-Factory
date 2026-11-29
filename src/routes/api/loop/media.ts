@@ -1,6 +1,6 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
 import { getSql } from "@/lib/db";
+import { parseSingleByteRange, verifyLoopMediaSignature } from "@/lib/bridge/loop-media-auth";
 import { findCoveringRightsGrant } from "@/lib/bridge/rights-coverage";
 import { fetchObjectResponse } from "@/lib/bridge/oci-object-storage.server";
 
@@ -13,22 +13,6 @@ type MediaRequest = {
   userId: string | null;
   territory: string;
 };
-
-function validSignature(rawBody: string, timestamp: string, signature: string, secret: string) {
-  if (!/^\d{10}$/.test(timestamp) || !/^[a-f0-9]{64}$/i.test(signature)) return false;
-  const requestTime = Number(timestamp);
-  if (!Number.isSafeInteger(requestTime) || Math.abs(Math.floor(Date.now() / 1000) - requestTime) > 60) return false;
-  const expected = createHmac("sha256", secret).update(timestamp + "." + rawBody).digest("hex");
-  const left = Buffer.from(signature.toLowerCase(), "hex");
-  const right = Buffer.from(expected, "hex");
-  return left.length === right.length && timingSafeEqual(left, right);
-}
-
-function validRange(value: string | null) {
-  if (!value) return null;
-  if (value.length > 100 || value.includes(",")) return undefined;
-  return /^bytes=(?:\d+-\d*|-\d+)$/.test(value) ? value : undefined;
-}
 
 function covers(values: unknown, expected: string, wildcards: string[] = []) {
   if (!Array.isArray(values)) return false;
@@ -50,7 +34,7 @@ export const Route = createFileRoute("/api/loop/media")({
         const timestamp = request.headers.get("x-bridge-timestamp") ?? "";
         const signature = request.headers.get("x-bridge-signature") ?? "";
         const rawBody = await request.text();
-        if (!validSignature(rawBody, timestamp, signature, secret)) {
+        if (!verifyLoopMediaSignature(rawBody, timestamp, signature, secret)) {
           return Response.json({ error: "Unauthorized media request" }, { status: 401 });
         }
 
@@ -69,7 +53,7 @@ export const Route = createFileRoute("/api/loop/media")({
           return Response.json({ error: "Invalid media request" }, { status: 400 });
         }
 
-        const range = validRange(request.headers.get("range"));
+        const range = parseSingleByteRange(request.headers.get("range"));
         if (range === undefined) return Response.json({ error: "Invalid byte range" }, { status: 416 });
 
         try {
