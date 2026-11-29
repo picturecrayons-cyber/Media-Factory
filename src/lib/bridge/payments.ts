@@ -574,17 +574,30 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
         orderId: payment.order_id,
         paymentId: payment.id,
       });
-    } else if (eventName === "refund.processed" || eventName === "refund.created") {
+    } else if (eventName === "refund.processed" || eventName === "refund.failed") {
       const refund = (payload.payload as {
         refund?: { entity?: { id?: string; payment_id?: string; amount?: number; status?: string } };
       } | undefined)?.refund?.entity;
       if (refund?.id && refund.payment_id && refund.amount != null) {
-        await processStoryConceptRefundWebhook({
-          refundId: refund.id,
-          paymentId: refund.payment_id,
-          amountPaise: refund.amount,
-          providerStatus: refund.status ?? eventName,
-        });
+        if (eventName === "refund.processed") {
+          await processStoryConceptRefundWebhook({
+            refundId: refund.id,
+            paymentId: refund.payment_id,
+            amountPaise: refund.amount,
+            providerStatus: refund.status ?? eventName,
+          });
+        } else {
+          const failed = await sql.query<{ submission_id: string }>(
+            "update public.bridge_story_concept_refunds set status='FAILED',provider_refund_id=$1,provider_status=$2,updated_at=now() where payment_id=(select id from public.bridge_payments where provider_payment_id=$3 limit 1) and status in ('REQUESTED','PROCESSING') and amount_paise=$4 returning submission_id",
+            [refund.id, refund.status ?? eventName, refund.payment_id, refund.amount],
+          );
+          if (failed[0]) {
+            await sql.query(
+              "insert into public.bridge_story_concept_review_events(submission_id,event_type,actor_user_id,payload) values($1,'REFUND_FAILED','razorpay-webhook',$2::jsonb)",
+              [failed[0].submission_id, JSON.stringify({ refundId: refund.id, providerStatus: refund.status ?? eventName })],
+            );
+          }
+        }
       }
     }
     const completed = await sql<{ event_id: string }>`
@@ -990,13 +1003,15 @@ export const requestStoryConceptRefund = createServerFn({ method: "POST" })
         throw new Error("Razorpay refund response did not match the requested payment and amount.");
       }
       const status = providerRefund.status === "processed" ? "PROCESSED" : providerRefund.status === "failed" ? "FAILED" : "PROCESSING";
-      await sql.query(
-        "update public.bridge_story_concept_refunds set provider_refund_id=$1,status=$2,provider_status=$3,processed_at=case when $2='PROCESSED' then now() else null end,updated_at=now() where id=$4",
-        [providerRefund.id, status, providerRefund.status, reserved[0].id],
-      );
       if (status === "PROCESSED") {
         await processStoryConceptRefundWebhook({ refundId: providerRefund.id, paymentId: providerRefund.payment_id, amountPaise: providerRefund.amount, providerStatus: providerRefund.status });
-      } else if (status === "FAILED") {
+      } else {
+        await sql.query(
+          "update public.bridge_story_concept_refunds set provider_refund_id=$1,status=$2,provider_status=$3,updated_at=now() where id=$4",
+          [providerRefund.id, status, providerRefund.status, reserved[0].id],
+        );
+      }
+      if (status === "FAILED") {
         await sql.query(
           "insert into public.bridge_story_concept_review_events(submission_id,event_type,actor_user_id,payload) values($1,'REFUND_FAILED',$2,$3::jsonb)",
           [concept.id, actor.userId, JSON.stringify({ refundId: providerRefund.id, providerStatus: providerRefund.status })],
