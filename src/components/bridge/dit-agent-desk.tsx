@@ -174,31 +174,31 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
       <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-xl font-semibold">DIT ingest desk</h2>
-            <p className="mt-1 text-sm text-muted">Camera-card inventory, checksum evidence and two-copy verification for {actor.organizationName || "this Studio"}.</p>
+            <h2 className="font-display text-xl font-semibold">Production & Storage</h2>
+            <p className="mt-1 text-sm text-muted">Bring footage from the shoot into secure, verified storage.</p>
           </div>
-          <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">Camera A / B / C</span>
+          <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">Camera A · B · C</span>
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ol aria-label="Production media workflow" className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">\n          {[["01","Shoot","Camera cards"],["02","Upload","Original footage"],["03","Back up","Two copies"],["04","Verify","Ready for handover"]].map(([n,title,sub],i) => <li key={n} className="rounded-xl border border-line bg-bg/60 p-3"><span className="text-[10px] font-semibold tracking-widest text-accent">{n}</span><p className="mt-1 text-sm font-semibold">{title}</p><p className="text-xs text-muted">{sub}</p></li>)}\n        </ol>\n        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label className="space-y-1 text-sm">
-            <span className="font-medium">Finished film</span>
+            <span className="font-medium">Film</span>
             <select className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={titleId} onChange={(event) => setTitleId(event.target.value)}>
-              <option value="">Select a finished film</option>
+              <option value="">Choose a film</option>
               {(workspace.data?.titles ?? []).map((title) => <option key={title.id} value={title.id}>{title.name}</option>)}
             </select>
           </label>
           <label className="space-y-1 text-sm">
-            <span className="font-medium">Camera unit</span>
+            <span className="font-medium">Camera</span>
             <select className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={cameraUnit} onChange={(event) => setCameraUnit(event.target.value as "A" | "B" | "C")}>
               <option value="A">Camera A — Main</option><option value="B">Camera B</option><option value="C">Camera C</option>
             </select>
           </label>
           <label className="space-y-1 text-sm">
-            <span className="font-medium">Camera label</span>
+            <span className="font-medium">Camera name</span>
             <input className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={cameraLabel} onChange={(event) => setCameraLabel(event.target.value)} />
           </label>
           <label className="space-y-1 text-sm">
-            <span className="font-medium">Card label</span>
+            <span className="font-medium">Card name</span>
             <input className="h-11 w-full rounded-lg border border-line bg-bg px-3" placeholder="A001 / CARD-01" value={cardLabel} onChange={(event) => setCardLabel(event.target.value)} />
           </label>
           <label className="space-y-1 text-sm">
@@ -206,20 +206,20 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
             <input type="date" className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={shootDate} onChange={(event) => setShootDate(event.target.value)} />
           </label>
           <label className="space-y-1 text-sm">
-            <span className="font-medium">Source volume / card</span>
+            <span className="font-medium">Card / drive reference</span>
             <input className="h-11 w-full rounded-lg border border-line bg-bg px-3" placeholder="CAM-A-CARD-01" value={sourceVolume} onChange={(event) => setSourceVolume(event.target.value)} />
           </label>
           <label className="space-y-1 text-sm sm:col-span-2">
-            <span className="font-medium">Source folder path</span>
+            <span className="font-medium">Original folder name</span>
             <input className="h-11 w-full rounded-lg border border-line bg-bg px-3" placeholder="Path shown in the DIT manifest" value={sourceRoot} onChange={(event) => setSourceRoot(event.target.value)} />
           </label>
           <label className="space-y-1 text-sm sm:col-span-2">
-            <span className="font-medium">Source-card manifest (JSON)</span>
+            <span className="font-medium">Camera file list (JSON)</span>
             <input type="file" accept="application/json,.json" className="block w-full text-sm text-muted file:mr-3 file:rounded-full file:border-0 file:bg-accent-soft file:px-4 file:py-2 file:font-semibold file:text-fg" onChange={(event) => void handleSourceFile(event.target.files?.[0])} />
             {sourceManifest ? <span className="block text-xs text-muted">{sourceManifest.files.length} manifest entries · {formatBytes(sourceManifest.files.reduce((total, file) => total + file.byteSize, 0))}</span> : null}
           </label>
           <label className="space-y-1 text-sm sm:col-span-2">
-            <span className="font-medium">Original camera-card folder</span>
+            <span className="font-medium">Original camera folder</span>
             <input
               ref={folderInputRef}
               type="file"
@@ -228,7 +228,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
               onChange={(event) => handleSourceFolder(event.target.files)}
               {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
             />
-            <span className="block text-xs text-muted">{sourceMediaFiles.length} original files selected. Files upload directly from this browser to OCI.</span>
+            <span className="block text-xs text-muted">{sourceMediaFiles.length} original files selected.</span>
           </label>
         </div>
         {fileError ? <p role="alert" className="mt-3 text-sm text-red-600">{fileError}</p> : null}
@@ -237,19 +237,19 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
           <Button disabled={createMutation.isPending || !titleId || !cardLabel.trim() || !sourceVolume.trim() || !sourceRoot.trim() || !sourceManifest || !sourceMediaFiles.length} onClick={() => createMutation.mutate()}>
             {createMutation.isPending ? "Uploading and verifying…" : activeSessionId ? "Resume camera-card ingest" : "Register and ingest camera card"}
           </Button>
-          <span className="text-xs text-muted">Original files upload to OCI Primary; Bridge creates and verifies the Recovery copy independently.</span>
+          <span className="text-xs text-muted">Original footage is copied to both storage locations and checked before handover.</span>
         </div>
         {uploadProgress ? <p className="mt-3 text-xs text-muted" aria-live="polite">Verified {uploadProgress.completed} of {uploadProgress.total} source files in Primary and Recovery Vaults.</p> : null}
       </section>
 
       <section className="space-y-3">
         <div className="flex items-end justify-between gap-3">
-          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify the Primary Vault and Recovery Vault independently before DIT sign-off.</p></div>
+          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Track upload, backup and verification for each camera card.</p></div>
           <Button size="sm" variant="outline" onClick={() => void refresh()}>Refresh</Button>
         </div>
         {workspace.isPending ? <p className="rounded-xl border border-line p-4 text-sm text-muted">Loading DIT sessions…</p> : null}
         {workspace.isError ? <p role="alert" className="rounded-xl border border-line p-4 text-sm text-red-600">Could not load DIT records. Confirm this account has an active Studio DIT role and refresh.</p> : null}
-        {!workspace.isPending && !workspace.isError && !sessions.length ? <p className="rounded-xl border border-line p-4 text-sm text-muted">No DIT ingest sessions registered yet.</p> : null}
+        {!workspace.isPending && !workspace.isError && !sessions.length ? <p className="rounded-xl border border-line p-4 text-sm text-muted">No camera cards added yet.</p> : null}
         {sessions.map((session) => {
           const primary = session.copies.find((copy) => copy.copyType === "PRIMARY");
           const recovery = session.copies.find((copy) => copy.copyType === "RECOVERY");
@@ -315,7 +315,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         })}
       </section>
       <p className="rounded-xl border border-line p-4 text-xs leading-5 text-muted">
-        Production boundary: the browser uploads original camera files directly to the OCI Primary Vault. Bridge copies each file to a separately configured OCI Recovery Vault, reads both objects back and verifies SHA-256 against the registered source manifest before it permits DIT sign-off.
+        
       </p>
     </div>
   );
