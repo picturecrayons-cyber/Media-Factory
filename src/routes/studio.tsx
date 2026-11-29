@@ -25,15 +25,6 @@ function StudioOverview({ actor }: { actor: { userId: string; organizationId?: s
     rights: titles.filter((title) => title.status === "RIGHTS_REVIEW").length,
     licensed: titles.filter((title) => ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status)).length,
   };
-  const cards = [
-    { to: "/studio/films", title: "Finished Films", detail: "Production titles, search and workflow status", icon: "01" },
-    { to: "/studio/stories", title: "Stories", detail: "Story and concept submissions", icon: "02" },
-    { to: "/studio/qc-rights", title: "QC & Rights", detail: "Review status, legal and licensing progress", icon: "03" },
-    { to: "/studio/dit", title: "DIT & Storage", detail: "Camera-card ingest and OCI verification", icon: "04" },
-    { to: "/deliveries", title: "Deliveries", detail: "Buyer delivery requests and fulfilment", icon: "05" },
-    { to: "/account", title: "Studio Account", detail: "Profile, organization and account access", icon: "06" },
-  ] as const;
-
   return <div className="mx-auto max-w-6xl space-y-6 pb-12">
     <section className="rounded-3xl border border-line bg-surface p-5 sm:p-7">
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Studio workspace</p>
@@ -54,15 +45,6 @@ function StudioOverview({ actor }: { actor: { userId: string; organizationId?: s
       <div className="mt-6 flex flex-wrap gap-3">
         <Link to="/submit-film" className="rounded-full bg-fg px-5 py-3 text-sm font-semibold text-bg">+ New Finished Film</Link>
         <Link to="/submit-concept" className="rounded-full border border-line px-5 py-3 text-sm font-semibold">New Story / Concept</Link>
-      </div>
-    </section>
-    <section>
-      <div className="mb-3"><h3 className="font-display text-xl font-semibold">Studio modules</h3><p className="mt-1 text-sm text-muted">Choose a workspace. Each module uses its existing Bridge service and server-side access controls.</p></div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {cards.map((card) => <Link key={card.to} to={card.to} className="group rounded-2xl border border-line bg-surface p-5 transition hover:border-accent/50 hover:bg-elevated">
-          <div className="flex items-center justify-between"><span className="text-xs font-semibold tracking-widest text-accent">{card.icon}</span><span aria-hidden="true" className="text-muted transition group-hover:translate-x-1">→</span></div>
-          <h4 className="mt-4 font-semibold">{card.title}</h4><p className="mt-1 text-sm text-muted">{card.detail}</p>
-        </Link>)}
       </div>
     </section>
     <section className="rounded-2xl border border-line bg-surface p-5">
