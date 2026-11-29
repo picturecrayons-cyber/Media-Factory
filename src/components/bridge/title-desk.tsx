@@ -1,10 +1,12 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { StatusChip } from "@/components/bridge/status-rail";
 import { createTitle, listTitles } from "@/lib/bridge/titles";
+import { listTitlePoster, requestAssetDownload } from "@/lib/bridge/assets";
+import { previewUrlFor } from "@/lib/bridge/preview-url";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
 
 const ARTWORK = [
@@ -13,6 +15,41 @@ const ARTWORK = [
   "from-emerald-950 via-teal-900 to-slate-900",
   "from-zinc-900 via-slate-800 to-blue-950",
 ];
+
+function TitlePoster({ titleId, title, index }: { titleId: string; title: string; index: number }) {
+  const posterQ = useQuery({
+    queryKey: ["bridge-title-poster", titleId],
+    queryFn: () => listTitlePoster({ data: { titleId } }),
+    staleTime: 60_000,
+    retry: 1,
+  });
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const poster = posterQ.data;
+  useEffect(() => {
+    let active = true;
+    setUrl(null);
+    setFailed(false);
+    if (!poster?.assetId) return () => { active = false; };
+    void requestAssetDownload({ data: { assetId: poster.assetId } })
+      .then((signed) => {
+        if (active && signed?.url) setUrl(previewUrlFor(signed.url, poster.kind, poster.contentType));
+        else if (active) setFailed(true);
+      })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [poster?.assetId, poster?.kind, poster?.contentType]);
+  return (
+    <div className={`relative flex aspect-[4/5] max-h-72 items-end overflow-hidden bg-gradient-to-br ${ARTWORK[index % ARTWORK.length]} p-5`}>
+      {url && !failed ? <img src={url} alt={`${title} poster`} className="absolute inset-0 h-full w-full object-cover" onError={() => setFailed(true)} /> : (
+        <div aria-hidden="true" className="absolute inset-0 opacity-25" style={{backgroundImage:"linear-gradient(135deg, transparent 40%, rgba(255,255,255,.28) 40.5%, transparent 41%), radial-gradient(circle at 80% 20%, rgba(255,255,255,.24), transparent 35%)"}} />
+      )}
+      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
+      <div className="relative"><p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/70">Crayons Bridge</p><p className="mt-2 max-w-[18rem] font-display text-2xl font-semibold leading-tight text-white">{title}</p></div>
+      <span className="absolute right-4 top-4 rounded-full border border-white/25 bg-black/35 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/90">{posterQ.isError || failed ? "Artwork" : poster ? "Poster" : "Film"}</span>
+    </div>
+  );
+}
 
 export function TitleList({ empty, query = "" }: { empty: string; query?: string }) {
   const titlesQ = useQuery({
@@ -34,11 +71,7 @@ export function TitleList({ empty, query = "" }: { empty: string; query?: string
       {titles.map((t, index) => (
         <li key={t.id} className="overflow-hidden rounded-2xl border border-line bg-surface transition hover:-translate-y-0.5 hover:border-accent">
           <Link to="/title/$id" params={{ id: t.id }} className="block">
-            <div className={`relative flex aspect-[4/5] max-h-64 items-end overflow-hidden bg-gradient-to-br ${ARTWORK[index % ARTWORK.length]} p-5`}>
-              <div aria-hidden="true" className="absolute inset-0 opacity-20" style={{backgroundImage:"linear-gradient(135deg, transparent 40%, rgba(255,255,255,.28) 40.5%, transparent 41%), radial-gradient(circle at 80% 20%, rgba(255,255,255,.24), transparent 35%)"}} />
-              <div className="relative"><p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/65">Crayons Bridge</p><p className="mt-2 max-w-[18rem] font-display text-2xl font-semibold leading-tight text-white">{t.name}</p></div>
-              <span className="absolute right-4 top-4 rounded-full border border-white/25 bg-black/20 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/90">Film</span>
-            </div>
+            <TitlePoster titleId={t.id} title={t.name} index={index} />
             <div className="space-y-3 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted">{t.language}{t.year ? ` · ${t.year}` : ""}{t.runtimeMinutes ? ` · ${t.runtimeMinutes} min` : ""}</p><StatusChip status={t.status} /></div>
               <p className="text-sm font-semibold text-accent">Open film workspace <span aria-hidden="true">→</span></p>
