@@ -210,7 +210,27 @@ export const listLegalEvidenceForReview = createServerFn({ method: "GET" })
       where title_id=${title.id}
       order by created_at desc
     `;
-    return { documents };
+    const events = await sql<{
+      id: string;
+      document_id: string;
+      actor_user_id: string;
+      action: string;
+      metadata: Record<string, unknown>;
+      created_at: string | Date;
+    }>`
+      select id,document_id,actor_user_id,action,metadata,created_at
+      from bridge_legal_evidence_events
+      where title_id=${title.id}
+      order by created_at desc
+      limit 500
+    `;
+    return {
+      documents,
+      events: events.map((event) => ({
+        ...event,
+        created_at: new Date(event.created_at).toISOString(),
+      })),
+    };
   });
 
 export const signLegalEvidenceDownload = createServerFn({ method: "POST" })
