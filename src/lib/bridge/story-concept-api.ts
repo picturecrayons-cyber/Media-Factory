@@ -77,7 +77,7 @@ function migrationHint(err: unknown): never {
     )
   ) {
     throw new Error(
-      "Story/Concept tables are not installed yet. Apply migration 20261027_story_concept_submission.sql on Supabase, then retry.",
+      "Story / Concept schema is not installed or reconciled. Do not apply the archived migration directly; the active migration history must be reconciled first.",
     );
   }
   throw err instanceof Error ? err : new Error(msg);
