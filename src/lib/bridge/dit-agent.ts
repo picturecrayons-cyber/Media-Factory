@@ -585,12 +585,15 @@ export const recordDitHddVerification = createServerFn({ method: "POST" })
     const source = await sql<{ relative_path: string; byte_size: number | string; sha256: string }>`select relative_path, byte_size, sha256 from bridge_dit_ingest_files where session_id = ${data.sessionId}::uuid order by relative_path`;
     const sameFiles = source.length === files.length && source.every((file, i) => file.relative_path === files[i]?.relativePath && Number(file.byte_size) === files[i]?.byteSize && file.sha256.toLowerCase() === files[i]?.sha256.toLowerCase());
     const verified = sameFiles && digest === session.source_manifest_sha256 && totals.fileCount === Number(session.source_file_count) && totals.totalBytes === Number(session.source_total_bytes);
+    const { bridgeEnv } = await loadDitOciStorage();
+    const primaryBucket = bridgeEnv.ociBucket();
+    if (!primaryBucket) throw new Error("OCI Primary bucket is not configured");
     if (!verified) throw new Error("Physical HDD verification failed: file paths, sizes or SHA-256 checksums do not match the registered source manifest");
     await sql.transaction(async (tx) => {
       await tx`insert into bridge_dit_hdd_verifications (session_id, copy_root, manifest_sha256, file_count, total_bytes, verified, created_by) values (${data.sessionId}::uuid, ${data.copyRoot}, ${digest}, ${totals.fileCount}, ${totals.totalBytes}, true, ${actor.userId}) on conflict (session_id) do update set copy_root=excluded.copy_root, manifest_sha256=excluded.manifest_sha256, file_count=excluded.file_count, total_bytes=excluded.total_bytes, verified=true, created_by=excluded.created_by, created_at=now()`;
       const primary = await tx<{ primary_count: number; source_count: number }>`
         select
-          (select count(*)::int from bridge_dit_ingest_files f join bridge_dit_storage_objects o on o.session_id=f.session_id and o.relative_path=f.relative_path where f.session_id=${data.sessionId}::uuid and o.copy_type='PRIMARY' and o.status='VERIFIED' and o.sha256=f.sha256 and o.byte_size=f.byte_size) as primary_count,
+          (select count(*)::int from bridge_dit_ingest_files f join bridge_dit_storage_objects o on o.session_id=f.session_id and o.relative_path=f.relative_path where f.session_id=${data.sessionId}::uuid and o.copy_type='PRIMARY' and o.bucket_name=${primaryBucket} and o.status='VERIFIED' and o.sha256=f.sha256 and o.byte_size=f.byte_size) as primary_count,
           (select count(*)::int from bridge_dit_ingest_files where session_id=${data.sessionId}::uuid) as source_count
       `;
       const ready = Number(primary[0]?.source_count ?? 0) > 0 && Number(primary[0]?.primary_count ?? 0) === Number(primary[0]?.source_count ?? 0);
