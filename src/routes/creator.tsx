@@ -159,7 +159,7 @@ function CreatorDashboard({
           </a>
         </div>
         <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-          <TitleList submissionType="finished_film" empty="No finished films are available for this account yet. Start a finished-film submission to add your first title." />
+          <TitleList cacheScope={actor.userId} submissionType="finished_film" empty="No finished films are available for this account yet. Start a finished-film submission to add your first title." />
         </div>
       </section>
 
