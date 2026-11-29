@@ -62,7 +62,7 @@ describe("PRD authorization matrix", () => {
     const a = admin();
     assert.equal(hasPermission(a, "title.read_catalog"), true);
     assert.equal(hasPermission(a, "title.qc_review"), false);
-    assert.equal(hasPermission(a, "title.rights_review"), true);
+    assert.equal(hasPermission(a, "title.rights_review"), false);
     assert.equal(hasPermission(a, "users.invite_internal"), true);
     assert.equal(hasPermission(a, "title.create"), false);
     assert.equal(hasPermission(a, "title.update_own"), false);
@@ -256,6 +256,8 @@ it("limits legal evidence permission to explicit internal rights reviewers", () 
   }
   assert.equal(hasPermission(legal, "title.rights_review"), true);
   assert.equal(hasPermission(admin(), "title.rights_review"), false);
+  assert.equal(canReadLegalReviewData(admin()), true);
+  assert.equal(canReadQcReviewData(admin()), true);
   assert.equal(hasPermission(superAdmin(), "title.rights_review"), true);
 });
 
@@ -277,7 +279,7 @@ it("reserves final approval, duplicate merge, and Loop publication to Super Admi
   assert.equal(hasPermission(legal, "title.rights_review"), true);
   assert.equal(hasPermission(admin(), "title.license"), true);
   assert.equal(hasPermission(admin(), "title.qc_review"), false);
-  assert.equal(hasPermission(admin(), "title.rights_review"), true);
+  assert.equal(hasPermission(admin(), "title.rights_review"), false);
   assert.equal(hasPermission(qc, "title.rights_review"), false);
   assert.equal(hasPermission(legal, "title.qc_review"), false);
 });
@@ -290,7 +292,7 @@ describe("server-side reviewer data isolation", () => {
       ["Studio", studio(), false, false],
       ["Buyer", buyer(), false, false],
       ["Investor", investor(), false, false],
-      ["Admin", admin(), false, false],
+      ["Admin", admin(), true, true],
       ["Legal Reviewer", legal, true, false],
       ["QC Reviewer", qc, false, true],
     ] as const;
@@ -305,7 +307,7 @@ describe("server-side reviewer data isolation", () => {
   });
 
   it("does not grant restricted evidence scopes from ownership or account type", () => {
-    for (const actorValue of [creator(), studio(), buyer(), investor(), admin(), viewer()]) {
+    for (const actorValue of [creator(), studio(), buyer(), investor(), viewer()]) {
       assert.equal(canReadLegalReviewData(actorValue), false);
       assert.equal(canReadQcReviewData(actorValue), false);
     }
