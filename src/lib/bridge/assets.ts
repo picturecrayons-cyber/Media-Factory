@@ -405,3 +405,37 @@ export const listProductionAssets = createServerFn({ method: "GET" })
       })),
     };
   });
+
+/** Return only poster metadata for a title; private object keys never leave the server. */
+export const listTitlePoster = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.titleId);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string;
+      kind: string;
+      content_type: string | null;
+      byte_size: number | null;
+    }>`
+      select id, kind, content_type, byte_size
+      from bridge_assets
+      where title_id = ${title.id}
+        and byte_size > 0
+        and kind in ('poster_vertical', 'poster', 'thumbnail')
+      order by case kind when 'poster_vertical' then 0 when 'poster' then 1 else 2 end,
+        created_at desc
+      limit 1
+    `;
+    const asset = rows[0];
+    return asset ? {
+      assetId: asset.id,
+      kind: asset.kind,
+      contentType: asset.content_type,
+      byteSize: Number(asset.byte_size),
+    } : null;
+  });
