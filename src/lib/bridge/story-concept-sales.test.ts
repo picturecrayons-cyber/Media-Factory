@@ -72,6 +72,15 @@ test("customer pauses count IST office hours only and extend the due date by bus
   );
 });
 
+test("configured India public holidays are excluded from the ten-working-day SLA", () => {
+  const deadline = storyConceptWorkingDayDeadline(
+    new Date("2026-11-27T04:30:00.000Z"),
+    10,
+    ["2026-11-30"],
+  );
+  assert.equal(deadline.toISOString(), "2026-12-14T12:30:00.000Z");
+});
+
 test("invalid SLA windows and negative pauses are rejected", () => {
   assert.throws(() => storyConceptWorkingDayDeadline(new Date(), 0));
   assert.throws(() =>
