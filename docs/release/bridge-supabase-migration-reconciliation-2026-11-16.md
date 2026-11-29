@@ -138,3 +138,12 @@ Production contains six pre-ledger tables that are not created by any of the 69 
 - `public.bridge_buyer_interest`: exact Production columns, UUID primary key, submission FK, interest-state check/index, RLS enabled with no client policies. Production has zero rows; none are copied into CI.
 
 The replay runner recreates all six empty pre-ledger table schemas and their verified baseline access settings only in the fresh local database; it inserts no live data and uses no remote Supabase credentials. The local stack uses dedicated Postgres/API ports 55432/55431 to avoid collisions with parallel CI jobs. It validates RLS and the exact expected policies on all six tables: `deny_client_access` on the three server-only tables, both verified policies on `bridge_story_concept_submissions`, no client policies on `bridge_buyer_interest`, and the internal-only `bridge_delivery_jobs` policy. These fixtures do not create a new Production migration and do not change the Production schema.
+
+
+## PR #962 proposed legal evidence vault migration (not applied to Production)
+
+- The historical 2026-11-18 snapshot above remains **71** recorded Production-ledger migrations; this PR adds one proposed source file, bringing the branch's isolated replay source to **72** files.
+- Proposed migration: `20261129200000_bridge_legal_evidence_vault.sql`.
+- It creates server-only legal evidence metadata, append-only evidence events, and append-only Legal decision history. Browser roles receive no table privileges; RLS is enabled and forced.
+- The migration has not been applied to Production or Testing. The isolated CI replay is the only intended execution before an explicit release gate.
+- This is an additive proposal and must be reconciled against the live catalog and migration ledger before any application. No live document rows or object data are copied or modified.
