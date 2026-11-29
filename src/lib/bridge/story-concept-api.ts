@@ -408,7 +408,12 @@ export const completeStoryConceptIntake = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     requireStoryConceptStaff(actor);
     const sql = await getSql();
-    const dueAt = storyConceptWorkingDayDeadline(new Date(), 10);
+    const holidayRows = await sql.query<{ holiday_date: string }>(
+      "select to_char(holiday_date,'YYYY-MM-DD') as holiday_date from public.bridge_story_concept_holidays where active=true",
+      [],
+    );
+    const holidayDates = holidayRows.map((row) => row.holiday_date);
+    const dueAt = storyConceptWorkingDayDeadline(new Date(), 10, holidayDates);
     const rows = await sql<ConceptRow>`
       update bridge_story_concept_submissions
       set intake_completed_at = now(),
@@ -507,8 +512,13 @@ export const resumeStoryConceptReview = createServerFn({ method: "POST" })
     const paused = pauseRows[0];
     if (!paused?.review_due_at) throw new Error("Submission is not paused or has no SLA deadline.");
     const resumedAt = new Date();
-    const pausedBusinessSeconds = storyConceptPauseSeconds(new Date(paused.review_paused_at), resumedAt);
-    const adjustedDueAt = addStoryConceptBusinessSeconds(new Date(paused.review_due_at), pausedBusinessSeconds);
+    const holidayRows = await sql.query<{ holiday_date: string }>(
+      "select to_char(holiday_date,'YYYY-MM-DD') as holiday_date from public.bridge_story_concept_holidays where active=true",
+      [],
+    );
+    const holidayDates = holidayRows.map((row) => row.holiday_date);
+    const pausedBusinessSeconds = storyConceptPauseSeconds(new Date(paused.review_paused_at), resumedAt, holidayDates);
+    const adjustedDueAt = addStoryConceptBusinessSeconds(new Date(paused.review_due_at), pausedBusinessSeconds, holidayDates);
     const rows = await sql<ConceptRow>`
       update bridge_story_concept_submissions
       set review_status = 'IN_REVIEW',
@@ -651,4 +661,35 @@ export const getStoryConceptSalesReport = createServerFn({ method: "GET" })
       outcomesRecorded: Number(report?.outcomes_recorded ?? 0),
       averageTurnaroundHours: report?.average_turnaround_hours == null ? null : Number(report.average_turnaround_hours),
     };
+  });
+
+
+export const setStoryConceptHoliday = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    holidayDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+    holidayName: z.string().min(2).max(120),
+    active: z.boolean().default(true),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "finance.configure");
+    const parsed = new Date(`${data.holidayDate}T00:00:00.000Z`);
+    if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== data.holidayDate) {
+      throw new Error("Invalid holiday date.");
+    }
+    const sql = await getSql();
+    const rows = await sql.query<{ holiday_date: string; holiday_name: string; active: boolean }>(
+      "insert into public.bridge_story_concept_holidays(holiday_date,holiday_name,active,created_by) values($1::date,$2,$3,$4) on conflict(holiday_date) do update set holiday_name=excluded.holiday_name,active=excluded.active,updated_at=now() returning to_char(holiday_date,'YYYY-MM-DD') as holiday_date,holiday_name,active",
+      [data.holidayDate, data.holidayName, data.active, actor.userId],
+    );
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "story_concept.holiday_configured",
+      entityType: "bridge_story_concept_holiday",
+      entityId: rows[0].holiday_date,
+      metadata: { holidayName: rows[0].holiday_name, active: rows[0].active },
+    });
+    return rows[0];
   });
