@@ -23,7 +23,7 @@ const manifestInput = z.object({
   root: z.string().min(1).max(1000).optional(),
   files: z.array(manifestFile).min(1).max(10000),
 });
-const copyType = z.enum(["PRIMARY", "RECOVERY"]);
+const copyType = z.enum(["PRIMARY", "HDD", "RECOVERY"]);
 const createInput = z.object({
   titleId: z.string().min(8).max(160),
   cameraUnit: z.enum(["A", "B", "C"]),
@@ -115,6 +115,7 @@ async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, title
         )
       )
       and submission_type = 'finished_film'
+      and record_classification is distinct from 'TEST'
       and merged_into_title_id is null
     limit 1
   `;
@@ -165,6 +166,7 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
         )
       )
         and submission_type = 'finished_film'
+        and record_classification is distinct from 'TEST'
         and merged_into_title_id is null
       order by updated_at desc
       limit 200
@@ -204,7 +206,7 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
         signedOffAt: session.signed_off_at ? String(session.signed_off_at) : null,
         copies: copies.filter((copy) => copy.session_id === session.id).map((copy) => ({
           id: copy.id,
-          copyType: copy.copy_type as "PRIMARY" | "RECOVERY",
+          copyType: copy.copy_type as "PRIMARY" | "HDD" | "RECOVERY",
           copyRoot: copy.copy_root,
           manifestSha256: copy.manifest_sha256,
           fileCount: Number(copy.file_count),
@@ -268,13 +270,7 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
 
     const { bridgeEnv, signUpload } = await loadDitOciStorage();
     const primaryBucket = bridgeEnv.ociBucket();
-    const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-    if (!primaryBucket || !recoveryBucket) {
-      throw new Error("DIT media transfer is disabled until OCI Primary and Recovery buckets are configured");
-    }
-    if (primaryBucket === recoveryBucket) {
-      throw new Error("OCI Primary and Recovery Vault must use different buckets");
-    }
+    if (!primaryBucket) throw new Error("OCI Primary bucket is not configured");
 
     const manifestFiles = await sql<{ byte_size: number | string; sha256: string }>`
       select byte_size, sha256
@@ -326,7 +322,7 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
     return { alreadyUploaded: false as const, relativePath: data.relativePath, upload: signed };
   });
 
-/** Verify the uploaded Primary object from OCI, copy it to Recovery, and verify the bytes again. */
+/** Verify the uploaded object in the single configured OCI Primary bucket. */
 export const verifyDitFileUpload = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(verifyFileInput)
@@ -337,12 +333,9 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
     const session = await requireSession(sql, data.sessionId, actor.organizationId!);
     if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
 
-    const { bridgeEnv, verifyObject, verifyObjectSha256, sealVerifiedObject } = await loadDitOciStorage();
+    const { bridgeEnv, verifyObject, verifyObjectSha256 } = await loadDitOciStorage();
     const primaryBucket = bridgeEnv.ociBucket();
-    const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-    if (!primaryBucket || !recoveryBucket || primaryBucket === recoveryBucket) {
-      throw new Error("Separate OCI Primary and Recovery buckets are required for DIT verification");
-    }
+    if (!primaryBucket) throw new Error("OCI Primary bucket is not configured");
     const rows = await sql<{
       object_key: string; sha256: string; byte_size: number | string; status: string;
     }>`
@@ -370,21 +363,7 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
       Number(primary.byte_size),
       primaryBucket,
     );
-    const recoveryKey = `bridge-dit/${actor.organizationId}/${data.sessionId}/RECOVERY/${data.relativePath}`;
-    await sealVerifiedObject(primary.object_key, recoveryKey, sourceMeta.etag, undefined, recoveryBucket);
-    const recoveryMeta = await verifyObject(recoveryKey, "application/octet-stream", recoveryBucket);
-    if (recoveryMeta.byteSize !== Number(primary.byte_size) || !recoveryMeta.etag) {
-      throw new Error("Recovery OCI object size does not match the source manifest");
-    }
-    const recoveryHash = await verifyObjectSha256(
-      recoveryKey,
-      primary.sha256,
-      Number(primary.byte_size),
-      recoveryBucket,
-    );
-    if (sourceHash.sha256 !== recoveryHash.sha256) {
-      throw new Error("Primary and Recovery OCI SHA-256 values differ");
-    }
+
 
     await sql.transaction(async (tx) => {
       await tx`
@@ -395,30 +374,9 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
           and copy_type = 'PRIMARY'
           and bucket_name = ${primaryBucket}
       `;
-      await tx`
-        insert into bridge_dit_storage_objects (
-          session_id, relative_path, copy_type, bucket_name, object_key,
-          sha256, byte_size, etag, status, verified_at, created_by, updated_at
-        ) values (
-          ${data.sessionId}::uuid, ${data.relativePath}, 'RECOVERY', ${recoveryBucket},
-          ${recoveryKey}, ${recoveryHash.sha256}, ${recoveryHash.byteSize},
-          ${recoveryMeta.etag}, 'VERIFIED', now(), ${actor.userId}, now()
-        )
-        on conflict (session_id, relative_path, copy_type) do update set
-          bucket_name = excluded.bucket_name,
-          object_key = excluded.object_key,
-          sha256 = excluded.sha256,
-          byte_size = excluded.byte_size,
-          etag = excluded.etag,
-          status = 'VERIFIED',
-          verified_at = now(),
-          created_by = excluded.created_by,
-          updated_at = now()
-      `;
-      await audit(tx, actor.userId, "dit.file_primary_recovery_verified", data.sessionId, {
+      await audit(tx, actor.userId, "dit.file_primary_verified", data.sessionId, {
         relativePath: data.relativePath,
         primaryBucket,
-        recoveryBucket,
         byteSize: sourceHash.byteSize,
         sha256: sourceHash.sha256,
       });
@@ -430,7 +388,6 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
       byteSize: sourceHash.byteSize,
       sha256: sourceHash.sha256,
       primaryBucket,
-      recoveryBucket,
     };
   });
 
@@ -447,35 +404,43 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
     const files = normalizeDitFiles(data.manifest.files);
     const digest = ditManifestDigest(files);
     const totals = ditManifestTotals(files);
-    const { bridgeEnv } = await loadDitOciStorage();
-    const expectedBucket = data.copyType === "PRIMARY"
-      ? bridgeEnv.ociBucket()
-      : bridgeEnv.ociRecoveryBucket();
-    if (!expectedBucket) throw new Error("The requested OCI vault is not configured");
-
-    const evidence = await sql<{ count: number }>`
-      select count(*)::int as count
-      from bridge_dit_ingest_files f
-      join bridge_dit_storage_objects o
-        on o.session_id = f.session_id and o.relative_path = f.relative_path
-      where f.session_id = ${data.sessionId}::uuid
-        and o.copy_type = ${data.copyType}
-        and o.bucket_name = ${expectedBucket}
-        and o.status = 'VERIFIED'
-        and o.sha256 = f.sha256
-        and o.byte_size = f.byte_size
-    `;
+    if (data.copyType === "RECOVERY") {
+      throw new Error("Cloud Recovery verification is retired. Select and scan the physical HDD.");
+    }
+    if (data.copyType === "HDD") {
+      throw new Error("HDD scan evidence is not accepted from a browser-submitted manifest. A trusted, device-authenticated scanner is required before physical-copy verification or DIT sign-off.");
+    }
+    let verifiedObjects = 0;
+    if (data.copyType === "PRIMARY") {
+      const { bridgeEnv } = await loadDitOciStorage();
+      const expectedBucket = bridgeEnv.ociBucket();
+      if (!expectedBucket) throw new Error("OCI Primary bucket is not configured");
+      const evidence = await sql<{ count: number }>`
+        select count(*)::int as count
+        from bridge_dit_ingest_files f
+        join bridge_dit_storage_objects o
+          on o.session_id = f.session_id and o.relative_path = f.relative_path
+        where f.session_id = ${data.sessionId}::uuid
+          and o.copy_type = 'PRIMARY'
+          and o.bucket_name = ${expectedBucket}
+          and o.status = 'VERIFIED'
+          and o.sha256 = f.sha256
+          and o.byte_size = f.byte_size
+      `;
+      verifiedObjects = Number(evidence[0]?.count ?? 0);
+    }
     const verified = digest === session.source_manifest_sha256
       && totals.fileCount === Number(session.source_file_count)
       && totals.totalBytes === Number(session.source_total_bytes)
-      && Number(evidence[0]?.count ?? 0) === totals.fileCount;
+      && verifiedObjects === totals.fileCount;
     await sql.transaction(async (tx) => {
       await tx`
         insert into bridge_dit_copy_verifications (
-          session_id, copy_type, copy_root, manifest_sha256, file_count, total_bytes, verified, created_by
+          session_id, copy_type, copy_root, manifest_sha256, file_count, total_bytes, verified, created_by, verification_method
         ) values (
           ${data.sessionId}::uuid, ${data.copyType}, ${data.copyRoot}, ${digest},
-          ${totals.fileCount}, ${totals.totalBytes}, ${verified}, ${actor.userId}
+          ${totals.fileCount}, ${totals.totalBytes}, ${verified}, ${actor.userId},
+          'oci_primary_readback'
         )
         on conflict (session_id, copy_type) do update set
           copy_root = excluded.copy_root,
@@ -484,23 +449,22 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
           total_bytes = excluded.total_bytes,
           verified = excluded.verified,
           created_by = excluded.created_by,
+          verification_method = excluded.verification_method,
           created_at = now()
       `;
-      const matches = await tx<{ count: number }>`
-        select count(*)::int as count from bridge_dit_copy_verifications
-        where session_id = ${data.sessionId}::uuid and verified = true
-      `;
       await tx`
-        update bridge_dit_ingest_sessions set status = ${Number(matches[0]?.count ?? 0) === 2 ? "READY_FOR_SIGNOFF" : "SOURCE_VERIFIED"},
+        update bridge_dit_ingest_sessions set status = 'SOURCE_VERIFIED',
           updated_at = now()
         where id = ${data.sessionId}::uuid and status <> 'SIGNED_OFF'
       `;
       await audit(tx, actor.userId, verified ? "dit.copy_verified" : "dit.copy_mismatch", data.sessionId, {
         copyType: data.copyType, fileCount: totals.fileCount, totalBytes: totals.totalBytes,
-        manifestSha256: digest, verified, verifiedObjects: Number(evidence[0]?.count ?? 0),
+        manifestSha256: digest, verified,
+        verificationMethod: "oci_primary_readback",
+        verifiedObjects,
       });
     });
-    if (!verified) throw new Error("Copy verification is incomplete: every source file must exist in the configured OCI vault with matching size and SHA-256");
+    if (!verified) throw new Error("OCI Primary verification is incomplete: every source object must match size and SHA-256.");
     return { verified, copyType: data.copyType, fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest };
   });
 
@@ -522,18 +486,16 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
       `;
       if (!rows[0]) throw new Error("DIT ingest session was not found");
       if (rows[0].status === "SIGNED_OFF") throw new Error("DIT ingest session is already signed off");
-      const copies = await tx<{ copy_type: string; verified: boolean }>`
-        select copy_type, verified from bridge_dit_copy_verifications
+      const copies = await tx<{ copy_type: string; verified: boolean; verification_method: string }>`
+        select copy_type, verified, verification_method from bridge_dit_copy_verifications
         where session_id = ${data.sessionId}::uuid
       `;
-      const verifiedTypes = new Set(copies.filter((copy) => copy.verified).map((copy) => copy.copy_type));
+      const verifiedPrimary = copies.some((copy) => copy.copy_type === "PRIMARY" && copy.verified && copy.verification_method === "oci_primary_readback");
+      const verifiedHdd = copies.some((copy) => copy.copy_type === "HDD" && copy.verified && copy.verification_method === "trusted_scanner_signature");
       const { bridgeEnv } = await loadDitOciStorage();
       const primaryBucket = bridgeEnv.ociBucket();
-      const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-      if (!primaryBucket || !recoveryBucket || primaryBucket === recoveryBucket) {
-        throw new Error("Distinct OCI Primary and Recovery buckets are required before DIT sign-off");
-      }
-      const actualCopies = await tx<{ primary_count: number; recovery_count: number; source_count: number }>`
+      if (!primaryBucket) throw new Error("OCI Primary bucket is not configured");
+      const evidence = await tx<{ primary_count: number; source_count: number }>`
         select
           (select count(*)::int from bridge_dit_ingest_files f
             join bridge_dit_storage_objects o on o.session_id=f.session_id and o.relative_path=f.relative_path
@@ -541,20 +503,12 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
               and o.bucket_name=${primaryBucket} and o.status='VERIFIED'
               and o.sha256=f.sha256 and o.byte_size=f.byte_size) as primary_count,
           (select count(*)::int from bridge_dit_ingest_files f
-            join bridge_dit_storage_objects o on o.session_id=f.session_id and o.relative_path=f.relative_path
-            where f.session_id=${data.sessionId}::uuid and o.copy_type='RECOVERY'
-              and o.bucket_name=${recoveryBucket} and o.status='VERIFIED'
-              and o.sha256=f.sha256 and o.byte_size=f.byte_size) as recovery_count,
-          (select count(*)::int from bridge_dit_ingest_files f
             where f.session_id=${data.sessionId}::uuid) as source_count
       `;
-      const evidence = actualCopies[0];
-      const sourceCount = Number(evidence?.source_count ?? 0);
-      if (!verifiedTypes.has("PRIMARY") || !verifiedTypes.has("RECOVERY") ||
-          sourceCount === 0 ||
-          Number(evidence?.primary_count ?? 0) !== sourceCount ||
-          Number(evidence?.recovery_count ?? 0) !== sourceCount) {
-        throw new Error("Sign-off is blocked until every source file has matching OCI Primary and Recovery objects verified by SHA-256");
+      const sourceCount = Number(evidence[0]?.source_count ?? 0);
+      if (sourceCount === 0 || !verifiedPrimary || !verifiedHdd ||
+          Number(evidence[0]?.primary_count ?? 0) !== sourceCount) {
+        throw new Error("Sign-off requires OCI Primary read-back verification and a matching physical HDD directory SHA-256 scan.");
       }
       await tx`
         update bridge_dit_ingest_sessions set status = 'SIGNED_OFF', signoff_note = ${data.signoffNote},
@@ -565,7 +519,9 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
         folderStructurePreserved: true,
         originalFilenamesPreserved: true,
         cameraCardRetained: true,
-        primaryAndRecoveryVerified: true,
+        primaryVerified: true,
+        physicalHddVerified: true,
+        physicalHddVerificationMethod: "trusted_scanner_signature",
         note: data.signoffNote,
       });
     });

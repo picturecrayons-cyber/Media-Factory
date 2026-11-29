@@ -18,6 +18,11 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
 const EXPECTED_MIGRATIONS = 70;
+// New additive migrations are replayed after the recovered Production ledger;
+// they are not misrepresented as historical Production migration entries.
+const ADDITIVE_MIGRATIONS = [
+  "20261129113000_bridge_dit_physical_hdd_verification.sql",
+];
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -54,10 +59,13 @@ const names = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
 
-if (names.length !== EXPECTED_MIGRATIONS) {
+if (names.length !== EXPECTED_MIGRATIONS + ADDITIVE_MIGRATIONS.length) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
+    `Expected ${EXPECTED_MIGRATIONS} recovered ledger migrations plus ${ADDITIVE_MIGRATIONS.length} additive migrations; found ${names.length}`,
   );
+}
+for (const additive of ADDITIVE_MIGRATIONS) {
+  if (!names.includes(additive)) throw new Error(`Approved additive migration is missing: ${additive}`);
 }
 if (new Set(names).size !== names.length) {
   throw new Error("Duplicate migration filenames detected");
@@ -95,7 +103,10 @@ if (manifestRows.size !== EXPECTED_MIGRATIONS) {
 for (const name of names) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
-  if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
+  if (!expected) {
+    if (!ADDITIVE_MIGRATIONS.includes(name)) throw new Error(`Migration missing from manifest: ${name}`);
+    continue;
+  }
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
   if (actualBytes !== expected.bytes || actualSha256 !== expected.sha256) {
@@ -732,7 +743,7 @@ try {
   }
 
   console.log(
-    `[migration-replay] PASS: all ${names.length} Production-ledger migrations replayed in a fresh local Supabase stack.`,
+    `[migration-replay] PASS: ${EXPECTED_MIGRATIONS} recovered Production-ledger migrations plus ${ADDITIVE_MIGRATIONS.length} approved additive migrations replayed in a fresh local Supabase stack.`,
   );
 } finally {
   client.release();

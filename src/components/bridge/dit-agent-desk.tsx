@@ -116,11 +116,11 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
       };
       await Promise.all(Array.from({ length: Math.min(2, sourceManifest.files.length) }, () => worker()));
 
-      for (const type of ["PRIMARY", "RECOVERY"] as const) {
+      for (const type of ["PRIMARY"] as const) {
         await recordDitCopyVerification({ data: {
           sessionId: sessionId,
           copyType: type,
-          copyRoot: type === "PRIMARY" ? "OCI Primary Vault" : "OCI Recovery Vault",
+          copyRoot: "OCI Primary Vault",
           manifest: sourceManifest,
         } });
       }
@@ -175,7 +175,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-xl font-semibold">DIT ingest desk</h2>
-            <p className="mt-1 text-sm text-muted">Camera-card inventory, checksum evidence and two-copy verification for {actor.organizationName || "this Studio"}.</p>
+            <p className="mt-1 text-sm text-muted">Camera-card inventory, OCI Primary checksum verification and independent physical-HDD verification for {actor.organizationName || "this Studio"}.</p>
           </div>
           <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">Camera A / B / C</span>
         </div>
@@ -237,14 +237,14 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
           <Button disabled={createMutation.isPending || !titleId || !cardLabel.trim() || !sourceVolume.trim() || !sourceRoot.trim() || !sourceManifest || !sourceMediaFiles.length} onClick={() => createMutation.mutate()}>
             {createMutation.isPending ? "Uploading and verifying…" : activeSessionId ? "Resume camera-card ingest" : "Register and ingest camera card"}
           </Button>
-          <span className="text-xs text-muted">Original files upload to OCI Primary; Bridge creates and verifies the Recovery copy independently.</span>
+          <span className="text-xs text-muted">Original files upload to OCI Primary only. A physical HDD is scanned separately; its files are not uploaded.</span>
         </div>
-        {uploadProgress ? <p className="mt-3 text-xs text-muted" aria-live="polite">Verified {uploadProgress.completed} of {uploadProgress.total} source files in Primary and Recovery Vaults.</p> : null}
+        {uploadProgress ? <p className="mt-3 text-xs text-muted" aria-live="polite">Verified {uploadProgress.completed} of {uploadProgress.total} source files in OCI Primary.</p> : null}
       </section>
 
       <section className="space-y-3">
         <div className="flex items-end justify-between gap-3">
-          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify the Primary Vault and Recovery Vault independently before DIT sign-off.</p></div>
+          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify OCI Primary read-back and trusted physical-HDD evidence independently before DIT sign-off.</p></div>
           <Button size="sm" variant="outline" onClick={() => void refresh()}>Refresh</Button>
         </div>
         {workspace.isPending ? <p className="rounded-xl border border-line p-4 text-sm text-muted">Loading DIT sessions…</p> : null}
@@ -252,7 +252,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         {!workspace.isPending && !workspace.isError && !sessions.length ? <p className="rounded-xl border border-line p-4 text-sm text-muted">No DIT ingest sessions registered yet.</p> : null}
         {sessions.map((session) => {
           const primary = session.copies.find((copy) => copy.copyType === "PRIMARY");
-          const recovery = session.copies.find((copy) => copy.copyType === "RECOVERY");
+          const hdd = session.copies.find((copy) => copy.copyType === "HDD");
           const att = attestations[session.id] ?? { folders: false, names: false, card: false };
           const signedOff = session.status === "SIGNED_OFF";
           return (
@@ -278,19 +278,25 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                 </div>
               </div>
               <div className="mt-4 grid gap-3 md:grid-cols-2">
-                {(["PRIMARY", "RECOVERY"] as const).map((type) => {
-                  const copy = type === "PRIMARY" ? primary : recovery;
+                {(["PRIMARY", "HDD"] as const).map((type) => {
+                  const copy = type === "PRIMARY" ? primary : hdd;
                   return (
                     <div key={type} className="rounded-xl border border-line p-3">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="font-semibold">{type === "PRIMARY" ? "Primary Vault" : "Recovery Vault"}</p>
-                        <span className="text-xs text-muted">{copy ? copy.verified ? "Object read-back verified" : "Verification incomplete" : "Not verified"}</span>
+                        <p className="font-semibold">{type === "PRIMARY" ? "OCI Primary" : "Physical HDD"}</p>
+                        <span className="text-xs text-muted">{type === "HDD" ? (copy?.verified ? "Trusted scanner verified" : "Pending trusted scanner") : (copy ? copy.verified ? "OCI read-back verified" : "Verification incomplete" : "Not verified")}</span>
                       </div>
                       {copy ? <p className="mt-2 break-all text-xs text-muted">{copy.fileCount} files · {formatBytes(copy.totalBytes)} · Manifest SHA-256 {copy.manifestSha256.slice(0, 16)}…</p> : null}
                     </div>
                   );
                 })}
               </div>
+              {!signedOff ? (
+                <div className="mt-3 rounded-xl border border-line p-3">
+                  <p className="font-semibold">Physical HDD verification pending</p>
+                  <p className="mt-2 text-xs text-muted">Browser-selected folders and browser-generated hashes are diagnostic only. They cannot create verified HDD evidence. A trusted, device-authenticated scanner must be enrolled before this evidence can be recorded.</p>
+                </div>
+              ) : null}
               {!signedOff ? (
                 <div className="mt-4 rounded-xl border border-line p-3">
                   <p className="font-semibold">DIT sign-off checks</p>
@@ -301,9 +307,9 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                   </div>
                   <textarea className="mt-3 min-h-20 w-full rounded-lg border border-line bg-bg p-3 text-sm" placeholder="DIT sign-off note (minimum 8 characters)" value={signoffNotes[session.id] ?? ""} onChange={(event) => setSignoffNotes((current) => ({ ...current, [session.id]: event.target.value }))} />
                   <div className="mt-3 flex flex-wrap items-center gap-3">
-                    <Button size="sm" disabled={!primary?.verified || !recovery?.verified || !att.folders || !att.names || !att.card || (signoffNotes[session.id] ?? "").trim().length < 8 || signoffMutation.isPending}
+                    <Button size="sm" disabled={!primary?.verified || !hdd?.verified || !att.folders || !att.names || !att.card || (signoffNotes[session.id] ?? "").trim().length < 8 || signoffMutation.isPending}
                       onClick={() => signoffMutation.mutate({ sessionId: session.id, signoffNote: signoffNotes[session.id] ?? "" })}>Sign off ingest</Button>
-                    <span className="text-xs text-muted">Both checksum matches and all three operator attestations are required.</span>
+                    <span className="text-xs text-muted">Sign-off is unavailable until OCI Primary read-back and trusted physical HDD scanner evidence are verified, plus all three operator attestations.</span>
                   </div>
                   {signoffMutation.error ? <p role="alert" className="mt-2 text-sm text-red-600">{signoffMutation.error.message}</p> : null}
                 </div>
@@ -315,7 +321,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         })}
       </section>
       <p className="rounded-xl border border-line p-4 text-xs leading-5 text-muted">
-        Production boundary: the browser uploads original camera files directly to the OCI Primary Vault. Bridge copies each file to a separately configured OCI Recovery Vault, reads both objects back and verifies SHA-256 against the registered source manifest before it permits DIT sign-off.
+        Storage policy: OCI Primary is the only cloud copy. Physical-HDD evidence remains pending until a trusted, device-authenticated scanner is available. Browser-submitted manifests are not accepted for verification or DIT sign-off. Cloud Recovery copies are not created or accepted.
       </p>
     </div>
   );
