@@ -144,6 +144,14 @@ export function canAccessAdminWorkstations(actor: Actor): boolean {
 }
 
 /** Title workspace is for Creator/Studio accounts and internal staff with catalog-read access. */
+/** Owner workspaces are limited to verified non-staff Creator and Studio profiles. */
+export function canReadOwnerWorkspace(actor: Actor): boolean {
+  return actor.emailVerified &&
+    !actor.internalRole &&
+    (actor.accountType === "independent_creator" || actor.accountType === "studio") &&
+    hasPermission(actor, "title.read_own");
+}
+
 export function canAccessTitleWorkspace(actor: Actor): boolean {
   if (!actor.emailVerified) return false;
   if (actor.internalRole) return hasPermission(actor, "title.read_catalog");
