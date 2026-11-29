@@ -625,8 +625,9 @@ export const getStoryConceptSalesReport = createServerFn({ method: "GET" })
     const sql = await getSql();
     const rows = await sql.query<{
       enquiries: number; submissions_started: number; verified_paid_submissions: number;
-      captured_paise: number; refunded_paise: number; in_review: number;
-      outcomes_recorded: number; average_turnaround_hours: number | null;
+      captured_paise: number; refunded_paise: number; service_revenue_paise: number;
+      tax_collected_paise: number; in_review: number; overdue_reviews: number;
+      pending_refunds: number; outcomes_recorded: number; average_turnaround_hours: number | null;
     }>(
       `select
         count(*)::int as enquiries,
@@ -634,9 +635,13 @@ export const getStoryConceptSalesReport = createServerFn({ method: "GET" })
         count(*) filter (where p.status in ('captured','refunded') and p.verified_at is not null)::int as verified_paid_submissions,
         coalesce(sum(p.amount_paise) filter (where p.status in ('captured','refunded') and p.verified_at is not null),0)::bigint as captured_paise,
         coalesce(sum(p.refunded_amount_paise) filter (where p.status in ('captured','refunded') and p.verified_at is not null),0)::bigint as refunded_paise,
+        coalesce(sum(p.subtotal_paise) filter (where p.status in ('captured','refunded') and p.verified_at is not null),0)::bigint as service_revenue_paise,
+        coalesce(sum(p.tax_paise) filter (where p.status in ('captured','refunded') and p.verified_at is not null),0)::bigint as tax_collected_paise,
         count(*) filter (where c.review_status in ('IN_REVIEW','NEEDS_INFO'))::int as in_review,
+        count(*) filter (where c.review_status = 'IN_REVIEW' and c.review_due_at < now())::int as overdue_reviews,
+        (select count(*)::int from bridge_story_concept_refunds r where r.status in ('REQUESTED','PROCESSING') and r.created_at >= now() - interval '90 days') as pending_refunds,
         count(*) filter (where c.outcome_recorded_at is not null)::int as outcomes_recorded,
-        avg(extract(epoch from (c.outcome_recorded_at - c.intake_completed_at))/3600)
+        avg(greatest(0,extract(epoch from (c.outcome_recorded_at - c.intake_completed_at)) - coalesce(c.review_paused_seconds,0))/3600)
           filter (where c.outcome_recorded_at is not null and c.intake_completed_at is not null) as average_turnaround_hours
       from bridge_story_concept_submissions c
       join bridge_titles t on t.id=c.title_id and t.record_classification is distinct from 'TEST'
@@ -657,7 +662,11 @@ export const getStoryConceptSalesReport = createServerFn({ method: "GET" })
       capturedPaise: Number(report?.captured_paise ?? 0),
       refundedPaise: Number(report?.refunded_paise ?? 0),
       netCollectedPaise: Number(report?.captured_paise ?? 0) - Number(report?.refunded_paise ?? 0),
+      serviceRevenuePaise: Number(report?.service_revenue_paise ?? 0),
+      taxCollectedPaise: Number(report?.tax_collected_paise ?? 0),
       reviewsInProgress: Number(report?.in_review ?? 0),
+      overdueReviews: Number(report?.overdue_reviews ?? 0),
+      pendingRefunds: Number(report?.pending_refunds ?? 0),
       outcomesRecorded: Number(report?.outcomes_recorded ?? 0),
       averageTurnaroundHours: report?.average_turnaround_hours == null ? null : Number(report.average_turnaround_hours),
     };
