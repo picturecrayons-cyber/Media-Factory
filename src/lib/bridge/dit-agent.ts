@@ -204,7 +204,7 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
         signedOffAt: session.signed_off_at ? String(session.signed_off_at) : null,
         copies: copies.filter((copy) => copy.session_id === session.id).map((copy) => ({
           id: copy.id,
-          copyType: copy.copy_type as "PRIMARY" | "RECOVERY",
+          copyType: copy.copy_type as "PRIMARY" | "HDD" | "RECOVERY",
           copyRoot: copy.copy_root,
           manifestSha256: copy.manifest_sha256,
           fileCount: Number(copy.file_count),
