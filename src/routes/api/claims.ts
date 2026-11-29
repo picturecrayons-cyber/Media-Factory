@@ -58,11 +58,10 @@ export const Route = createFileRoute("/api/claims")({
 
           if (canReviewIndependentClaim(actor) && url.searchParams.get("reviewQueue") === "true") {
             const rows = await sql`
-              select c.id, c.title_id, t.title as title_name, c.claimant_user_id,
+              select c.id, c.title_id, c.claimant_user_id,
                 c.claimant_account_type, c.claimed_relationship, c.claimed_rights_scope,
                 c.status, c.submitted_at, c.updated_at
               from bridge_independent_title_claims c
-              join bridge_titles t on t.id = c.title_id
               where c.status in ('PENDING','UNDER_REVIEW','NEEDS_INFORMATION')
               order by c.submitted_at asc
               limit 100
