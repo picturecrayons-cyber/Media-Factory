@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitleList } from "@/components/bridge/title-desk";
@@ -7,63 +8,65 @@ import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
+type Panel = "home" | "films" | "production" | "stories" | "team";
+const PANELS: Array<{ id: Panel; label: string }> = [
+  { id: "home", label: "Overview" },
+  { id: "films", label: "My Films" },
+  { id: "production", label: "Production & Storage" },
+  { id: "stories", label: "Story / Concept" },
+  { id: "team", label: "Team" },
+];
 
 function Studio() {
+  const [panel, setPanel] = useState<Panel>("home");
   return (
     <RequireBridge allow="studio">
       {(actor) => (
-        <BridgeShell actor={actor} title="Studio workspace">
-          <div className="mx-auto max-w-7xl space-y-8 pb-14">
-            <section className="relative overflow-hidden rounded-3xl border border-line bg-surface p-6 sm:p-8">
-              <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-24 h-72 w-72 rounded-full bg-accent/10 blur-3xl" />
-              <div className="relative flex flex-wrap items-end justify-between gap-5">
-                <div className="max-w-2xl">
-                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Crayons Bridge</p>
-                  <h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">Your studio</h2>
-                  <p className="mt-2 text-sm text-muted sm:text-base">{actor.organizationName || actor.displayName}</p>
+        <BridgeShell actor={actor} title="Studio">
+          <div className="mx-auto flex min-h-[calc(100dvh-9.5rem)] max-w-7xl flex-col gap-4 overflow-hidden">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+              <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Crayons Bridge</p><h2 className="mt-1 font-display text-2xl font-semibold sm:text-3xl">{actor.organizationName || actor.displayName}</h2></div>
+              <Link to="/deliveries" className="inline-flex min-h-10 items-center rounded-full border border-line px-4 text-sm font-semibold transition hover:border-accent">Updates & Deliveries ↗</Link>
+            </div>
+            <nav aria-label="Studio workspace sections" className="flex shrink-0 flex-wrap gap-2 rounded-2xl border border-line bg-surface p-2">
+              {PANELS.map((item) => <button key={item.id} type="button" onClick={() => setPanel(item.id)} aria-pressed={panel === item.id} className={`rounded-xl px-3 py-2 text-sm font-medium transition-all duration-200 ${panel === item.id ? "bg-accent text-bg shadow-sm" : "text-muted hover:bg-bg hover:text-fg"}`}>{item.label}</button>)}
+            </nav>
+
+            {panel === "home" ? (
+              <section className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1.5fr_1fr]">
+                <div className="flex min-h-0 flex-col gap-4">
+                  <div className="grid grid-cols-3 gap-3">
+                    <Link to="/submit-concept" className="group rounded-2xl border border-line bg-gradient-to-br from-violet-950 to-slate-900 p-4 text-white transition duration-200 hover:-translate-y-1 hover:shadow-xl"><span className="text-2xl" aria-hidden="true">✦</span><p className="mt-5 text-sm font-semibold">Story / Concept</p><p className="mt-1 text-xs text-white/70">Pitch an idea</p></Link>
+                    <Link to="/submit-film" className="group rounded-2xl border border-line bg-gradient-to-br from-cyan-950 to-slate-900 p-4 text-white transition duration-200 hover:-translate-y-1 hover:shadow-xl"><span className="text-2xl" aria-hidden="true">▣</span><p className="mt-5 text-sm font-semibold">Finished Film</p><p className="mt-1 text-xs text-white/70">Submit a film</p></Link>
+                    <button type="button" onClick={() => setPanel("production")} className="group rounded-2xl border border-line bg-gradient-to-br from-emerald-950 to-slate-900 p-4 text-left text-white transition duration-200 hover:-translate-y-1 hover:shadow-xl"><span className="text-2xl" aria-hidden="true">▤</span><p className="mt-5 text-sm font-semibold">Production</p><p className="mt-1 text-xs text-white/70">Media & storage</p></button>
+                  </div>
+                  <div className="flex min-h-0 flex-1 flex-col rounded-2xl border border-line bg-surface p-4">
+                    <div className="flex items-center justify-between gap-2"><div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Your catalogue</p><h3 className="font-display text-xl font-semibold">My Films</h3></div><button type="button" onClick={() => setPanel("films")} className="text-sm font-semibold text-accent">View all →</button></div>
+                    <div className="mt-3 min-h-0 flex-1 overflow-hidden"><TitleList empty="Your film workspace is ready. Submit a finished film to begin." limit={3} compact /></div>
+                  </div>
                 </div>
-                <Link to="/deliveries" className="inline-flex min-h-11 items-center rounded-full border border-line-strong px-5 text-sm font-semibold transition hover:border-accent">Updates & Deliveries <span className="ml-2" aria-hidden="true">↗</span></Link>
-              </div>
-              
-            </section>
+                <div className="flex min-h-0 flex-col gap-4">
+                  <section className="relative flex flex-1 flex-col justify-between overflow-hidden rounded-2xl border border-line bg-surface p-5">
+                    <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-accent/15 blur-3xl" />
+                    <div className="relative"><p className="text-xs font-semibold uppercase tracking-widest text-accent">Business pulse</p><h3 className="mt-2 font-display text-2xl font-semibold">Your work. Your growth.</h3><p className="mt-2 max-w-sm text-sm text-muted">Verified earnings and licensing activity will appear here as payments are reconciled.</p></div>
+                    <div className="relative mt-5 rounded-xl border border-dashed border-line-strong bg-bg/60 p-4">
+                      <div className="flex h-28 items-end justify-around gap-2" aria-label="Revenue chart awaiting verified payment data">
+                        {[22,34,28,48,40,58,52].map((h,i) => <div key={i} className="w-full rounded-t-md bg-accent/15" style={{height: h + "%"}} />)}
+                      </div>
+                      <p className="mt-3 text-center text-xs text-muted">Revenue chart activates when verified payment data is connected</p>
+                    </div>
+                  </section>
+                  <section className="rounded-2xl border border-line bg-surface p-4">
+                    <h3 className="font-semibold">Quick actions</h3><div className="mt-3 grid grid-cols-2 gap-2"><Link to="/submit-film" className="rounded-xl bg-accent px-3 py-3 text-center text-sm font-semibold text-bg transition hover:brightness-110">＋ Submit film</Link><Link to="/deliveries" className="rounded-xl border border-line px-3 py-3 text-center text-sm font-semibold transition hover:border-accent">Track delivery ↗</Link></div>
+                  </section>
+                </div>
+              </section>
+            ) : null}
 
-            <section aria-label="Bridge products" className="space-y-4">
-              <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Your work</p><h3 className="mt-1 font-display text-2xl font-semibold">Choose a workspace</h3></div>
-              <div className="grid gap-4 md:grid-cols-3">
-                <Link to="/submit-concept" className="group overflow-hidden rounded-2xl border border-line bg-surface transition hover:-translate-y-0.5 hover:border-accent">
-                  <div className="flex h-36 items-end bg-gradient-to-br from-violet-950 via-indigo-900 to-slate-900 p-5"><span className="text-4xl text-white/90" aria-hidden="true">✦</span><span className="ml-auto text-xs font-semibold uppercase tracking-widest text-white/70">01</span></div>
-                  <div className="p-5"><h4 className="font-display text-xl font-semibold">Story / Concept</h4><p className="mt-2 text-sm text-muted">Submit an original idea to the free pitching network.</p><span className="mt-4 inline-flex text-sm font-semibold text-accent">Explore this product →</span></div>
-                </Link>
-                <Link to="/submit-film" className="group overflow-hidden rounded-2xl border border-line bg-surface transition hover:-translate-y-0.5 hover:border-accent">
-                  <div className="flex h-36 items-end bg-gradient-to-br from-cyan-950 via-slate-800 to-blue-950 p-5"><span className="text-4xl text-white/90" aria-hidden="true">▣</span><span className="ml-auto text-xs font-semibold uppercase tracking-widest text-white/70">02</span></div>
-                  <div className="p-5"><h4 className="font-display text-xl font-semibold">Finished Film</h4><p className="mt-2 text-sm text-muted">Prepare your film package for QC, rights review and licensing.</p><span className="mt-4 inline-flex text-sm font-semibold text-accent">Submit a finished film →</span></div>
-                </Link>
-                <a href="#studio-dit" className="group overflow-hidden rounded-2xl border border-line bg-surface transition hover:-translate-y-0.5 hover:border-accent">
-                  <div className="flex h-36 items-end bg-gradient-to-br from-emerald-950 via-slate-800 to-teal-950 p-5"><span className="text-4xl text-white/90" aria-hidden="true">▤</span><span className="ml-auto text-xs font-semibold uppercase tracking-widest text-white/70">03</span></div>
-                  <div className="p-5"><h4 className="font-display text-xl font-semibold">Production & Storage</h4><p className="mt-2 text-sm text-muted">Organise camera footage, backups and handover.</p><span className="mt-4 inline-flex text-sm font-semibold text-accent">Open production workspace ↓</span></div>
-                </a>
-              </div>
-            </section>
-
-            <section id="studio-titles" className="scroll-mt-24 space-y-4">
-              <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Your catalogue</p><h3 className="mt-1 font-display text-2xl font-semibold">My Films</h3><p className="mt-1 text-sm text-muted">Open a film to continue its workspace.</p></div><Link to="/workspace" className="text-sm font-semibold text-accent hover:underline">View all titles →</Link></div>
-              <TitleList empty="Your film workspace is ready. Submit a finished film to get started." />
-            </section>
-
-            <section id="studio-concepts" className="scroll-mt-24 grid gap-5 lg:grid-cols-[0.8fr_1.2fr]">
-              <div className="rounded-2xl border border-line bg-surface p-5 sm:p-6"><p className="text-xs font-semibold uppercase tracking-widest text-accent">Original productions</p><h3 className="mt-2 font-display text-2xl font-semibold">Story / Concept</h3><p className="mt-2 text-sm leading-relaxed text-muted">A free submission path for original stories and concepts. Your submission remains separate from finished-film licensing and Loop publishing.</p><Link to="/submit-concept" className="mt-5 inline-flex min-h-10 items-center rounded-full bg-accent px-4 text-sm font-semibold text-bg">Submit a concept</Link></div>
-              <div className="rounded-2xl border border-line bg-surface p-5 sm:p-6"><h4 className="font-semibold">My submissions</h4><div className="mt-3"><MyStoryConcepts /></div></div>
-            </section>
-
-            <section id="studio-dit" className="scroll-mt-24 space-y-4 border-t border-line pt-7">
-              <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Production workspace</p><h3 className="mt-1 font-display text-2xl font-semibold">Production & Storage</h3><p className="mt-1 max-w-3xl text-sm text-muted">Bring camera footage into Bridge and track both storage copies.</p></div>
-              <DitAgentDesk actor={actor} />
-            </section>
-
-            <section className="grid gap-4 border-t border-line pt-7 md:grid-cols-2">
-              <div><h3 className="font-display text-xl font-semibold">Updates & Deliveries</h3><p className="mt-2 text-sm text-muted">Follow service requests, authorized vendor work and delivery progress.</p><Link to="/deliveries" className="mt-3 inline-flex text-sm font-semibold text-accent">Open updates & deliveries →</Link></div>
-              <div><h3 className="font-display text-xl font-semibold">Studio team</h3><p className="mt-2 text-sm text-muted">Manage team membership and authorized workspace access.</p><div className="mt-3"><StudioMemberDesk /></div></div>
-            </section>
+            {panel === "films" ? <section className="min-h-0 flex-1 overflow-hidden rounded-2xl border border-line bg-surface p-4"><div className="mb-3 flex items-center justify-between"><h3 className="font-display text-xl font-semibold">My Films</h3><Link to="/workspace" className="text-sm font-semibold text-accent">Title workspace →</Link></div><div className="max-h-full overflow-y-auto pr-1"><TitleList empty="No films yet. Submit your first finished film." /></div></section> : null}
+            {panel === "production" ? <section className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-line bg-surface p-4"><DitAgentDesk actor={actor} /></section> : null}
+            {panel === "stories" ? <section className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-line bg-surface p-5"><div className="mb-4 flex items-center justify-between"><div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Original productions</p><h3 className="font-display text-2xl font-semibold">Story / Concept</h3></div><Link to="/submit-concept" className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg">＋ Submit idea</Link></div><MyStoryConcepts /></section> : null}
+            {panel === "team" ? <section className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-line bg-surface p-5"><h3 className="font-display text-xl font-semibold">Studio team</h3><p className="mt-1 text-sm text-muted">Workspace access and team members.</p><div className="mt-4"><StudioMemberDesk /></div></section> : null}
           </div>
         </BridgeShell>
       )}
