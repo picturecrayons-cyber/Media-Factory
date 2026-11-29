@@ -102,42 +102,42 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
       ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and owner_account_type = 'independent_creator' and merged_into_title_id is null and (${submissionType ?? null}::text is null or coalesce(submission_type, 'finished_film') = ${submissionType ?? null}) order by updated_at desc limit 200`
       : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and owner_account_type = 'independent_creator' and (${submissionType ?? null}::text is null or coalesce(submission_type, 'finished_film') = ${submissionType ?? null}) order by updated_at desc limit 200`;
   }
-  return mergeColumnAvailable
-    ? sql<TitleRow>`
+
+  const studioRows = mergeColumnAvailable
+    ? await sql<TitleRow>`
         select t.* from bridge_titles t
-        where t.merged_into_title_id is null
-          and t.owner_account_type = 'studio'
+        where t.owner_account_type = 'studio'
+          and t.owner_organization_id = ${orgId}
+          and t.merged_into_title_id is null
           and (${submissionType ?? null}::text is null or coalesce(t.submission_type, 'finished_film') = ${submissionType ?? null})
-          and (
-            t.owner_user_id = ${userId}
-            or (
-              t.owner_account_type = 'studio'
-              and t.owner_organization_id = ${orgId}
-              and exists (
-                select 1 from bridge_organization_memberships m
-                where m.organization_id = ${orgId}
-                  and m.user_id = ${userId}
-                  and m.status = 'active'
-              )
-            )
+          and exists (
+            select 1
+            from bridge_organization_memberships m
+            join bridge_organizations o on o.id = m.organization_id
+            where m.organization_id = ${orgId}
+              and m.user_id = ${userId}
+              and m.status = 'active'
+              and o.status = 'active'
           )
         order by t.updated_at desc limit 200
       `
-    : sql<TitleRow>`
+    : await sql<TitleRow>`
         select t.* from bridge_titles t
-        where (${submissionType ?? null}::text is null or coalesce(t.submission_type, 'finished_film') = ${submissionType ?? null})
-          and (
-            t.owner_account_type = 'studio'
-            and t.owner_organization_id = ${orgId}
-            and exists (
-              select 1 from bridge_organization_memberships m
-              where m.organization_id = ${orgId}
-                and m.user_id = ${userId}
-                and m.status = 'active'
-            )
-          ))
+        where t.owner_account_type = 'studio'
+          and t.owner_organization_id = ${orgId}
+          and (${submissionType ?? null}::text is null or coalesce(t.submission_type, 'finished_film') = ${submissionType ?? null})
+          and exists (
+            select 1
+            from bridge_organization_memberships m
+            join bridge_organizations o on o.id = m.organization_id
+            where m.organization_id = ${orgId}
+              and m.user_id = ${userId}
+              and m.status = 'active'
+              and o.status = 'active'
+          )
         order by t.updated_at desc limit 200
       `;
+  return studioRows;
 }
 
 function slugify(name: string, id: string): string {
