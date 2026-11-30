@@ -16,6 +16,8 @@ jobs:
         with:
           node-version: "22"
           cache: npm
+      - name: Resolve semver-safe dependency fixes in lockfile
+        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
       - run: npm ci
       - name: Report dependency audit findings (non-blocking)
         continue-on-error: true
@@ -40,6 +42,12 @@ jobs:
       - run: npx eslint "src/lib/bridge/**/*.{ts,tsx}" "src/routes/**/*.{ts,tsx}" "src/components/bridge/**/*.{ts,tsx}" "src/components/ui/**/*.tsx"
       - run: npm test
       - run: node scripts/secret-scan.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-lockfile
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 1
       - name: Forbid legacy dumps
         run: |
           test ! -e stream-vista.zip
