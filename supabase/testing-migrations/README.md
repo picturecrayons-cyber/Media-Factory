@@ -9,6 +9,7 @@ They are intentionally outside `supabase/migrations` and are not part of the Pro
 - `20261130111337_bridge_legal_case_internal_read_policy_20261130.sql`
 - `20261130111340_bridge_verified_title_claim_review_20261130.sql`
 - `20261130111511_bridge_verified_title_owners_privilege_hardening_20261130.sql`
+- `20261130111808_bridge_claim_decision_privileged_path_hardening_20261130.sql`
 
 ## Unresolved migration-source provenance
 
