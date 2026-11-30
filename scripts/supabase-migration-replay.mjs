@@ -579,6 +579,76 @@ try {
     }
   }
 
+  const ownershipSecurity = await client.query(`
+    select
+      c.relname,
+      c.relrowsecurity as rls_enabled,
+      exists (
+        select 1 from pg_policy p
+        where p.polrelid = c.oid and p.polname = 'deny_browser_access'
+          and p.polcmd = '*'
+          and coalesce(pg_get_expr(p.polqual,p.polrelid),'') = 'false'
+          and coalesce(pg_get_expr(p.polwithcheck,p.polrelid),'') = 'false'
+          and (select count(*) from unnest(p.polroles) r
+            join pg_roles role_row on role_row.oid = r
+            where role_row.rolname in ('anon','authenticated')) = 2
+      ) as deny_policy_valid,
+      has_table_privilege('anon',c.oid,'SELECT') as anon_select,
+      has_table_privilege('authenticated',c.oid,'SELECT') as authenticated_select
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relname = any($1::text[])
+    order by c.relname
+  `, [[
+    'bridge_independent_title_claims',
+    'bridge_independent_title_claim_evidence',
+    'bridge_independent_title_claim_reviews',
+    'bridge_independent_title_claim_events',
+    'bridge_legal_evidence_documents',
+    'bridge_legal_evidence_events',
+    'bridge_legal_review_events',
+    'bridge_verified_title_owners',
+  ]]);
+  const titleClaimPolicy = await client.query(`
+    select
+      to_regprocedure('private.bridge_has_verified_title_claim(text)') is not null as helper_exists,
+      exists (
+        select 1 from pg_policy
+        where polrelid='public.bridge_titles'::regclass
+          and polname='bridge_titles_verified_claim_owner_select'
+          and polcmd='r'
+          and position('bridge_has_verified_title_claim' in coalesce(pg_get_expr(polqual,polrelid),'')) > 0
+      ) as title_policy_exists,
+      has_function_privilege('authenticated','private.bridge_has_verified_title_claim(text)','EXECUTE') as authenticated_can_check,
+      has_function_privilege('anon','private.bridge_has_verified_title_claim(text)','EXECUTE') as anon_can_check
+  `);
+  const appendOnly = await client.query(`
+    select
+      to_regclass('public.bridge_independent_title_claim_reviews') is not null
+        and exists (select 1 from pg_trigger where tgrelid='public.bridge_independent_title_claim_reviews'::regclass and tgname='bridge_independent_title_claim_reviews_append_only' and not tgisinternal) as reviews_immutable,
+      to_regclass('public.bridge_independent_title_claim_events') is not null
+        and exists (select 1 from pg_trigger where tgrelid='public.bridge_independent_title_claim_events'::regclass and tgname='bridge_independent_title_claim_events_append_only' and not tgisinternal) as events_immutable,
+      to_regclass('public.bridge_verified_title_owners') is not null
+        and exists (select 1 from pg_trigger where tgrelid='public.bridge_verified_title_owners'::regclass and tgname='bridge_verified_title_owners_append_only' and not tgisinternal) as owner_associations_immutable
+  `);
+  if (
+    ownershipSecurity.rows.length !== 8 ||
+    ownershipSecurity.rows.some((row) => !row.rls_enabled || !row.deny_policy_valid || row.anon_select || row.authenticated_select) ||
+    !titleClaimPolicy.rows[0]?.helper_exists ||
+    !titleClaimPolicy.rows[0]?.title_policy_exists ||
+    !titleClaimPolicy.rows[0]?.authenticated_can_check ||
+    titleClaimPolicy.rows[0]?.anon_can_check ||
+    !appendOnly.rows[0]?.reviews_immutable ||
+    !appendOnly.rows[0]?.events_immutable ||
+    !appendOnly.rows[0]?.owner_associations_immutable
+  ) {
+    throw new Error("Ownership-claim RLS/append-only verification failed: " + JSON.stringify({
+      ownershipSecurity: ownershipSecurity.rows,
+      titleClaimPolicy: titleClaimPolicy.rows,
+      appendOnly: appendOnly.rows,
+    }));
+  }
+  console.log("[migration-replay] verified claim/evidence browser denial, verified-owner RLS title reads, and append-only review/owner history");
+
   const bridgeRls = await client.query(`
     select
       count(*)::int as total_bridge_tables,
