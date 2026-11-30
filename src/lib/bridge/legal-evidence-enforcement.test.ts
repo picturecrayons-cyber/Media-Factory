@@ -33,7 +33,29 @@ async function fixture() {
     create table public.bridge_rights_grants (
       id uuid primary key,
       title_id text not null,
-      status text not null
+      status text not null,
+      created_by text not null default 'grant-owner'
+    );
+    create table public.bridge_asset_versions (
+      id uuid primary key,
+      title_id text not null,
+      asset_group text not null,
+      asset_type text not null,
+      version integer not null,
+      s3_key text not null,
+      checksum_sha256 text,
+      byte_size bigint,
+      processing_state text not null,
+      created_by text not null
+    );
+    create table public.bridge_legal_review_events (
+      id uuid primary key default gen_random_uuid(),
+      title_id text not null,
+      grant_id uuid not null,
+      reviewer_user_id text not null,
+      decision text not null,
+      reviewer_note text not null,
+      created_at timestamptz not null default now()
     );
     create table public.bridge_legal_cases (
       id uuid primary key default gen_random_uuid(),
@@ -79,7 +101,7 @@ async function fixture() {
   await db.exec(`create trigger bridge_legal_evidence_documents_guard_update
     before update on public.bridge_legal_evidence_documents
     for each row execute function private.bridge_guard_legal_evidence_document_update()`);
-  await db.query("insert into public.bridge_profiles(user_id,email_verified,internal_role) values ('legal-reviewer',true,'legal_reviewer'),('unverified-reviewer',false,'legal_reviewer'),('ordinary-admin',true,'admin')");
+  await db.query("insert into public.bridge_profiles(user_id,email_verified,internal_role) values ('legal-reviewer',true,'legal_reviewer'),('unverified-reviewer',false,'legal_reviewer'),('ordinary-admin',true,'admin'),('grant-owner',true,'studio')");
   const titleId = "title-test-001";
   const grantId = randomUUID();
   await db.query("insert into public.bridge_titles(id,status) values ($1,'RIGHTS_REVIEW')",[titleId]);
@@ -108,11 +130,28 @@ async function verifiedDocument(db: PGlite, titleId: string, grantId: string, su
 
 async function addEvidence(db: PGlite, titleId: string, grantId: string, type: string, docType: string, reviewer="legal-reviewer") {
   const docId = await verifiedDocument(db,titleId,grantId,"title-owner",docType);
+  const docs = await db.query<{object_key:string;byte_size:number;checksum_sha256:string}>(
+    "select object_key,byte_size,checksum_sha256 from public.bridge_legal_evidence_documents where id=$1",[docId],
+  );
+  const assetId = randomUUID();
+  const assetType = `LEGAL_EVIDENCE_${type}`;
+  await db.query(`
+    insert into public.bridge_asset_versions
+      (id,title_id,asset_group,asset_type,version,s3_key,checksum_sha256,byte_size,processing_state,created_by)
+    values ($1,$2,'DOCUMENT',$3,1,$4,$5,$6,'PASSED',$7)
+  `,[assetId,titleId,assetType,docs.rows[0]!.object_key,docs.rows[0]!.checksum_sha256,docs.rows[0]!.byte_size,reviewer]);
   await db.query(`
     insert into public.bridge_rights_evidence
-      (title_id,rights_grant_id,evidence_type,submitted_by,status,reviewed_by,reviewed_at,legal_evidence_document_id)
-    values ($1,$2,$3,'title-owner','VERIFIED',$4,now(),$5)
-  `,[titleId,grantId,type,reviewer,docId]);
+      (title_id,rights_grant_id,evidence_type,asset_version_id,checksum_sha256,submitted_by,status,reviewed_by,reviewed_at,legal_evidence_document_id)
+    values ($1,$2,$3,$4,$5,'title-owner','VERIFIED',$6,now(),$7)
+  `,[titleId,grantId,type,assetId,docs.rows[0]!.checksum_sha256,reviewer,docId]);
+}
+
+async function approveCase(db: PGlite, titleId: string, grantId: string, reviewer="legal-reviewer") {
+  await db.query(`insert into public.bridge_legal_review_events(title_id,grant_id,reviewer_user_id,decision,reviewer_note)
+    values ($1,$2,$3,'APPROVE','Independent legal review approved')`,[titleId,grantId,reviewer]);
+  await db.query(`insert into public.bridge_legal_cases(title_id,rights_grant_id,status,reviewed_by,reviewed_at)
+    values ($1,$2,'APPROVED',$3,now())`,[titleId,grantId,reviewer]);
 }
 
 test("direct insertion cannot manufacture an already verified upload", async () => {
@@ -171,8 +210,7 @@ test("only exact-grant, independently reviewed evidence permits approval", async
   await addEvidence(db,titleId,grantId,"EXECUTED_AGREEMENT","DISTRIBUTION_AGREEMENT");
   await addEvidence(db,titleId,grantId,"OWNERSHIP_CHAIN","CHAIN_OF_TITLE");
   await addEvidence(db,titleId,grantId,"SIGNATORY_AUTHORITY","AUTHORIZATION_LETTER");
-  await db.query(`insert into public.bridge_legal_cases(title_id,rights_grant_id,status,reviewed_by,reviewed_at)
-    values ($1,$2,'APPROVED','legal-reviewer',now())`,[titleId,grantId]);
+  await approveCase(db,titleId,grantId);
   await db.query("update public.bridge_rights_grants set status='VALID' where id=$1",[grantId]);
   await db.query("update public.bridge_titles set status='LICENSING_READY' where id=$1",[titleId]);
   const rows=await db.query<{status:string}>("select status from public.bridge_titles where id=$1",[titleId]);
@@ -232,8 +270,7 @@ test("revoking a rights grant automatically revokes its Loop publication", async
   await addEvidence(db,titleId,grantId,"EXECUTED_AGREEMENT","DISTRIBUTION_AGREEMENT");
   await addEvidence(db,titleId,grantId,"OWNERSHIP_CHAIN","CHAIN_OF_TITLE");
   await addEvidence(db,titleId,grantId,"SIGNATORY_AUTHORITY","AUTHORIZATION_LETTER");
-  await db.query(`insert into public.bridge_legal_cases(title_id,rights_grant_id,status,reviewed_by,reviewed_at)
-    values ($1,$2,'APPROVED','legal-reviewer',now())`,[titleId,grantId]);
+  await approveCase(db,titleId,grantId);
   await db.query("update public.bridge_rights_grants set status='VALID' where id=$1",[grantId]);
   await db.query(`insert into public.bridge_loop_publications(id,bridge_title_id,rights_grant_id,authorization_status)
     values ('pub-2',$1,$2,'authorized')`,[titleId,grantId]);
@@ -243,5 +280,66 @@ test("revoking a rights grant automatically revokes its Loop publication", async
   );
   assert.equal(rows.rows[0]?.authorization_status,"revoked");
   assert.ok(rows.rows[0]?.revoked_at);
+  await db.close();
+});
+
+test("a newer pending replacement blocks an older verified agreement", async () => {
+  const {db,titleId,grantId}=await fixture();
+  await addEvidence(db,titleId,grantId,"EXECUTED_AGREEMENT","DISTRIBUTION_AGREEMENT");
+  await addEvidence(db,titleId,grantId,"OWNERSHIP_CHAIN","CHAIN_OF_TITLE");
+  await addEvidence(db,titleId,grantId,"SIGNATORY_AUTHORITY","AUTHORIZATION_LETTER");
+  await db.query(`insert into public.bridge_legal_evidence_documents
+    (title_id,rights_grant_id,submitted_by,document_type,file_name,object_key,content_type,expected_byte_size,status)
+    values ($1,$2,'title-owner','DISTRIBUTION_AGREEMENT','replacement.pdf','private/pending.pdf','application/pdf',256,'PENDING_UPLOAD')`,
+    [titleId,grantId]);
+  await assert.rejects(approveCase(db,titleId,grantId),/Latest verified legal evidence is missing or invalid/);
+  await db.close();
+});
+
+test("a newer rejected replacement blocks an older verified chain-of-title", async () => {
+  const {db,titleId,grantId}=await fixture();
+  await addEvidence(db,titleId,grantId,"EXECUTED_AGREEMENT","DISTRIBUTION_AGREEMENT");
+  await addEvidence(db,titleId,grantId,"OWNERSHIP_CHAIN","CHAIN_OF_TITLE");
+  await addEvidence(db,titleId,grantId,"SIGNATORY_AUTHORITY","AUTHORIZATION_LETTER");
+  await db.query(`insert into public.bridge_legal_evidence_documents
+    (title_id,rights_grant_id,submitted_by,document_type,file_name,object_key,content_type,expected_byte_size,status)
+    values ($1,$2,'title-owner','CHAIN_OF_TITLE','replacement.pdf','private/rejected.pdf','application/pdf',256,'PENDING_UPLOAD')`,
+    [titleId,grantId]);
+  await db.query(`update public.bridge_legal_evidence_documents set status='UPLOAD_REJECTED' where object_key='private/rejected.pdf'`);
+  await assert.rejects(approveCase(db,titleId,grantId),/Latest verified legal evidence is missing or invalid/);
+  await db.close();
+});
+
+test("grant creator cannot submit a Legal approval event for their own grant", async () => {
+  const {db,titleId,grantId}=await fixture();
+  await addEvidence(db,titleId,grantId,"EXECUTED_AGREEMENT","DISTRIBUTION_AGREEMENT");
+  await addEvidence(db,titleId,grantId,"OWNERSHIP_CHAIN","CHAIN_OF_TITLE");
+  await addEvidence(db,titleId,grantId,"SIGNATORY_AUTHORITY","AUTHORIZATION_LETTER");
+  await assert.rejects(db.query(`insert into public.bridge_legal_review_events(title_id,grant_id,reviewer_user_id,decision,reviewer_note)
+    values ($1,$2,'grant-owner','APPROVE','Self review attempt')`,[titleId,grantId]),/independent, verified Legal Reviewer/);
+  await db.close();
+});
+
+test("ordinary Admin cannot create a privileged Legal review event directly", async () => {
+  const {db,titleId,grantId}=await fixture();
+  await assert.rejects(db.query(`insert into public.bridge_legal_review_events(title_id,grant_id,reviewer_user_id,decision,reviewer_note)
+    values ($1,$2,'ordinary-admin','REJECT','Unauthorized reviewer attempt')`,[titleId,grantId]),/independent, verified Legal Reviewer/);
+  await db.close();
+});
+
+test("an APPROVED legal case without its append-only review event is rejected", async () => {
+  const {db,titleId,grantId}=await fixture();
+  await addEvidence(db,titleId,grantId,"EXECUTED_AGREEMENT","DISTRIBUTION_AGREEMENT");
+  await addEvidence(db,titleId,grantId,"OWNERSHIP_CHAIN","CHAIN_OF_TITLE");
+  await addEvidence(db,titleId,grantId,"SIGNATORY_AUTHORITY","AUTHORIZATION_LETTER");
+  await assert.rejects(db.query(`insert into public.bridge_legal_cases(title_id,rights_grant_id,status,reviewed_by,reviewed_at)
+    values ($1,$2,'APPROVED','legal-reviewer',now())`,[titleId,grantId]),/append-only Legal review event/);
+  await db.close();
+});
+
+test("verified vault document metadata cannot be mutated after sealing", async () => {
+  const {db,titleId,grantId}=await fixture();
+  const docId=await verifiedDocument(db,titleId,grantId,"title-owner","DISTRIBUTION_AGREEMENT");
+  await assert.rejects(db.query("update public.bridge_legal_evidence_documents set object_key='private/tampered.pdf' where id=$1",[docId]),/metadata is immutable/);
   await db.close();
 });
