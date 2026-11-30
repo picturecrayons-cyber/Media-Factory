@@ -22,7 +22,7 @@ async function appendEvent(sql: Awaited<ReturnType<typeof getSql>>, documentId: 
 
 function canSubmit(actor: Awaited<ReturnType<typeof requireVerifiedActor>>, title: NonNullable<Awaited<ReturnType<typeof loadTitle>>>) {
   if (!actor.emailVerified) return false;
-  if (actor.internalRole === "legal_reviewer" || actor.internalRole === "super_admin") return true;
+  if (actor.internalRole) return false;
   return canOperateOnTitle(actor,title,"title.update_own",null);
 }
 
@@ -72,7 +72,7 @@ export const confirmLegalEvidenceUpload = createServerFn({method:"POST"})
       select id,object_key,content_type,expected_byte_size,status,submitted_by,rights_grant_id
       from bridge_legal_evidence_documents where id=${data.documentId} and title_id=${title.id} limit 1`;
     const row=rows[0];
-    if(!row || (row.submitted_by!==actor.userId && actor.internalRole!=="legal_reviewer" && actor.internalRole!=="super_admin"))
+    if(!row || row.submitted_by!==actor.userId)
       throw new Error("Evidence document not found.");
     if(row.status==="UPLOAD_VERIFIED") return {documentId:row.id,verified:true as const};
     if(row.status!=="PENDING_UPLOAD") throw new Error("Evidence upload is not pending.");
