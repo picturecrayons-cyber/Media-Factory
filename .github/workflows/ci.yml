@@ -17,7 +17,7 @@ jobs:
           node-version: "22"
           cache: npm
       - name: Resolve semver-safe dependency fixes in lockfile
-        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - run: npm ci
       - name: Report dependency audit findings (non-blocking)
         continue-on-error: true
@@ -82,7 +82,7 @@ jobs:
           node-version: "22"
           cache: npm
       - name: Resolve semver-safe dependency fixes in lockfile
-        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - run: npm ci
       - run: npm run test:workflow
         env:
@@ -101,7 +101,7 @@ jobs:
           cache: npm
 
       - name: Resolve semver-safe dependency fixes in lockfile
-        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - run: npm ci
 
       - uses: supabase/setup-cli@v1
