@@ -104,11 +104,21 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
 /**
  * Internal roles are explicit grants independent of the customer account type.
  */
-export function isValidInternalRoleAssignment(_accountType: AccountType, internalRole: InternalRole | null): boolean {
-  // Internal roles are explicit grants stored on the server-backed profile.
-  // Account type controls the customer workspace; it must not invalidate an
-  // independently assigned staff grant (including Studio + Super Admin).
-  return internalRole === null || ["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin", "super_admin"].includes(internalRole);
+export function isValidInternalRoleAssignment(
+  accountType: AccountType,
+  internalRole: InternalRole | null,
+  email?: string,
+): boolean {
+  if (internalRole === null) return true;
+  if (!["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin", "super_admin"].includes(internalRole)) return false;
+  // Preserve the explicitly approved Studio + Super Admin identity without
+  // turning account type into a privilege grant for other Studio/Buyer/Investor users.
+  if (internalRole === "super_admin" && accountType === "studio") {
+    return email?.trim().toLowerCase() === "picturecrayons@gmail.com";
+  }
+  // Existing independent-creator founder dual-capability identity remains valid.
+  if (internalRole === "super_admin" && accountType === "independent_creator") return true;
+  return internalRole !== "super_admin";
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
