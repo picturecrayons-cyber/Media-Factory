@@ -84,7 +84,7 @@ async function fixture() {
       updated_at timestamptz
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
-undefined`);
+    create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
@@ -272,7 +272,6 @@ test("owners can submit license evidence but never receive reviewer or approval 
 test("only an independent Legal Reviewer can record legal review and only a different Super Admin can final-approve", async () => {
   const f = await fixture();
   try {
-    const submitter = { ...owner, userId: "evidence-owner" };
     const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as { grantId: string };
     await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
     const data = {
@@ -371,7 +370,7 @@ test("a stale artwork pointer cannot clear QC even when a verified vertical post
 test("an audit failure rolls back review records and lifecycle", async () => {
   const f = await fixture();
   try {
-    await f.sql.exec(`
+    await f.sql.query(`
       create function reject_bridge_audit_insert() returns trigger
       language plpgsql as $
       begin
