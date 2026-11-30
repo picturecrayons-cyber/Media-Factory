@@ -641,6 +641,7 @@ try {
     "public.bridge_story_concept_review_events",
     "public.bridge_story_concept_refunds",
     "public.bridge_story_concept_holidays",
+    "public.bridge_notification_outbox",
   ];
   const tableCheck = await client.query(
     "select name, to_regclass(name) is not null as exists from unnest($1::text[]) as t(name)",
@@ -667,7 +668,8 @@ try {
       and c.relname in (
         'bridge_story_concept_review_events',
         'bridge_story_concept_refunds',
-        'bridge_story_concept_holidays'
+        'bridge_story_concept_holidays',
+        'bridge_notification_outbox'
       )
     order by c.relname
   `);
@@ -681,7 +683,7 @@ try {
       exists(select 1 from information_schema.columns where table_schema='public' and table_name='bridge_story_concept_submissions' and column_name='refund_requested_at') as refund_lock
   `);
   if (
-    storyConceptPrivate.rows.length !== 3 ||
+    storyConceptPrivate.rows.length !== 4 ||
     storyConceptPrivate.rows.some((row) =>
       !row.rls_enabled || row.anon_select || row.authenticated_select || row.has_client_policy
     ) ||
