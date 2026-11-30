@@ -76,9 +76,11 @@ jobs:
 
       - run: npm ci
 
-      - uses: supabase/setup-cli@v1
+      - name: Install pinned Supabase CLI
+        id: setup-supabase-cli
+        uses: supabase/setup-cli@v3
         with:
-          version: latest
+          version: 3.4.0
 
       # Supabase CLI automatically applies files in supabase/migrations during
       # start. Hide the recovered ledger temporarily so the custom replay can
@@ -107,5 +109,5 @@ jobs:
           SUPABASE_REPLAY_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
 
       - name: Stop isolated Supabase stack
-        if: always()
+        if: always() && steps.setup-supabase-cli.outcome == 'success'
         run: supabase stop --no-backup
