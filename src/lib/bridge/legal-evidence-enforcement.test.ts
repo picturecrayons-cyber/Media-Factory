@@ -150,7 +150,7 @@ test("self-review cannot verify rights evidence", async () => {
       (title_id,rights_grant_id,evidence_type,submitted_by,status,reviewed_by,reviewed_at,legal_evidence_document_id)
       values ($1,$2,'EXECUTED_AGREEMENT','same-user','VERIFIED','same-user',now(),$3)`,
       [titleId,grantId,docId]),
-    /Independent legal review is required/,
+    /independent, verified Legal Reviewer/,
   );
   await db.close();
 });
