@@ -46,7 +46,7 @@ export const Route = createFileRoute("/title/$id")({
   component: TitlePage,
 });
 
-const WORKSPACE_TABS = ["Overview", "Files", "Production & QC", "Rights & Deals"] as const;
+const WORKSPACE_TABS = ["Overview", "Files", "Production & QC", "Rights & Deals", "Revenue"] as const;
 type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
 
 function LaneStore({ titleId, stored, locked }: { titleId: string; stored: string; locked: boolean }) {
@@ -132,7 +132,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     ? "Overview"
     : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
   const canViewRights = hasPermission(actor, "title.rights_review");
-  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS.filter((tab) => tab !== "Rights & Deals" || canViewRights);
+  const canViewRevenue = hasPermission(actor, "finance.read");
+  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS.filter((tab) => (tab !== "Rights & Deals" || canViewRights) && (tab !== "Revenue" || canViewRevenue));
 
   if (titleQ.isPending) return <p className="text-sm text-muted">Loading title workspace…</p>;
   if (titleQ.isError)
@@ -247,6 +248,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
         </>
       ) : activeTab === "Rights & Deals" && !buyerView && canViewRights ? (
         <WorkflowDesk title={title} actor={actor} />
+      ) : activeTab === "Revenue" && !buyerView && canViewRevenue ? (
+        <WorkflowDesk title={title} actor={actor} mode="revenue-only" />
       ) : null}
     </div>
   );

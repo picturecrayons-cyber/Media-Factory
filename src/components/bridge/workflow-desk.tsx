@@ -25,8 +25,8 @@ function formatGrantDate(value: string): string {
   const timestamp = Date.parse(value);
   return Number.isFinite(timestamp) ? new Date(timestamp).toLocaleDateString() : "Date not recorded";
 }
-export function WorkflowDesk({ title, actor, mode = "full" }: { title: BridgeTitle; actor: BridgeActor; mode?: "full" | "prepare-only" }) {
-  const [stage, setStage] = useState<(typeof stages)[number]>("Prepare");
+export function WorkflowDesk({ title, actor, mode = "full" }: { title: BridgeTitle; actor: BridgeActor; mode?: "full" | "prepare-only" | "revenue-only" }) {
+  const [stage, setStage] = useState<(typeof stages)[number]>(mode === "revenue-only" ? "Revenue" : "Prepare");
   const [settlementRef, setSettlementRef] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
   const [statementRef, setStatementRef] = useState("");
@@ -42,11 +42,11 @@ export function WorkflowDesk({ title, actor, mode = "full" }: { title: BridgeTit
   const publication = useQuery({
     queryKey: ["loop-pub", title.id],
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
-    enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
+    enabled: mode !== "revenue-only" && (Boolean(actor.internalRole) || actor.accountType !== "buyer"),
   });
   const canFinance = canOperateOnTitle(actor, title, "title.read_own", "finance.read");
   const canReviewRights = hasPermission(actor, "title.rights_review");
-  const visibleStages = mode === "prepare-only" ? ["Prepare"] as const : stages.filter((item) => (item !== "Business" && item !== "Distribution" || canReviewRights) && (item !== "Revenue" || canFinance));
+  const visibleStages = mode === "prepare-only" ? ["Prepare"] as const : mode === "revenue-only" ? (canFinance ? ["Revenue"] as const : [] as const) : stages.filter((item) => (item !== "Business" && item !== "Distribution" || canReviewRights) && (item !== "Revenue" || canFinance));
   const revenue = useQuery({
     queryKey: ["title-revenue", title.id],
     queryFn: () => getTitleRevenue({ data: { titleId: title.id } }),
