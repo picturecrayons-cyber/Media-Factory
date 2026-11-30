@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getSql } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { LoopTitle, ConsumerEntitlement } from "./types";
-import { signDownload } from "@/lib/bridge/aws-object-storage.server";
+import { signDownload } from "@/lib/bridge/oci-object-storage.server";
 
 type CatalogRow = {
   id: string;
