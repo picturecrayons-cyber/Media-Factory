@@ -143,18 +143,6 @@ export const reviewTitleWorkflow = createServerFn({ method: "POST" })
     return (await getSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
   });
 
-export const getTitleWorkflow = createServerFn({ method: "GET" })
-  .middleware([authMiddleware])
-  .validator(z.object({ titleId: z.string().min(8) }))
-  .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId);
-    const title = await loadTitle(data.titleId);
-    if (
-      !title ||
-      !canReadTitle(actor, title) ||
-      (!actor.internalRole && actor.accountType === "buyer")
-    )
-      throw new Error("Not found");
 export async function readTitleWorkflowData(sql: Sql, actor: Actor, titleId: string) {
   const canReviewRights = hasPermission(actor, "title.rights_review");
   const canReadQcEvidence = hasPermission(actor, "title.qc_evidence_read");
@@ -190,6 +178,19 @@ export async function readTitleWorkflowData(sql: Sql, actor: Actor, titleId: str
     legal: canReviewRights && legal[0] ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() } : null,
   };
 }
+
+export const getTitleWorkflow = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.titleId);
+    if (
+      !title ||
+      !canReadTitle(actor, title) ||
+      (!actor.internalRole && actor.accountType === "buyer")
+    )
+      throw new Error("Not found");
 
     return readTitleWorkflowData(await getSql(), actor, data.titleId);
   });
