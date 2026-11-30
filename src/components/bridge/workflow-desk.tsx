@@ -211,11 +211,13 @@ export function WorkflowDesk({ title, actor, mode = "full" }: { title: BridgeTit
                   )}
                 </>
               ) : null}
-              {workflow.data?.qc?.reviewer_findings.map((f, i) => (
-                <p key={i} className="text-sm">
-                  {f.note}
-                </p>
-              ))}
+              {workflow.data?.qc && "reviewer_findings" in workflow.data.qc
+                ? workflow.data.qc.reviewer_findings.map((finding, index) => (
+                    <p key={`${index}-${finding.masterKey ?? 'finding'}`} className="text-sm">
+                      {finding.note}
+                    </p>
+                  ))
+                : null}
             </div>
           ) : null}
           {stage === "Business" && canReviewRights ? (
