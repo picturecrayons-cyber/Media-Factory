@@ -169,7 +169,7 @@ export async function verifyDistributionPreflight(
       where l.title_id=${titleId} and l.status='APPROVED'
         and l.rights_grant_id=${rightsGrantId}
         and l.evidence->0->>'grantId'=${rightsGrantId}) as legal_ok,
-    private.bridge_has_verified_grant_evidence(${titleId}, ${rightsGrantId}) as evidence_ok
+    public.bridge_has_verified_grant_evidence(${titleId}, ${rightsGrantId}) as evidence_ok
   `;
   if (!reviews[0]?.qc_ok) reasons.push("Recorded QC approval for the current assets is required.");
   if (!reviews[0]?.legal_ok) reasons.push("Recorded legal approval for this license is required.");
@@ -333,7 +333,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                  and q.reviewer_findings->0->>'masterKey'=b.master_key
                  and q.reviewer_findings->0->>'posterKey'=b.poster_key
              ) as qc_approved,
-             private.bridge_has_verified_grant_evidence(b.id, p.rights_grant_id) as evidence_ok,
+             public.bridge_has_verified_grant_evidence(b.id, p.rights_grant_id) as evidence_ok,
              coalesce((
                select jsonb_agg(lc.evidence->0->>'grantId')
                from bridge_legal_cases lc
