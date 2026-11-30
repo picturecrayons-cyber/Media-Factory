@@ -139,9 +139,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     return <p role="alert">Title workspace unavailable: {titleQ.error.message}</p>;
   if (!title) return <p className="text-sm text-muted">Title not found.</p>;
 
-  const qcReady =
-    reviewQ.data?.qc?.status === "PASSED" &&
-    reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey;
+  // Ordinary title readers receive only the QC status, never reviewer findings.
+  const qcReady = reviewQ.data?.qc?.status === "PASSED";
   const legalReady = [
     "LICENSING_READY",
     "LIVE_FOR_BUYERS",
