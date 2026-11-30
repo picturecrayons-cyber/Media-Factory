@@ -80,7 +80,7 @@ export const confirmLegalEvidenceUpload = createServerFn({method:"POST"})
     const source=await verifyObjectSha256(row.object_key,data.sha256,Number(row.expected_byte_size));
     if(!source.etag) throw new Error("OCI did not return an object ETag.");
     const sealedKey=`${row.object_key}.verified/${row.id}`;
-    const sealed=await sealVerifiedObject(row.object_key,sealedKey,source.etag);
+    await sealVerifiedObject(row.object_key,sealedKey,source.etag);
     const confirmed=await verifyObjectSha256(sealedKey,data.sha256,Number(row.expected_byte_size));
     if(!confirmed.verified || confirmed.byteSize!==Number(row.expected_byte_size) || !confirmed.etag)
       throw new Error("Sealed legal evidence object failed checksum verification.");
