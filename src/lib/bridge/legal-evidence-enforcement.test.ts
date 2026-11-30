@@ -125,8 +125,8 @@ async function addLegalReviewEvent(db: PGlite, titleId: string, grantId: string)
   `,[titleId,grantId]);
 }
 
-async function addEvidence(db: PGlite, titleId: string, grantId: string, type: string, docType: string, reviewer="legal-reviewer") {
-  const docId = await verifiedDocument(db,titleId,grantId,"title-owner",docType);
+async function addEvidence(db: PGlite, titleId: string, grantId: string, type: string, docType: string, reviewer="legal-reviewer", submittedBy="title-owner") {
+  const docId = await verifiedDocument(db,titleId,grantId,submittedBy,docType);
   const docs = await db.query<{object_key:string;byte_size:number;checksum_sha256:string}>(
     "select object_key,byte_size,checksum_sha256 from public.bridge_legal_evidence_documents where id=$1",[docId],
   );
@@ -139,9 +139,9 @@ async function addEvidence(db: PGlite, titleId: string, grantId: string, type: s
   `,[assetId,titleId,assetType,docs.rows[0]!.object_key,docs.rows[0]!.checksum_sha256,docs.rows[0]!.byte_size,reviewer]);
   await db.query(`
     insert into public.bridge_rights_evidence
-      (title_id,rights_grant_id,evidence_type,asset_version_id,checksum_sha256,submitted_by,status,reviewed_by,reviewed_at,legal_evidence_document_id)
-    values ($1,$2,$3,$4,$5,'title-owner','VERIFIED',$6,now(),$7)
-  `,[titleId,grantId,type,assetId,docs.rows[0]!.checksum_sha256,reviewer,docId]);
+      (title_id,rights_grant_id,evidence_type,asset_version_id,checksum_sha256,submitted_by,status,reviewed_by,reviewed_at,review_note,legal_evidence_document_id)
+    values ($1,$2,$3,$4,$5,$6,'VERIFIED',$7,now(),'Independent Legal evidence review accepted',$8)
+  `,[titleId,grantId,type,assetId,docs.rows[0]!.checksum_sha256,submittedBy,reviewer,docId]);
 }
 
 async function approveCase(db: PGlite, titleId: string, grantId: string, reviewer="legal-reviewer") {
@@ -261,12 +261,8 @@ test("only exact-grant, independently reviewed evidence permits approval", async
 test("self-review cannot verify rights evidence", async () => {
   const {db,titleId,grantId}=await fixture();
   await db.query("update public.bridge_titles set owner_user_id='same-user' where id=$1",[titleId]);
-  const docId=await verifiedDocument(db,titleId,grantId,"same-user","DISTRIBUTION_AGREEMENT");
   await assert.rejects(
-    db.query(`insert into public.bridge_rights_evidence
-      (title_id,rights_grant_id,evidence_type,submitted_by,status,reviewed_by,reviewed_at,legal_evidence_document_id)
-      values ($1,$2,'EXECUTED_AGREEMENT','same-user','VERIFIED','same-user',now(),$3)`,
-      [titleId,grantId,docId]),
+    addEvidence(db,titleId,grantId,"EXECUTED_AGREEMENT","DISTRIBUTION_AGREEMENT","same-user","same-user"),
     /independent, verified Legal Reviewer/,
   );
   await db.close();
@@ -308,7 +304,7 @@ test("privileged grant activation is rejected without an approved matching legal
   const {db,titleId,grantId}=await fixture();
   await assert.rejects(
     db.query("update public.bridge_rights_grants set status='VALID' where id=$1",[grantId]),
-    /Required verified legal evidence is missing/,
+    /Latest verified legal evidence is missing or invalid/,
   );
   await db.close();
 });
