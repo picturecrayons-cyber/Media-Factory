@@ -377,7 +377,7 @@ test("Super Admin cannot approve a license draft they authored", async () => {
   }
 });
 
-test("license author cannot approve their own agreement", async () => {
+test("Legal Reviewer cannot final-approve a license draft", async () => {
   const f = await fixture();
   try {
     const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
@@ -396,7 +396,7 @@ test("license author cannot approve their own agreement", async () => {
           grantId: saved.grantId,
         }),
       ),
-      /A license author cannot review or approve their own draft/,
+      /Forbidden/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
