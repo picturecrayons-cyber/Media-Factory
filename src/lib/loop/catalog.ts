@@ -87,6 +87,29 @@ export const getLoopCatalog = createServerFn({ method: "GET" })
       from loop_titles l
       join bridge_loop_publications p on p.loop_title_id = l.id
       where p.authorization_status = 'authorized'
+        and p.rights_grant_id is not null
+        and exists (
+          select 1
+          from bridge_rights_grants g
+          join bridge_legal_cases lc
+            on lc.title_id = g.title_id and lc.rights_grant_id = g.id and lc.status = 'APPROVED'
+          where g.id = p.rights_grant_id and g.title_id = p.bridge_title_id and g.status = 'VALID'
+            and exists (
+              select 1
+              from bridge_rights_evidence re
+              join bridge_legal_evidence_documents d
+                on d.id = re.legal_evidence_document_id
+               and d.title_id = re.title_id and d.rights_grant_id = re.rights_grant_id
+              where re.title_id = g.title_id and re.rights_grant_id = g.id
+                and re.status = 'VERIFIED' and re.reviewed_by is not null
+                and re.reviewed_at is not null and re.reviewed_by <> re.submitted_by
+                and d.status = 'UPLOAD_VERIFIED' and d.byte_size = d.expected_byte_size
+                and d.etag is not null and d.verified_at is not null
+                and re.evidence_type in ('EXECUTED_AGREEMENT','OWNERSHIP_CHAIN','SIGNATORY_AUTHORITY')
+              group by re.title_id,re.rights_grant_id
+              having count(distinct re.evidence_type)=3
+            )
+        )
         and l.published = true
         and l.listed = true
         and l.status = 'approved'
