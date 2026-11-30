@@ -175,6 +175,8 @@ export async function verifyDistributionPreflight(
       where re.title_id=${titleId} and re.rights_grant_id=${rightsGrantId}
         and re.status='VERIFIED' and re.reviewed_by is not null
         and re.reviewed_at is not null and re.reviewed_by<>re.submitted_by
+        and re.checksum_sha256=d.checksum_sha256
+        and d.checksum_sha256 is not null
         and d.status='UPLOAD_VERIFIED' and d.byte_size=d.expected_byte_size
         and d.etag is not null and d.verified_at is not null
         and re.evidence_type in ('EXECUTED_AGREEMENT','OWNERSHIP_CHAIN','SIGNATORY_AUTHORITY')
