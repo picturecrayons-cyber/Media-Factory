@@ -189,9 +189,12 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       where title_id=${data.titleId} order by created_at desc limit 1`;
     if (qcCase?.status !== "PASSED") throw new Error("Current QC must be PASSED before rights approval");
     await tx`insert into bridge_legal_cases(title_id,status,classification,evidence,reviewed_by,reviewed_at)
-      values (${data.titleId},'APPROVED','SUPER_ADMIN_FINAL_APPROVAL',
+      values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
+        ${data.decision === "APPROVE" ? "SUPER_ADMIN_FINAL_APPROVAL" : "SUPER_ADMIN_FINAL_REJECTION"},
         ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
-    await tx`update bridge_rights_grants set status='VALID' where id=${data.grantId}`;
+    await tx`update bridge_rights_grants
+      set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"}
+      where id=${data.grantId}`;
   }
   const next =
     data.decision === "REJECT"
