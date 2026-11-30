@@ -51,8 +51,12 @@ if (
 }
 
 const candidateMigrations = [
+  "20261129171500_bridge_independent_title_claims.sql",
+  "20261129190000_restrict_legal_case_read_to_internal_legal.sql",
+  "20261129200000_bridge_legal_evidence_vault.sql",
   "20261130123000_loop_checkout_orders_idempotency.sql",
   "20261130123100_deny_unclassified_rls_tables_to_clients.sql",
+  "20261130123200_bridge_verified_title_claim_review.sql",
 ];
 const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
@@ -559,7 +563,7 @@ try {
     $bridge_core_policies$;
   `);
 
-  // Apply the two release-candidate migrations only after reconstructing
+  // Apply the Testing-only and release-candidate migrations only after reconstructing
   // the verified Production baseline. They are intentionally not part of the
   // recovered 70-migration Production ledger or its immutable hash manifest.
   for (const name of candidateMigrations) {
