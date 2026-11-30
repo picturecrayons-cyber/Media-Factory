@@ -89,13 +89,20 @@ export const getLoopCatalog = createServerFn({ method: "GET" })
         l.published,
         p.authorization_status, p.window_start, p.window_end, p.revoked_at
       from loop_titles l
-      join bridge_loop_publications p on p.loop_title_id = l.id
+      join bridge_loop_publications p
+        on p.loop_title_id = l.id and p.bridge_title_id = l.bridge_title_id
       where p.authorization_status = 'authorized'
+        and p.approved_at is not null
+        and p.revoked_at is null
+        and p.window_start is not null and p.window_start <= now()
+        and p.window_end is not null and p.window_end > now()
+        and p.territories @> array['WORLDWIDE']::text[]
+        and p.languages @> array[l.language]::text[]
+        and p.exploitation_models @> array[l.access_tier]::text[]
+        and l.bridge_title_id is not null
         and l.published = true
         and l.listed = true
         and l.status = 'approved'
-        and (p.window_start is null or p.window_start <= now())
-        and (p.window_end is null or p.window_end >= now())
       order by l.featured desc, l.created_at desc
       limit 100
     `;
@@ -184,12 +191,19 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
         l.published,
         p.authorization_status, p.window_start, p.window_end
       from loop_titles l
-      join bridge_loop_publications p on p.loop_title_id = l.id
+      join bridge_loop_publications p
+        on p.loop_title_id = l.id and p.bridge_title_id = l.bridge_title_id
       where (l.id = ${data.slugOrId} or l.slug = ${data.slugOrId})
         and p.authorization_status = 'authorized'
+        and p.approved_at is not null
         and p.revoked_at is null
-        and p.window_start <= now()
-        and p.window_end > now()
+        and p.window_start is not null and p.window_start <= now()
+        and p.window_end is not null and p.window_end > now()
+        and p.territories @> array['WORLDWIDE']::text[]
+        and p.languages @> array[l.language]::text[]
+        and p.exploitation_models @> array[l.access_tier]::text[]
+        and l.bridge_title_id is not null
+        and l.listed = true
         and l.published = true
         and l.status = 'approved'
       limit 1
@@ -212,12 +226,18 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
         l.published,
         p.authorization_status, p.window_start, p.window_end
       from loop_titles l
-      join bridge_loop_publications p on p.loop_title_id = l.id
+      join bridge_loop_publications p
+        on p.loop_title_id = l.id and p.bridge_title_id = l.bridge_title_id
       where l.id != ${title.id}
         and p.authorization_status = 'authorized'
+        and p.approved_at is not null
         and p.revoked_at is null
-        and p.window_start <= now()
-        and p.window_end > now()
+        and p.window_start is not null and p.window_start <= now()
+        and p.window_end is not null and p.window_end > now()
+        and p.territories @> array['WORLDWIDE']::text[]
+        and p.languages @> array[l.language]::text[]
+        and p.exploitation_models @> array[l.access_tier]::text[]
+        and l.bridge_title_id is not null
         and l.published = true
         and l.listed = true
         and l.status = 'approved'
@@ -245,12 +265,17 @@ export const checkPlaybackEntitlement = createServerFn({ method: "GET" })
       publication_active: boolean;
     }>`
       select l.id, l.access_tier,
-        (p.authorization_status='authorized' and p.revoked_at is null
-          and p.window_start <= now() and p.window_end > now()
-          and l.status='approved' and l.listed and l.published) as publication_active
+        (p.authorization_status='authorized' and p.approved_at is not null and p.revoked_at is null
+          and p.window_start is not null and p.window_start <= now()
+          and p.window_end is not null and p.window_end > now()
+          and p.territories @> array['WORLDWIDE']::text[]
+          and p.languages @> array[l.language]::text[]
+          and p.exploitation_models @> array[l.access_tier]::text[]
+          and l.bridge_title_id is not null and l.status='approved' and l.listed and l.published) as publication_active
       from public.loop_titles l
       join public.bridge_loop_publications p on p.loop_title_id=l.id and p.bridge_title_id=l.bridge_title_id
       where l.id=${data.loopTitleId}::uuid
+        and p.bridge_title_id=l.bridge_title_id
       limit 1
     `;
     const title = rows[0];
@@ -307,8 +332,13 @@ export const getAuthorizedLoopPlaybackUrl = createServerFn({ method: "GET" })
       join public.bridge_loop_publications p
         on p.loop_title_id=l.id and p.bridge_title_id=l.bridge_title_id
       where l.id=${data.loopTitleId}::uuid
-        and p.authorization_status='authorized' and p.revoked_at is null
-        and p.window_start <= now() and p.window_end > now()
+        and p.authorization_status='authorized' and p.approved_at is not null and p.revoked_at is null
+        and p.window_start is not null and p.window_start <= now()
+        and p.window_end is not null and p.window_end > now()
+        and p.territories @> array['WORLDWIDE']::text[]
+        and p.languages @> array[l.language]::text[]
+        and p.exploitation_models @> array[l.access_tier]::text[]
+        and l.bridge_title_id is not null
         and l.status='approved' and l.listed and l.published
       limit 1
     `;
