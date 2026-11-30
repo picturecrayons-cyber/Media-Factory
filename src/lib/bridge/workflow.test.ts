@@ -85,6 +85,7 @@ async function fixture() {
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
+    `);
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
@@ -382,11 +383,11 @@ test("an audit failure rolls back review records and lifecycle", async () => {
   try {
     await f.sql.query(`
       create function reject_bridge_audit_insert() returns trigger
-      language plpgsql as $
+      language plpgsql as $audit$
       begin
         raise exception 'simulated audit write failure';
       end;
-      $;
+      $audit$;
       create trigger reject_bridge_audit_insert
       before insert on bridge_audit_logs
       for each row execute function reject_bridge_audit_insert();
