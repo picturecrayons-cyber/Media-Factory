@@ -81,7 +81,7 @@ async function fixture() {
   `);
   await db.exec(vaultMigration);
   await db.exec(migration);
-  await db.query("insert into public.bridge_profiles(user_id,email_verified,internal_role) values ('legal-reviewer',true,'legal_reviewer'),('unverified-reviewer',false,'legal_reviewer'),('ordinary-admin',true,'admin'),('grant-owner',true,'studio'),('title-owner',true,null),('upload-service',true,'super_admin')");
+  await db.query("insert into public.bridge_profiles(user_id,email_verified,internal_role) values ('legal-reviewer',true,'legal_reviewer'),('unverified-reviewer',false,'legal_reviewer'),('ordinary-admin',true,'admin'),('grant-owner',true,'studio'),('title-owner',true,null),('same-user',true,'studio'),('upload-service',true,'super_admin')");
   const titleId = "title-test-001";
   const grantId = randomUUID();
   await db.query("insert into public.bridge_titles(id,status) values ($1,'RIGHTS_REVIEW')",[titleId]);
