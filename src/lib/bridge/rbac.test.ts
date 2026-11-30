@@ -238,6 +238,19 @@ describe("PRD authorization matrix", () => {
   });
 });
 
+it("keeps revenue and settlement permissions in Finance, not Creator, Studio, Buyer, Investor or general Admin", () => {
+  const revenuePermissions = ["delivery.read_finance", "finance.read", "finance.record_settlement"] as const;
+  for (const a of [creator(), studio(), buyer(), investor(), admin()]) {
+    for (const permission of revenuePermissions) {
+      assert.equal(hasPermission(a, permission), false);
+    }
+  }
+  for (const permission of revenuePermissions) {
+    assert.equal(hasPermission(finance, permission), true);
+  }
+  assert.equal(hasPermission(superAdmin(), "finance.read"), true);
+});
+
 // Explicit CMS ingest never inherits creator permissions from a mixed account.
 it("CMS ingest belongs only to verified super admins", () => {
   assert.equal(hasPermission(superAdmin(), "title.ingest_internal"), true);
