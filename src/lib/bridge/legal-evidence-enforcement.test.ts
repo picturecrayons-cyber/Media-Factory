@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { randomUUID } from "node:crypto";
+
+const migration = readFileSync(
+  "supabase/migrations/20261130110000_bridge_rights_evidence_vault_binding.sql",
+  "utf8",
+);
+
+async function fixture() {
+  const db = new PGlite();
+  await db.exec(`
+    create schema private;
+    create table public.bridge_titles (
+      id text primary key,
+      status text not null
+    );
+    create table public.bridge_rights_grants (
+      id uuid primary key,
+      title_id text not null,
+      status text not null
+    );
+    create table public.bridge_legal_cases (
+      id uuid primary key default gen_random_uuid(),
+      title_id text not null,
+      rights_grant_id uuid,
+      status text not null,
+      reviewed_by text,
+      reviewed_at timestamptz,
+      evidence jsonb not null default '[]'::jsonb
+    );
+    create table public.bridge_legal_evidence_documents (
+      id uuid primary key default gen_random_uuid(),
+      title_id text not null,
+      submitted_by text not null,
+      document_type text not null,
+      file_name text not null,
+      object_key text not null,
+      content_type text not null,
+      expected_byte_size bigint not null,
+      byte_size bigint,
+      etag text,
+      status text not null,
+      confirmed_by text,
+      verified_at timestamptz,
+      created_at timestamptz not null default now()
+    );
+    create table public.bridge_rights_evidence (
+      id uuid primary key default gen_random_uuid(),
+      title_id text not null,
+      rights_grant_id uuid not null,
+      evidence_type text not null,
+      asset_version_id uuid not null default gen_random_uuid(),
+      checksum_sha256 char(64) not null default repeat('a',64),
+      submitted_by text not null,
+      status text not null,
+      reviewed_by text,
+      reviewed_at timestamptz,
+      review_note text,
+      created_at timestamptz not null default now()
+    );
+  `);
+  await db.exec(migration);
+  const titleId = "title-test-001";
+  const grantId = randomUUID();
+  await db.query("insert into public.bridge_titles(id,status) values ($1,'RIGHTS_REVIEW')",[titleId]);
+  await db.query("insert into public.bridge_rights_grants(id,title_id,status) values ($1,$2,'DRAFT')",[grantId,titleId]);
+  return {db,titleId,grantId};
+}
+
+async function addEvidence(db: PGlite, titleId: string, grantId: string, type: string, docType: string, reviewer="legal-reviewer") {
+  const docId = randomUUID();
+  await db.query(`
+    insert into public.bridge_legal_evidence_documents
+      (id,title_id,rights_grant_id,submitted_by,document_type,file_name,object_key,
+       content_type,expected_byte_size,byte_size,etag,status,confirmed_by,verified_at)
+    values ($1,$2,$3,'title-owner',$4,'signed.pdf',$5,'application/pdf',128,128,'etag-verified',
+      'UPLOAD_VERIFIED','upload-service',now())
+  `,[docId,titleId,grantId,docType,`private/${titleId}/${grantId}/${docId}.pdf`]);
+  await db.query(`
+    insert into public.bridge_rights_evidence
+      (title_id,rights_grant_id,evidence_type,submitted_by,status,reviewed_by,reviewed_at,legal_evidence_document_id)
+    values ($1,$2,$3,'title-owner','VERIFIED',$4,now(),$5)
+  `,[titleId,grantId,type,reviewer,docId]);
+}
+
+test("rights approval is rejected when mandatory evidence is missing", async () => {
+  const {db,titleId,grantId}=await fixture();
+  await assert.rejects(
+    db.query(`insert into public.bridge_legal_cases(title_id,rights_grant_id,status,reviewed_by,reviewed_at)
+      values ($1,$2,'APPROVED','legal-reviewer',now())`,[titleId,grantId]),
+    /Required verified legal evidence is missing/,
+  );
+  await db.close();
+});
+
+test("only exact-grant, independently reviewed evidence permits approval", async () => {
+  const {db,titleId,grantId}=await fixture();
+  await addEvidence(db,titleId,grantId,"EXECUTED_AGREEMENT","DISTRIBUTION_AGREEMENT");
+  await addEvidence(db,titleId,grantId,"OWNERSHIP_CHAIN","CHAIN_OF_TITLE");
+  await addEvidence(db,titleId,grantId,"SIGNATORY_AUTHORITY","AUTHORIZATION_LETTER");
+  await db.query(`insert into public.bridge_legal_cases(title_id,rights_grant_id,status,reviewed_by,reviewed_at)
+    values ($1,$2,'APPROVED','legal-reviewer',now())`,[titleId,grantId]);
+  await db.query("update public.bridge_rights_grants set status='VALID' where id=$1",[grantId]);
+  await db.query("update public.bridge_titles set status='LICENSING_READY' where id=$1",[titleId]);
+  const rows=await db.query<{status:string}>("select status from public.bridge_titles where id=$1",[titleId]);
+  assert.equal(rows.rows[0]?.status,"LICENSING_READY");
+  await db.close();
+});
+
+test("self-review cannot verify rights evidence", async () => {
+  const {db,titleId,grantId}=await fixture();
+  const docId=randomUUID();
+  await db.query(`
+    insert into public.bridge_legal_evidence_documents
+      (id,title_id,rights_grant_id,submitted_by,document_type,file_name,object_key,
+       content_type,expected_byte_size,byte_size,etag,status,confirmed_by,verified_at)
+    values ($1,$2,$3,'same-user','DISTRIBUTION_AGREEMENT','signed.pdf','private/self.pdf',
+      'application/pdf',128,128,'etag','UPLOAD_VERIFIED','upload-service',now())
+  `,[docId,titleId,grantId]);
+  await assert.rejects(
+    db.query(`insert into public.bridge_rights_evidence
+      (title_id,rights_grant_id,evidence_type,submitted_by,status,reviewed_by,reviewed_at,legal_evidence_document_id)
+      values ($1,$2,'EXECUTED_AGREEMENT','same-user','VERIFIED','same-user',now(),$3)`,
+      [titleId,grantId,docId]),
+    /Independent legal review is required/,
+  );
+  await db.close();
+});
+
+test("a vault document from another grant cannot be bound to the rights review", async () => {
+  const {db,titleId,grantId}=await fixture();
+  const otherGrant=randomUUID();
+  await db.query("insert into public.bridge_rights_grants(id,title_id,status) values ($1,$2,'DRAFT')",[otherGrant,titleId]);
+  const docId=randomUUID();
+  await db.query(`
+    insert into public.bridge_legal_evidence_documents
+      (id,title_id,rights_grant_id,submitted_by,document_type,file_name,object_key,
+       content_type,expected_byte_size,byte_size,etag,status,confirmed_by,verified_at)
+    values ($1,$2,$3,'title-owner','DISTRIBUTION_AGREEMENT','signed.pdf','private/other.pdf',
+      'application/pdf',128,128,'etag','UPLOAD_VERIFIED','upload-service',now())
+  `,[docId,titleId,otherGrant]);
+  await assert.rejects(
+    db.query(`insert into public.bridge_rights_evidence
+      (title_id,rights_grant_id,evidence_type,submitted_by,status,reviewed_by,reviewed_at,legal_evidence_document_id)
+      values ($1,$2,'EXECUTED_AGREEMENT','title-owner','VERIFIED','legal-reviewer',now(),$3)`,
+      [titleId,grantId,docId]),
+    /same title and grant/,
+  );
+  await db.close();
+});
+
+test("privileged grant activation is rejected without an approved matching legal case", async () => {
+  const {db,titleId,grantId}=await fixture();
+  await assert.rejects(
+    db.query("update public.bridge_rights_grants set status='VALID' where id=$1",[grantId]),
+    /Required verified legal evidence is missing/,
+  );
+  await db.close();
+});
