@@ -98,7 +98,7 @@ begin
     or new.object_key is distinct from old.object_key
     or new.storage_bucket is distinct from old.storage_bucket
     or new.expected_byte_size is distinct from old.expected_byte_size
-    or new.sha256 is distinct from old.sha256 then
+    or (old.sha256 is not null and new.sha256 is distinct from old.sha256) then
     raise exception 'Claim evidence identity and checksum are immutable';
   end if;
   return new;
