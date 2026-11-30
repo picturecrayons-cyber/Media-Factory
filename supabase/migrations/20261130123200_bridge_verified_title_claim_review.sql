@@ -88,6 +88,20 @@ begin
   ) then
     raise exception 'Claimant must have a verified matching Bridge profile';
   end if;
+  if not exists (
+    select 1 from public.bridge_titles t
+    where t.id = v_claim.title_id and t.record_classification = 'TEST'
+  ) then
+    raise exception 'Ownership claims may only be decided for explicitly classified Testing titles';
+  end if;
+  if v_claim.claimant_account_type = 'studio' and not exists (
+    select 1 from public.bridge_organization_memberships m
+    where m.organization_id = v_claim.claimant_organization_id
+      and m.user_id = v_claim.claimant_user_id
+      and m.status = 'active'
+  ) then
+    raise exception 'Studio claimant must retain active organization membership at decision time';
+  end if;
 
   if p_decision = 'APPROVED' then
     select count(*)::integer,
