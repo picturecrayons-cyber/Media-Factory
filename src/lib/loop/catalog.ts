@@ -93,6 +93,9 @@ export const getLoopCatalog = createServerFn({ method: "GET" })
           from bridge_rights_grants g
           join bridge_legal_cases lc
             on lc.title_id = g.title_id and lc.rights_grant_id = g.id and lc.status = 'APPROVED'
+          join bridge_legal_review_events le
+            on le.title_id = lc.title_id and le.grant_id = lc.rights_grant_id
+           and le.reviewer_user_id = lc.reviewed_by and le.decision = 'APPROVE'
           where g.id = p.rights_grant_id and g.title_id = p.bridge_title_id and g.status = 'VALID'
             and exists (
               select 1
