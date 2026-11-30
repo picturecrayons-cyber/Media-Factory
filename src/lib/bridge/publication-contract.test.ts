@@ -119,8 +119,8 @@ test("new and existing publications emit the status accepted by the Loop catalog
       write.query.includes("insert into bridge_loop_publications"),
     );
     assert.ok(publication);
-    assert.equal(publication.values[4], "authorized");
-    assert.match(publication.query, /authorization_status = 'authorized'/);
+    assert.equal(publication.values[4], "AUTHORIZED");
+    assert.match(publication.query, /authorization_status = 'AUTHORIZED'/);
     assert.ok(publication.values.includes(data.territories));
     assert.ok(publication.values.includes(data.windowEnd));
   }
