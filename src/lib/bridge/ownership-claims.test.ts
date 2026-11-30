@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assertLegalOwnershipReviewer } from "./ownership-claims.ts";
+import { assertLegalOwnershipReviewer } from "./ownership-claims-policy.ts";
 
 test("ownership claim review is limited to verified Legal Reviewer identities", () => {
   assert.doesNotThrow(() => assertLegalOwnershipReviewer({ emailVerified: true, internalRole: "legal_reviewer" }));
