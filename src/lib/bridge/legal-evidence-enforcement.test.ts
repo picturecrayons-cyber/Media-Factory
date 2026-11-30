@@ -9,7 +9,7 @@ const vaultMigration = readFileSync(
   "utf8",
 );
 const migration = readFileSync(
-  "supabase/migrations/20261130110000_bridge_rights_evidence_vault_binding.sql",
+  "supabase/migrations/20261130120000_bridge_rights_evidence_vault_binding.sql",
   "utf8",
 );
 
