@@ -152,13 +152,14 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
   }
 
   const [legalCase] = await tx<{
+    status: string;
     reviewed_by: string | null;
-  }>`select reviewed_by from bridge_legal_cases
-    where title_id=${data.titleId} and status='APPROVED'
+  }>`select status,reviewed_by from bridge_legal_cases
+    where title_id=${data.titleId}
       and evidence->0->>'grantId'=${data.grantId}
     order by reviewed_at desc nulls last,created_at desc limit 1 for update`;
-  if (!legalCase || !legalCase.reviewed_by)
-    throw new Error("Independent Legal approval is required before final approval");
+  if (legalCase?.status !== "APPROVED" || !legalCase.reviewed_by)
+    throw new Error("Latest independent Legal decision must be APPROVED before final approval");
   if (legalCase.reviewed_by === actor.userId)
     throw new Error("Final approver must be independent from the Legal Reviewer");
   if (title.status !== "RIGHTS_REVIEW")
