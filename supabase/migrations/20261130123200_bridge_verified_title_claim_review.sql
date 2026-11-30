@@ -6,13 +6,16 @@ create table if not exists public.bridge_verified_title_owners (
   title_id text not null references public.bridge_titles(id) on delete restrict,
   owner_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
   owner_account_type text not null check (owner_account_type in ('independent_creator','studio')),
-  owner_organization_id uuid,
+  owner_organization_id uuid references public.bridge_organizations(id) on delete restrict,
   claim_id uuid not null unique references public.bridge_independent_title_claims(id) on delete restrict,
   verified_by text not null references public.bridge_profiles(user_id) on delete restrict,
   verified_at timestamptz not null default now(),
   revoked_at timestamptz,
   constraint bridge_verified_title_owners_no_self_review
-    check (owner_user_id <> verified_by)
+    check (owner_user_id <> verified_by),
+  constraint bridge_verified_title_owners_account_scope_check
+    check ((owner_account_type = 'independent_creator' and owner_organization_id is null)
+      or (owner_account_type = 'studio' and owner_organization_id is not null))
 );
 create unique index if not exists bridge_verified_title_owners_active_identity_uq
   on public.bridge_verified_title_owners(title_id, owner_user_id)
