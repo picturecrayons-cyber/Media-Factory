@@ -21,7 +21,7 @@ const rightsEvidencePrivilegeMigration = readFileSync(
   "utf8",
 );
 const legalDocumentPrivilegeMigration = readFileSync(
-  "supabase/migrations/20261130160000_bridge_legal_document_service_role_write_lockdown.sql",
+  "supabase/migrations/20261130113003_bridge_legal_document_service_role_write_lockdown.sql",
   "utf8",
 );
 
