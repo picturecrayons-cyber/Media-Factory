@@ -4,6 +4,10 @@ import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { randomUUID } from "node:crypto";
 
+const vaultMigration = readFileSync(
+  "supabase/migrations/20261129205417_bridge_legal_evidence_vault.sql",
+  "utf8",
+);
 const migration = readFileSync(
   "supabase/migrations/20261130110000_bridge_rights_evidence_vault_binding.sql",
   "utf8",
@@ -13,6 +17,9 @@ async function fixture() {
   const db = new PGlite();
   await db.exec(`
     create schema private;
+    create role anon;
+    create role authenticated;
+    create role service_role;
     create table public.bridge_profiles (
       user_id text primary key,
       email_verified boolean not null default false,
@@ -48,15 +55,6 @@ async function fixture() {
       processing_state text not null,
       created_by text not null
     );
-    create table public.bridge_legal_review_events (
-      id uuid primary key default gen_random_uuid(),
-      title_id text not null,
-      grant_id uuid not null,
-      reviewer_user_id text not null,
-      decision text not null,
-      reviewer_note text not null,
-      created_at timestamptz not null default now()
-    );
     create table public.bridge_legal_cases (
       id uuid primary key default gen_random_uuid(),
       title_id text not null,
@@ -65,22 +63,6 @@ async function fixture() {
       reviewed_by text,
       reviewed_at timestamptz,
       evidence jsonb not null default '[]'::jsonb
-    );
-    create table public.bridge_legal_evidence_documents (
-      id uuid primary key default gen_random_uuid(),
-      title_id text not null,
-      submitted_by text not null,
-      document_type text not null,
-      file_name text not null,
-      object_key text not null,
-      content_type text not null,
-      expected_byte_size bigint not null,
-      byte_size bigint,
-      etag text,
-      status text not null,
-      confirmed_by text,
-      verified_at timestamptz,
-      created_at timestamptz not null default now()
     );
     create table public.bridge_rights_evidence (
       id uuid primary key default gen_random_uuid(),
@@ -97,6 +79,7 @@ async function fixture() {
       created_at timestamptz not null default now()
     );
   `);
+  await db.exec(vaultMigration);
   await db.exec(migration);
   await db.query("insert into public.bridge_profiles(user_id,email_verified,internal_role) values ('legal-reviewer',true,'legal_reviewer'),('unverified-reviewer',false,'legal_reviewer'),('ordinary-admin',true,'admin'),('grant-owner',true,'studio'),('title-owner',true,null),('upload-service',true,'super_admin')");
   const titleId = "title-test-001";
