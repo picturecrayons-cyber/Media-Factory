@@ -57,7 +57,7 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   // In particular, the production super-admin profile is an independent_creator.
   const rows = await sql<BridgeProfileRow>`
     select bp.user_id, bp.email, bp.display_name, bp.account_type, bp.organization_name,
-      null::text as organization_id, bp.internal_role, bp.email_verified
+      bp.organization_id, bp.internal_role, bp.email_verified
     from bridge_profiles bp where bp.user_id = ${userId} limit 1
   `;
   if (!rows[0]) return null;
