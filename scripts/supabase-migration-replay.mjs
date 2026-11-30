@@ -625,6 +625,7 @@ try {
           and position('bridge_has_verified_title_claim' in coalesce(pg_get_expr(polqual,polrelid),'')) > 0
       ) as title_policy_exists,
       has_function_privilege('authenticated','private.bridge_has_verified_title_claim(text)','EXECUTE') as authenticated_can_check,
+      has_table_privilege('authenticated','public.bridge_titles','SELECT') as authenticated_can_select_titles,
       has_function_privilege('anon','private.bridge_has_verified_title_claim(text)','EXECUTE') as anon_can_check,
       to_regprocedure('private.bridge_claim_review_actor_role()') is not null as legal_role_helper_exists,
       exists (
@@ -652,6 +653,7 @@ try {
     !titleClaimPolicy.rows[0]?.helper_exists ||
     !titleClaimPolicy.rows[0]?.title_policy_exists ||
     !titleClaimPolicy.rows[0]?.authenticated_can_check ||
+    !titleClaimPolicy.rows[0]?.authenticated_can_select_titles ||
     titleClaimPolicy.rows[0]?.anon_can_check ||
     !titleClaimPolicy.rows[0]?.legal_role_helper_exists ||
     !titleClaimPolicy.rows[0]?.legal_case_policy_exists ||
