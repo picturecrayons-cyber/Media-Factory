@@ -86,7 +86,7 @@ export const getLoopCatalog = createServerFn({ method: "GET" })
         p.authorization_status, p.window_start, p.window_end
       from loop_titles l
       join bridge_loop_publications p on p.loop_title_id = l.id
-      where p.authorization_status = 'authorized'
+      where p.authorization_status = 'AUTHORIZED'
         and p.rights_grant_id is not null
         and exists (
           select 1
@@ -227,7 +227,7 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
       from loop_titles l
       join bridge_loop_publications p on p.loop_title_id = l.id
       where (l.id = ${data.slugOrId} or l.slug = ${data.slugOrId})
-        and p.authorization_status = 'authorized'
+        and p.authorization_status = 'AUTHORIZED'
         and l.published = true
         and l.status = 'approved'
       limit 1
@@ -252,7 +252,7 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
       from loop_titles l
       join bridge_loop_publications p on p.loop_title_id = l.id
       where l.id != ${title.id}
-        and p.authorization_status = 'authorized'
+        and p.authorization_status = 'AUTHORIZED'
         and l.published = true
       limit 6
     `;
