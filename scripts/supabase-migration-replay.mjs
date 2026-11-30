@@ -413,6 +413,24 @@ try {
         console.log("[migration-replay] restored empty Delivery Desk pre-ledger schema and internal-only RLS baseline locally; no Production rows copied");
       }
 
+      // This DIT append-only trigger helper is part of the verified hosted
+      // pre-ledger baseline, but its CREATE FUNCTION statement is not present
+      // in the recovered migration ledger. Recreate the exact trigger function
+      // in the disposable replay database before the additive hardening step.
+      // This fixture never contacts or modifies a hosted database.
+      if (name === "20261130135000_harden_bridge_dit_hdd_trigger_search_path.sql") {
+        await client.query(`
+          create or replace function public.bridge_dit_prevent_hdd_evidence_delete()
+          returns trigger
+          language plpgsql
+          as $function$
+          begin
+            raise exception 'DIT physical HDD verification evidence is append-only; archive the ingest session instead of deleting evidence';
+          end;
+          $function$;
+        `);
+        console.log("[migration-replay] restored verified pre-ledger DIT HDD evidence trigger helper in local replay DB");
+      }
       if (name === FIXTURE_MIGRATION) {
         const current = await client.query(`
           select count(*)::int as count
