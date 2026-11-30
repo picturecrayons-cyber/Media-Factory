@@ -126,6 +126,7 @@ async function fixture() {
       "./asset-roles": assetRoles,
       "./titles": {},
     "./env": {bridgeEnv:{}},
+      "./razorpay-crypto": { isRazorpayKeyAllowedForMode: () => true },
       "./workflow-policy": policy,
     };
     const exports: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
