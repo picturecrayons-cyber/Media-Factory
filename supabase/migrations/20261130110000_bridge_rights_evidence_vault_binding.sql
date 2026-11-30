@@ -633,7 +633,11 @@ begin
     raise exception 'Legal evidence submission requires a verified Bridge profile'
       using errcode = '23514';
   end if;
-  if new.rights_grant_id is null or not exists (
+  if new.rights_grant_id is null or
+    new.object_key not like (
+      'bridge/private-legal-evidence/' || new.title_id || '/' ||
+      new.rights_grant_id::text || '/' || new.id::text || '-%'
+    ) or not exists (
     select 1 from public.bridge_rights_grants g
     where g.id = new.rights_grant_id
       and g.title_id = new.title_id
