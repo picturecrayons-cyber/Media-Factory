@@ -1,7 +1,7 @@
 -- Follow-up reconciliation for the existing Testing legal-evidence vault.
--- The Testing ledger records 20261129205417_bridge_legal_evidence_vault, but its
--- original SQL source was not present in inspected Git refs. This is a new,
--- additive migration; it does not claim to reproduce or replace that source.
+-- The originating vault SQL is restored at 20261129205417_bridge_legal_evidence_vault.sql
+-- from PR #962 source history and reconciled against the read-only Testing catalog.
+-- This remains a new additive binding migration; it does not reapply the vault source.
 -- Apply only after clean replay and isolated Testing review.
 
 begin;
