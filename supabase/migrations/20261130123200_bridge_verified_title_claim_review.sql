@@ -31,7 +31,7 @@ create trigger bridge_verified_title_owners_append_only
   before update or delete on public.bridge_verified_title_owners
   for each row execute function public.bridge_independent_title_claim_append_only();
 
-create or replace function bridge_private.review_independent_title_claim(
+create or replace function private.review_independent_title_claim(
   p_claim_id uuid,
   p_reviewer_user_id text,
   p_decision text,
@@ -152,10 +152,10 @@ begin
 end;
 $function$;
 
-grant usage on schema bridge_private to service_role;
-revoke all on function bridge_private.review_independent_title_claim(uuid,text,text,text,text)
+grant usage on schema private to service_role;
+revoke all on function private.review_independent_title_claim(uuid,text,text,text,text)
   from public, anon, authenticated;
-grant execute on function bridge_private.review_independent_title_claim(uuid,text,text,text,text)
+grant execute on function private.review_independent_title_claim(uuid,text,text,text,text)
   to service_role;
 
 
