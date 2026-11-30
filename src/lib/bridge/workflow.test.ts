@@ -316,6 +316,65 @@ test("concurrent reviewer calls cannot approve the same lifecycle twice", async 
   }
 });
 
+test("Super Admin rejection revokes the grant and keeps the title out of Licensing Ready", async () => {
+  const f = await fixture();
+  try {
+    const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
+    const legalReviewer = { ...owner, userId: "legal", internalRole: "legal_reviewer" as const };
+    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
+    await f.sql.transaction((tx) =>
+      f.review(tx, qc, {
+        titleId: "title-123",
+        stage: "QC",
+        decision: "APPROVE",
+        note: "QC verified current master and artwork",
+      }),
+    );
+    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
+      grantId: string;
+    };
+    for (const evidenceType of ["TVOD_DISTRIBUTION_AGREEMENT", "CHAIN_OF_TITLE_AUTHORITY"] as const) {
+      await f.sql.transaction((tx) =>
+        f.review(tx, legalReviewer, {
+          titleId: "title-123",
+          stage: "LEGAL_EVIDENCE",
+          evidenceType,
+          decision: "APPROVE",
+          note: "Independent evidence review",
+          grantId: saved.grantId,
+        }),
+      );
+    }
+    await f.sql.transaction((tx) =>
+      f.review(tx, superAdmin, {
+        titleId: "title-123",
+        stage: "LEGAL",
+        decision: "REJECT",
+        note: "Final rights approval rejected",
+        grantId: saved.grantId,
+      }),
+    );
+    assert.equal(
+      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
+      "REVOKED",
+    );
+    assert.equal(
+      (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
+      "PREPARING",
+    );
+    assert.equal(
+      (await f.sql.query("select * from bridge_legal_cases where classification='SUPER_ADMIN_FINAL_REJECTION' and status='REJECTED'")).length,
+      1,
+    );
+    assert.equal(
+      (await f.sql.query("select * from bridge_rights_grants where status='VALID'")).length,
+      0,
+    );
+  } finally {
+    await f.db.close();
+  }
+});
+
 test("Super Admin cannot approve a license draft they authored", async () => {
   const f = await fixture();
   try {
