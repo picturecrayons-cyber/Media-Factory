@@ -44,7 +44,8 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const actor = await actorFor(context.userId);
     if (!actor.internalRole) throw new Error("Forbidden");
-    const sql = await getSql();
+    const db = await getSql();
+    return db.transaction(async (sql) => {
     const rows = await sql<{ id: string; status: string }>`select id, status from bridge_titles where id = ${data.titleId} for update`;
     const title = rows[0];
     if (!title) throw new Error("Title not found");
@@ -93,8 +94,9 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
     await sql`insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note) values (${title.id}, ${title.status}, ${next}, ${actor.userId}, ${data.notes ?? null})`;
     if (data.decision === "PASS") await sql`insert into bridge_qc_cases (title_id, status, reviewer_findings, reviewed_by, reviewed_at) values (${title.id}, 'PASSED', ${JSON.stringify(data.notes ? [{ note: data.notes }] : [])}::jsonb, ${actor.userId}, now())`;
 
-    await writeAudit({ actorUserId: actor.userId, action, entityType: "bridge_title", entityId: title.id, metadata: { from: title.status, to: next, notes: data.notes ?? null } });
+    await writeAudit({ actorUserId: actor.userId, action, entityType: "bridge_title", entityId: title.id, metadata: { from: title.status, to: next, notes: data.notes ?? null } }, sql);
     return { ok: true, status: next };
+    });
   });
 
 const gateInput = z.object({
