@@ -141,7 +141,7 @@ async function fixture() {
         },
       },
     );
-    return { db, sql, save: exports.saveLoopLicense, review: exports.reviewWorkflow };
+    return { db, sql, save: exports.saveLoopLicense, review: exports.reviewWorkflow, readWorkflow: exports.readTitleWorkflowData };
   } catch (error) {
     await db.close();
     throw error;
@@ -171,7 +171,8 @@ const license = {
 test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
   const f = await fixture();
   try {
-    const saved = (await f.sql.transaction((tx) => f.save(tx, owner, license))) as {
+    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
       grantId: string;
     };
     await f.sql.transaction((tx) =>
@@ -346,31 +347,24 @@ test("verified Super Admin can approve their own license draft as the single Bri
 test("license author cannot approve their own agreement", async () => {
   const f = await fixture();
   try {
-    const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
-    const legalReviewer = { ...admin, internalRole: "legal_reviewer" as const };
-    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
-      grantId: string;
-    };
+    const legalReviewer = { ...owner, userId: "legal", internalRole: "legal_reviewer" as const };
     await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    const [saved] = await f.sql.query<{ id: string }>(`
+      insert into bridge_rights_grants
+        (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
+      values ('title-123','DISTRIBUTION','["WORLDWIDE"]'::jsonb,'["Malayalam"]'::jsonb,
+        '["CRAYONS_LOOP","TVOD"]'::jsonb,'2026-01-01T00:00:00Z','2099-01-01T00:00:00Z','NON_EXCLUSIVE',
+        '[{"agreementReference":"agreement-123","ownershipReference":"ownership-123"}]'::jsonb,'DRAFT','legal') returning id
+    `);
     await assert.rejects(
-      f.sql.transaction((tx) =>
-        f.review(tx, legalReviewer, {
-          titleId: "title-123",
-          stage: "LEGAL",
-          decision: "APPROVE",
-          note: "Agreement checked",
-          grantId: saved.grantId,
-        }),
-      ),
+      f.sql.transaction((tx) => f.review(tx, legalReviewer, {
+        titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
+        note: "Agreement checked", grantId: saved.id,
+      })),
       /Only the verified Super Admin may approve their own license draft/,
     );
-    assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "DRAFT",
-    );
-  } finally {
-    await f.db.close();
-  }
+    assert.equal((await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,"DRAFT");
+  } finally { await f.db.close(); }
 });
 
 
@@ -422,4 +416,33 @@ test("Submit for QC advances PREPARING with the referenced vertical poster and w
   } finally {
     await f.db.close();
   }
+});
+
+test("QC evidence is returned only to authorized evidence viewers, independently of QC action permission", async () => {
+  const f = await fixture();
+  try {
+    await f.sql.transaction((tx) => f.review(tx, qc, {
+      titleId: "title-123", stage: "QC", decision: "REJECT",
+      note: "Private reviewer findings for internal QC",
+    }));
+    const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
+    const legalReviewer = { ...owner, userId: "legal", internalRole: "legal_reviewer" as const };
+    const denied = [owner, { ...owner, accountType: "studio" as const },
+      { ...owner, accountType: "buyer" as const }, { ...owner, accountType: "investor" as const },
+      { ...owner, internalRole: "viewer" as const }, legalReviewer];
+    for (const role of denied) {
+      const result = await f.readWorkflow(f.sql, role, "title-123") as { qc: unknown };
+      assert.equal(result.qc, null, "unauthorized role received QC evidence");
+    }
+    const qcResult = await f.readWorkflow(f.sql, qc, "title-123") as { qc: { reviewer_findings: Array<{ note: string }> } | null };
+    const adminResult = await f.readWorkflow(f.sql, admin, "title-123") as { qc: { reviewer_findings: Array<{ note: string }> } | null };
+    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
+    const superResult = await f.readWorkflow(f.sql, superAdmin, "title-123") as { qc: { reviewer_findings: Array<{ note: string }> } | null };
+    for (const result of [qcResult, adminResult, superResult])
+      assert.equal(result.qc?.reviewer_findings[0]?.note, "Private reviewer findings for internal QC");
+    assert.equal(rbac.hasPermission(admin, "title.qc_review"), false);
+    assert.equal(rbac.hasPermission(admin, "title.qc_evidence_read"), true);
+    assert.equal(rbac.hasPermission(qc, "title.qc_review"), true);
+    assert.equal(rbac.hasPermission(qc, "title.qc_evidence_read"), true);
+  } finally { await f.db.close(); }
 });
