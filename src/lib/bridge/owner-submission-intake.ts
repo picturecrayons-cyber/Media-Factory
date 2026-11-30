@@ -62,7 +62,7 @@ async function readiness(sql: Sql, title: IntakeTitle): Promise<OwnerSubmissionA
       exists (
         select 1 from bridge_assets a
         where a.title_id = t.id
-          and a.kind = 'poster_vertical'
+          and a.kind in ('poster', 'poster_vertical')
           and a.s3_key = t.poster_key
           and nullif(t.poster_key, '') is not null
           and coalesce(a.byte_size, 0) > 0
