@@ -54,6 +54,10 @@ export const createLoopTvodRentalOrder = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const sql = await getSql();
+    const verified = await sql<{ email_confirmed_at: string | Date | null }>`
+      select email_confirmed_at from auth.users where id=${context.userId}::uuid limit 1
+    `;
+    if (!verified[0]?.email_confirmed_at) throw new Error("Verified email is required for Loop checkout.");
     const titles = await sql<{
       id: string;
       title: string;
