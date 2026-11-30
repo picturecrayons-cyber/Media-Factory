@@ -63,6 +63,8 @@ describe("PRD authorization matrix", () => {
     assert.equal(hasPermission(a, "title.read_catalog"), true);
     assert.equal(hasPermission(a, "title.qc_review"), false);
     assert.equal(hasPermission(a, "title.rights_review"), false);
+    assert.equal(hasPermission(a, "title.qc_review"), false);
+    assert.equal(hasPermission(a, "title.qc_evidence_read"), true);
     assert.equal(hasPermission(a, "users.invite_internal"), true);
     assert.equal(hasPermission(a, "title.create"), false);
     assert.equal(hasPermission(a, "title.update_own"), false);
@@ -274,6 +276,8 @@ it("reserves final approval, duplicate merge, and Loop publication to Super Admi
   assert.equal(hasPermission(privileged, "loop.revoke"), true);
   assert.equal(hasPermission(privileged, "loop.certify_playback"), true);
   assert.equal(hasPermission(qc, "title.qc_review"), true);
+  assert.equal(hasPermission(qc, "title.qc_evidence_read"), true);
+  assert.equal(hasPermission(legal, "title.qc_evidence_read"), false);
   assert.equal(hasPermission(legal, "title.rights_review"), true);
   assert.equal(hasPermission(admin(), "title.license"), true);
   assert.equal(hasPermission(admin(), "title.qc_review"), false);
