@@ -94,26 +94,60 @@ async function listCatalog(sql: Sql): Promise<TitleRow[]> {
 async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
   const orgId = organizationId || null;
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
-  const mergeFilter = mergeColumnAvailable ? "and t.merged_into_title_id is null" : "";
   if (!orgId) {
-    return sql<TitleRow>`
-      select t.* from bridge_titles t
-      where (t.owner_user_id = ${userId}
-        or exists (
-          select 1 from public.bridge_verified_title_owners v
-          where v.title_id = t.id and v.owner_user_id = ${userId}
-            and v.revoked_at is null
-        ))
-        ${sql.raw ? sql.raw(mergeFilter) : ""}
-      order by t.updated_at desc limit 200
-    `;
+    return mergeColumnAvailable
+      ? sql<TitleRow>`
+          select t.* from bridge_titles t
+          where t.merged_into_title_id is null
+            and (
+              t.owner_user_id = ${userId}
+              or exists (
+                select 1 from public.bridge_verified_title_owners v
+                where v.title_id = t.id and v.owner_user_id = ${userId}
+                  and v.revoked_at is null
+              )
+            )
+          order by t.updated_at desc limit 200
+        `
+      : sql<TitleRow>`
+          select t.* from bridge_titles t
+          where t.owner_user_id = ${userId}
+            or exists (
+              select 1 from public.bridge_verified_title_owners v
+              where v.title_id = t.id and v.owner_user_id = ${userId}
+                and v.revoked_at is null
+            )
+          order by t.updated_at desc limit 200
+        `;
   }
-  if (mergeColumnAvailable) {
-    return sql<TitleRow>`
-      select t.* from bridge_titles t
-      where t.merged_into_title_id is null
-        and (
-          t.owner_user_id = ${userId}
+  return mergeColumnAvailable
+    ? sql<TitleRow>`
+        select t.* from bridge_titles t
+        where t.merged_into_title_id is null
+          and (
+            t.owner_user_id = ${userId}
+            or exists (
+              select 1 from public.bridge_verified_title_owners v
+              where v.title_id = t.id and v.revoked_at is null
+                and (v.owner_user_id = ${userId}
+                  or (v.owner_account_type = 'studio' and v.owner_organization_id = ${orgId}))
+            )
+            or (
+              t.owner_account_type = 'studio'
+              and t.owner_organization_id = ${orgId}
+              and exists (
+                select 1 from bridge_organization_memberships m
+                where m.organization_id = ${orgId}
+                  and m.user_id = ${userId}
+                  and m.status = 'active'
+              )
+            )
+          )
+        order by t.updated_at desc limit 200
+      `
+    : sql<TitleRow>`
+        select t.* from bridge_titles t
+        where t.owner_user_id = ${userId}
           or exists (
             select 1 from public.bridge_verified_title_owners v
             where v.title_id = t.id and v.revoked_at is null
@@ -130,31 +164,8 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
                 and m.status = 'active'
             )
           )
-        )
-      order by t.updated_at desc limit 200
-    `;
-  }
-  return sql<TitleRow>`
-    select t.* from bridge_titles t
-    where t.owner_user_id = ${userId}
-      or exists (
-        select 1 from public.bridge_verified_title_owners v
-        where v.title_id = t.id and v.revoked_at is null
-          and (v.owner_user_id = ${userId}
-            or (v.owner_account_type = 'studio' and v.owner_organization_id = ${orgId}))
-      )
-      or (
-        t.owner_account_type = 'studio'
-        and t.owner_organization_id = ${orgId}
-        and exists (
-          select 1 from bridge_organization_memberships m
-          where m.organization_id = ${orgId}
-            and m.user_id = ${userId}
-            and m.status = 'active'
-        )
-      )
-    order by t.updated_at desc limit 200
-  `;
+        order by t.updated_at desc limit 200
+      `;
 }
 function slugify(name: string, id: string): string {
   const base = name
