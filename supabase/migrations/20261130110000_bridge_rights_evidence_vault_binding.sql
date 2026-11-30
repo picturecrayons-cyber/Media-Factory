@@ -163,59 +163,67 @@ declare
   required_type text;
 begin
   if p_title_id is null or p_grant_id is null then
-    raise exception 'A title and exact rights grant are required for legal approval'
-      using errcode = '23514';
+    raise exception 'A title and exact rights grant are required for legal approval' using errcode = '23514';
   end if;
-
   if not exists (
     select 1 from public.bridge_rights_grants g
     where g.id = p_grant_id and g.title_id = p_title_id
   ) then
-    raise exception 'Rights grant does not belong to this title'
-      using errcode = '23514';
+    raise exception 'Rights grant does not belong to this title' using errcode = '23514';
   end if;
 
   foreach required_type in array array[
-    'EXECUTED_AGREEMENT',
-    'OWNERSHIP_CHAIN',
-    'SIGNATORY_AUTHORITY'
+    'EXECUTED_AGREEMENT','OWNERSHIP_CHAIN','SIGNATORY_AUTHORITY'
   ] loop
     if not exists (
       select 1
-      from public.bridge_rights_evidence re
-      join public.bridge_legal_evidence_documents d
-        on d.id = re.legal_evidence_document_id
-       and d.title_id = re.title_id
-       and d.rights_grant_id = re.rights_grant_id
-      where re.title_id = p_title_id
-        and re.rights_grant_id = p_grant_id
-        and re.evidence_type = required_type
+      from (
+        select d.*,
+          row_number() over (order by d.created_at desc, d.id desc) as evidence_rank
+        from public.bridge_legal_evidence_documents d
+        where d.title_id = p_title_id
+          and d.rights_grant_id = p_grant_id
+          and (
+            (required_type = 'EXECUTED_AGREEMENT'
+              and d.document_type in ('OWNERSHIP_AGREEMENT','DISTRIBUTION_AGREEMENT'))
+            or (required_type = 'OWNERSHIP_CHAIN' and d.document_type = 'CHAIN_OF_TITLE')
+            or (required_type = 'SIGNATORY_AUTHORITY' and d.document_type = 'AUTHORIZATION_LETTER')
+          )
+      ) latest
+      join public.bridge_rights_evidence re
+        on re.legal_evidence_document_id = latest.id
+       and re.title_id = latest.title_id
+       and re.rights_grant_id = latest.rights_grant_id
+       and re.evidence_type = required_type
+      join public.bridge_asset_versions av
+        on av.id = re.asset_version_id
+       and av.title_id = re.title_id
+       and av.asset_group = 'DOCUMENT'
+       and av.processing_state = 'PASSED'
+       and av.s3_key = latest.object_key
+       and av.checksum_sha256 = re.checksum_sha256
+       and av.byte_size = latest.byte_size
+      join public.bridge_rights_grants g
+        on g.id = re.rights_grant_id and g.title_id = re.title_id
+      join public.bridge_profiles reviewer
+        on reviewer.user_id = re.reviewed_by
+       and reviewer.email_verified = true
+       and reviewer.internal_role in ('legal_reviewer','super_admin')
+      where latest.evidence_rank = 1
+        and latest.status = 'UPLOAD_VERIFIED'
+        and latest.byte_size = latest.expected_byte_size
+        and latest.etag is not null
+        and latest.checksum_sha256 is not null
+        and latest.verified_at is not null
         and re.status = 'VERIFIED'
         and re.reviewed_by is not null
         and re.reviewed_at is not null
         and re.reviewed_by <> re.submitted_by
-        and exists (
-          select 1 from public.bridge_profiles reviewer
-          where reviewer.user_id = re.reviewed_by
-            and reviewer.email_verified = true
-            and reviewer.internal_role in ('legal_reviewer','super_admin')
-        )
-        and re.checksum_sha256 = d.checksum_sha256
-        and d.checksum_sha256 is not null
-        and d.status = 'UPLOAD_VERIFIED'
-        and d.byte_size = d.expected_byte_size
-        and d.etag is not null
-        and d.verified_at is not null
-        and (
-          (required_type = 'EXECUTED_AGREEMENT'
-            and d.document_type in ('OWNERSHIP_AGREEMENT','DISTRIBUTION_AGREEMENT'))
-          or (required_type = 'OWNERSHIP_CHAIN'
-            and d.document_type = 'CHAIN_OF_TITLE')
-          or (required_type = 'SIGNATORY_AUTHORITY'
-            and d.document_type = 'AUTHORIZATION_LETTER')
-        )
+        and re.reviewed_by <> g.created_by
+        and re.submitted_by = latest.submitted_by
+        and re.checksum_sha256 = latest.checksum_sha256
     ) then
-      raise exception 'Required verified legal evidence is missing: %', required_type
+      raise exception 'Latest verified legal evidence is missing or invalid: %', required_type
         using errcode = '23514';
     end if;
   end loop;
@@ -230,11 +238,12 @@ set search_path to ''
 as $function$
 declare
   doc public.bridge_legal_evidence_documents%rowtype;
+  grant_creator text;
+  expected_asset_type text;
 begin
   if new.legal_evidence_document_id is null then
     if new.status = 'VERIFIED' then
-      raise exception 'Verified rights evidence must reference a vault document'
-        using errcode = '23514';
+      raise exception 'Verified rights evidence must reference a vault document' using errcode = '23514';
     end if;
     return new;
   end if;
@@ -243,6 +252,16 @@ begin
   from public.bridge_legal_evidence_documents
   where id = new.legal_evidence_document_id
   for share;
+
+  select g.created_by into grant_creator
+  from public.bridge_rights_grants g
+  where g.id = new.rights_grant_id and g.title_id = new.title_id;
+
+  expected_asset_type := case new.evidence_type
+    when 'EXECUTED_AGREEMENT' then 'LEGAL_EVIDENCE_EXECUTED_AGREEMENT'
+    when 'OWNERSHIP_CHAIN' then 'LEGAL_EVIDENCE_OWNERSHIP_CHAIN'
+    when 'SIGNATORY_AUTHORITY' then 'LEGAL_EVIDENCE_SIGNATORY_AUTHORITY'
+    else null end;
 
   if not found
     or doc.title_id <> new.title_id
@@ -253,15 +272,28 @@ begin
     or doc.checksum_sha256 is null
     or doc.checksum_sha256 <> new.checksum_sha256
     or doc.verified_at is null
+    or doc.submitted_by <> new.submitted_by
+    or expected_asset_type is null
+    or not exists (
+      select 1 from public.bridge_asset_versions av
+      where av.id = new.asset_version_id
+        and av.title_id = new.title_id
+        and av.asset_group = 'DOCUMENT'
+        and av.asset_type = expected_asset_type
+        and av.processing_state = 'PASSED'
+        and av.s3_key = doc.object_key
+        and av.checksum_sha256 = new.checksum_sha256
+        and av.byte_size = doc.byte_size
+    )
   then
-    raise exception 'Rights evidence must reference a checksum-verified vault document for the same title and grant'
+    raise exception 'Rights evidence must reference a checksum-verified vault document and processed asset version for the same title and grant'
       using errcode = '23514';
   end if;
 
   if new.status in ('VERIFIED','REJECTED') and (
-    new.reviewed_by is null
-    or new.reviewed_at is null
+    new.reviewed_by is null or new.reviewed_at is null
     or new.reviewed_by = new.submitted_by
+    or new.reviewed_by = grant_creator
     or not exists (
       select 1 from public.bridge_profiles p
       where p.user_id = new.reviewed_by
@@ -269,10 +301,9 @@ begin
         and p.internal_role in ('legal_reviewer','super_admin')
     )
   ) then
-    raise exception 'An independent, verified Legal Reviewer is required to review rights evidence'
+    raise exception 'An independent, verified Legal Reviewer is required to decide rights evidence'
       using errcode = '23514';
   end if;
-
   return new;
 end;
 $function$;
@@ -283,19 +314,29 @@ language plpgsql
 security definer
 set search_path to ''
 as $function$
+declare grant_creator text;
 begin
   if new.status = 'APPROVED' then
     perform private.bridge_assert_verified_grant_evidence(new.title_id, new.rights_grant_id);
-    if new.reviewed_by is null
-      or new.reviewed_at is null
+    select created_by into grant_creator from public.bridge_rights_grants
+      where id = new.rights_grant_id and title_id = new.title_id;
+    if new.reviewed_by is null or new.reviewed_at is null
+      or new.reviewed_by = grant_creator
       or not exists (
         select 1 from public.bridge_profiles p
         where p.user_id = new.reviewed_by
           and p.email_verified = true
           and p.internal_role in ('legal_reviewer','super_admin')
       )
+      or not exists (
+        select 1 from public.bridge_legal_review_events e
+        where e.title_id = new.title_id
+          and e.grant_id = new.rights_grant_id
+          and e.reviewer_user_id = new.reviewed_by
+          and e.decision = 'APPROVE'
+      )
     then
-      raise exception 'Approved legal case requires a verified Legal Reviewer'
+      raise exception 'Approved legal case requires an independent, verified Legal review event for this exact grant'
         using errcode = '23514';
     end if;
   end if;
@@ -314,11 +355,16 @@ begin
     perform private.bridge_assert_verified_grant_evidence(new.title_id, new.id);
     if not exists (
       select 1 from public.bridge_legal_cases lc
+      join public.bridge_legal_review_events e
+        on e.title_id = lc.title_id
+       and e.grant_id = lc.rights_grant_id
+       and e.reviewer_user_id = lc.reviewed_by
+       and e.decision = 'APPROVE'
       where lc.title_id = new.title_id
         and lc.rights_grant_id = new.id
         and lc.status = 'APPROVED'
     ) then
-      raise exception 'A matching approved legal case is required before activating a rights grant'
+      raise exception 'A matching approved legal case and append-only Legal review event are required before activating a rights grant'
         using errcode = '23514';
     end if;
   elsif old.status = 'VALID' and new.status in ('REVOKED','EXPIRED') then
@@ -336,20 +382,24 @@ language plpgsql
 security definer
 set search_path to ''
 as $function$
+declare selected_grant uuid;
 begin
   if new.status = 'LICENSING_READY' and old.status is distinct from 'LICENSING_READY' then
-    if not exists (
-      select 1
-      from public.bridge_rights_grants g
-      join public.bridge_legal_cases lc
-        on lc.title_id = g.title_id
-       and lc.rights_grant_id = g.id
-       and lc.status = 'APPROVED'
-      where g.title_id = new.id and g.status = 'VALID'
-    ) then
-      raise exception 'LICENSING_READY requires a matching valid grant and approved legal case'
+    select g.id into selected_grant
+    from public.bridge_rights_grants g
+    join public.bridge_legal_cases lc
+      on lc.title_id = g.title_id and lc.rights_grant_id = g.id and lc.status = 'APPROVED'
+    join public.bridge_legal_review_events e
+      on e.title_id = g.title_id and e.grant_id = g.id
+     and e.reviewer_user_id = lc.reviewed_by and e.decision = 'APPROVE'
+    where g.title_id = new.id and g.status = 'VALID'
+    order by g.created_at desc, g.id desc
+    limit 1;
+    if selected_grant is null then
+      raise exception 'LICENSING_READY requires an exact valid grant, approved Legal case and immutable review event'
         using errcode = '23514';
     end if;
+    perform private.bridge_assert_verified_grant_evidence(new.id, selected_grant);
   end if;
   return new;
 end;
@@ -630,3 +680,71 @@ revoke all on function private.bridge_reject_legal_evidence_document_delete() fr
 revoke all on function private.bridge_reject_legal_evidence_event_mutation() from public;
 
 commit;
+
+
+create or replace function private.bridge_guard_legal_review_event_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $function$
+declare grant_creator text;
+begin
+  select created_by into grant_creator from public.bridge_rights_grants
+    where id = new.grant_id and title_id = new.title_id and status = 'DRAFT'
+    for update;
+  if not found then
+    raise exception 'Legal review must reference a DRAFT grant belonging to the same title'
+      using errcode = '23514';
+  end if;
+  if new.reviewer_user_id = grant_creator
+    or not exists (
+      select 1 from public.bridge_profiles p
+      where p.user_id = new.reviewer_user_id
+        and p.email_verified = true
+        and p.internal_role in ('legal_reviewer','super_admin')
+    )
+    or exists (
+      select 1 from public.bridge_rights_evidence re
+      where re.title_id = new.title_id and re.rights_grant_id = new.grant_id
+        and re.submitted_by = new.reviewer_user_id
+    )
+  then
+    raise exception 'Legal review requires an independent, verified Legal Reviewer'
+      using errcode = '23514';
+  end if;
+  if new.decision = 'APPROVE' then
+    perform private.bridge_assert_verified_grant_evidence(new.title_id, new.grant_id);
+  end if;
+  return new;
+end;
+$function$;
+
+create or replace function private.bridge_has_verified_grant_evidence(
+  p_title_id text, p_grant_id uuid
+) returns boolean
+language plpgsql
+security definer
+set search_path to ''
+as $function$
+begin
+  perform private.bridge_assert_verified_grant_evidence(p_title_id,p_grant_id);
+  return true;
+exception when check_violation then
+  return false;
+end;
+$function$;
+
+drop trigger if exists bridge_legal_review_event_insert_guard on public.bridge_legal_review_events;
+create trigger bridge_legal_review_event_insert_guard
+before insert on public.bridge_legal_review_events
+for each row execute function private.bridge_guard_legal_review_event_insert();
+
+drop trigger if exists bridge_legal_review_events_immutable on public.bridge_legal_review_events;
+create trigger bridge_legal_review_events_immutable
+before update or delete on public.bridge_legal_review_events
+for each row execute function private.bridge_reject_legal_evidence_event_mutation();
+
+revoke all on function private.bridge_guard_legal_review_event_insert() from public;
+revoke all on function private.bridge_has_verified_grant_evidence(text,uuid) from public;
+grant execute on function private.bridge_has_verified_grant_evidence(text,uuid) to service_role;
