@@ -749,6 +749,18 @@ exception when check_violation then
 end;
 $function$;
 
+create or replace function private.bridge_reject_legal_evidence_event_mutation()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $function$
+begin
+  raise exception 'Legal evidence event history is append-only'
+    using errcode = '23514';
+end;
+$function$;
+
 drop trigger if exists bridge_legal_review_event_insert_guard on public.bridge_legal_review_events;
 create trigger bridge_legal_review_event_insert_guard
 before insert on public.bridge_legal_review_events
