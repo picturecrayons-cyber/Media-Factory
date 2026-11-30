@@ -27,7 +27,8 @@ export async function saveLoopLicense(
   data: z.infer<typeof loopLicenseInput>,
 ) {
   data = loopLicenseInput.parse(data);
-  assertPermission(actor, "title.rights_review");
+  // Internal Admin can prepare an immutable draft; only a separately
+  // authorized Legal Reviewer may approve/reject it in reviewWorkflow.
   assertPermission(actor, "title.license");
   const [title] = await tx<{
     owner_user_id: string;
