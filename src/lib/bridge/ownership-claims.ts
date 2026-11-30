@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
@@ -48,4 +49,88 @@ export const listCreatorOwnershipClaims = createServerFn({ method: "GET" })
       evidenceStatus: row.evidence_status ?? "PENDING_VERIFICATION",
       updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at),
     })) };
+  });
+
+
+/** Legal-review queue. Restricted evidence and reviewer data never leave this Legal Reviewer-only server function. */
+export const listLegalOwnershipClaimQueue = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "legal_reviewer") throw new Error("Legal Reviewer access required");
+    const sql = await getSql();
+    const claims = await sql<{
+      id: string; title_id: string; title_name: string; claimant_user_id: string;
+      claimant_account_type: string; claimed_relationship: string; claimed_rights_scope: unknown;
+      status: string; submitted_at: string | Date;
+    }>`
+      select c.id, c.title_id, t.name as title_name, c.claimant_user_id,
+        c.claimant_account_type, c.claimed_relationship, c.claimed_rights_scope,
+        c.status, c.submitted_at
+      from public.bridge_independent_title_claims c
+      join public.bridge_titles t on t.id = c.title_id
+      where c.status = 'PENDING'
+      order by c.submitted_at asc
+      limit 100
+    `;
+    const claimIds = claims.map((claim) => claim.id);
+    if (claimIds.length === 0) return { claims: [] };
+    const evidence = await sql<{
+      id: string; claim_id: string; category: string; original_file_name: string;
+      object_key: string; storage_bucket: string; content_type: string;
+      expected_byte_size: number; verified_byte_size: number | null;
+      sha256: string | null; verification_status: string; verified_at: string | Date | null;
+    }>`
+      select id, claim_id, category, original_file_name, object_key, storage_bucket,
+        content_type, expected_byte_size, verified_byte_size, sha256,
+        verification_status, verified_at
+      from public.bridge_independent_title_claim_evidence
+      where claim_id = any(${claimIds}::uuid[])
+      order by created_at asc
+    `;
+    const titleIds = [...new Set(claims.map((claim) => claim.title_id))];
+    const legalDocuments = await sql<{
+      id: string; title_id: string; document_type: string; file_name: string;
+      object_key: string; content_type: string; byte_size: number | null;
+      status: string; verified_at: string | Date | null;
+    }>`
+      select id, title_id, document_type, file_name, object_key, content_type,
+        byte_size, status, verified_at
+      from public.bridge_legal_evidence_documents
+      where title_id = any(${titleIds}::text[])
+      order by created_at asc
+    `;
+    return {
+      claims: claims.map((claim) => ({
+        ...claim,
+        submittedAt: claim.submitted_at instanceof Date ? claim.submitted_at.toISOString() : String(claim.submitted_at),
+        evidence: evidence.filter((item) => item.claim_id === claim.id),
+        legalDocuments: legalDocuments.filter((item) => item.title_id === claim.title_id),
+      })),
+    };
+  });
+
+const reviewClaimSchema = z.object({
+  claimId: z.string().uuid(),
+  decision: z.enum(["APPROVED", "REJECTED"]),
+  decisionReason: z.string().trim().min(10).max(2000),
+  reviewerNotes: z.string().max(4000).optional(),
+});
+
+/** Approval/rejection is a single database transaction; only Legal Reviewer may invoke it. */
+export const reviewIndependentTitleClaim = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(reviewClaimSchema)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "legal_reviewer") throw new Error("Legal Reviewer access required");
+    const sql = await getSql();
+    const rows = await sql.query<{ result: unknown }>(
+      "select bridge_private.review_independent_title_claim($1::uuid, $2::text, $3::text, $4::text, $5::text) as result",
+      [data.claimId, actor.userId, data.decision, data.decisionReason, data.reviewerNotes ?? null],
+    );
+    if (!rows[0]) throw new Error("Claim review did not return a result");
+    return rows[0].result;
   });
