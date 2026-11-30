@@ -210,7 +210,7 @@ test("verified rights evidence cannot be mutated or deleted", async () => {
   await addEvidence(db,titleId,grantId,"EXECUTED_AGREEMENT","DISTRIBUTION_AGREEMENT");
   await assert.rejects(
     db.query("update public.bridge_rights_evidence set review_note='changed review note' where title_id=$1",[titleId]),
-    /Verified rights evidence is immutable/,
+    /Reviewed rights evidence is immutable/,
   );
   await assert.rejects(
     db.query("delete from public.bridge_rights_evidence where title_id=$1",[titleId]),
@@ -318,7 +318,7 @@ test("Loop publication is rejected without the exact currently verified rights g
   await assert.rejects(
     db.query(`insert into public.bridge_loop_publications(id,bridge_title_id,rights_grant_id,authorization_status)
       values ('pub-1',$1,$2,'authorized')`,[titleId,grantId]),
-    /Required verified legal evidence is missing/,
+    /Latest verified legal evidence is missing or invalid/,
   );
   await db.close();
 });
