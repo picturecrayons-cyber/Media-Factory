@@ -296,14 +296,24 @@ test("only an independent Legal Reviewer can record legal review and only a diff
       );
     }
     await f.sql.transaction((tx) => f.review(tx, legal, data));
-    await assert.rejects(
-      f.sql.transaction((tx) => f.review(tx, legal, {
-        ...data,
-        stage: "FINAL_APPROVAL",
-        note: "Legal reviewer cannot perform final approval",
-      })),
-      /Super Admin final approval required/,
-    );
+    for (const denied of [
+      owner,
+      { ...owner, userId: "studio-final", accountType: "studio" as const },
+      { ...owner, userId: "buyer-final", accountType: "buyer" as const },
+      { ...owner, userId: "investor-final", accountType: "investor" as const },
+      admin,
+      legal,
+      qc,
+    ]) {
+      await assert.rejects(
+        f.sql.transaction((tx) => f.review(tx, denied, {
+          ...data,
+          stage: "FINAL_APPROVAL",
+          note: "Only Super Admin may perform final approval",
+        })),
+        /Super Admin final approval required/,
+      );
+    }
     const finalApprover = { ...owner, userId: "different-super-admin", internalRole: "super_admin" as const };
     await f.sql.transaction((tx) => f.review(tx, finalApprover, {
       ...data,
