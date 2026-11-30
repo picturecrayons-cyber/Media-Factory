@@ -61,7 +61,6 @@ const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
     "asset.sign_download",
     "entitlement.read_own",
     "delivery.read",
-    "delivery.read_finance",
   ],
   buyer: [
     "title.read_catalog",
