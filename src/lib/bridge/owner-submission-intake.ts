@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import type { Sql } from "@/lib/db";
@@ -38,8 +39,15 @@ async function assertOwnerOrActiveStudio(actor: BridgeActor, title: IntakeTitle,
   }
 }
 
-async function readiness(sql: Awaited<ReturnType<typeof getSql>>, title: IntakeTitle) {
-  const rows = await sql<{ master_ready: boolean; artwork_ready: boolean }>`
+type OwnerSubmissionAssets = {
+  masterVerified: boolean;
+  verticalPosterVerified: boolean;
+  horizontalArtworkVerified: boolean;
+  thumbnailVerified: boolean;
+};
+
+async function readiness(sql: Sql, title: IntakeTitle): Promise<OwnerSubmissionAssets> {
+  const rows = await sql<OwnerSubmissionAssets>`
     select
       exists (
         select 1 from bridge_assets a
@@ -50,24 +58,124 @@ async function readiness(sql: Awaited<ReturnType<typeof getSql>>, title: IntakeT
           and coalesce(a.byte_size, 0) > 0
           and a.storage_business_state = 'ACTIVE'
           and a.restore_state = 'READY'
-      ) as master_ready,
+      ) as "masterVerified",
       exists (
         select 1 from bridge_assets a
         where a.title_id = t.id
-          and a.kind in ('poster', 'poster_vertical')
+          and a.kind = 'poster_vertical'
           and a.s3_key = t.poster_key
           and nullif(t.poster_key, '') is not null
           and coalesce(a.byte_size, 0) > 0
           and a.storage_business_state = 'ACTIVE'
           and a.restore_state = 'READY'
-      ) as artwork_ready
+      ) as "verticalPosterVerified",
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id
+          and a.kind = 'poster_horizontal'
+          and coalesce(a.byte_size, 0) > 0
+          and a.storage_business_state = 'ACTIVE'
+          and a.restore_state = 'READY'
+      ) as "horizontalArtworkVerified",
+      exists (
+        select 1 from bridge_assets a
+        where a.title_id = t.id
+          and a.kind = 'thumbnail'
+          and coalesce(a.byte_size, 0) > 0
+          and a.storage_business_state = 'ACTIVE'
+          and a.restore_state = 'READY'
+      ) as "thumbnailVerified"
     from bridge_titles t
     where t.id = ${title.id}
   `;
   return {
-    masterVerified: Boolean(rows[0]?.master_ready),
-    artworkVerified: Boolean(rows[0]?.artwork_ready),
+    masterVerified: Boolean(rows[0]?.masterVerified),
+    verticalPosterVerified: Boolean(rows[0]?.verticalPosterVerified),
+    horizontalArtworkVerified: Boolean(rows[0]?.horizontalArtworkVerified),
+    thumbnailVerified: Boolean(rows[0]?.thumbnailVerified),
   };
+}
+
+function escapeHtml(value: string) {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+
+async function dispatchOwnerSubmissionNotifications(sql: Sql, eventKeys?: string[]) {
+  const claimed = await sql<{
+    id: string;
+    event_key: string;
+    recipient_email: string;
+    subject: string;
+    text_body: string;
+    html_body: string | null;
+    attempts: number;
+  }>`
+    with candidates as (
+      select id
+      from bridge_notification_outbox
+      where (
+        (status in ('pending', 'failed') and next_attempt_at <= now())
+        or (status = 'sending' and processing_started_at < now() - interval '10 minutes')
+      )
+        and event_key like 'bridge-owner-submission:%'
+        and (${eventKeys == null} or event_key = any(${eventKeys ?? []}::text[]))
+      order by created_at asc
+      for update skip locked
+      limit 50
+    )
+    update bridge_notification_outbox o
+    set status = 'sending',
+        attempts = attempts + 1,
+        processing_started_at = now(),
+        updated_at = now()
+    from candidates c
+    where o.id = c.id
+    returning o.id::text, o.event_key, o.recipient_email, o.subject, o.text_body, o.html_body, o.attempts
+  `;
+
+  if (!claimed.length) return { attempted: 0, sent: 0, failed: 0 };
+  const { sendTransactionalEmail } = await import("./mail.server");
+  let sent = 0;
+  let failed = 0;
+  for (const message of claimed) {
+    try {
+      const result = await sendTransactionalEmail({
+        to: message.recipient_email,
+        subject: message.subject,
+        text: message.text_body,
+        html: message.html_body ?? undefined,
+        category: "bridge_owner_submission",
+      });
+      await sql`
+        update bridge_notification_outbox
+        set status = 'sent',
+            sent_at = now(),
+            provider_message_id = ${result.messageId ?? null},
+            last_error = null,
+            processing_started_at = null,
+            updated_at = now()
+        where id = ${message.id}::uuid
+      `;
+      sent += 1;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "mail_delivery_failed";
+      await sql`
+        update bridge_notification_outbox
+        set status = 'failed',
+            last_error = ${detail.slice(0, 500)},
+            next_attempt_at = now() + make_interval(mins => least(360, greatest(1, power(2, least(attempts, 8))::int))),
+            processing_started_at = null,
+            updated_at = now()
+        where id = ${message.id}::uuid
+      `;
+      failed += 1;
+      console.warn("[bridge-owner-submission] notification queued for retry", {
+        eventKey: message.event_key,
+        error: detail,
+      });
+    }
+  }
+  return { attempted: claimed.length, sent, failed };
 }
 
 export const getOwnerSubmissionReadiness = createServerFn({ method: "GET" })
@@ -80,13 +188,14 @@ export const getOwnerSubmissionReadiness = createServerFn({ method: "GET" })
     if (!title) throw new Error("Title not found");
     await assertOwnerOrActiveStudio(actor, title);
     const assets = await readiness(await getSql(), title);
-    const statusReady = title.status === "PREPARING";
     const evaluated = evaluateOwnerAdminSubmissionReadiness({
       titleStatus: title.status,
       masterKey: title.masterKey,
       posterKey: title.posterKey,
       masterAssetVerified: assets.masterVerified,
-      artworkAssetVerified: assets.artworkVerified,
+      verticalPosterVerified: assets.verticalPosterVerified,
+      horizontalArtworkVerified: assets.horizontalArtworkVerified,
+      thumbnailVerified: assets.thumbnailVerified,
       // assertOwnerOrActiveStudio has already verified the active Studio membership.
       activeStudioMembership: true,
     });
@@ -95,9 +204,11 @@ export const getOwnerSubmissionReadiness = createServerFn({ method: "GET" })
       ...assets,
       canSubmit: evaluated.eligible,
       blockers: [
-        ...(!statusReady ? ["Title must remain PREPARING"] : []),
+        ...(title.status !== "PREPARING" ? ["Title must remain PREPARING"] : []),
         ...(!evaluated.masterReady ? ["Canonical verified master is missing or not independently verified"] : []),
-        ...(!evaluated.artworkReady ? ["Canonical verified poster artwork is missing or not independently verified"] : []),
+        ...(!evaluated.verticalPosterReady ? ["Canonical vertical poster is missing or not independently verified"] : []),
+        ...(!evaluated.horizontalArtworkReady ? ["Horizontal artwork is missing or not independently verified"] : []),
+        ...(!evaluated.thumbnailReady ? ["Thumbnail is missing or not independently verified"] : []),
       ],
     };
   });
@@ -110,6 +221,7 @@ export const submitTitleToBridgeAdmin = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
     const submittedStatus = "SUBMITTED";
+    const notificationEventKeys: string[] = [];
 
     await sql.transaction(async (tx) => {
       const lockedRows = await tx<{
@@ -136,11 +248,27 @@ export const submitTitleToBridgeAdmin = createServerFn({ method: "POST" })
       if (row.status !== "PREPARING") throw new Error("Owner submission is available only while the title remains PREPARING");
 
       const assetState = await readiness(tx, title);
-      if (!assetState.masterVerified) throw new Error("BLOCKED: canonical verified master is not ready");
-      if (!assetState.artworkVerified) throw new Error("BLOCKED: canonical verified poster artwork is not ready");
+      const evaluated = evaluateOwnerAdminSubmissionReadiness({
+        titleStatus: row.status,
+        masterKey: row.master_key,
+        posterKey: row.poster_key,
+        masterAssetVerified: assetState.masterVerified,
+        verticalPosterVerified: assetState.verticalPosterVerified,
+        horizontalArtworkVerified: assetState.horizontalArtworkVerified,
+        thumbnailVerified: assetState.thumbnailVerified,
+        activeStudioMembership: true,
+      });
+      if (!evaluated.eligible) {
+        throw new Error("BLOCKED: " + [
+          !evaluated.masterReady ? "canonical verified master" : null,
+          !evaluated.verticalPosterReady ? "canonical vertical poster" : null,
+          !evaluated.horizontalArtworkReady ? "horizontal artwork" : null,
+          !evaluated.thumbnailReady ? "thumbnail" : null,
+        ].filter(Boolean).join(", ") + " must be storage-verified before submission");
+      }
 
-      const existing = await tx<{ submission_status: string }>`
-        select submission_status from bridge_title_owner_submissions
+      const existing = await tx<{ id: string; submission_status: string }>`
+        select id, submission_status from bridge_title_owner_submissions
         where title_id = ${row.id} for update
       `;
       const current = existing[0]?.submission_status;
@@ -173,17 +301,86 @@ export const submitTitleToBridgeAdmin = createServerFn({ method: "POST" })
           (title_id, submission_kind, action, from_status, to_status, actor_user_id)
         values (${row.id}, 'finished_film', ${action}, ${current ?? "DRAFT"}, 'SUBMITTED', ${actor.userId})
       `;
+
+      const ownerProfiles = await tx<{ email: string | null; display_name: string | null }>`
+        select email, display_name from bridge_profiles
+        where user_id = ${row.owner_user_id} and email_verified = true
+        limit 1
+      `;
+      const superAdmins = await tx<{ email: string }>`
+        select distinct email from bridge_profiles
+        where internal_role = 'super_admin'
+          and email_verified = true
+          and nullif(trim(email), '') is not null
+      `;
+      const ownerEmail = ownerProfiles[0]?.email?.trim();
+      if (!ownerEmail) throw new Error("Verified title-owner email is required before submission can complete");
+      if (!superAdmins.length) throw new Error("No verified Super Admin notification recipient is configured");
+
+      const { formatBrandedEmailHtml } = await import("./mail.server");
+      const titleName = row.name;
+      const ownerName = ownerProfiles[0]?.display_name?.trim() || actor.displayName || "Creator / Studio";
+      const safeTitle = escapeHtml(titleName);
+      const safeOwner = escapeHtml(ownerName);
+      const notificationNonce = randomBytes(12).toString("hex");
+      const creatorSubject = `Crayons Bridge submission received: ${titleName}`;
+      const creatorText = `We received your title submission for ${titleName}. Its status is SUBMITTED and is awaiting Super Admin intake review. This acknowledgement is not QC, Rights, Legal, Licensing or Marketplace approval. Open your Bridge workspace: https://www.crayonspictures.in/creator`;
+      const creatorHtml = formatBrandedEmailHtml(
+        creatorSubject,
+        `<p>We received your title submission for <strong>${safeTitle}</strong>.</p><p>Its status is <strong>SUBMITTED</strong> and it is awaiting Super Admin intake review. This acknowledgement is not QC, Rights, Legal, Licensing or Marketplace approval.</p>`,
+        { label: "Open Crayons Bridge", url: "https://www.crayonspictures.in/creator" },
+      );
+      const adminSubject = `New Bridge submission: ${titleName}`;
+      const adminText = `A new title package was submitted by ${ownerName}: ${titleName}. Review it in the Super Admin CMS: https://www.crayonspictures.in/cms?tab=submissions. Intake acceptance is separate from QC, Rights, Legal, Licensing and Marketplace authorization.`;
+      const adminHtml = formatBrandedEmailHtml(
+        adminSubject,
+        `<p><strong>${safeTitle}</strong> was submitted by <strong>${safeOwner}</strong>.</p><p>Review the package in the Super Admin New Submissions queue. Intake acceptance does not approve QC, Rights, Legal, Licensing or Marketplace publication.</p>`,
+        { label: "Open New Submissions", url: "https://www.crayonspictures.in/cms?tab=submissions" },
+      );
+      const creatorEventKey = `bridge-owner-submission:${saved[0].id}:${notificationNonce}:creator`;
+      notificationEventKeys.push(creatorEventKey);
+      await tx`
+        insert into bridge_notification_outbox (event_key, recipient_email, subject, text_body, html_body)
+        values (${creatorEventKey}, ${ownerEmail}, ${creatorSubject}, ${creatorText}, ${creatorHtml})
+        on conflict (event_key) do nothing
+      `;
+      for (const admin of superAdmins) {
+        const adminEventKey = `bridge-owner-submission:${saved[0].id}:${notificationNonce}:admin:${admin.email.toLowerCase()}`;
+        notificationEventKeys.push(adminEventKey);
+        await tx`
+          insert into bridge_notification_outbox (event_key, recipient_email, subject, text_body, html_body)
+          values (${adminEventKey}, ${admin.email}, ${adminSubject}, ${adminText}, ${adminHtml})
+          on conflict (event_key) do nothing
+        `;
+      }
+
       await writeAudit({
         actorUserId: actor.userId,
         action: "title.owner_submission_submitted_to_bridge_admin",
         entityType: "bridge_title",
         entityId: row.id,
-        metadata: { titleStatus: row.status, submissionStatus: submittedStatus, masterVerified: true, artworkVerified: true },
+        metadata: {
+          titleStatus: row.status,
+          submissionStatus: submittedStatus,
+          masterVerified: true,
+          verticalPosterVerified: true,
+          horizontalArtworkVerified: true,
+          thumbnailVerified: true,
+          creatorNotificationQueued: true,
+          superAdminNotificationsQueued: superAdmins.length,
+        },
       }, tx);
     });
 
-    // Admin intake is deliberately not a QC, rights, legal, licensing, or Loop publication transition.
-    return { submitted: true as const, submissionStatus: submittedStatus, titleStatus: "PREPARING" as const };
+    // Dispatch only after the submission, event and outbox records have committed.
+    // Delivery failure is recorded and retried when the Super Admin queue is opened.
+    const notifications = await dispatchOwnerSubmissionNotifications(sql, notificationEventKeys);
+    return {
+      submitted: true as const,
+      submissionStatus: submittedStatus,
+      titleStatus: "PREPARING" as const,
+      notifications,
+    };
   });
 
 export const listBridgeAdminOwnerSubmissionQueue = createServerFn({ method: "GET" })
@@ -195,6 +392,9 @@ export const listBridgeAdminOwnerSubmissionQueue = createServerFn({ method: "GET
       throw new Error("Super Admin access required");
     }
     const sql = await getSql();
+    // Queue reads also retry due/failed owner-submission notifications; no other
+    // business-event email category is dispatched from this screen.
+    const notifications = await dispatchOwnerSubmissionNotifications(sql);
     const rows = await sql<{
       title_id: string;
       title_name: string;
@@ -219,9 +419,8 @@ export const listBridgeAdminOwnerSubmissionQueue = createServerFn({ method: "GET
       order by s.submitted_at asc nulls last
       limit 200
     `;
-    return { submissions: rows };
+    return { submissions: rows, notifications };
   });
-
 
 export const decideBridgeOwnerSubmission = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -301,8 +500,8 @@ export const decideBridgeOwnerSubmission = createServerFn({ method: "POST" })
       }, tx);
     });
 
-    // Acceptance is intake acknowledgement only; it never advances QC, Rights, Legal,
-    // Licensing, buyer authorization, or Loop publication.
+    // Acceptance is intake acknowledgement only; it never advances QC, Rights,
+    // Legal, Licensing, buyer authorization, or Loop publication.
     return { decided: true as const, submissionStatus: nextStatus };
   });
 
