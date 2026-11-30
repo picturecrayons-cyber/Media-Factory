@@ -275,7 +275,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     type QcRow = {
       status: string;
       reviewed_at: string | Date;
-      reviewer_findings?: QcFinding[];
+      reviewer_findings: QcFinding[];
     };
     const qc: QcRow[] = canReadQcFindings
       ? await sql<QcRow>`select status,reviewed_at,reviewer_findings from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`
@@ -297,15 +297,13 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         ? {
             status: qc[0].status,
             reviewed_at: new Date(qc[0].reviewed_at).toISOString(),
-            ...(canReadQcFindings
-              ? {
-                  reviewer_findings: (qc[0].reviewer_findings ?? []).map((finding) => ({
-                    note: String(finding.note),
-                    masterKey: finding.masterKey === null ? null : String(finding.masterKey),
-                    posterKey: finding.posterKey === null ? null : String(finding.posterKey),
-                  })),
-                }
-              : {}),
+            reviewer_findings: canReadQcFindings
+              ? (qc[0].reviewer_findings ?? []).map((finding) => ({
+                  note: String(finding.note),
+                  masterKey: finding.masterKey === null ? null : String(finding.masterKey),
+                  posterKey: finding.posterKey === null ? null : String(finding.posterKey),
+                }))
+              : [],
           }
         : null,
       legal: canReviewRights && legal[0]
