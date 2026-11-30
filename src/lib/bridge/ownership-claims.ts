@@ -6,6 +6,14 @@ import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { assertPermission } from "./rbac";
 
+
+/** Server-side reviewer gate shared by every restricted claim endpoint. */
+export function assertLegalOwnershipReviewer(actor: { emailVerified: boolean; internalRole: string | null }): void {
+  if (!actor.emailVerified || actor.internalRole !== "legal_reviewer") {
+    throw new Error("Legal Reviewer access required");
+  }
+}
+
 /** Safe claimant-only summary. Never returns evidence documents, legal notes or asset keys. */
 export const listCreatorOwnershipClaims = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
@@ -58,7 +66,7 @@ export const listLegalOwnershipClaimQueue = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole !== "legal_reviewer") throw new Error("Legal Reviewer access required");
+    assertLegalOwnershipReviewer(actor);
     const sql = await getSql();
     const claims = await sql<{
       id: string; title_id: string; title_name: string; claimant_user_id: string;
