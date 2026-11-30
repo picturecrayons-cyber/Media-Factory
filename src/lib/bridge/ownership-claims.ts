@@ -121,27 +121,3 @@ export const listLegalOwnershipClaimQueue = createServerFn({ method: "GET" })
       })),
     };
   });
-
-const reviewClaimSchema = z.object({
-  claimId: z.string().uuid(),
-  decision: z.enum(["APPROVED", "REJECTED"]),
-  decisionReason: z.string().trim().min(10).max(2000),
-  reviewerNotes: z.string().max(4000).optional(),
-});
-
-/** Approval/rejection is a single database transaction; only Legal Reviewer may invoke it. */
-export const reviewIndependentTitleClaim = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator(reviewClaimSchema)
-  .handler(async ({ context, data }) => {
-    assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
-    assertLegalEvidenceReader(actor);
-    const sql = await getSql();
-    const rows = await sql.query<{ result: { claim_id: string; title_id: string; decision: string; verified_owner_association_created: boolean } }>(
-      "select bridge_private.review_independent_title_claim($1::uuid, $2::text, $3::text, $4::text, $5::text) as result",
-      [data.claimId, actor.userId, data.decision, data.decisionReason, data.reviewerNotes ?? null],
-    );
-    if (!rows[0]) throw new Error("Claim review did not return a result");
-    return rows[0].result;
-  });
