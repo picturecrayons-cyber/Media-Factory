@@ -884,13 +884,8 @@ before update or delete on public.bridge_legal_review_events
 for each row execute function private.bridge_reject_legal_evidence_event_mutation();
 
 revoke all on function private.bridge_guard_legal_review_event_insert() from public;
-revoke all on function public.bridge_has_verified_grant_evidence(text,uuid) from public;
-do $
-begin
-  if exists (select 1 from pg_roles where rolname='service_role') then
-    execute 'grant execute on function public.bridge_has_verified_grant_evidence(text,uuid) to service_role';
-  end if;
-end $;
+revoke all on function public.bridge_has_verified_grant_evidence(text,uuid) from public, anon, authenticated;
+grant execute on function public.bridge_has_verified_grant_evidence(text,uuid) to service_role;
 -- Internal-only helper; trigger functions invoke it under their owner privileges.
 
 
