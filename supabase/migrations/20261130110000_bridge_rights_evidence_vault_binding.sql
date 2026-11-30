@@ -462,6 +462,11 @@ begin
         on lc.title_id = g.title_id
        and lc.rights_grant_id = g.id
        and lc.status = 'APPROVED'
+      join public.bridge_legal_review_events e
+        on e.title_id = lc.title_id
+       and e.grant_id = lc.rights_grant_id
+       and e.reviewer_user_id = lc.reviewed_by
+       and e.decision = 'APPROVE'
       where g.id = new.rights_grant_id
         and g.title_id = new.bridge_title_id
         and g.status = 'VALID'
@@ -582,6 +587,7 @@ begin
     or new.byte_size <> old.expected_byte_size
     or new.etag is null
     or new.confirmed_by is null
+    or new.confirmed_by is distinct from new.submitted_by
     or not exists (
       select 1 from public.bridge_profiles p
       where p.user_id = new.confirmed_by and p.email_verified = true
