@@ -163,9 +163,12 @@ export async function verifyDistributionPreflight(
     select exists(select 1 from bridge_qc_cases q where q.title_id=${titleId} and q.status='PASSED'
       and q.reviewer_findings->0->>'masterKey'=${title.master_key}
       and q.reviewer_findings->0->>'posterKey'=${title.poster_key}) as qc_ok,
-    exists(select 1 from bridge_legal_cases l where l.title_id=${titleId} and l.status='APPROVED'
-      and l.rights_grant_id=${rightsGrantId}
-      and l.evidence->0->>'grantId'=${rightsGrantId}) as legal_ok,
+    exists(select 1 from bridge_legal_cases l
+      join bridge_legal_review_events e on e.title_id=l.title_id
+        and e.grant_id=l.rights_grant_id and e.reviewer_user_id=l.reviewed_by and e.decision='APPROVE'
+      where l.title_id=${titleId} and l.status='APPROVED'
+        and l.rights_grant_id=${rightsGrantId}
+        and l.evidence->0->>'grantId'=${rightsGrantId}) as legal_ok,
     private.bridge_has_verified_grant_evidence(${titleId}, ${rightsGrantId}) as evidence_ok
   `;
   if (!reviews[0]?.qc_ok) reasons.push("Recorded QC approval for the current assets is required.");
@@ -334,6 +337,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
              coalesce((
                select jsonb_agg(lc.evidence->0->>'grantId')
                from bridge_legal_cases lc
+               join bridge_legal_review_events e on e.title_id=lc.title_id
+                 and e.grant_id=lc.rights_grant_id and e.reviewer_user_id=lc.reviewed_by and e.decision='APPROVE'
                where lc.title_id=b.id and lc.status='APPROVED'
              ), '[]'::jsonb) as legal_grant_ids,
              g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status
