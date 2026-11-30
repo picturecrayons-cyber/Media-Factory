@@ -19,6 +19,14 @@ async function fixture() {
       id text primary key,
       status text not null
     );
+    create table public.bridge_loop_publications (
+      id text primary key,
+      bridge_title_id text not null,
+      rights_grant_id uuid,
+      authorization_status text not null,
+      revoked_at timestamptz,
+      updated_at timestamptz not null default now()
+    );
     create table public.bridge_rights_grants (
       id uuid primary key,
       title_id text not null,
@@ -160,5 +168,34 @@ test("privileged grant activation is rejected without an approved matching legal
     db.query("update public.bridge_rights_grants set status='VALID' where id=$1",[grantId]),
     /Required verified legal evidence is missing/,
   );
+  await db.close();
+});
+
+test("Loop publication is rejected without the exact currently verified rights grant", async () => {
+  const {db,titleId,grantId}=await fixture();
+  await assert.rejects(
+    db.query(`insert into public.bridge_loop_publications(id,bridge_title_id,rights_grant_id,authorization_status)
+      values ('pub-1',$1,$2,'authorized')`,[titleId,grantId]),
+    /Required verified legal evidence is missing/,
+  );
+  await db.close();
+});
+
+test("revoking a rights grant automatically revokes its Loop publication", async () => {
+  const {db,titleId,grantId}=await fixture();
+  await addEvidence(db,titleId,grantId,"EXECUTED_AGREEMENT","DISTRIBUTION_AGREEMENT");
+  await addEvidence(db,titleId,grantId,"OWNERSHIP_CHAIN","CHAIN_OF_TITLE");
+  await addEvidence(db,titleId,grantId,"SIGNATORY_AUTHORITY","AUTHORIZATION_LETTER");
+  await db.query(`insert into public.bridge_legal_cases(title_id,rights_grant_id,status,reviewed_by,reviewed_at)
+    values ($1,$2,'APPROVED','legal-reviewer',now())`,[titleId,grantId]);
+  await db.query("update public.bridge_rights_grants set status='VALID' where id=$1",[grantId]);
+  await db.query(`insert into public.bridge_loop_publications(id,bridge_title_id,rights_grant_id,authorization_status)
+    values ('pub-2',$1,$2,'authorized')`,[titleId,grantId]);
+  await db.query("update public.bridge_rights_grants set status='REVOKED' where id=$1",[grantId]);
+  const rows=await db.query<{authorization_status:string;revoked_at:string|null}>(
+    "select authorization_status,revoked_at from public.bridge_loop_publications where id='pub-2'",
+  );
+  assert.equal(rows.rows[0]?.authorization_status,"revoked");
+  assert.ok(rows.rows[0]?.revoked_at);
   await db.close();
 });
