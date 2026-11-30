@@ -151,17 +151,21 @@ async function approveCase(db: PGlite, titleId: string, grantId: string, reviewe
     values ($1,$2,'APPROVED',$3,now())`,[titleId,grantId,reviewer]);
 }
 
-test("only service_role can execute the public evidence predicate without private-schema access", async () => {
+test("the server postgres role can execute the evidence predicate while API roles cannot", async () => {
   const {db}=await fixture();
-  const result=await db.query<{service_role_can:boolean;authenticated_can:boolean;private_usage:boolean}>(`
+  const result=await db.query<{postgres_can:boolean;authenticated_can:boolean;service_role_can:boolean;private_usage:boolean;service_private_usage:boolean}>(`
     select
-      has_function_privilege('service_role','public.bridge_has_verified_grant_evidence(text,uuid)','EXECUTE') as service_role_can,
+      has_function_privilege('postgres','public.bridge_has_verified_grant_evidence(text,uuid)','EXECUTE') as postgres_can,
       has_function_privilege('authenticated','public.bridge_has_verified_grant_evidence(text,uuid)','EXECUTE') as authenticated_can,
-      has_schema_privilege('service_role','private','USAGE') as private_usage
+      has_function_privilege('service_role','public.bridge_has_verified_grant_evidence(text,uuid)','EXECUTE') as service_role_can,
+      has_schema_privilege('postgres','private','USAGE') as private_usage,
+      has_schema_privilege('service_role','private','USAGE') as service_private_usage
   `);
-  assert.equal(result.rows[0]!.service_role_can,true);
+  assert.equal(result.rows[0]!.postgres_can,true);
   assert.equal(result.rows[0]!.authenticated_can,false);
-  assert.equal(result.rows[0]!.private_usage,false);
+  assert.equal(result.rows[0]!.service_role_can,false);
+  assert.equal(result.rows[0]!.private_usage,true);
+  assert.equal(result.rows[0]!.service_private_usage,false);
   await db.close();
 });
 
@@ -205,7 +209,7 @@ test("verified rights evidence cannot be mutated or deleted", async () => {
   const {db,titleId,grantId}=await fixture();
   await addEvidence(db,titleId,grantId,"EXECUTED_AGREEMENT","DISTRIBUTION_AGREEMENT");
   await assert.rejects(
-    db.query("update public.bridge_rights_evidence set review_note='changed' where title_id=$1",[titleId]),
+    db.query("update public.bridge_rights_evidence set review_note='changed review note' where title_id=$1",[titleId]),
     /Verified rights evidence is immutable/,
   );
   await assert.rejects(
