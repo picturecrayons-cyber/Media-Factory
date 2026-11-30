@@ -541,10 +541,10 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       // 2. Authorize distribution record in Bridge control plane
       await sql`
       insert into bridge_loop_publications (
-        id, bridge_title_id, loop_title_id, authorization_status, territories, languages,
+        id, bridge_title_id, loop_title_id, rights_grant_id, authorization_status, territories, languages,
         exploitation_models, window_start, window_end, approved_by, approved_at, metadata, updated_at
       ) values (
-        ${randomUUID()}, ${title.id}, ${loopTitleId}, ${"authorized"}, ${data.territories}, ${data.languages},
+        ${randomUUID()}, ${title.id}, ${loopTitleId}, ${preflight.rightsGrantId}, ${"authorized"}, ${data.territories}, ${data.languages},
         ${data.exploitationModels}, ${data.windowStart ?? null}, ${data.windowEnd ?? null},
         ${actor.userId}, now(),
         ${JSON.stringify({
@@ -556,8 +556,8 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         now()
       )
       on conflict (bridge_title_id) do update set
-        loop_title_id = excluded.loop_title_id, authorization_status = 'authorized',
-        territories = excluded.territories, languages = excluded.languages,
+        loop_title_id = excluded.loop_title_id, rights_grant_id = excluded.rights_grant_id,
+        authorization_status = 'authorized', territories = excluded.territories, languages = excluded.languages,
         exploitation_models = excluded.exploitation_models, window_start = excluded.window_start,
         window_end = excluded.window_end, approved_by = excluded.approved_by, approved_at = now(),
         revoked_at = null, metadata = excluded.metadata, updated_at = now()
