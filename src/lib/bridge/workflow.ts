@@ -109,8 +109,8 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       created_by: string;
     }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
-      throw new Error("Only the verified Super Admin may approve their own license draft");
+    if (grant.created_by === actor.userId)
+      throw new Error("A reviewer cannot approve their own rights grant");
     if (data.decision === "APPROVE") {
       if (new Date(grant.window_end) <= new Date()) throw new Error("License has expired");
       const evidence = await tx<{ ready: boolean }>`
@@ -135,6 +135,8 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       `;
       if (evidence[0]?.ready !== true) throw new Error("Verified agreement, ownership chain and signatory authority are required for this exact rights grant.");
     }
+    await tx`insert into bridge_legal_review_events(title_id,grant_id,reviewer_user_id,decision,reviewer_note)
+      values (${data.titleId},${data.grantId},${actor.userId},${data.decision},${data.note})`;
     await tx`insert into bridge_legal_cases(title_id,rights_grant_id,status,evidence,reviewed_by,reviewed_at)
       values (${data.titleId},${data.grantId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
       ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
