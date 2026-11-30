@@ -6,7 +6,7 @@ import { assertNotDevUser } from "@/lib/bridge/guards";
 import { requireVerifiedActor } from "@/lib/bridge/session";
 import { getSql } from "@/lib/db";
 import { signUpload, signDownload, verifyObject, verifyObjectSha256 } from "@/lib/bridge/oci-object-storage.server";
-import { canSubmitIndependentClaim, canReviewIndependentClaim, CLAIM_RELATIONSHIPS, CLAIM_EVIDENCE_CATEGORIES, CLAIM_EVIDENCE_CONTENT_TYPES, MAX_CLAIM_EVIDENCE_BYTES, MAX_CLAIM_EVIDENCE_FILES, isClaimDecision } from "@/lib/bridge/claims-policy";
+import { canSubmitIndependentClaim, canReviewIndependentClaim, canReadIndependentClaimEvidence, canReadIndependentClaimQueue, CLAIM_RELATIONSHIPS, CLAIM_EVIDENCE_CATEGORIES, CLAIM_EVIDENCE_CONTENT_TYPES, MAX_CLAIM_EVIDENCE_BYTES, MAX_CLAIM_EVIDENCE_FILES, isClaimDecision } from "@/lib/bridge/claims-policy";
 import { bridgeEnv } from "@/lib/bridge/env";
 
 
@@ -96,7 +96,7 @@ export const Route = createFileRoute("/api/claims")({
           const sql = await getSql();
 
           if (evidenceId) {
-            if (!canReviewIndependentClaim(actor)) return jsonError("Not found", 404);
+            if (!canReadIndependentClaimEvidence(actor)) return jsonError("Not found", 404);
             const bucket = requireEvidenceBucket();
             const rows = await sql<{ object_key: string; storage_bucket: string }>`
               select e.object_key,e.storage_bucket from bridge_independent_title_claim_evidence e
@@ -107,7 +107,7 @@ export const Route = createFileRoute("/api/claims")({
             return Response.json({ url: signed.url, expiresIn: 120 }, { headers: privateHeaders() });
           }
 
-          if (canReviewIndependentClaim(actor) && url.searchParams.get("reviewQueue") === "true") {
+          if (canReadIndependentClaimQueue(actor) && url.searchParams.get("reviewQueue") === "true") {
             const rows = await sql`
               select c.id, c.title_id, c.claimant_user_id,
                 c.claimant_account_type, c.claimed_relationship, c.claimed_rights_scope,
@@ -120,7 +120,7 @@ export const Route = createFileRoute("/api/claims")({
             return Response.json({ claims: rows }, { headers: privateHeaders() });
           }
 
-          if (claimId && canReviewIndependentClaim(actor)) {
+          if (claimId && canReadIndependentClaimEvidence(actor)) {
             const claims = await sql`
               select id, title_id, claimant_user_id, claimant_account_type,
                 claimant_organization_id, claimed_relationship, claimed_rights_scope,
