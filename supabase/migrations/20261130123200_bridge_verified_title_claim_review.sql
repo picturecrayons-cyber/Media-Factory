@@ -157,3 +157,49 @@ revoke all on function bridge_private.review_independent_title_claim(uuid,text,t
   from public, anon, authenticated;
 grant execute on function bridge_private.review_independent_title_claim(uuid,text,text,text,text)
   to service_role;
+
+
+-- Extend the authenticated title SELECT policy only for a verified claim association.
+-- The underlying association table remains inaccessible to browser roles.
+create or replace function private.bridge_has_verified_title_claim(p_title_id text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+set row_security = off
+as $function$
+  select exists (
+    select 1
+    from public.bridge_verified_title_owners v
+    join public.bridge_loop_identity_links l
+      on l.bridge_user_id = v.owner_user_id
+     and l.auth_user_id = auth.uid()
+    join public.bridge_profiles bp
+      on bp.user_id = l.bridge_user_id
+    where v.title_id = p_title_id
+      and v.revoked_at is null
+      and (
+        (v.owner_account_type = 'independent_creator'
+          and bp.account_type = 'independent_creator')
+        or
+        (v.owner_account_type = 'studio'
+          and bp.account_type = 'studio'
+          and bp.organization_id = v.owner_organization_id
+          and exists (
+            select 1 from public.bridge_organization_memberships m
+            where m.organization_id = v.owner_organization_id
+              and m.user_id = v.owner_user_id
+              and m.status = 'active'
+          ))
+      )
+  );
+$function$;
+revoke all on function private.bridge_has_verified_title_claim(text) from public, anon;
+grant execute on function private.bridge_has_verified_title_claim(text) to authenticated;
+
+drop policy if exists bridge_titles_verified_claim_owner_select on public.bridge_titles;
+create policy bridge_titles_verified_claim_owner_select
+  on public.bridge_titles
+  for select to authenticated
+  using (private.bridge_has_verified_title_claim(id));
