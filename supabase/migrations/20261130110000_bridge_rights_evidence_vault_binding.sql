@@ -478,6 +478,27 @@ security definer
 set search_path to ''
 as $function$
 begin
+  if not exists (
+    select 1
+    from public.bridge_profiles p
+    join public.bridge_titles t on t.id = new.title_id
+    where p.user_id = new.submitted_by
+      and p.email_verified = true
+      and (
+        t.owner_user_id = p.user_id
+        or exists (
+          select 1 from public.bridge_organization_memberships m
+          where m.user_id = p.user_id
+            and m.organization_id = t.owner_organization_id
+            and m.status = 'active'
+            and m.membership_role in ('owner','admin')
+        )
+      )
+  ) then
+    raise exception 'Legal evidence upload is restricted to a verified title owner or active Studio owner/admin'
+      using errcode = '23514';
+  end if;
+
   if new.status <> 'PENDING_UPLOAD'
     or new.byte_size is not null
     or new.etag is not null
