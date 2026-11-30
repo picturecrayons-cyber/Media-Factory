@@ -21,25 +21,26 @@ export async function saveLoopLicense(
   data: z.infer<typeof loopLicenseInput>,
 ) {
   data = loopLicenseInput.parse(data);
-  // TVOD license drafts contain legal evidence and may only be created by authorized reviewers.
-  assertPermission(actor, "title.rights_review");
-  assertPermission(actor, "title.license");
+  // Owners may submit only for their own title / Studio organization.
+  // Staff draft creation is a separate license capability; neither path grants review.
   const [title] = await tx<{
     owner_user_id: string;
     owner_account_type: string;
     owner_organization_id: string | null;
     status: string;
   }>`select owner_user_id,owner_account_type,owner_organization_id,status from bridge_titles where id=${data.titleId} for update`;
-  if (
-    !title ||
-    !canOperateOnTitle(
-      actor,
-      { ownerUserId: title.owner_user_id, ownerAccountType: title.owner_account_type as "independent_creator" | "studio" | "buyer" | "investor", ownerOrganizationId: title.owner_organization_id },
-      "title.update_own",
-      "title.license",
-    )
-  )
+  if (!title) throw new Error("Not found");
+  const titleScope = {
+    ownerUserId: title.owner_user_id,
+    ownerAccountType: title.owner_account_type as "independent_creator" | "studio" | "buyer" | "investor",
+    ownerOrganizationId: title.owner_organization_id,
+  };
+  if (actor.internalRole) {
+    assertPermission(actor, "title.license");
+  } else if (!canOperateOnTitle(actor, titleScope, "title.update_own")) {
     throw new Error("Forbidden");
+  }
+  if (title.status !== "RIGHTS_REVIEW") throw new Error("Title must be in RIGHTS_REVIEW");
   if (new Date(data.windowEnd) <= new Date()) throw new Error("License window has expired");
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
@@ -69,15 +70,25 @@ export const submitLoopLicense = createServerFn({ method: "POST" })
 
 const reviewInput = z.object({
   titleId: z.string().min(8),
-  stage: z.enum(["QC", "LEGAL"]),
+  stage: z.enum(["QC", "LEGAL_EVIDENCE", "LEGAL"]),
   decision: z.enum(["APPROVE", "REJECT"]),
   note: z.string().trim().min(8).max(2000),
   grantId: z.string().uuid().optional(),
+  evidenceType: z.enum(["TVOD_DISTRIBUTION_AGREEMENT", "CHAIN_OF_TITLE_AUTHORITY"]).optional(),
 });
 
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
-  assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
+  assertPermission(
+    actor,
+    data.stage === "QC"
+      ? "title.qc_review"
+      : data.stage === "LEGAL_EVIDENCE"
+        ? "title.rights_review"
+        : "title.approve",
+  );
+  if (data.stage === "LEGAL_EVIDENCE" && actor.internalRole !== "legal_reviewer")
+    throw new Error("Only an assigned Legal Reviewer may accept or reject rights evidence");
   const [title] = await tx<{
     status: string;
     master_key: string | null;
@@ -104,18 +115,83 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     if (!data.grantId) throw new Error("Select a license draft");
     const [grant] = await tx<{
       status: string;
+      grant_type: string;
+      territories: string[];
+      languages: string[];
+      media: string[];
+      window_start: string;
       window_end: string;
+      exclusivity: string;
+      evidence: Array<{
+        agreementReference?: string;
+        ownershipReference?: string;
+        commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number };
+      }>;
+      sublicensing_allowed: boolean;
+      promotional_rights: boolean;
       created_by: string;
-    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
+    }>`select status,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,
+        sublicensing_allowed,promotional_rights,created_by
+      from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
-      throw new Error("Only the verified Super Admin may approve their own license draft");
-    if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
-      throw new Error("License has expired");
-    await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
-      values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
-      ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
-    await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
+    if (grant.created_by === actor.userId)
+      throw new Error("A license author cannot review or approve their own draft");
+    const evidenceType = data.evidenceType;
+    if (data.stage === "LEGAL_EVIDENCE") {
+      if (!evidenceType) throw new Error("Select the exact evidence class being reviewed");
+      const evidence = grant.evidence?.[0];
+      const reference =
+        evidenceType === "TVOD_DISTRIBUTION_AGREEMENT"
+          ? evidence?.agreementReference
+          : evidence?.ownershipReference;
+      if (!reference?.trim()) throw new Error("The selected evidence reference is missing");
+      await tx`insert into bridge_legal_cases(title_id,status,classification,evidence,reviewed_by,reviewed_at)
+        values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
+          ${evidenceType},
+          ${JSON.stringify([{ grantId: data.grantId, evidenceType, reference, note: data.note }])}::jsonb,
+          ${actor.userId},now())`;
+      await audit(tx, actor.userId, data.titleId, `rights_evidence.${data.decision.toLowerCase()}`, {
+        grantId: data.grantId,
+        evidenceType,
+      });
+      return { status: "RIGHTS_REVIEW" };
+    }
+
+    // Final grant approval is a separate Super Admin action. Both evidence classes
+    // must have been accepted by a different Legal Reviewer, against this exact grant.
+    if (actor.internalRole !== "super_admin") throw new Error("Super Admin approval required");
+    const accepted = await tx<{ classification: string; reviewed_by: string }>`select classification,reviewed_by
+      from bridge_legal_cases
+      where title_id=${data.titleId} and status='APPROVED'
+        and evidence->0->>'grantId'=${data.grantId}`;
+    const acceptedByClass = new Map(accepted.map((row) => [row.classification, row.reviewed_by]));
+    for (const required of ["TVOD_DISTRIBUTION_AGREEMENT", "CHAIN_OF_TITLE_AUTHORITY"]) {
+      const reviewer = acceptedByClass.get(required);
+      if (!reviewer || reviewer === grant.created_by || reviewer === actor.userId)
+        throw new Error(`Independent Legal acceptance missing for ${required}`);
+    }
+    if (grant.grant_type !== "DISTRIBUTION" ||
+        !grant.territories.includes("WORLDWIDE") ||
+        !grant.media.includes("CRAYONS_LOOP") ||
+        !grant.media.includes("TVOD") ||
+        grant.exclusivity !== "NON_EXCLUSIVE" ||
+        !grant.window_start || !grant.window_end ||
+        new Date(grant.window_start) > new Date() ||
+        new Date(grant.window_end) <= new Date() ||
+        !grant.sublicensing_allowed || !grant.promotional_rights)
+      throw new Error("Grant scope, dates, sublicensing or promotional terms are incomplete");
+    const terms = grant.evidence?.[0]?.commercialTerms;
+    if (typeof terms?.rightsOwnerSharePct !== "number" ||
+        typeof terms?.distributorSharePct !== "number" ||
+        terms.rightsOwnerSharePct + terms.distributorSharePct !== 100)
+      throw new Error("Verified commercial split totaling 100% is required");
+    const [qcCase] = await tx<{ status: string }>`select status from bridge_qc_cases
+      where title_id=${data.titleId} order by created_at desc limit 1`;
+    if (qcCase?.status !== "PASSED") throw new Error("Current QC must be PASSED before rights approval");
+    await tx`insert into bridge_legal_cases(title_id,status,classification,evidence,reviewed_by,reviewed_at)
+      values (${data.titleId},'APPROVED','SUPER_ADMIN_FINAL_APPROVAL',
+        ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
+    await tx`update bridge_rights_grants set status='VALID' where id=${data.grantId}`;
   }
   const next =
     data.decision === "REJECT"
