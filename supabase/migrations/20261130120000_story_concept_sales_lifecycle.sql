@@ -72,13 +72,25 @@ alter table public.bridge_story_concept_submissions
   add column if not exists outcome_recorded_by text,
   add column if not exists refund_requested_at timestamptz;
 
-alter table public.bridge_story_concept_submissions
-  add constraint bridge_story_concept_review_status_check
-    check (review_status in ('NOT_STARTED','IN_REVIEW','NEEDS_INFO','OUTCOME_RECORDED','CLOSED')),
-  add constraint bridge_story_concept_outcome_code_check
-    check (outcome_code is null or outcome_code in ('SELECTED','REVISION_REQUESTED','NOT_SELECTED','INCOMPLETE_OR_WITHDRAWN')),
-  add constraint bridge_story_concept_review_pause_seconds_check
-    check (review_paused_seconds >= 0);
+do $constraints$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'bridge_story_concept_review_status_check') then
+    alter table public.bridge_story_concept_submissions
+      add constraint bridge_story_concept_review_status_check
+      check (review_status in ('NOT_STARTED','IN_REVIEW','NEEDS_INFO','OUTCOME_RECORDED','CLOSED'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'bridge_story_concept_outcome_code_check') then
+    alter table public.bridge_story_concept_submissions
+      add constraint bridge_story_concept_outcome_code_check
+      check (outcome_code is null or outcome_code in ('SELECTED','REVISION_REQUESTED','NOT_SELECTED','INCOMPLETE_OR_WITHDRAWN'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'bridge_story_concept_review_pause_seconds_check') then
+    alter table public.bridge_story_concept_submissions
+      add constraint bridge_story_concept_review_pause_seconds_check
+      check (review_paused_seconds >= 0);
+  end if;
+end
+$constraints$;
 
 create index if not exists bridge_story_concept_sales_sla_idx
   on public.bridge_story_concept_submissions (review_status, review_due_at)
@@ -143,3 +155,31 @@ revoke all on table public.bridge_story_concept_review_events from public, anon,
 revoke all on table public.bridge_story_concept_refunds from public, anon, authenticated;
 grant all on table public.bridge_story_concept_review_events to postgres, service_role;
 grant all on table public.bridge_story_concept_refunds to postgres, service_role;
+
+-- Testing does not yet contain the pre-ledger Bridge notification outbox
+-- baseline. Create the exact shared schema required by the webhook and mail
+-- dispatcher; browser roles receive no table privileges.
+create table if not exists public.bridge_notification_outbox (
+  id uuid primary key default gen_random_uuid(),
+  event_key text not null unique,
+  recipient_email text not null,
+  subject text not null,
+  text_body text not null,
+  html_body text,
+  status text not null default 'pending'
+    check (status in ('pending','sending','sent','failed')),
+  attempts integer not null default 0 check (attempts >= 0),
+  last_error text,
+  next_attempt_at timestamptz not null default now(),
+  processing_started_at timestamptz,
+  provider_message_id text,
+  sent_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check ((status = 'sent') = (sent_at is not null))
+);
+create index if not exists bridge_notification_outbox_dispatch_idx
+  on public.bridge_notification_outbox(status, next_attempt_at, created_at);
+alter table public.bridge_notification_outbox enable row level security;
+revoke all privileges on table public.bridge_notification_outbox from public, anon, authenticated;
+grant all privileges on table public.bridge_notification_outbox to postgres, service_role;
