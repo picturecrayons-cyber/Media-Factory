@@ -115,6 +115,47 @@ async function addEvidence(db: PGlite, titleId: string, grantId: string, type: s
   `,[titleId,grantId,type,reviewer,docId]);
 }
 
+test("direct insertion cannot manufacture an already verified upload", async () => {
+  const {db,titleId,grantId}=await fixture();
+  await assert.rejects(
+    db.query(`insert into public.bridge_legal_evidence_documents
+      (title_id,rights_grant_id,submitted_by,document_type,file_name,object_key,content_type,
+       expected_byte_size,byte_size,etag,status,confirmed_by,verified_at,checksum_sha256)
+      values ($1,$2,'title-owner','DISTRIBUTION_AGREEMENT','signed.pdf','private/fake.pdf',
+        'application/pdf',128,128,'fake-etag','UPLOAD_VERIFIED','upload-service',now(),repeat('a',64))`,
+      [titleId,grantId]),
+    /grant-bound pending upload/,
+  );
+  await db.close();
+});
+
+test("ordinary and unverified accounts cannot create accepted legal review evidence", async () => {
+  const {db,titleId,grantId}=await fixture();
+  await assert.rejects(
+    addEvidence(db,titleId,grantId,"EXECUTED_AGREEMENT","DISTRIBUTION_AGREEMENT","ordinary-admin"),
+    /independent, verified Legal Reviewer/,
+  );
+  await assert.rejects(
+    addEvidence(db,titleId,grantId,"EXECUTED_AGREEMENT","DISTRIBUTION_AGREEMENT","unverified-reviewer"),
+    /independent, verified Legal Reviewer/,
+  );
+  await db.close();
+});
+
+test("verified rights evidence cannot be mutated or deleted", async () => {
+  const {db,titleId,grantId}=await fixture();
+  await addEvidence(db,titleId,grantId,"EXECUTED_AGREEMENT","DISTRIBUTION_AGREEMENT");
+  await assert.rejects(
+    db.query("update public.bridge_rights_evidence set review_note='changed' where title_id=$1",[titleId]),
+    /Verified rights evidence is immutable/,
+  );
+  await assert.rejects(
+    db.query("delete from public.bridge_rights_evidence where title_id=$1",[titleId]),
+    /append-only/,
+  );
+  await db.close();
+});
+
 test("rights approval is rejected when mandatory evidence is missing", async () => {
   const {db,titleId,grantId}=await fixture();
   await assert.rejects(
