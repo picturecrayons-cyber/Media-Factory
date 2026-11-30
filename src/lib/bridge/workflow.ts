@@ -254,15 +254,18 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     const licenseSummary = !canReviewRights
       ? await sql<{ status: string; count: number }>`select status,count(*)::int as count from bridge_rights_grants where title_id=${data.titleId} group by status`
       : [];
-    const qc = await sql<{
-      status: string;
-      reviewed_at: string | Date;
-      reviewer_findings: Array<{
-        note: string;
-        masterKey: string | null;
-        posterKey: string | null;
-      }>;
-    }>`select status,reviewed_at,reviewer_findings from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
+    const canReadQcFindings = hasPermission(actor, "title.qc_review") || actor.internalRole === "super_admin";
+    const qc = canReadQcFindings
+      ? await sql<{
+          status: string;
+          reviewed_at: string | Date;
+          reviewer_findings: Array<{
+            note: string;
+            masterKey: string | null;
+            posterKey: string | null;
+          }>;
+        }>`select status,reviewed_at,reviewer_findings from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`
+      : await sql<{ status: string; reviewed_at: string | Date }>`select status,reviewed_at from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
     const legal = canReviewRights
       ? await sql<{
           status: string;
@@ -276,7 +279,15 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         window_start: g.window_start ? new Date(g.window_start).toISOString() : "",
         window_end: g.window_end ? new Date(g.window_end).toISOString() : "",
       })),
-      qc: qc[0] ? { ...qc[0], reviewed_at: new Date(qc[0].reviewed_at).toISOString() } : null,
+      qc: qc[0]
+        ? {
+            status: qc[0].status,
+            reviewed_at: new Date(qc[0].reviewed_at).toISOString(),
+            ...(canReadQcFindings && "reviewer_findings" in qc[0]
+              ? { reviewer_findings: qc[0].reviewer_findings }
+              : {}),
+          }
+        : null,
       legal: canReviewRights && legal[0]
         ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
         : null,
@@ -290,7 +301,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.titleId);
-    if (!title || !canOperateOnTitle(actor, title, "title.read_own", "finance.read"))
+    if (!title || !canOperateOnTitle(actor, title, "delivery.read_finance", "finance.read"))
       throw new Error("Forbidden");
     const sql = await getSql();
     const rows = await sql<{
