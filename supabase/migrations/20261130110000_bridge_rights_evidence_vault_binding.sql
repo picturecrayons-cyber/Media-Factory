@@ -238,6 +238,17 @@ begin
         and re.reviewed_by <> g.created_by
         and re.submitted_by = latest.submitted_by
         and re.checksum_sha256 = latest.checksum_sha256
+        and not exists (
+          select 1 from public.bridge_rights_evidence newer
+          where newer.title_id = re.title_id
+            and newer.rights_grant_id = re.rights_grant_id
+            and newer.evidence_type = re.evidence_type
+            and newer.legal_evidence_document_id = re.legal_evidence_document_id
+            and (
+              newer.created_at > re.created_at
+              or (newer.created_at = re.created_at and newer.id > re.id)
+            )
+        )
     ) then
       raise exception 'Latest verified legal evidence is missing or invalid: %', required_type
         using errcode = '23514';
@@ -255,6 +266,7 @@ as $function$
 declare
   doc public.bridge_legal_evidence_documents%rowtype;
   grant_creator text;
+  grant_status text;
   expected_asset_type text;
 begin
   if new.legal_evidence_document_id is null then
@@ -269,7 +281,7 @@ begin
   where id = new.legal_evidence_document_id
   for share;
 
-  select g.created_by into grant_creator
+  select g.created_by,g.status into grant_creator,grant_status
   from public.bridge_rights_grants g
   where g.id = new.rights_grant_id and g.title_id = new.title_id;
 
@@ -280,6 +292,7 @@ begin
     else null end;
 
   if not found
+    or grant_status <> 'DRAFT'
     or doc.title_id <> new.title_id
     or doc.rights_grant_id <> new.rights_grant_id
     or doc.status <> 'UPLOAD_VERIFIED'
@@ -331,13 +344,14 @@ language plpgsql
 security definer
 set search_path to ''
 as $function$
-declare grant_creator text;
+declare grant_creator text; grant_status text;
 begin
   if new.status = 'APPROVED' then
     perform private.bridge_assert_verified_grant_evidence(new.title_id, new.rights_grant_id);
-    select created_by into grant_creator from public.bridge_rights_grants
+    select created_by,status into grant_creator,grant_status from public.bridge_rights_grants
       where id = new.rights_grant_id and title_id = new.title_id;
-    if new.reviewed_by is null or new.reviewed_at is null
+    if grant_status <> 'DRAFT'
+      or new.reviewed_by is null or new.reviewed_at is null
       or new.reviewed_by = grant_creator
       or not exists (
         select 1 from public.bridge_profiles p
