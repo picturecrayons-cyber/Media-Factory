@@ -314,8 +314,28 @@ export const getAuthorizedLoopPlaybackUrl = createServerFn({ method: "GET" })
     `;
     const row = rows[0];
     if (!row?.playback_path) throw new Error("Playback is not currently authorized.");
-    const access = await checkPlaybackEntitlement({ data: { loopTitleId: data.loopTitleId } } as never);
-    if (!access.canPlay) throw new Error("A valid Loop entitlement is required.");
+    let accessType: ConsumerEntitlement["accessType"] | null = null;
+    if (row.access_tier === "FREE") {
+      accessType = "FREE";
+    } else if (row.access_tier === "SVOD") {
+      const subscriptions = await sql<{ current_period_end: string | Date }>`
+        select current_period_end from public.loop_subscriptions
+        where user_id=${context.userId}::uuid and status='active'
+          and current_period_start <= now() and current_period_end > now()
+        order by current_period_end desc limit 1
+      `;
+      if (subscriptions[0]) accessType = "SVOD_SUBSCRIPTION";
+    }
+    if (!accessType) {
+      const entitlements = await sql<{ access_type: string }>`
+        select access_type from public.loop_user_tvod_entitlements
+        where user_id=${context.userId}::uuid and title_id=${data.loopTitleId}::uuid
+          and status='ACTIVE' and (expires_at is null or expires_at > now())
+        order by purchased_at desc limit 1
+      `;
+      if (entitlements[0]) accessType = entitlements[0].access_type === "PURCHASE" ? "TVOD_PURCHASE" : "TVOD_RENTAL";
+    }
+    if (!accessType) throw new Error("A valid Loop entitlement is required.");
     const signed = await signDownload({ key: row.playback_path, expiresIn: 300 });
-    return { url: signed.url, expiresInSeconds: 300, accessType: access.accessType };
+    return { url: signed.url, expiresInSeconds: 300, accessType };
   });
