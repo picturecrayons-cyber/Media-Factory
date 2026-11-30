@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getSql } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { LoopTitle, ConsumerEntitlement } from "./types";
+import { signDownload } from "@/lib/bridge/aws-object-storage.server";
 
 type CatalogRow = {
   id: string;
@@ -28,6 +29,7 @@ type CatalogRow = {
   authorization_status: string;
   window_start: string | Date | null;
   window_end: string | Date | null;
+  revoked_at?: string | Date | null;
 };
 
 function mapCatalogRow(r: CatalogRow): LoopTitle {
@@ -44,7 +46,9 @@ function mapCatalogRow(r: CatalogRow): LoopTitle {
     durationMinutes: r.duration_minutes,
     posterPath: r.poster_path,
     backdropPath: r.backdrop_path || r.poster_path,
-    playbackPath: r.playback_path,
+    // Never expose the private master/storage key in a public catalog response.
+    // Playback is delivered only through getAuthorizedLoopPlaybackUrl.
+    playbackPath: null,
     maturityRating: r.maturity_rating || "U",
     genres: (r.genres || "Drama").split(",").map((g) => g.trim()).filter(Boolean),
     accessTier: (r.access_tier as "FREE" | "SVOD" | "TVOD") || "SVOD",
@@ -83,7 +87,7 @@ export const getLoopCatalog = createServerFn({ method: "GET" })
         l.backdrop_path, l.playback_path, l.maturity_rating, l.genres,
         l.access_tier, l.tvod_rental_price, l.tvod_purchase_price, l.featured,
         l.published,
-        p.authorization_status, p.window_start, p.window_end
+        p.authorization_status, p.window_start, p.window_end, p.revoked_at
       from loop_titles l
       join bridge_loop_publications p on p.loop_title_id = l.id
       where p.authorization_status = 'authorized'
@@ -183,6 +187,9 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
       join bridge_loop_publications p on p.loop_title_id = l.id
       where (l.id = ${data.slugOrId} or l.slug = ${data.slugOrId})
         and p.authorization_status = 'authorized'
+        and p.revoked_at is null
+        and p.window_start <= now()
+        and p.window_end > now()
         and l.published = true
         and l.status = 'approved'
       limit 1
@@ -208,7 +215,12 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
       join bridge_loop_publications p on p.loop_title_id = l.id
       where l.id != ${title.id}
         and p.authorization_status = 'authorized'
+        and p.revoked_at is null
+        and p.window_start <= now()
+        and p.window_end > now()
         and l.published = true
+        and l.listed = true
+        and l.status = 'approved'
       limit 6
     `;
 
@@ -224,66 +236,86 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
  */
 export const checkPlaybackEntitlement = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .validator(z.object({ loopTitleId: z.string().min(1) }))
+  .validator(z.object({ loopTitleId: z.string().uuid() }))
   .handler(async ({ context, data }): Promise<ConsumerEntitlement> => {
     const sql = await getSql();
-
-    // Check title access tier
-    const titles = await sql<{ id: string; access_tier: string }>`
-      select id, access_tier from loop_titles where id = ${data.loopTitleId} limit 1
+    const rows = await sql<{
+      id: string;
+      access_tier: string;
+      publication_active: boolean;
+    }>`
+      select l.id, l.access_tier,
+        (p.authorization_status='authorized' and p.revoked_at is null
+          and p.window_start <= now() and p.window_end > now()
+          and l.status='approved' and l.listed and l.published) as publication_active
+      from public.loop_titles l
+      join public.bridge_loop_publications p on p.loop_title_id=l.id and p.bridge_title_id=l.bridge_title_id
+      where l.id=${data.loopTitleId}::uuid
+      limit 1
     `;
-    const title = titles[0];
-    if (!title) {
+    const title = rows[0];
+    if (!title?.publication_active) {
       return { loopTitleId: data.loopTitleId, accessType: "FREE", expiresAt: null, canPlay: false };
     }
-
     if (title.access_tier === "FREE") {
       return { loopTitleId: data.loopTitleId, accessType: "FREE", expiresAt: null, canPlay: true };
     }
-
-    // Check SVOD Subscription
-    const subs = await sql<{ id: number; plan_key: string; expires_at: string | Date | null }>`
-      select id, plan_key, expires_at
-      from loop_subscriptions
-      where user_id = ${context.userId}
-        and status = 'active'
-        and (expires_at is null or expires_at > now())
-      limit 1
-    `;
-
-    if (subs.length > 0 && title.access_tier === "SVOD") {
-      return {
+    if (title.access_tier === "SVOD") {
+      const subs = await sql<{ current_period_end: string | Date }>`
+        select current_period_end from public.loop_subscriptions
+        where user_id=${context.userId}::uuid and status='active'
+          and current_period_start <= now() and current_period_end > now()
+        order by current_period_end desc limit 1
+      `;
+      if (subs[0]) return {
         loopTitleId: data.loopTitleId,
         accessType: "SVOD_SUBSCRIPTION",
-        expiresAt: subs[0].expires_at ? new Date(subs[0].expires_at).toISOString() : null,
+        expiresAt: new Date(subs[0].current_period_end).toISOString(),
         canPlay: true,
       };
     }
-
-    // Check TVOD Entitlement
-    const tvods = await sql<{ id: number; access_type: string; expires_at: string | Date | null }>`
-      select id, access_type, expires_at
-      from loop_entitlements
-      where user_id = ${context.userId}
-        and loop_title_id = ${data.loopTitleId}
-        and (expires_at is null or expires_at > now())
-      order by created_at desc
-      limit 1
+    const tvods = await sql<{ access_type: string; expires_at: string | Date | null }>`
+      select access_type, expires_at
+      from public.loop_user_tvod_entitlements
+      where user_id=${context.userId}::uuid and title_id=${data.loopTitleId}::uuid
+        and status='ACTIVE' and (expires_at is null or expires_at > now())
+      order by purchased_at desc limit 1
     `;
-
-    if (tvods.length > 0) {
-      return {
-        loopTitleId: data.loopTitleId,
-        accessType: (tvods[0].access_type as "TVOD_RENTAL" | "TVOD_PURCHASE") || "TVOD_RENTAL",
-        expiresAt: tvods[0].expires_at ? new Date(tvods[0].expires_at).toISOString() : null,
-        canPlay: true,
-      };
-    }
-
+    if (tvods[0]) return {
+      loopTitleId: data.loopTitleId,
+      accessType: tvods[0].access_type === "PURCHASE" ? "TVOD_PURCHASE" : "TVOD_RENTAL",
+      expiresAt: tvods[0].expires_at ? new Date(tvods[0].expires_at).toISOString() : null,
+      canPlay: true,
+    };
     return {
       loopTitleId: data.loopTitleId,
       accessType: title.access_tier === "TVOD" ? "TVOD_RENTAL" : "SVOD_SUBSCRIPTION",
       expiresAt: null,
       canPlay: false,
     };
+  });
+
+/** Returns a short-lived signed URL only after rechecking Bridge publication and the viewer's entitlement. */
+export const getAuthorizedLoopPlaybackUrl = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ loopTitleId: z.string().uuid() }))
+  .handler(async ({ context, data }) => {
+    const sql = await getSql();
+    const rows = await sql<{ playback_path: string | null; access_tier: string }>`
+      select l.playback_path, l.access_tier
+      from public.loop_titles l
+      join public.bridge_loop_publications p
+        on p.loop_title_id=l.id and p.bridge_title_id=l.bridge_title_id
+      where l.id=${data.loopTitleId}::uuid
+        and p.authorization_status='authorized' and p.revoked_at is null
+        and p.window_start <= now() and p.window_end > now()
+        and l.status='approved' and l.listed and l.published
+      limit 1
+    `;
+    const row = rows[0];
+    if (!row?.playback_path) throw new Error("Playback is not currently authorized.");
+    const access = await checkPlaybackEntitlement({ data: { loopTitleId: data.loopTitleId } } as never);
+    if (!access.canPlay) throw new Error("A valid Loop entitlement is required.");
+    const signed = await signDownload({ key: row.playback_path, expiresIn: 300 });
+    return { url: signed.url, expiresInSeconds: 300, accessType: access.accessType };
   });
