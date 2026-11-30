@@ -380,7 +380,7 @@ begin
       raise exception 'A matching approved legal case and append-only Legal review event are required before activating a rights grant'
         using errcode = '23514';
     end if;
-  elsif old.status = 'VALID' and new.status in ('REVOKED','EXPIRED') then
+  elsif tg_op = 'UPDATE' and old.status = 'VALID' and new.status in ('REVOKED','EXPIRED') then
     update public.bridge_loop_publications
       set authorization_status = 'revoked', revoked_at = now(), updated_at = now()
       where rights_grant_id = new.id and authorization_status = 'authorized';
