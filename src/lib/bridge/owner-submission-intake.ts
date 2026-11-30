@@ -184,6 +184,20 @@ async function dispatchOwnerSubmissionNotifications(sql: Sql, eventKeys?: string
   return { attempted: claimed.length, sent, failed, available: true as const };
 }
 
+// Notification delivery is secondary to the committed submission and queue read.
+// A dispatcher/database failure must never make either authoritative operation
+// appear to have failed after its transaction has committed.
+async function dispatchOwnerSubmissionNotificationsSafely(sql: Sql, eventKeys?: string[]) {
+  try {
+    return await dispatchOwnerSubmissionNotifications(sql, eventKeys);
+  } catch (error) {
+    console.warn("[bridge-owner-submission] notification dispatch deferred", {
+      errorType: error instanceof Error ? error.name : "unknown_error",
+    });
+    return { attempted: 0, sent: 0, failed: 0, available: false as const, deferred: true as const };
+  }
+}
+
 export const getOwnerSubmissionReadiness = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ titleId: z.string().min(8) }))
@@ -407,7 +421,7 @@ export const submitTitleToBridgeAdmin = createServerFn({ method: "POST" })
 
     // Dispatch only after the submission, event and outbox records have committed.
     // Delivery failure is recorded and retried when the Super Admin queue is opened.
-    const notifications = await dispatchOwnerSubmissionNotifications(sql, notificationEventKeys);
+    const notifications = await dispatchOwnerSubmissionNotificationsSafely(sql, notificationEventKeys);
     return {
       submitted: true as const,
       submissionStatus: submittedStatus,
@@ -427,7 +441,7 @@ export const listBridgeAdminOwnerSubmissionQueue = createServerFn({ method: "GET
     const sql = await getSql();
     // Queue reads also retry due/failed owner-submission notifications; no other
     // business-event email category is dispatched from this screen.
-    const notifications = await dispatchOwnerSubmissionNotifications(sql);
+    const notifications = await dispatchOwnerSubmissionNotificationsSafely(sql);
     const rows = await sql<{
       title_id: string;
       title_name: string;
