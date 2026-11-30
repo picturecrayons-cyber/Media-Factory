@@ -36,6 +36,8 @@ function harness(
       return [
         { evidence: [{ commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20 } }] },
       ];
+    if (query.includes("private.bridge_has_verified_grant_evidence"))
+      return [{ qc_ok: true, legal_ok: true, evidence_ok: true }];
     if (query.includes("from bridge_rights_grants")) return grants;
     if (query.includes("as qc_ok")) return [{ qc_ok: true, legal_ok: true, evidence_ok: true }];
     if (query.includes("from bridge_title_gate_certifications")) return [gates];
