@@ -27,6 +27,15 @@ async function fixture() {
     );
     create table public.bridge_titles (
       id text primary key,
+      owner_user_id text not null,
+      owner_organization_id uuid,
+      status text not null
+    );
+    create table public.bridge_organization_memberships (
+      id uuid primary key default gen_random_uuid(),
+      organization_id uuid not null,
+      user_id text not null,
+      membership_role text not null,
       status text not null
     );
     create table public.bridge_loop_publications (
@@ -85,7 +94,7 @@ async function fixture() {
   await db.query("insert into public.bridge_profiles(user_id,email_verified,internal_role) values ('legal-reviewer',true,'legal_reviewer'),('unverified-reviewer',false,'legal_reviewer'),('ordinary-admin',true,'admin'),('grant-owner',true,'studio'),('title-owner',true,null),('same-user',true,'studio'),('upload-service',true,'super_admin')");
   const titleId = "title-test-001";
   const grantId = randomUUID();
-  await db.query("insert into public.bridge_titles(id,status) values ($1,'RIGHTS_REVIEW')",[titleId]);
+  await db.query("insert into public.bridge_titles(id,owner_user_id,status) values ($1,'title-owner','RIGHTS_REVIEW')",[titleId]);
   await db.query("insert into public.bridge_rights_grants(id,title_id,status) values ($1,$2,'DRAFT')",[grantId,titleId]);
   return {db,titleId,grantId};
 }
@@ -156,6 +165,15 @@ test("direct insertion cannot manufacture an already verified upload", async () 
   await db.close();
 });
 
+test("a verified but unrelated account cannot upload evidence for another owner's title", async () => {
+  const {db,titleId,grantId}=await fixture();
+  await assert.rejects(
+    verifiedDocument(db,titleId,grantId,"ordinary-admin","DISTRIBUTION_AGREEMENT"),
+    /verified title owner or active Studio owner\/admin/,
+  );
+  await db.close();
+});
+
 test("ordinary and unverified accounts cannot create accepted legal review evidence", async () => {
   const {db,titleId,grantId}=await fixture();
   await assert.rejects(
@@ -209,6 +227,7 @@ test("only exact-grant, independently reviewed evidence permits approval", async
 test("self-review cannot verify rights evidence", async () => {
   const {db,titleId,grantId}=await fixture();
   await db.query("insert into public.bridge_profiles(user_id,email_verified,internal_role) values ('same-user',true,'legal_reviewer')");
+  await db.query("update public.bridge_titles set owner_user_id='same-user' where id=$1",[titleId]);
   const docId=await verifiedDocument(db,titleId,grantId,"same-user","DISTRIBUTION_AGREEMENT");
   await assert.rejects(
     db.query(`insert into public.bridge_rights_evidence
