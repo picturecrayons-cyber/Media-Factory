@@ -50,16 +50,25 @@ if (
   );
 }
 
-const names = (await readdir(MIGRATIONS_DIR))
+const candidateMigrations = [
+  "20261130123000_loop_checkout_orders_idempotency.sql",
+  "20261130123100_deny_unclassified_rls_tables_to_clients.sql",
+];
+const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
+const candidateSet = new Set(candidateMigrations);
+const names = allNames.filter((name) => !candidateSet.has(name));
 
 if (names.length !== EXPECTED_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
+    `Expected ${EXPECTED_MIGRATIONS} recovered Production-ledger migrations; found ${names.length}`,
   );
 }
-if (new Set(names).size !== names.length) {
+if (candidateMigrations.some((name) => !allNames.includes(name))) {
+  throw new Error("A release-candidate migration is missing from the replay source");
+}
+if (new Set(allNames).size !== allNames.length) {
   throw new Error("Duplicate migration filenames detected");
 }
 
@@ -549,6 +558,22 @@ try {
     end
     $bridge_core_policies$;
   `);
+
+  // Apply the two release-candidate migrations only after reconstructing
+  // the verified Production baseline. They are intentionally not part of the
+  // recovered 70-migration Production ledger or its immutable hash manifest.
+  for (const name of candidateMigrations) {
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(sql);
+      await client.query("COMMIT");
+      console.log(`[migration-replay] applied release-candidate migration locally: ${name}`);
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    }
+  }
 
   const bridgeRls = await client.query(`
     select
