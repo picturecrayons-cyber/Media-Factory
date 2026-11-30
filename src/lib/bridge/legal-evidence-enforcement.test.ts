@@ -5,23 +5,23 @@ import { PGlite } from "@electric-sql/pglite";
 import { randomUUID } from "node:crypto";
 
 const vaultMigration = readFileSync(
-  "supabase/migrations/20261129205417_bridge_legal_evidence_vault.sql",
+  "supabase/testing-migrations/20261129205417_bridge_legal_evidence_vault.sql",
   "utf8",
 );
 const migration = readFileSync(
-  "supabase/migrations/20261130111741_bridge_rights_evidence_vault_binding.sql",
+  "supabase/testing-migrations/20261130111741_bridge_rights_evidence_vault_binding.sql",
   "utf8",
 );
 const publicationStatusMigration = readFileSync(
-  "supabase/migrations/20261130112408_bridge_loop_publication_status_normalization.sql",
+  "supabase/testing-migrations/20261130112408_bridge_loop_publication_status_normalization.sql",
   "utf8",
 );
 const rightsEvidencePrivilegeMigration = readFileSync(
-  "supabase/migrations/20261130112704_bridge_rights_evidence_privilege_hardening.sql",
+  "supabase/testing-migrations/20261130112704_bridge_rights_evidence_privilege_hardening.sql",
   "utf8",
 );
 const legalDocumentPrivilegeMigration = readFileSync(
-  "supabase/migrations/20261130113003_bridge_legal_document_service_role_write_lockdown.sql",
+  "supabase/testing-migrations/20261130113003_bridge_legal_document_service_role_write_lockdown.sql",
   "utf8",
 );
 
