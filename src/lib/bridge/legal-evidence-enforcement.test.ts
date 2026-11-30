@@ -84,15 +84,27 @@ async function fixture() {
   return {db,titleId,grantId};
 }
 
-async function addEvidence(db: PGlite, titleId: string, grantId: string, type: string, docType: string, reviewer="legal-reviewer") {
+async function verifiedDocument(db: PGlite, titleId: string, grantId: string, submittedBy: string, docType: string) {
   const docId = randomUUID();
+  const objectKey = `private/${titleId}/${grantId}/${docId}.pdf`;
   await db.query(`
     insert into public.bridge_legal_evidence_documents
       (id,title_id,rights_grant_id,submitted_by,document_type,file_name,object_key,
-       content_type,expected_byte_size,byte_size,etag,status,confirmed_by,verified_at,checksum_sha256)
-    values ($1,$2,$3,'title-owner',$4,'signed.pdf',$5,'application/pdf',128,128,'etag-verified',
-      'UPLOAD_VERIFIED','upload-service',now(),repeat('a',64))
-  `,[docId,titleId,grantId,docType,`private/${titleId}/${grantId}/${docId}.pdf`]);
+       content_type,expected_byte_size,status)
+    values ($1,$2,$3,$4,$5,'signed.pdf',$6,'application/pdf',128,'PENDING_UPLOAD')
+  `,[docId,titleId,grantId,submittedBy,docType,objectKey]);
+  await db.query(`
+    update public.bridge_legal_evidence_documents
+    set object_key=object_key || '.verified/' || id::text,
+        byte_size=128,etag='etag-verified',status='UPLOAD_VERIFIED',
+        confirmed_by='upload-service',verified_at=now(),checksum_sha256=repeat('a',64)
+    where id=$1
+  `,[docId]);
+  return docId;
+}
+
+async function addEvidence(db: PGlite, titleId: string, grantId: string, type: string, docType: string, reviewer="legal-reviewer") {
+  const docId = await verifiedDocument(db,titleId,grantId,"title-owner",docType);
   await db.query(`
     insert into public.bridge_rights_evidence
       (title_id,rights_grant_id,evidence_type,submitted_by,status,reviewed_by,reviewed_at,legal_evidence_document_id)
@@ -126,14 +138,7 @@ test("only exact-grant, independently reviewed evidence permits approval", async
 
 test("self-review cannot verify rights evidence", async () => {
   const {db,titleId,grantId}=await fixture();
-  const docId=randomUUID();
-  await db.query(`
-    insert into public.bridge_legal_evidence_documents
-      (id,title_id,rights_grant_id,submitted_by,document_type,file_name,object_key,
-       content_type,expected_byte_size,byte_size,etag,status,confirmed_by,verified_at)
-    values ($1,$2,$3,'same-user','DISTRIBUTION_AGREEMENT','signed.pdf','private/self.pdf',
-      'application/pdf',128,128,'etag','UPLOAD_VERIFIED','upload-service',now())
-  `,[docId,titleId,grantId]);
+  const docId=await verifiedDocument(db,titleId,grantId,"same-user","DISTRIBUTION_AGREEMENT");
   await assert.rejects(
     db.query(`insert into public.bridge_rights_evidence
       (title_id,rights_grant_id,evidence_type,submitted_by,status,reviewed_by,reviewed_at,legal_evidence_document_id)
@@ -148,14 +153,7 @@ test("a vault document from another grant cannot be bound to the rights review",
   const {db,titleId,grantId}=await fixture();
   const otherGrant=randomUUID();
   await db.query("insert into public.bridge_rights_grants(id,title_id,status) values ($1,$2,'DRAFT')",[otherGrant,titleId]);
-  const docId=randomUUID();
-  await db.query(`
-    insert into public.bridge_legal_evidence_documents
-      (id,title_id,rights_grant_id,submitted_by,document_type,file_name,object_key,
-       content_type,expected_byte_size,byte_size,etag,status,confirmed_by,verified_at)
-    values ($1,$2,$3,'title-owner','DISTRIBUTION_AGREEMENT','signed.pdf','private/other.pdf',
-      'application/pdf',128,128,'etag','UPLOAD_VERIFIED','upload-service',now())
-  `,[docId,titleId,otherGrant]);
+  const docId=await verifiedDocument(db,titleId,otherGrant,"title-owner","DISTRIBUTION_AGREEMENT");
   await assert.rejects(
     db.query(`insert into public.bridge_rights_evidence
       (title_id,rights_grant_id,evidence_type,submitted_by,status,reviewed_by,reviewed_at,legal_evidence_document_id)
