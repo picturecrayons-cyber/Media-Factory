@@ -113,8 +113,8 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       throw new Error("Only the verified Super Admin may approve their own license draft");
     if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
       throw new Error("License has expired");
-    await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
-      values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
+    await tx`insert into bridge_legal_cases(title_id,rights_grant_id,status,evidence,reviewed_by,reviewed_at)
+      values (${data.titleId},${data.grantId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
       ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
     await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
   }
