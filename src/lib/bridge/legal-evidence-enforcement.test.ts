@@ -12,6 +12,10 @@ const migration = readFileSync(
   "supabase/migrations/20261130111741_bridge_rights_evidence_vault_binding.sql",
   "utf8",
 );
+const publicationStatusMigration = readFileSync(
+  "supabase/migrations/20261130130000_bridge_loop_publication_status_normalization.sql",
+  "utf8",
+);
 
 async function fixture() {
   const db = new PGlite();
@@ -42,7 +46,7 @@ async function fixture() {
       id text primary key,
       bridge_title_id text not null,
       rights_grant_id uuid,
-      authorization_status text not null,
+      authorization_status text not null check (authorization_status in ('HOLD','AUTHORIZED','SUSPENDED','REVOKED','EXPIRED')),
       revoked_at timestamptz,
       updated_at timestamptz not null default now()
     );
@@ -91,6 +95,7 @@ async function fixture() {
   `);
   await db.exec(vaultMigration);
   await db.exec(migration);
+  await db.exec(publicationStatusMigration);
   await db.query("insert into public.bridge_profiles(user_id,email_verified,internal_role) values ('legal-reviewer',true,'legal_reviewer'),('unverified-reviewer',false,'legal_reviewer'),('ordinary-admin',true,'admin'),('grant-owner',true,'studio'),('title-owner',true,null),('same-user',true,'legal_reviewer'),('upload-service',true,'super_admin')");
   const titleId = "title-test-001";
   const grantId = randomUUID();
