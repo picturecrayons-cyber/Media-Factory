@@ -421,7 +421,7 @@ set search_path to ''
 as $function$
 declare selected_grant uuid;
 begin
-  if new.status = 'LICENSING_READY' and case when tg_op = 'INSERT' then true else old.status is distinct from 'LICENSING_READY' end then
+  if new.status = 'LICENSING_READY' and coalesce(old.status,'') <> 'LICENSING_READY' then
     select g.id into selected_grant
     from public.bridge_rights_grants g
     join public.bridge_legal_cases lc
