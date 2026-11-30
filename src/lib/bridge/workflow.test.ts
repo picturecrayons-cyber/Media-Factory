@@ -188,7 +188,25 @@ test("real SQL services persist QC, independently approved license, lifecycle an
         titleId: "title-123",
         stage: "LEGAL",
         decision: "APPROVE",
-        note: "Ownership and agreement verified",
+        note: "Ownership and agreement independently verified",
+        grantId: saved.grantId,
+      }),
+    );
+    assert.equal(
+      (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
+      "RIGHTS_REVIEW",
+    );
+    assert.equal(
+      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
+      "DRAFT",
+    );
+    const finalApprover = { ...owner, userId: "final-approver", internalRole: "super_admin" as const };
+    await f.sql.transaction((tx) =>
+      f.review(tx, finalApprover, {
+        titleId: "title-123",
+        stage: "FINAL_APPROVAL",
+        decision: "APPROVE",
+        note: "Independent final approval after legal clearance",
         grantId: saved.grantId,
       }),
     );
@@ -200,7 +218,7 @@ test("real SQL services persist QC, independently approved license, lifecycle an
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
       "VALID",
     );
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
+    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 4);
   } finally {
     await f.db.close();
   }
@@ -252,7 +270,17 @@ test("a stale artwork pointer cannot clear QC even when a verified vertical post
 test("an audit failure rolls back review records and lifecycle", async () => {
   const f = await fixture();
   try {
-    await f.sql.query("drop table bridge_audit_logs");
+    await f.sql.exec(`
+      create function reject_bridge_audit_insert() returns trigger
+      language plpgsql as $
+      begin
+        raise exception 'simulated audit write failure';
+      end;
+      $;
+      create trigger reject_bridge_audit_insert
+      before insert on bridge_audit_logs
+      for each row execute function reject_bridge_audit_insert();
+    `);
     await assert.rejects(
       f.sql.transaction((tx) =>
         f.review(tx, qc, {
@@ -262,6 +290,7 @@ test("an audit failure rolls back review records and lifecycle", async () => {
           note: "Real review findings",
         }),
       ),
+      /simulated audit write failure/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
@@ -304,41 +333,40 @@ test("concurrent reviewer calls cannot approve the same lifecycle twice", async 
   }
 });
 
-test("verified Super Admin can approve their own license draft as the single Bridge approval authority", async () => {
+test("Super Admin cannot self-review or self-approve a license draft they submitted", async () => {
   const f = await fixture();
   try {
     const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
     const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
       grantId: string;
     };
-    await f.sql.transaction((tx) =>
-      f.review(tx, superAdmin, {
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    const independentLegal = { ...owner, userId: "legal", internalRole: "legal_reviewer" as const };
+    await f.sql.transaction((tx) => f.review(tx, independentLegal, {
+      titleId: "title-123",
+      stage: "LEGAL",
+      decision: "APPROVE",
+      note: "Independent legal review of submitted evidence",
+      grantId: saved.grantId,
+    }));
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, superAdmin, {
         titleId: "title-123",
-        stage: "QC",
+        stage: "FINAL_APPROVAL",
         decision: "APPROVE",
-        note: "Super Admin verified current master and artwork",
-      }),
-    );
-    await f.sql.transaction((tx) =>
-      f.review(tx, superAdmin, {
-        titleId: "title-123",
-        stage: "LEGAL",
-        decision: "APPROVE",
-        note: "Super Admin reviewed the recorded rights agreement evidence",
+        note: "Attempted self approval must be blocked",
         grantId: saved.grantId,
-      }),
-    );
-    assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
-      "LICENSING_READY",
+      })),
+      /submitter cannot review or approve their own evidence/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "VALID",
+      "DRAFT",
     );
-    assert.equal((await f.sql.query("select * from bridge_qc_cases where status='PASSED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
+    assert.equal(
+      (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
+      "RIGHTS_REVIEW",
+    );
   } finally {
     await f.db.close();
   }
@@ -359,11 +387,11 @@ test("license author cannot approve their own agreement", async () => {
           titleId: "title-123",
           stage: "LEGAL",
           decision: "APPROVE",
-          note: "Agreement checked",
+          note: "Agreement checked by submitter",
           grantId: saved.grantId,
         }),
       ),
-      /Only the verified Super Admin may approve their own license draft/,
+      /submitter cannot review or approve their own evidence/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
