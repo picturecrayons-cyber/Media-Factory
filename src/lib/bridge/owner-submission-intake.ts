@@ -329,10 +329,14 @@ export const submitTitleToBridgeAdmin = createServerFn({ method: "POST" })
       const ownerName = ownerProfiles[0]?.display_name?.trim() || actor.displayName || "Creator / Studio";
       const safeTitle = escapeHtml(titleName);
       const safeOwner = escapeHtml(ownerName);
+      let notificationQueueFailure: string | null = null;
 
-      // Submission, event and audit are authoritative. Missing recipients or an
-      // unavailable outbox must never roll back an otherwise valid submission.
+      // Submission, event and audit are authoritative. Isolate optional outbox
+      // inserts behind a savepoint so a schema/constraint failure cannot abort
+      // the valid submission transaction.
       if (outboxAvailable && (ownerEmail || superAdmins.length > 0)) {
+        await tx`savepoint bridge_owner_submission_notifications`;
+        try {
         const { formatBrandedEmailHtml } = await import("./mail.server");
         if (ownerEmail) {
           const creatorSubject = `Crayons Bridge submission received: ${titleName}`;
@@ -366,6 +370,13 @@ export const submitTitleToBridgeAdmin = createServerFn({ method: "POST" })
             on conflict (event_key) do nothing
           `;
         }
+          await tx`release savepoint bridge_owner_submission_notifications`;
+        } catch (error) {
+          await tx`rollback to savepoint bridge_owner_submission_notifications`;
+          await tx`release savepoint bridge_owner_submission_notifications`;
+          notificationEventKeys.length = 0;
+          notificationQueueFailure = error instanceof Error ? error.message.slice(0, 300) : "notification_outbox_insert_failed";
+        }
       }
 
       await writeAudit({
@@ -383,10 +394,14 @@ export const submitTitleToBridgeAdmin = createServerFn({ method: "POST" })
           creatorNotificationQueued: outboxAvailable && Boolean(ownerEmail),
           superAdminNotificationsQueued: outboxAvailable ? superAdmins.length : 0,
           notificationOutboxAvailable: outboxAvailable,
+          notificationQueueFailure,
+          creatorNotificationQueued: !notificationQueueFailure && outboxAvailable && Boolean(ownerEmail),
+          superAdminNotificationsQueued: notificationQueueFailure || !outboxAvailable ? 0 : superAdmins.length,
           notificationSkippedReasons: [
             ...(!outboxAvailable ? ["notification_outbox_unavailable"] : []),
             ...(outboxAvailable && !ownerEmail ? ["verified_creator_email_unavailable"] : []),
             ...(outboxAvailable && superAdmins.length === 0 ? ["verified_super_admin_recipient_unavailable"] : []),
+            ...(notificationQueueFailure ? ["notification_outbox_insert_failed"] : []),
           ],
         },
       }, tx);
