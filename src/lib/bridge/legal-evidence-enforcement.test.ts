@@ -206,7 +206,7 @@ test("direct INSERT cannot create an already-valid rights grant", async () => {
   await assert.rejects(
     db.query(`insert into public.bridge_rights_grants(id,title_id,status,created_by)
       values (gen_random_uuid(),$1,'VALID','grant-owner')`,[titleId]),
-    /Required verified legal evidence is missing/,
+    /Latest verified legal evidence is missing or invalid/,
   );
   await db.close();
 });
@@ -216,7 +216,7 @@ test("direct INSERT cannot create a LICENSING_READY title", async () => {
   await assert.rejects(
     db.query(`insert into public.bridge_titles(id,owner_user_id,status)
       values ('forged-ready-title','title-owner','LICENSING_READY')`),
-    /LICENSING_READY requires a matching valid grant and approved legal case/,
+    /LICENSING_READY requires an exact valid grant, approved Legal case and immutable review event/,
   );
   await db.close();
 });
@@ -277,8 +277,10 @@ test("a vault document from another grant cannot be bound to the rights review",
 test("a vault document from another title cannot be bound to this title's grant", async () => {
   const {db,titleId,grantId}=await fixture();
   const otherTitleId="title-test-002";
-  await db.query("insert into public.bridge_titles(id,status) values ($1,'RIGHTS_REVIEW')",[otherTitleId]);
-  const docId=await verifiedDocument(db,otherTitleId,grantId,"title-owner","DISTRIBUTION_AGREEMENT");
+  const otherGrantId=randomUUID();
+  await db.query("insert into public.bridge_titles(id,owner_user_id,status) values ($1,'title-owner','RIGHTS_REVIEW')",[otherTitleId]);
+  await db.query("insert into public.bridge_rights_grants(id,title_id,status) values ($1,$2,'DRAFT')",[otherGrantId,otherTitleId]);
+  const docId=await verifiedDocument(db,otherTitleId,otherGrantId,"title-owner","DISTRIBUTION_AGREEMENT");
   await assert.rejects(
     db.query(`insert into public.bridge_rights_evidence
       (title_id,rights_grant_id,evidence_type,submitted_by,status,reviewed_by,reviewed_at,legal_evidence_document_id)
