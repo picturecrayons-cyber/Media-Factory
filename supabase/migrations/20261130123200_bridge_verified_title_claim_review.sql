@@ -220,3 +220,7 @@ create policy bridge_titles_verified_claim_owner_select
   on public.bridge_titles
   for select to authenticated
   using (private.bridge_has_verified_title_claim(id));
+
+-- The existing owner/buyer/internal RLS policies and the new verified-claim policy
+-- are the complete read boundary for authenticated title-library queries.
+grant select on public.bridge_titles to authenticated;
