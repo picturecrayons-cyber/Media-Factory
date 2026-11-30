@@ -277,7 +277,7 @@ describe("server-side reviewer data isolation", () => {
       ["Studio", studio(), false, false],
       ["Buyer", buyer(), false, false],
       ["Investor", investor(), false, false],
-      ["Admin", admin(), false, false],
+      ["Admin", admin(), true, true],
       ["Legal Reviewer", legal, true, false],
       ["QC Reviewer", qc, false, true],
     ] as const;
@@ -292,10 +292,15 @@ describe("server-side reviewer data isolation", () => {
   });
 
   it("does not grant restricted evidence scopes from ownership or account type", () => {
-    for (const actorValue of [creator(), studio(), buyer(), investor(), admin(), viewer()]) {
+    for (const actorValue of [creator(), studio(), buyer(), investor(), viewer()]) {
       assert.equal(canReadLegalReviewData(actorValue), false);
       assert.equal(canReadQcReviewData(actorValue), false);
     }
+    // Internal Admin may inspect restricted evidence but cannot approve it.
+    assert.equal(canReadLegalReviewData(admin()), true);
+    assert.equal(canReadQcReviewData(admin()), true);
+    assert.equal(hasPermission(admin(), "title.rights_review"), false);
+    assert.equal(hasPermission(admin(), "title.qc_review"), false);
   });
 
   it("rejects Super Admin role on Studio, Buyer and Investor profiles without changing account type", () => {
