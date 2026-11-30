@@ -23,18 +23,28 @@ test("only verified Creator and Studio accounts without internal roles may submi
   assert.equal(canSubmitIndependentClaim(actor("studio", null, false)), false);
 });
 
-test("only Legal Reviewer and Super Admin can access claim review and evidence", () => {
-  for (const role of ["legal_reviewer"] as const) {
-    const reviewer = actor("independent_creator", role);
-    assert.equal(canReviewIndependentClaim(reviewer), true);
-    assert.equal(canReadIndependentClaimQueue(reviewer), true);
-    assert.equal(canReadIndependentClaimEvidence(reviewer), true);
-  }
-  for (const role of ["admin", "super_admin", null] as const) {
+test("Legal Reviewer may decide; Admin is read-only; all other roles are denied", () => {
+  const reviewer = actor("independent_creator", "legal_reviewer");
+  assert.equal(canReviewIndependentClaim(reviewer), true);
+  assert.equal(canReadIndependentClaimQueue(reviewer), true);
+  assert.equal(canReadIndependentClaimEvidence(reviewer), true);
+
+  const admin = actor("independent_creator", "admin");
+  assert.equal(canReviewIndependentClaim(admin), false);
+  assert.equal(canReadIndependentClaimQueue(admin), true);
+  assert.equal(canReadIndependentClaimEvidence(admin), true);
+
+  for (const role of ["super_admin", null] as const) {
     const other = actor("independent_creator", role);
     assert.equal(canReviewIndependentClaim(other), false);
     assert.equal(canReadIndependentClaimQueue(other), false);
     assert.equal(canReadIndependentClaimEvidence(other), false);
+  }
+  for (const accountType of ["independent_creator", "studio", "buyer", "investor"] as const) {
+    const publicActor = actor(accountType, null);
+    assert.equal(canReviewIndependentClaim(publicActor), false);
+    assert.equal(canReadIndependentClaimQueue(publicActor), false);
+    assert.equal(canReadIndependentClaimEvidence(publicActor), false);
   }
 });
 
