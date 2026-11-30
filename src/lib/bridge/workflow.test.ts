@@ -171,9 +171,6 @@ const license = {
 test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
   const f = await fixture();
   try {
-    const saved = (await f.sql.transaction((tx) => f.save(tx, owner, license))) as {
-      grantId: string;
-    };
     await f.sql.transaction((tx) =>
       f.review(tx, qc, {
         titleId: "title-123",
@@ -182,6 +179,9 @@ test("real SQL services persist QC, independently approved license, lifecycle an
         note: "Playback and codec checked",
       }),
     );
+    const saved = (await f.sql.transaction((tx) => f.save(tx, owner, license))) as {
+      grantId: string;
+    };
     for (const evidenceType of ["TVOD_DISTRIBUTION_AGREEMENT", "CHAIN_OF_TITLE_AUTHORITY"] as const) {
       await f.sql.transaction((tx) =>
         f.review(tx, legal, {
@@ -320,9 +320,6 @@ test("Super Admin cannot approve a license draft they authored", async () => {
   const f = await fixture();
   try {
     const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
-    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
-      grantId: string;
-    };
     await f.sql.transaction((tx) =>
       f.review(tx, qc, {
         titleId: "title-123",
@@ -331,6 +328,9 @@ test("Super Admin cannot approve a license draft they authored", async () => {
         note: "QC reviewer verified current master and artwork",
       }),
     );
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
+      grantId: string;
+    };
     await f.sql.transaction((tx) =>
       f.review(tx, legal, {
         titleId: "title-123",
@@ -382,10 +382,10 @@ test("license author cannot approve their own agreement", async () => {
   try {
     const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
     const legalReviewer = { ...admin, internalRole: "legal_reviewer" as const };
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
     const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
       grantId: string;
     };
-    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
     await assert.rejects(
       f.sql.transaction((tx) =>
         f.review(tx, legalReviewer, {
