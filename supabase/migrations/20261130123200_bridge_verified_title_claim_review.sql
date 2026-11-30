@@ -49,7 +49,7 @@ declare
   v_evidence_count integer;
   v_bad_evidence_count integer;
 begin
-  if p_decision not in ('APPROVED','REJECTED') then
+  if p_decision not in ('UNDER_REVIEW','NEEDS_INFORMATION','APPROVED','REJECTED') then
     raise exception 'Unsupported claim decision';
   end if;
   if length(trim(coalesce(p_decision_reason,''))) < 10 then
