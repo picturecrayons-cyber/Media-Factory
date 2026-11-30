@@ -699,8 +699,18 @@ try {
               and p.polname = 'bridge_story_concept_submissions_owner_only'
           )
         )
-        when c.relname = 'bridge_buyer_interest' then not exists (
-          select 1 from pg_policy p where p.polrelid = c.oid
+        when c.relname = 'bridge_buyer_interest' then exists (
+          select 1 from pg_policy p
+          where p.polrelid = c.oid
+            and p.polname = 'deny_direct_client_api_access'
+            and p.polcmd = '*'
+            and p.polpermissive = false
+            and p.polroles @> ARRAY[
+              (select oid from pg_roles where rolname = 'anon'),
+              (select oid from pg_roles where rolname = 'authenticated')
+            ]::oid[]
+            and coalesce(pg_get_expr(p.polqual, p.polrelid), '') = 'false'
+            and coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') = 'false'
         )
         when c.relname = 'bridge_delivery_jobs' then exists (
           select 1 from pg_policy p
