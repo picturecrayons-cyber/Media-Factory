@@ -831,3 +831,36 @@ test("Loop rights draft cannot exceed submitted dates or exclusive scope", async
     await f.db.close();
   }
 });
+
+test("legal approval fails closed when the selected grant language differs from the recorded master language", async () => {
+  const f = await fixture();
+  try {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
+      grantId: string;
+    };
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW', master_language='Telugu' where id='title-123'");
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.review(tx, superAdmin, {
+          titleId: "title-123",
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note: "Verify master language against licensed version",
+          grantId: saved.grantId,
+        }),
+      ),
+      /does not match the recorded master language \(Telugu\)/,
+    );
+    assert.equal(
+      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants where id=$1", [saved.grantId]))[0].status,
+      "DRAFT",
+    );
+    assert.equal((await f.sql.query("select * from bridge_legal_cases")).length, 0);
+    assert.equal(
+      (await f.sql.query<{ status: string }>("select status from bridge_titles where id='title-123'"))[0].status,
+      "RIGHTS_REVIEW",
+    );
+  } finally {
+    await f.db.close();
+  }
+});

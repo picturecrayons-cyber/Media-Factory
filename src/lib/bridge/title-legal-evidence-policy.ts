@@ -22,5 +22,6 @@ export function canReadTitleLegalEvidence(actor: Actor, title: TitleScope): bool
 }
 
 export function canReviewTitleLegalEvidence(actor: Actor): boolean {
-  return actor.emailVerified && actor.internalRole === "legal_reviewer";
+  return actor.emailVerified &&
+    (actor.internalRole === "legal_reviewer" || actor.internalRole === "super_admin");
 }

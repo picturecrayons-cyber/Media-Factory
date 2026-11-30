@@ -57,9 +57,9 @@ function Studio() {
 
               <div className="border-t border-line pt-5">
                 <h3 className="font-display text-xl font-semibold">Finished films</h3>
-                <p className="mt-1 text-sm text-muted">Only titles authorized for this studio account should appear here.</p>
+                <p className="mt-1 text-sm text-muted">Open Rights & documents on a title to enter agreement and ownership references and upload signed evidence privately. Submission does not approve the license; Bridge Legal / Super Admin reviews it separately.</p>
               </div>
-              <TitleList empty="No finished films are currently returned for this studio account." />
+              <TitleList empty="No finished films are currently returned for this studio account." showLegalAction />
               <MyStoryConcepts />
             </section>
 

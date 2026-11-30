@@ -112,7 +112,7 @@ export const reviewTitleLegalEvidence=createServerFn({method:"POST"})
      const rows=await tx<{id:string;upload_status:string;review_status:string;uploaded_by:string}>`select id,upload_status,review_status,uploaded_by from bridge_title_legal_evidence where id=${data.evidenceId} and title_id=${title.id} for update`;
      if(!rows[0] || rows[0].upload_status!=="VERIFIED") throw new Error("Only verified uploaded documents can be reviewed.");
      if(rows[0].review_status!=="PENDING_REVIEW") throw new Error("This document already has a Legal decision; request a new upload for reconsideration.");
-     if(rows[0].uploaded_by===actor.userId) throw new Error("A Legal Reviewer cannot review a document they uploaded.");
+     if(rows[0].uploaded_by===actor.userId) throw new Error("A reviewer cannot review a document they uploaded. Use a different verified reviewer.");
      await tx`update bridge_title_legal_evidence set rights_grant_id=${data.grantId},review_status=${data.decision==="ACCEPT"?"ACCEPTED":"REJECTED"},reviewed_by=${actor.userId},reviewed_at=now(),review_note=${data.note},updated_at=now() where id=${data.evidenceId}`;
      await tx`insert into bridge_title_legal_evidence_events(evidence_id,title_id,actor_user_id,action,note)
        values(${data.evidenceId},${title.id},${actor.userId},${data.decision==="ACCEPT"?"DOCUMENT_ACCEPTED":"DOCUMENT_REJECTED"},${data.note})`;
@@ -120,4 +120,34 @@ export const reviewTitleLegalEvidence=createServerFn({method:"POST"})
        values(${actor.userId},${"title.legal_evidence."+data.decision.toLowerCase()},'bridge_title_legal_evidence',${data.evidenceId},${JSON.stringify({titleId:title.id,grantId:data.grantId})}::jsonb)`;
    });
    return {reviewStatus:data.decision==="ACCEPT"?"ACCEPTED" as const:"REJECTED" as const};
+ });
+
+export const saveOwnerRightsReferences=createServerFn({method:"POST"})
+ .middleware([authMiddleware])
+ .validator(z.object({
+   titleId:z.string().min(8).max(128),
+   grantId:z.string().uuid(),
+   agreementReference:z.string().trim().min(3).max(160),
+   ownershipReference:z.string().trim().min(3).max(160),
+ }))
+ .handler(async({context,data})=>{
+   assertNotDevUser(context.userId);
+   const actor=await requireVerifiedActor(context.userId);
+   const title=await loadTitle(data.titleId);
+   if(!title || actor.internalRole || !canManageTitleLegalEvidence(actor,title))
+     throw new Error("Only the verified title owner or Studio owner can submit rights references.");
+   const sql=await getSql();
+   const updated=await sql<{id:string}>`update bridge_rights_grants
+     set evidence=case
+       when jsonb_typeof(evidence)='array' and jsonb_array_length(evidence)>0
+         then jsonb_set(evidence,'{0}',coalesce(evidence->0,'{}'::jsonb) ||
+           jsonb_build_object('agreementReference',${data.agreementReference},'ownershipReference',${data.ownershipReference}),true)
+       else jsonb_build_array(jsonb_build_object('agreementReference',${data.agreementReference},'ownershipReference',${data.ownershipReference}))
+     end,
+     updated_at=now()
+     where id=${data.grantId} and title_id=${title.id} and status='DRAFT'
+     returning id`;
+   if(!updated[0]) throw new Error("That DRAFT rights grant was not found for this title. Refresh and select the exact grant again.");
+   await writeAudit({actorUserId:actor.userId,action:"title.rights_references.submitted",entityType:"bridge_rights_grant",entityId:data.grantId,metadata:{titleId:title.id}});
+   return {grantId:updated[0].id,saved:true as const};
  });
