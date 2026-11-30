@@ -87,6 +87,7 @@ export const PERMISSIONS = [
   "title.merge_duplicate",
   "title.advance_upload",
   "title.qc_review",
+  "title.qc_evidence_read",
   "title.rights_review",
   "title.license",
   "title.approve",
