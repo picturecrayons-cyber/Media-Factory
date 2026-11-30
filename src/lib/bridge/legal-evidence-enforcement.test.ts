@@ -112,9 +112,9 @@ async function verifiedDocument(db: PGlite, titleId: string, grantId: string, su
     update public.bridge_legal_evidence_documents
     set object_key=object_key || '.verified/' || id::text,
         byte_size=128,etag='etag-verified',status='UPLOAD_VERIFIED',
-        confirmed_by='upload-service',verified_at=now(),checksum_sha256=repeat('a',64)
+        confirmed_by=$2,verified_at=now(),checksum_sha256=repeat('a',64)
     where id=$1
-  `,[docId]);
+  `,[docId,submittedBy]);
   return docId;
 }
 
