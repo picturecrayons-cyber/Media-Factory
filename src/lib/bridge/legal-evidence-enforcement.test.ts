@@ -13,7 +13,7 @@ const migration = readFileSync(
   "utf8",
 );
 const publicationStatusMigration = readFileSync(
-  "supabase/migrations/20261130130000_bridge_loop_publication_status_normalization.sql",
+  "supabase/migrations/20261130112408_bridge_loop_publication_status_normalization.sql",
   "utf8",
 );
 
