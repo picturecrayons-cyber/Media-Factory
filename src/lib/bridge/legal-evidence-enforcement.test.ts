@@ -328,6 +328,34 @@ test("revoking a rights grant automatically revokes its Loop publication", async
   await db.close();
 });
 
+test("a newer rejected review of the same document invalidates its earlier acceptance", async () => {
+  const {db,titleId,grantId}=await fixture();
+  await addEvidence(db,titleId,grantId,"EXECUTED_AGREEMENT","DISTRIBUTION_AGREEMENT");
+  const evidence=await db.query<{asset_version_id:string;legal_evidence_document_id:string;checksum_sha256:string;submitted_by:string}>(
+    "select asset_version_id,legal_evidence_document_id,checksum_sha256,submitted_by from public.bridge_rights_evidence where title_id=$1",
+    [titleId],
+  );
+  const asset=await db.query<{s3_key:string;byte_size:number;asset_type:string}>(
+    "select s3_key,byte_size,asset_type from public.bridge_asset_versions where id=$1",
+    [evidence.rows[0]!.asset_version_id],
+  );
+  const rejectedAssetId=randomUUID();
+  await db.query(`insert into public.bridge_asset_versions
+    (id,title_id,asset_group,asset_type,version,s3_key,checksum_sha256,byte_size,processing_state,created_by)
+    values ($1,$2,'DOCUMENT',$3,2,$4,$5,$6,'PASSED','legal-reviewer')`,
+    [rejectedAssetId,titleId,asset.rows[0]!.asset_type,asset.rows[0]!.s3_key,evidence.rows[0]!.checksum_sha256,asset.rows[0]!.byte_size]);
+  await db.query(`insert into public.bridge_rights_evidence
+    (title_id,rights_grant_id,evidence_type,asset_version_id,checksum_sha256,submitted_by,status,reviewed_by,reviewed_at,review_note,legal_evidence_document_id,created_at)
+    values ($1,$2,'EXECUTED_AGREEMENT',$3,$4,$5,'REJECTED','legal-reviewer',now(),'Rejected latest legal review',$6,now()+interval '1 second')`,
+    [titleId,grantId,rejectedAssetId,evidence.rows[0]!.checksum_sha256,evidence.rows[0]!.submitted_by,evidence.rows[0]!.legal_evidence_document_id]);
+  await assert.rejects(
+    db.query(`insert into public.bridge_legal_review_events(title_id,grant_id,reviewer_user_id,decision,reviewer_note)
+      values ($1,$2,'legal-reviewer','APPROVE','Independent legal review accepted')`,[titleId,grantId]),
+    /Latest verified legal evidence is missing or invalid/,
+  );
+  await db.close();
+});
+
 test("a newer pending replacement blocks an older verified agreement", async () => {
   const {db,titleId,grantId}=await fixture();
   await addEvidence(db,titleId,grantId,"EXECUTED_AGREEMENT","DISTRIBUTION_AGREEMENT");
