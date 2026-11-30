@@ -22,6 +22,20 @@ const legal = actor("legal1", "independent_creator", "legal_reviewer");
 const finance = actor("finance1", "independent_creator", "finance");
 
 describe("PRD authorization matrix", () => {
+  it("keeps revenue and settlement visibility in the Finance role, not Creator, Studio, Buyer, Investor or general Admin", () => {
+    for (const account of [creator(), studio(), buyer(), investor()]) {
+      assert.equal(hasPermission(account, "finance.read"), false);
+      assert.equal(hasPermission(account, "delivery.read_finance"), false);
+    }
+    assert.equal(hasPermission(admin(), "finance.read"), false);
+    assert.equal(hasPermission(admin(), "finance.record_settlement"), false);
+    assert.equal(hasPermission(admin(), "delivery.read_finance"), false);
+    assert.equal(hasPermission(finance, "finance.read"), true);
+    assert.equal(hasPermission(finance, "finance.record_settlement"), true);
+    assert.equal(hasPermission(finance, "delivery.read_finance"), true);
+    assert.equal(hasPermission(superAdmin(), "finance.read"), true);
+  });
+
   it("fails closed until email is verified", () => {
     assert.equal(hasPermission(creator(false), "title.create"), false);
     assert.throws(() => assertPermission(creator(false), "title.create"), /Email verification/);
