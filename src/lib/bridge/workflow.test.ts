@@ -446,3 +446,23 @@ test("QC evidence is returned only to authorized evidence viewers, independently
     assert.equal(rbac.hasPermission(qc, "title.qc_evidence_read"), true);
   } finally { await f.db.close(); }
 });
+
+test("Internal Admin can inspect legal evidence without gaining legal review authority", async () => {
+  const f = await fixture();
+  try {
+    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
+    await f.sql.transaction((tx) => f.save(tx, superAdmin, license));
+    const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
+    const legalReviewer = { ...owner, userId: "legal", internalRole: "legal_reviewer" as const };
+    const creatorResult = await f.readWorkflow(f.sql, owner, "title-123") as { grants: unknown[] };
+    const adminResult = await f.readWorkflow(f.sql, admin, "title-123") as { grants: Array<{ evidence: Array<{ agreementReference?: string }> }> };
+    const legalResult = await f.readWorkflow(f.sql, legalReviewer, "title-123") as { grants: unknown[] };
+    assert.equal(creatorResult.grants.length, 0);
+    assert.equal(adminResult.grants.length, 1);
+    assert.equal(adminResult.grants[0].evidence[0].agreementReference, "agreement-123");
+    assert.equal(legalResult.grants.length, 1);
+    assert.equal(rbac.hasPermission(admin, "title.legal_evidence_read"), true);
+    assert.equal(rbac.hasPermission(admin, "title.rights_review"), false);
+    assert.equal(rbac.hasPermission(admin, "title.license"), true);
+  } finally { await f.db.close(); }
+});
