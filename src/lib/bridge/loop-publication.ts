@@ -159,15 +159,30 @@ export async function verifyDistributionPreflight(
     }
   }
 
-  const reviews = await sql<{ qc_ok: boolean; legal_ok: boolean }>`
+  const reviews = await sql<{ qc_ok: boolean; legal_ok: boolean; evidence_ok: boolean }>`
     select exists(select 1 from bridge_qc_cases q where q.title_id=${titleId} and q.status='PASSED'
       and q.reviewer_findings->0->>'masterKey'=${title.master_key}
       and q.reviewer_findings->0->>'posterKey'=${title.poster_key}) as qc_ok,
     exists(select 1 from bridge_legal_cases l where l.title_id=${titleId} and l.status='APPROVED'
-      and l.evidence->0->>'grantId'=${rightsGrantId}) as legal_ok
+      and l.rights_grant_id=${rightsGrantId}
+      and l.evidence->0->>'grantId'=${rightsGrantId}) as legal_ok,
+    (
+      select count(distinct re.evidence_type)=3
+      from bridge_rights_evidence re
+      join bridge_legal_evidence_documents d
+        on d.id=re.legal_evidence_document_id
+       and d.title_id=re.title_id and d.rights_grant_id=re.rights_grant_id
+      where re.title_id=${titleId} and re.rights_grant_id=${rightsGrantId}
+        and re.status='VERIFIED' and re.reviewed_by is not null
+        and re.reviewed_at is not null and re.reviewed_by<>re.submitted_by
+        and d.status='UPLOAD_VERIFIED' and d.byte_size=d.expected_byte_size
+        and d.etag is not null and d.verified_at is not null
+        and re.evidence_type in ('EXECUTED_AGREEMENT','OWNERSHIP_CHAIN','SIGNATORY_AUTHORITY')
+    ) as evidence_ok
   `;
   if (!reviews[0]?.qc_ok) reasons.push("Recorded QC approval for the current assets is required.");
   if (!reviews[0]?.legal_ok) reasons.push("Recorded legal approval for this license is required.");
+  if (!reviews[0]?.evidence_ok) reasons.push("Current, independently verified agreement, chain-of-title and signatory evidence are required.");
 
   // Publication is blocked until every explicit consumer-release certification is recorded.
   const gateRows = await sql<{
