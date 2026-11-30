@@ -24,6 +24,7 @@ drop policy if exists deny_browser_access on public.bridge_verified_title_owners
 create policy deny_browser_access on public.bridge_verified_title_owners
   for all to anon, authenticated using (false) with check (false);
 revoke all on public.bridge_verified_title_owners from public, anon, authenticated;
+grant select, insert on public.bridge_verified_title_owners to service_role;
 
 drop trigger if exists bridge_verified_title_owners_append_only on public.bridge_verified_title_owners;
 create trigger bridge_verified_title_owners_append_only
@@ -70,8 +71,8 @@ begin
   where id = p_claim_id
   for update;
   if not found then raise exception 'Claim not found'; end if;
-  if v_claim.status <> 'PENDING' then
-    raise exception 'Only pending claims may be reviewed';
+  if v_claim.status not in ('PENDING','UNDER_REVIEW','NEEDS_INFORMATION') then
+    raise exception 'Only reviewable claims may be decided';
   end if;
   if v_claim.claimant_user_id = p_reviewer_user_id then
     raise exception 'Claimant cannot review their own claim';
@@ -138,8 +139,8 @@ begin
   insert into public.bridge_independent_title_claim_events (
     claim_id, actor_user_id, event_type, event_metadata
   ) values (
-    p_claim_id, p_reviewer_user_id, 'LEGAL_REVIEW_' || p_decision,
-    jsonb_build_object('reason', trim(p_decision_reason), 'evidence_count', v_evidence_count)
+    p_claim_id, p_reviewer_user_id, 'LEGAL_DECISION',
+    jsonb_build_object('decision', p_decision, 'reason', trim(p_decision_reason), 'evidence_count', v_evidence_count)
   );
 
   return jsonb_build_object(
