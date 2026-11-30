@@ -44,7 +44,7 @@ export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
     if (!posterId || !posterKind) return () => { active = false; };
     void requestAssetDownload({ data: { assetId: posterId } })
       .then((signed) => {
-        if (active && signed?.url) setUrl(previewUrlFor(signed.url, posterKind, posterContentType));
+        if (active && signed?.url) setUrl(previewUrlFor(signed.url, posterKind, posterContentType ?? null));
         else if (active) setFailed(true);
       })
       .catch(() => { if (active) setFailed(true); });
