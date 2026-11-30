@@ -50,7 +50,7 @@ create table if not exists public.bridge_legal_evidence_events (
 alter table public.bridge_legal_evidence_documents enable row level security;
 alter table public.bridge_legal_evidence_events enable row level security;
 
-do $
+do $$
 begin
   if exists (select 1 from pg_roles where rolname='anon')
     and exists (select 1 from pg_roles where rolname='authenticated') then
@@ -64,7 +64,7 @@ begin
     execute 'grant select, insert, update on public.bridge_legal_evidence_documents to service_role';
     execute 'grant select, insert on public.bridge_legal_evidence_events to service_role';
   end if;
-end $;
+end $$;
 
 create or replace function private.bridge_reject_legal_evidence_document_delete()
 returns trigger
@@ -748,10 +748,5 @@ for each row execute function private.bridge_reject_legal_evidence_event_mutatio
 revoke all on function private.bridge_guard_legal_review_event_insert() from public;
 revoke all on function private.bridge_has_verified_grant_evidence(text,uuid) from public;
 grant execute on function private.bridge_has_verified_grant_evidence(text,uuid) to service_role;
-
-
-
-
-commit;
 
 commit;
