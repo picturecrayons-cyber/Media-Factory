@@ -559,7 +559,7 @@ try {
     $bridge_core_policies$;
   `);
 
-  // Apply the two release-candidate migrations only after reconstructing
+  // Apply the Testing-only and release-candidate migrations only after reconstructing
   // the verified Production baseline. They are intentionally not part of the
   // recovered 70-migration Production ledger or its immutable hash manifest.
   for (const name of candidateMigrations) {
@@ -575,6 +575,8 @@ try {
     }
   }
 
+  // Ownership-claim additions are applied only through the explicit Testing migration path.
+  // Their exact Nov 29 base migration sources are not yet recovered from the Testing ledger.
   const bridgeRls = await client.query(`
     select
       count(*)::int as total_bridge_tables,

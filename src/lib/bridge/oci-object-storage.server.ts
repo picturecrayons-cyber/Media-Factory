@@ -57,7 +57,37 @@ function derivedFingerprint(privateKey: string) {
     .join(":");
 }
 
-function config(): OciConfig {
+function config(requestedBucket?: string): OciConfig {
+  const stagingBucket = bridgeEnv.ociStagingBucket();
+  if (requestedBucket?.trim() && stagingBucket && requestedBucket.trim() === stagingBucket) {
+    const tenancy = bridgeEnv.ociStagingTenancyOcid();
+    const user = bridgeEnv.ociStagingUserOcid();
+    const privateKey = bridgeEnv.ociStagingPrivateKey();
+    const region = bridgeEnv.ociStagingRegion();
+    const fingerprint = privateKey
+      ? bridgeEnv.ociStagingFingerprint() || derivedFingerprint(privateKey)
+      : undefined;
+    const primaryPrivateKey = bridgeEnv.ociPrivateKey();
+    const primaryFingerprint = primaryPrivateKey
+      ? bridgeEnv.ociFingerprint() || derivedFingerprint(primaryPrivateKey)
+      : undefined;
+    if (!tenancy || !user || !privateKey || !region || !stagingBucket ||
+        stagingBucket === bridgeEnv.ociBucket() ||
+        user === bridgeEnv.ociUserOcid() ||
+        (fingerprint && primaryFingerprint && fingerprint === primaryFingerprint)) {
+      throw new Error("OCI Testing evidence storage requires a separate bucket, IAM user, and signing key");
+    }
+    return {
+      tenancy,
+      user,
+      privateKey: normalizePrivateKey(privateKey),
+      fingerprint: fingerprint!,
+      region,
+      bucket: stagingBucket,
+      namespace: bridgeEnv.ociStagingNamespace(),
+    };
+  }
+
   const tenancy = bridgeEnv.ociTenancyOcid();
   const user = bridgeEnv.ociUserOcid();
   const privateKey = bridgeEnv.ociPrivateKey();
@@ -173,7 +203,7 @@ async function createPar(opts: {
   expiresIn: number;
   bucket?: string;
 }) {
-  const cfg = config();
+  const cfg = config(opts.bucket);
   const targetBucket = opts.bucket?.trim() || cfg.bucket;
   const namespace = await resolveNamespace(cfg);
   const timeExpires = new Date(Date.now() + opts.expiresIn * 1000).toISOString();
@@ -257,7 +287,7 @@ export async function signDownload(opts: { key: string; expiresIn?: number; buck
 }
 
 export async function verifyObject(key: string, expectedContentType?: string | null, bucket?: string) {
-  const cfg = config();
+  const cfg = config(bucket);
   const targetBucket = bucket?.trim() || cfg.bucket;
   const namespace = await resolveNamespace(cfg);
   const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}/o/${encodedObjectName(key)}`;
@@ -339,11 +369,17 @@ export async function sealVerifiedObject(
   expectedEtag: string,
   pollOpts?: { propagationGracePeriodMs?: number; pollIntervalMs?: number },
   destinationBucket?: string,
+  sourceBucket?: string,
 ) {
-  const cfg = config();
+  const cfg = config(sourceBucket ?? destinationBucket);
   const targetBucket = destinationBucket?.trim() || cfg.bucket;
+  const fromBucket = sourceBucket?.trim() || cfg.bucket;
+  const stagingBucket = bridgeEnv.ociStagingBucket();
+  if (stagingBucket && (fromBucket === stagingBucket) !== (targetBucket === stagingBucket)) {
+    throw new Error("OCI copy cannot cross Primary and Testing evidence storage identities");
+  }
   const namespace = await resolveNamespace(cfg);
-  const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(cfg.bucket)}/actions/copyObject`;
+  const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(fromBucket)}/actions/copyObject`;
   const res = await signedFetch({
     cfg,
     method: "POST",
@@ -376,7 +412,7 @@ export async function verifyObjectSha256(
   if (!Number.isSafeInteger(expectedByteSize) || expectedByteSize < 0) {
     throw new Error("Expected byte size must be a non-negative safe integer");
   }
-  const cfg = config();
+  const cfg = config(bucket);
   const targetBucket = bucket?.trim() || cfg.bucket;
   const namespace = await resolveNamespace(cfg);
   const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}/o/${encodedObjectName(key)}`;
@@ -412,7 +448,7 @@ export async function verifyObjectSha256(
 }
 
 export async function deleteObject(key: string, bucket?: string) {
-  const cfg = config();
+  const cfg = config(bucket);
   const namespace = await resolveNamespace(cfg);
   const targetBucket = bucket?.trim() || cfg.bucket;
   const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}/o/${encodedObjectName(key)}`;
@@ -433,7 +469,7 @@ export function titleAssetKey(opts: { ownerUserId: string; titleId: string; kind
  * object path is returned to the browser.
  */
 export async function fetchObjectResponse(key: string, bucket?: string) {
-  const cfg = config();
+  const cfg = config(bucket);
   const targetBucket = bucket?.trim() || cfg.bucket;
   const namespace = await resolveNamespace(cfg);
   const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}/o/${encodedObjectName(key)}`;
