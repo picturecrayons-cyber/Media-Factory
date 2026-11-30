@@ -633,6 +633,41 @@ create trigger bridge_legal_evidence_document_insert_guard
 before insert on public.bridge_legal_evidence_documents
 for each row execute function private.bridge_guard_legal_evidence_document_insert();
 
+
+create or replace function private.bridge_guard_legal_evidence_document_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $function$
+begin
+  if new.rights_grant_id is null
+    or new.status <> 'PENDING_UPLOAD'
+    or new.byte_size is not null
+    or new.etag is not null
+    or new.confirmed_by is not null
+    or new.verified_at is not null
+    or new.checksum_sha256 is not null
+    or new.object_key like '%.verified/%'
+    or not exists (
+      select 1 from public.bridge_rights_grants g
+      where g.id = new.rights_grant_id
+        and g.title_id = new.title_id
+        and g.status = 'DRAFT'
+    )
+  then
+    raise exception 'Legal evidence must be a grant-bound pending upload; verification is server-confirmed only'
+      using errcode = '23514';
+  end if;
+  return new;
+end;
+$function$;
+
+drop trigger if exists bridge_legal_evidence_document_insert_guard on public.bridge_legal_evidence_documents;
+create trigger bridge_legal_evidence_document_insert_guard
+before insert on public.bridge_legal_evidence_documents
+for each row execute function private.bridge_guard_legal_evidence_document_insert();
+
 drop trigger if exists bridge_rights_evidence_grant_binding on public.bridge_rights_evidence;
 create trigger bridge_rights_evidence_grant_binding
 before insert or update on public.bridge_rights_evidence
@@ -776,3 +811,5 @@ revoke all on function private.bridge_has_verified_grant_evidence(text,uuid) fro
 -- Internal-only helper; trigger functions invoke it under their owner privileges.
 
 commit;
+
+revoke all on function private.bridge_guard_legal_evidence_document_insert() from public;
