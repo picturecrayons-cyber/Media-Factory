@@ -747,6 +747,11 @@ for each row execute function private.bridge_reject_legal_evidence_event_mutatio
 
 revoke all on function private.bridge_guard_legal_review_event_insert() from public;
 revoke all on function private.bridge_has_verified_grant_evidence(text,uuid) from public;
-grant execute on function private.bridge_has_verified_grant_evidence(text,uuid) to service_role;\n\ncommit;\n
+grant execute on function private.bridge_has_verified_grant_evidence(text,uuid) to service_role;
+
+
+
+
+commit;
 
 commit;
