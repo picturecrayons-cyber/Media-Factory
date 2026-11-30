@@ -76,6 +76,27 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
       if (grants.length !== 1) throw new Error("Exactly one draft rights grant must be selected and reviewed before approval");
       if (grants[0].created_by === actor.userId && actor.internalRole !== "super_admin")
         throw new Error("A reviewer cannot approve their own rights grant");
+      const evidence = await sql<{ ready: boolean }>`
+        select count(distinct re.evidence_type)=3 as ready
+        from bridge_rights_evidence re
+        join bridge_legal_evidence_documents d
+          on d.id=re.legal_evidence_document_id
+         and d.title_id=re.title_id
+         and d.rights_grant_id=re.rights_grant_id
+        where re.title_id=${title.id} and re.rights_grant_id=${grants[0].id}
+          and re.status='VERIFIED'
+          and re.reviewed_by is not null and re.reviewed_at is not null
+          and re.reviewed_by<>re.submitted_by
+          and re.checksum_sha256=d.checksum_sha256
+          and d.checksum_sha256 is not null
+          and d.status='UPLOAD_VERIFIED'
+          and d.byte_size=d.expected_byte_size
+          and d.etag is not null and d.verified_at is not null
+          and ((re.evidence_type='EXECUTED_AGREEMENT' and d.document_type in ('OWNERSHIP_AGREEMENT','DISTRIBUTION_AGREEMENT'))
+            or (re.evidence_type='OWNERSHIP_CHAIN' and d.document_type='CHAIN_OF_TITLE')
+            or (re.evidence_type='SIGNATORY_AUTHORITY' and d.document_type='AUTHORIZATION_LETTER'))
+      `;
+      if (evidence[0]?.ready !== true) throw new Error("Verified agreement, ownership chain and signatory authority are required for this exact rights grant.");
       await sql`insert into bridge_legal_cases
         (title_id,rights_grant_id,status,evidence,reviewed_by,reviewed_at)
         values (${title.id},${grants[0].id},'APPROVED',
