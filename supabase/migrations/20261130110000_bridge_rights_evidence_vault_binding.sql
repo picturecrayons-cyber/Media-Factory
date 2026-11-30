@@ -318,6 +318,41 @@ begin
 end;
 $function$;
 
+-- New document rows must begin unverified and be attached to a DRAFT grant.
+-- This prevents direct INSERTs from manufacturing a verified upload state.
+create or replace function private.bridge_guard_legal_evidence_document_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $function$
+begin
+  if new.status <> 'PENDING_UPLOAD'
+    or new.byte_size is not null
+    or new.etag is not null
+    or new.confirmed_by is not null
+    or new.verified_at is not null
+    or new.checksum_sha256 is not null
+    or new.rights_grant_id is null
+    or not exists (
+      select 1 from public.bridge_rights_grants g
+      where g.id = new.rights_grant_id
+        and g.title_id = new.title_id
+        and g.status = 'DRAFT'
+    )
+  then
+    raise exception 'Legal evidence must begin as a grant-bound pending upload'
+      using errcode = '23514';
+  end if;
+  return new;
+end;
+$function$;
+
+drop trigger if exists bridge_legal_evidence_document_insert_guard on public.bridge_legal_evidence_documents;
+create trigger bridge_legal_evidence_document_insert_guard
+before insert on public.bridge_legal_evidence_documents
+for each row execute function private.bridge_guard_legal_evidence_document_insert();
+
 -- The original vault update trigger remains attached to this function name.
 -- Only a PENDING_UPLOAD row may be transitioned once to a deterministic sealed key.
 create or replace function private.bridge_guard_legal_evidence_document_update()
@@ -423,6 +458,7 @@ revoke all on function private.bridge_guard_title_licensing_ready() from public;
 revoke all on function private.bridge_guard_loop_publication_authorization() from public;
 revoke all on function private.bridge_guard_verified_rights_evidence_immutability() from public;
 revoke all on function private.bridge_guard_legal_evidence_document_update() from public;
+revoke all on function private.bridge_guard_legal_evidence_document_insert() from public;
 revoke all on function private.bridge_guard_legal_evidence_grant_immutability() from public;
 
 commit;
