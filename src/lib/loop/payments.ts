@@ -19,6 +19,7 @@ type RazorpayPayment = {
   currency: string;
   status: string;
   captured: boolean;
+  amount_refunded?: number;
   created_at: number;
   notes?: Record<string, string>;
 };
@@ -202,6 +203,7 @@ export async function fulfillLoopCapturedPayment(orderId: string, paymentId: str
   `;
   if (existingEvent[0]?.status === "processed") return { entitled: true, duplicate: true };
   if (existingEvent[0]?.status === "refunded") return { entitled: false, refunded: true };
+  if (existingEvent[0]) return { entitled: false, reviewRequired: true, duplicate: true };
   const checkoutRows = await sql<{
     id: string;
     user_id: string;
@@ -251,12 +253,28 @@ export async function fulfillLoopCapturedPayment(orderId: string, paymentId: str
 
 /** Called only for a Razorpay refund.processed event after webhook signature validation. */
 export async function revokeLoopRefundedPayment(paymentId: string, refundId: string) {
+  const payment = await razorpayRequest<RazorpayPayment>(`/payments/${encodeURIComponent(paymentId)}`);
   const sql = await getSql();
+  if ((payment.amount_refunded ?? 0) < payment.amount) {
+    await sql`
+      insert into public.loop_payment_events(event_id,event_name,razorpay_payment_id,status,payload,processed_at)
+      values(
+        ${`refund:${refundId}`},
+        'tvod_partial_refund',
+        ${paymentId},
+        'partial_refund',
+        ${JSON.stringify({ refund_id: refundId, amount_refunded: payment.amount_refunded ?? 0, payment_amount: payment.amount, currency: payment.currency })}::jsonb,
+        now()
+      )
+      on conflict(event_id) do nothing
+    `;
+    return { refunded: false, partialRefund: true, entitlementRevoked: false };
+  }
   await sql`select public.loop_refund_captured_rental(${paymentId},${refundId})`;
   await sql`
     update public.loop_checkout_orders
     set status='refunded', updated_at=now()
     where razorpay_payment_id=${paymentId}
   `;
-  return { refunded: true };
+  return { refunded: true, entitlementRevoked: true };
 }
