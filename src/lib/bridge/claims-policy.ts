@@ -16,11 +16,11 @@ export function canReviewIndependentClaim(actor: ClaimActorPolicy): boolean {
 }
 
 export function canReadIndependentClaimQueue(actor: ClaimActorPolicy): boolean {
-  return canReviewIndependentClaim(actor);
+  return actor.emailVerified && (actor.internalRole === "legal_reviewer" || actor.internalRole === "admin");
 }
 
 export function canReadIndependentClaimEvidence(actor: ClaimActorPolicy): boolean {
-  return canReviewIndependentClaim(actor);
+  return actor.emailVerified && (actor.internalRole === "legal_reviewer" || actor.internalRole === "admin");
 }
 
 export const CLAIM_RELATIONSHIPS = [
