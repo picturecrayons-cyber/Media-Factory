@@ -20,6 +20,10 @@ const rightsEvidencePrivilegeMigration = readFileSync(
   "supabase/migrations/20261130112704_bridge_rights_evidence_privilege_hardening.sql",
   "utf8",
 );
+const legalDocumentPrivilegeMigration = readFileSync(
+  "supabase/migrations/20261130160000_bridge_legal_document_service_role_write_lockdown.sql",
+  "utf8",
+);
 
 async function fixture() {
   const db = new PGlite();
@@ -101,6 +105,7 @@ async function fixture() {
   await db.exec(migration);
   await db.exec(publicationStatusMigration);
   await db.exec(rightsEvidencePrivilegeMigration);
+  await db.exec(legalDocumentPrivilegeMigration);
   await db.query("insert into public.bridge_profiles(user_id,email_verified,internal_role) values ('legal-reviewer',true,'legal_reviewer'),('unverified-reviewer',false,'legal_reviewer'),('ordinary-admin',true,'admin'),('grant-owner',true,'studio'),('title-owner',true,null),('same-user',true,'legal_reviewer'),('upload-service',true,'super_admin')");
   const titleId = "title-test-001";
   const grantId = randomUUID();
@@ -215,19 +220,32 @@ test("ordinary and unverified accounts cannot create accepted legal review evide
   await db.close();
 });
 
-test("service role cannot update, delete or truncate reviewed rights evidence", async () => {
+test("service role is read-only for verification and legal review records", async () => {
   const {db}=await fixture();
   const privileges=await db.query<{
-    can_select:boolean; can_insert:boolean; can_update:boolean;
-    can_delete:boolean; can_truncate:boolean;
+    docs_select:boolean; docs_insert:boolean; docs_update:boolean; docs_delete:boolean; docs_truncate:boolean;
+    evidence_select:boolean; evidence_insert:boolean; evidence_update:boolean; evidence_delete:boolean; evidence_truncate:boolean;
+    review_select:boolean; review_insert:boolean; review_update:boolean; review_delete:boolean; review_truncate:boolean;
   }>(`select
-    has_table_privilege('service_role','public.bridge_rights_evidence','SELECT') as can_select,
-    has_table_privilege('service_role','public.bridge_rights_evidence','INSERT') as can_insert,
-    has_table_privilege('service_role','public.bridge_rights_evidence','UPDATE') as can_update,
-    has_table_privilege('service_role','public.bridge_rights_evidence','DELETE') as can_delete,
-    has_table_privilege('service_role','public.bridge_rights_evidence','TRUNCATE') as can_truncate`);
+    has_table_privilege('service_role','public.bridge_legal_evidence_documents','SELECT') as docs_select,
+    has_table_privilege('service_role','public.bridge_legal_evidence_documents','INSERT') as docs_insert,
+    has_table_privilege('service_role','public.bridge_legal_evidence_documents','UPDATE') as docs_update,
+    has_table_privilege('service_role','public.bridge_legal_evidence_documents','DELETE') as docs_delete,
+    has_table_privilege('service_role','public.bridge_legal_evidence_documents','TRUNCATE') as docs_truncate,
+    has_table_privilege('service_role','public.bridge_rights_evidence','SELECT') as evidence_select,
+    has_table_privilege('service_role','public.bridge_rights_evidence','INSERT') as evidence_insert,
+    has_table_privilege('service_role','public.bridge_rights_evidence','UPDATE') as evidence_update,
+    has_table_privilege('service_role','public.bridge_rights_evidence','DELETE') as evidence_delete,
+    has_table_privilege('service_role','public.bridge_rights_evidence','TRUNCATE') as evidence_truncate,
+    has_table_privilege('service_role','public.bridge_legal_review_events','SELECT') as review_select,
+    has_table_privilege('service_role','public.bridge_legal_review_events','INSERT') as review_insert,
+    has_table_privilege('service_role','public.bridge_legal_review_events','UPDATE') as review_update,
+    has_table_privilege('service_role','public.bridge_legal_review_events','DELETE') as review_delete,
+    has_table_privilege('service_role','public.bridge_legal_review_events','TRUNCATE') as review_truncate`);
   assert.deepEqual(privileges.rows[0],{
-    can_select:true,can_insert:true,can_update:false,can_delete:false,can_truncate:false,
+    docs_select:true,docs_insert:true,docs_update:false,docs_delete:false,docs_truncate:false,
+    evidence_select:true,evidence_insert:false,evidence_update:false,evidence_delete:false,evidence_truncate:false,
+    review_select:true,review_insert:false,review_update:false,review_delete:false,review_truncate:false,
   });
   await db.close();
 });
