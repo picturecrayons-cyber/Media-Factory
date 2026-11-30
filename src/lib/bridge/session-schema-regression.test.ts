@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 
-test("workspace profile query does not require organization tables or organization_id", () => {
+test("workspace profile query reads organization_id without depending on organization membership tables", () => {
   const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
   const profileQuery = source.match(/const rows = await sql<BridgeProfileRow>`([\s\S]*?)`;/)?.[1];
   assert.ok(profileQuery, "base profile query should exist");
   assert.match(profileQuery, /from bridge_profiles bp/);
-  assert.doesNotMatch(profileQuery, /bridge_organization_memberships|bridge_organizations|bp\.organization_id/);
+  assert.doesNotMatch(profileQuery, /bridge_organization_memberships|bridge_organizations/);
+  assert.match(profileQuery, /bp\.organization_id/);
 });
 
 test("studio organization lookup is optional and fails closed when schema is missing", () => {
