@@ -91,7 +91,7 @@ async function listCatalog(sql: Sql): Promise<TitleRow[]> {
   return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
 }
 
-async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
+async function listOwned(sql: Sql, userId: string, accountType: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
   const orgId = organizationId || null;
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
   if (!orgId) {
@@ -104,7 +104,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
               or exists (
                 select 1 from public.bridge_verified_title_owners v
                 where v.title_id = t.id and v.owner_user_id = ${userId}
-                  and v.revoked_at is null
+                  and v.owner_account_type = ${accountType} and v.revoked_at is null
               )
             )
           order by t.updated_at desc limit 200
@@ -115,7 +115,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
             or exists (
               select 1 from public.bridge_verified_title_owners v
               where v.title_id = t.id and v.owner_user_id = ${userId}
-                and v.revoked_at is null
+                and v.owner_account_type = ${accountType} and v.revoked_at is null
             )
           order by t.updated_at desc limit 200
         `;
@@ -129,7 +129,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
             or exists (
               select 1 from public.bridge_verified_title_owners v
               where v.title_id = t.id and v.revoked_at is null
-                and (v.owner_user_id = ${userId}
+                and ((v.owner_user_id = ${userId} and v.owner_account_type = ${accountType})
                   or (v.owner_account_type = 'studio' and v.owner_organization_id = ${orgId}))
             )
             or (
@@ -151,7 +151,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
           or exists (
             select 1 from public.bridge_verified_title_owners v
             where v.title_id = t.id and v.revoked_at is null
-              and (v.owner_user_id = ${userId}
+              and ((v.owner_user_id = ${userId} and v.owner_account_type = ${accountType})
                 or (v.owner_account_type = 'studio' and v.owner_organization_id = ${orgId}))
           )
           or (
@@ -393,7 +393,7 @@ export const listTitles = createServerFn({ method: "GET" })
       }
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      rows = await listOwned(sql, actor.userId, actor.accountType, actor.accountType === "studio" ? actor.organizationId : null);
     }
     return { titles: rows.flatMap((row) => {
       try {
