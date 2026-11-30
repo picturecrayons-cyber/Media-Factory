@@ -19,6 +19,13 @@ export const bridgeEnv = {
   ociRegion: () => read("OCI_REGION"),
   ociNamespace: () => read("OCI_NAMESPACE"),
   ociBucket: () => read("OCI_BUCKET_NAME"),
+  ociStagingTenancyOcid: () => read("OCI_STAGING_TENANCY_OCID"),
+  ociStagingUserOcid: () => read("OCI_STAGING_USER_OCID"),
+  ociStagingFingerprint: () => read("OCI_STAGING_FINGERPRINT"),
+  ociStagingPrivateKey: () => read("OCI_STAGING_PRIVATE_KEY"),
+  ociStagingRegion: () => read("OCI_STAGING_REGION"),
+  ociStagingNamespace: () => read("OCI_STAGING_NAMESPACE"),
+  ociStagingBucket: () => read("OCI_STAGING_BUCKET_NAME"),
   // DIT Recovery Vault is a separately controlled OCI bucket; never reuse Primary.
   ociRecoveryBucket: () => read("OCI_RECOVERY_BUCKET_NAME"),
   // Legacy AWS/S3 compatibility adapter only; never used by production readiness.

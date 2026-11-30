@@ -102,12 +102,23 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
 }
 
 /**
- * Super Admin is an internal grant, not an account-type default. Block the
- * known invalid Studio/Buyer/Investor combinations while preserving the
- * explicitly assigned independent-creator founder dual-capability account.
+ * Internal roles are explicit grants independent of the customer account type.
  */
-export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
-  return !(internalRole === "super_admin" && accountType !== "independent_creator");
+export function isValidInternalRoleAssignment(
+  accountType: AccountType,
+  internalRole: InternalRole | null,
+  email?: string,
+): boolean {
+  if (internalRole === null) return true;
+  if (!["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin", "super_admin"].includes(internalRole)) return false;
+  // Preserve the explicitly approved Studio + Super Admin identity without
+  // turning account type into a privilege grant for other Studio/Buyer/Investor users.
+  if (internalRole === "super_admin" && accountType === "studio") {
+    return email?.trim().toLowerCase() === "picturecrayons@gmail.com";
+  }
+  // Existing independent-creator founder dual-capability identity remains valid.
+  if (internalRole === "super_admin" && accountType === "independent_creator") return true;
+  return internalRole !== "super_admin";
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */

@@ -11,6 +11,7 @@ import { loadTitle, recordTransition } from "./titles";
 import { writeAudit } from "./audit";
 import { assertBuyerPublishable } from "./buyer-visibility";
 import { assertNotDevUser } from "./guards";
+import { fulfillLoopCapturedPayment, revokeLoopRefundedPayment } from "@/lib/loop/payments";
 
 
 function requireRazorpayKeys() {
@@ -452,12 +453,17 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
   if (!ok) throw new Error("Invalid webhook signature");
   const payload = JSON.parse(rawBody) as {
     event?: string;
-    payload?: { payment?: { entity?: RzPayment & { notes?: Record<string, string> } } };
+    payload?: {
+      payment?: { entity?: RzPayment & { notes?: Record<string, string> } };
+      refund?: { entity?: { id?: string; payment_id?: string } };
+    };
   };
   const eventName = payload.event ?? "unknown";
   const payment = payload.payload?.payment?.entity;
+  const refund = payload.payload?.refund?.entity;
+  const eventEntityId = eventName.startsWith("refund.") ? refund?.id : payment?.id;
   const eventId =
-    payment?.id && eventName ? `${eventName}:${payment.id}` : createHash("sha256").update(rawBody).digest("hex");
+    eventEntityId && eventName ? `${eventName}:${eventEntityId}` : createHash("sha256").update(rawBody).digest("hex");
   const payloadHash = createHash("sha256").update(rawBody).digest("hex");
   const sql = await getSql();
   await sql`
@@ -487,10 +493,17 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
   if (!claim[0]) throw new Error("Webhook event is already processing");
   try {
     if (eventName === "payment.captured" && payment?.id && payment.order_id) {
-      await grantFromCapturedPayment({
-        orderId: payment.order_id,
-        paymentId: payment.id,
-      });
+      if (payment.notes?.planKey === "tvod_single_rental") {
+        await fulfillLoopCapturedPayment(payment.order_id, payment.id);
+      } else {
+        await grantFromCapturedPayment({
+          orderId: payment.order_id,
+          paymentId: payment.id,
+        });
+      }
+    }
+    if (eventName === "refund.processed" && refund?.id && refund.payment_id) {
+      await revokeLoopRefundedPayment(refund.payment_id, refund.id);
     }
     const completed = await sql<{ event_id: string }>`
       update bridge_webhook_events
