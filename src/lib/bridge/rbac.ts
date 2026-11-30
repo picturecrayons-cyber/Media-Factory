@@ -5,6 +5,7 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
   qc_reviewer: ["title.read_catalog", "title.qc_review", "title.qc_evidence_read", "asset.sign_download", "audit.read"],
   legal_reviewer: [
     "title.read_catalog",
+    "title.legal_evidence_read",
     "title.rights_review",
     "asset.sign_download",
     "audit.read",
@@ -21,6 +22,7 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
   admin: [
     "title.read_catalog",
     "title.qc_evidence_read",
+    "title.legal_evidence_read",
     "service.quote_create",
     "service.order_create",
     "service.fulfill",
