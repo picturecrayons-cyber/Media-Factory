@@ -84,14 +84,24 @@ async function fixture() {
       updated_at timestamptz
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
-    create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
-    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);`);
+undefined`);
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
         "utf8",
       ).replaceAll("public.", `${schema}.`),
     );
+    // Explicitly bootstrap the audit dependency after the canonical test schema,
+    // before any workflow service or test can issue an audit write.
+    await db.exec(`create table if not exists bridge_audit_logs(
+      id bigserial primary key,
+      actor_user_id text not null,
+      action text not null,
+      entity_type text not null,
+      entity_id text,
+      metadata text not null default '{}',
+      created_at timestamptz not null default now()
+    )`);
     await db.exec(`insert into bridge_titles(id,owner_user_id,status,master_key,poster_key,updated_at)
       values('title-123','owner','QC_REVIEW','sealed/master','sealed/poster',now());
     insert into bridge_assets values
@@ -223,6 +233,97 @@ test("real SQL services persist QC, independently approved license, lifecycle an
     await f.db.close();
   }
 });
+test("owners can submit license evidence but never receive reviewer or approval permissions", async () => {
+  const f = await fixture();
+  try {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, owner, license))) as { grantId: string };
+    assert.ok(saved.grantId);
+    for (const denied of [
+      { ...owner, userId: "studio-user", accountType: "studio" as const },
+      { ...owner, userId: "buyer-user", accountType: "buyer" as const },
+      { ...owner, userId: "investor-user", accountType: "investor" as const },
+      { ...owner, userId: "ordinary-admin", internalRole: "admin" as const },
+      { ...owner, userId: "legal-reviewer", internalRole: "legal_reviewer" as const },
+    ]) {
+      assert.equal(rbac.hasPermission(denied, "title.rights_review"), denied.internalRole === "legal_reviewer");
+      assert.equal(rbac.hasPermission(denied, "title.approve"), false);
+    }
+    await assert.rejects(
+      f.sql.transaction((tx) => f.save(tx, { ...owner, userId: "buyer-user", accountType: "buyer" }, license)),
+      /Forbidden/,
+    );
+    await assert.rejects(
+      f.sql.transaction((tx) => f.save(tx, { ...owner, userId: "investor-user", accountType: "investor" }, license)),
+      /Forbidden/,
+    );
+    await assert.rejects(
+      f.sql.transaction((tx) => f.save(tx, { ...owner, userId: "legal-reviewer", internalRole: "legal_reviewer" }, license)),
+      /Forbidden/,
+    );
+    assert.equal(
+      (await f.sql.query<{ created_by: string }>("select created_by from bridge_rights_grants"))[0].created_by,
+      owner.userId,
+    );
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("only an independent Legal Reviewer can record legal review and only a different Super Admin can final-approve", async () => {
+  const f = await fixture();
+  try {
+    const submitter = { ...owner, userId: "evidence-owner" };
+    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as { grantId: string };
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    const data = {
+      titleId: "title-123",
+      stage: "LEGAL" as const,
+      decision: "APPROVE" as const,
+      note: "Independent review of the submitted ownership evidence",
+      grantId: saved.grantId,
+    };
+    for (const denied of [
+      owner,
+      { ...owner, userId: "studio-user", accountType: "studio" as const },
+      { ...owner, userId: "buyer-user", accountType: "buyer" as const },
+      { ...owner, userId: "investor-user", accountType: "investor" as const },
+      admin,
+      qc,
+      { ...owner, userId: "super-review", internalRole: "super_admin" as const },
+    ]) {
+      await assert.rejects(
+        f.sql.transaction((tx) => f.review(tx, denied, data)),
+        /Independent Legal Reviewer role required/,
+      );
+    }
+    await f.sql.transaction((tx) => f.review(tx, legal, data));
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, legal, {
+        ...data,
+        stage: "FINAL_APPROVAL",
+        note: "Legal reviewer cannot perform final approval",
+      })),
+      /Super Admin final approval required/,
+    );
+    const finalApprover = { ...owner, userId: "different-super-admin", internalRole: "super_admin" as const };
+    await f.sql.transaction((tx) => f.review(tx, finalApprover, {
+      ...data,
+      stage: "FINAL_APPROVAL",
+      note: "Independent final approval after legal clearance",
+    }));
+    assert.equal(
+      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
+      "VALID",
+    );
+    assert.equal(
+      (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
+      "LICENSING_READY",
+    );
+  } finally {
+    await f.db.close();
+  }
+});
+
 test("unauthorized review and unverified current assets cannot clear QC", async () => {
   const f = await fixture();
   try {
