@@ -1,5 +1,8 @@
 name: CI
 
+permissions:
+  contents: write
+
 on:
   push:
     branches: ["main", "feat/crayons-bridge-production", "fix/bridge-production-gate-20260923", "fix/bridge-final-production-gate-20260924", "fix/canonical-supabase-url-resolution-20261024", "fix/signup-role-dashboards-rbac-20261024", "fix/workspace-studio-rbac-20261024", "feat/super-admin-command-dashboard", "feat/cms-command-ux-three-film-scope"]
@@ -18,6 +21,20 @@ jobs:
           cache: npm
       - name: Resolve semver-safe dependency fixes in lockfile
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Commit generated dependency lockfile on this PR branch
+        if: github.event_name == 'pull_request'
+        env:
+          BRANCH_NAME: ${{ github.head_ref }}
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "Dependency lockfile already matches package.json."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "security: update compatible dependency lockfile"
+          git push origin "HEAD:${BRANCH_NAME}"
       - run: npm ci
       - name: Report dependency audit findings (non-blocking)
         continue-on-error: true
