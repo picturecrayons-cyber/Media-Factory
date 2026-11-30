@@ -6,6 +6,7 @@ import { getSql } from "@/lib/db";
 import type { Sql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor, type BridgeActor } from "./session";
+import { bridgeEnv } from "./env";
 import { loadTitle } from "./titles";
 import { canMutateTitle } from "./rbac";
 import { writeAudit } from "./audit";
@@ -101,6 +102,9 @@ function escapeHtml(value: string) {
 }
 
 async function dispatchOwnerSubmissionNotifications(sql: Sql, eventKeys?: string[]) {
+  if (!bridgeEnv.ownerSubmissionEmailsEnabled()) {
+    return { attempted: 0, sent: 0, failed: 0, available: true as const, deferred: true as const };
+  }
   const outboxExists = await sql<{ available: boolean }>`
     select to_regclass('public.bridge_notification_outbox') is not null as available
   `;
@@ -439,9 +443,7 @@ export const listBridgeAdminOwnerSubmissionQueue = createServerFn({ method: "GET
       throw new Error("Super Admin access required");
     }
     const sql = await getSql();
-    // Queue reads also retry due/failed owner-submission notifications; no other
-    // business-event email category is dispatched from this screen.
-    const notifications = await dispatchOwnerSubmissionNotificationsSafely(sql);
+    // This GET endpoint is read-only; notification delivery is never triggered by queue reads.
     const rows = await sql<{
       title_id: string;
       title_name: string;
@@ -466,7 +468,7 @@ export const listBridgeAdminOwnerSubmissionQueue = createServerFn({ method: "GET
       order by s.submitted_at asc nulls last
       limit 200
     `;
-    return { submissions: rows, notifications };
+    return { submissions: rows };
   });
 
 export const decideBridgeOwnerSubmission = createServerFn({ method: "POST" })
