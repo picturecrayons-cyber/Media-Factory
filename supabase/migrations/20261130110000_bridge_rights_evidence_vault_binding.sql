@@ -6,6 +6,88 @@
 
 begin;
 
+create schema if not exists private;
+
+-- The source migration recorded in the Testing ledger is absent from Git. These
+-- IF NOT EXISTS definitions make clean migration replay reproduce the inspected
+-- vault table contract without replacing any existing Testing table or row.
+create table if not exists public.bridge_legal_evidence_documents (
+  id uuid primary key default gen_random_uuid(),
+  title_id text not null references public.bridge_titles(id) on update restrict on delete restrict,
+  submitted_by text not null references public.bridge_profiles(user_id) on delete restrict,
+  document_type text not null check (document_type in (
+    'OWNERSHIP_AGREEMENT','CHAIN_OF_TITLE','AUTHORIZATION_LETTER','DISTRIBUTION_AGREEMENT','OTHER'
+  )),
+  file_name text not null check (length(trim(file_name)) between 1 and 160),
+  object_key text not null unique check (length(trim(object_key)) > 0),
+  content_type text not null check (content_type in ('application/pdf','image/jpeg','image/png')),
+  expected_byte_size bigint not null check (expected_byte_size between 1 and 26214400),
+  byte_size bigint,
+  etag text,
+  status text not null default 'PENDING_UPLOAD'
+    check (status in ('PENDING_UPLOAD','UPLOAD_VERIFIED','UPLOAD_REJECTED')),
+  confirmed_by text references public.bridge_profiles(user_id) on delete restrict,
+  verified_at timestamptz,
+  created_at timestamptz not null default now(),
+  check (
+    (status = 'UPLOAD_VERIFIED' and byte_size = expected_byte_size and etag is not null and verified_at is not null)
+    or (status <> 'UPLOAD_VERIFIED' and verified_at is null)
+  )
+);
+
+create table if not exists public.bridge_legal_evidence_events (
+  id uuid primary key default gen_random_uuid(),
+  document_id uuid not null references public.bridge_legal_evidence_documents(id) on delete restrict,
+  title_id text not null references public.bridge_titles(id) on delete restrict,
+  actor_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
+  action text not null check (action in (
+    'UPLOAD_REQUESTED','UPLOAD_VERIFIED','UPLOAD_REJECTED','SIGNED_DOWNLOAD_ISSUED'
+  )),
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+alter table public.bridge_legal_evidence_documents enable row level security;
+alter table public.bridge_legal_evidence_events enable row level security;
+
+do $
+begin
+  if exists (select 1 from pg_roles where rolname='anon')
+    and exists (select 1 from pg_roles where rolname='authenticated') then
+    execute 'drop policy if exists deny_anon_authenticated_bridge_legal_evidence_documents on public.bridge_legal_evidence_documents';
+    execute 'create policy deny_anon_authenticated_bridge_legal_evidence_documents on public.bridge_legal_evidence_documents for all to anon, authenticated using (false) with check (false)';
+    execute 'drop policy if exists deny_anon_authenticated_bridge_legal_evidence_events on public.bridge_legal_evidence_events';
+    execute 'create policy deny_anon_authenticated_bridge_legal_evidence_events on public.bridge_legal_evidence_events for all to anon, authenticated using (false) with check (false)';
+  end if;
+
+  if exists (select 1 from pg_roles where rolname='service_role') then
+    execute 'grant select, insert, update on public.bridge_legal_evidence_documents to service_role';
+    execute 'grant select, insert on public.bridge_legal_evidence_events to service_role';
+  end if;
+end $;
+
+create or replace function private.bridge_reject_legal_evidence_document_delete()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $function$
+begin
+  raise exception 'Legal evidence records cannot be deleted';
+end;
+$function$;
+
+create or replace function private.bridge_reject_legal_evidence_event_mutation()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $function$
+begin
+  raise exception 'Legal evidence event history is append-only';
+end;
+$function$;
+
 alter table public.bridge_legal_evidence_documents
   add column if not exists rights_grant_id uuid,
   add column if not exists checksum_sha256 char(64);
@@ -401,6 +483,16 @@ begin
 end;
 $function$;
 
+drop trigger if exists bridge_legal_evidence_documents_no_delete on public.bridge_legal_evidence_documents;
+create trigger bridge_legal_evidence_documents_no_delete
+before delete on public.bridge_legal_evidence_documents
+for each row execute function private.bridge_reject_legal_evidence_document_delete();
+
+drop trigger if exists bridge_legal_evidence_events_immutable on public.bridge_legal_evidence_events;
+create trigger bridge_legal_evidence_events_immutable
+before update or delete on public.bridge_legal_evidence_events
+for each row execute function private.bridge_reject_legal_evidence_event_mutation();
+
 create or replace function private.bridge_guard_legal_evidence_grant_immutability()
 returns trigger
 language plpgsql
@@ -444,6 +536,11 @@ drop trigger if exists bridge_verified_rights_evidence_immutability on public.br
 create trigger bridge_verified_rights_evidence_immutability
 before update or delete on public.bridge_rights_evidence
 for each row execute function private.bridge_guard_verified_rights_evidence_immutability();
+
+drop trigger if exists bridge_legal_evidence_documents_guard_update on public.bridge_legal_evidence_documents;
+create trigger bridge_legal_evidence_documents_guard_update
+before update on public.bridge_legal_evidence_documents
+for each row execute function private.bridge_guard_legal_evidence_document_update();
 
 drop trigger if exists bridge_legal_evidence_grant_immutability on public.bridge_legal_evidence_documents;
 create trigger bridge_legal_evidence_grant_immutability
