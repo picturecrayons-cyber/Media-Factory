@@ -2,7 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
-import { ACCOUNT_TYPES, INTERNAL_ROLES } from "./types";
+import { ACCOUNT_TYPES, INTERNAL_ROLES, type InternalRole } from "./types";
+import { isValidInternalRoleAssignment } from "./rbac";
 import { writeAudit } from "./audit";
 import { loadActor, requireVerifiedActor } from "./session";
 import { verificationProfileId } from "./verification-profile-id";
@@ -240,6 +241,13 @@ export const completeOnboarding = createServerFn({ method: "POST" })
       internalRole = inv.internal_role;
       invitedBy = inv.invited_by;
       inviteId = inv.id;
+    }
+
+    // Enforce the account-type / internal-role boundary before consuming an invite
+    // or inserting a profile. Session-time rejection alone is too late: it can
+    // leave an invalid profile persisted and unable to enter Bridge.
+    if (!isValidInternalRoleAssignment(data.accountType, internalRole as InternalRole | null)) {
+      throw new Error("Super Admin invites may only be accepted by independent-creator accounts.");
     }
 
     const bridgeUserId = context.userId;
