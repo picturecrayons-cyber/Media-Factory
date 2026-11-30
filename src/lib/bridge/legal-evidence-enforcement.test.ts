@@ -233,6 +233,21 @@ test("a vault document from another grant cannot be bound to the rights review",
   await db.close();
 });
 
+test("a vault document from another title cannot be bound to this title's grant", async () => {
+  const {db,titleId,grantId}=await fixture();
+  const otherTitleId="title-test-002";
+  await db.query("insert into public.bridge_titles(id,status) values ($1,'RIGHTS_REVIEW')",[otherTitleId]);
+  const docId=await verifiedDocument(db,otherTitleId,grantId,"title-owner","DISTRIBUTION_AGREEMENT");
+  await assert.rejects(
+    db.query(`insert into public.bridge_rights_evidence
+      (title_id,rights_grant_id,evidence_type,submitted_by,status,reviewed_by,reviewed_at,legal_evidence_document_id)
+      values ($1,$2,'EXECUTED_AGREEMENT','title-owner','VERIFIED','legal-reviewer',now(),$3)`,
+      [titleId,grantId,docId]),
+    /same title and grant/,
+  );
+  await db.close();
+});
+
 test("privileged grant activation is rejected without an approved matching legal case", async () => {
   const {db,titleId,grantId}=await fixture();
   await assert.rejects(
