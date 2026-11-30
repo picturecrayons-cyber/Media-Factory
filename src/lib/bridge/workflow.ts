@@ -155,56 +155,43 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       (!actor.internalRole && actor.accountType === "buyer")
     )
       throw new Error("Not found");
-    const sql = await getSql();
-    const canReviewRights = hasPermission(actor, "title.rights_review");
-    // Never load or serialize grant identifiers, evidence references, or commercial
-    // terms for ordinary Creator/Studio/Buyer sessions.
-    const grants = canReviewRights
-      ? await sql<{
-          id: string;
-          status: string;
-          territories: string[];
-          languages: string[];
-          window_start: string | Date;
-          window_end: string | Date;
-          exclusivity: string;
-          evidence: Array<{
-            agreementReference?: string;
-            ownershipReference?: string;
-            commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number };
-          }>;
-        }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc`
-      : [];
-    const licenseSummary = !canReviewRights
-      ? await sql<{ status: string; count: number }>`select status,count(*)::int as count from bridge_rights_grants where title_id=${data.titleId} group by status`
-      : [];
-    const qc = await sql<{
-      status: string;
-      reviewed_at: string | Date;
-      reviewer_findings: Array<{
-        note: string;
-        masterKey: string | null;
-        posterKey: string | null;
-      }>;
-    }>`select status,reviewed_at,reviewer_findings from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
-    const legal = canReviewRights
-      ? await sql<{
-          status: string;
-          reviewed_at: string | Date;
-        }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1`
-      : [];
-    return {
-      licenseSummary,
-      grants: grants.map((g) => ({
-        ...g,
-        window_start: g.window_start ? new Date(g.window_start).toISOString() : "",
-        window_end: g.window_end ? new Date(g.window_end).toISOString() : "",
-      })),
-      qc: qc[0] ? { ...qc[0], reviewed_at: new Date(qc[0].reviewed_at).toISOString() } : null,
-      legal: canReviewRights && legal[0]
-        ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
-        : null,
-    };
+export async function readTitleWorkflowData(sql: Sql, actor: Actor, titleId: string) {
+  const canReviewRights = hasPermission(actor, "title.rights_review");
+  const canReadQcEvidence = hasPermission(actor, "title.qc_evidence_read");
+  const grants = canReviewRights
+    ? await sql<{
+        id: string; status: string; territories: string[]; languages: string[];
+        window_start: string | Date; window_end: string | Date; exclusivity: string;
+        evidence: Array<{ agreementReference?: string; ownershipReference?: string;
+          commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number } }>;
+      }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${titleId} order by created_at desc`
+    : [];
+  const licenseSummary = !canReviewRights
+    ? await sql<{ status: string; count: number }>`select status,count(*)::int as count from bridge_rights_grants where title_id=${titleId} group by status`
+    : [];
+  // QC findings include private reviewer notes and storage keys. Reading evidence
+  // is a separate permission from taking QC approval/rejection actions.
+  const qc = canReadQcEvidence
+    ? await sql<{
+        status: string; reviewed_at: string | Date;
+        reviewer_findings: Array<{ note: string; masterKey: string | null; posterKey: string | null }>;
+      }>`select status,reviewed_at,reviewer_findings from bridge_qc_cases where title_id=${titleId} order by created_at desc limit 1`
+    : [];
+  const legal = canReviewRights
+    ? await sql<{ status: string; reviewed_at: string | Date }>`select status,reviewed_at from bridge_legal_cases where title_id=${titleId} order by created_at desc limit 1`
+    : [];
+  return {
+    licenseSummary,
+    grants: grants.map((g) => ({ ...g,
+      window_start: g.window_start ? new Date(g.window_start).toISOString() : "",
+      window_end: g.window_end ? new Date(g.window_end).toISOString() : "",
+    })),
+    qc: canReadQcEvidence && qc[0] ? { ...qc[0], reviewed_at: new Date(qc[0].reviewed_at).toISOString() } : null,
+    legal: canReviewRights && legal[0] ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() } : null,
+  };
+}
+
+    return readTitleWorkflowData(await getSql(), actor, data.titleId);
   });
 
 // Read canonical, deduplicated captured events; never infer revenue from orders or current title price.
