@@ -391,8 +391,6 @@ export const submitTitleToBridgeAdmin = createServerFn({ method: "POST" })
           verticalPosterVerified: true,
           horizontalArtworkVerified: true,
           thumbnailVerified: true,
-          creatorNotificationQueued: outboxAvailable && Boolean(ownerEmail),
-          superAdminNotificationsQueued: outboxAvailable ? superAdmins.length : 0,
           notificationOutboxAvailable: outboxAvailable,
           notificationQueueFailure,
           creatorNotificationQueued: !notificationQueueFailure && outboxAvailable && Boolean(ownerEmail),
