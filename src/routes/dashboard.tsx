@@ -5,6 +5,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { listTitles } from "@/lib/bridge/titles";
 import { getDashboardSession } from "@/lib/bridge/session";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
+import { listInvestorCentre } from "@/lib/bridge/investor-admin";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -46,6 +47,12 @@ function DashboardBody() {
     queryFn: () => listTitles(),
     enabled: dashboardQ.isSuccess,
     retry: 1,
+  });
+  const investorCentreQ = useQuery({
+    queryKey: ["bridge-investor-centre"],
+    queryFn: () => listInvestorCentre(),
+    enabled: dashboardQ.isSuccess,
+    retry: false,
   });
 
   if (dashboardQ.isPending) return <p className="text-sm text-muted">Checking access…</p>;
@@ -115,6 +122,39 @@ function DashboardBody() {
           <Stat label="Licensed / negotiating" value={metric(activeDeals)} />
         </div>
         <p className="text-xs text-muted">*Recorded title fees only; not cash received, settlements or accounting.</p>
+      </section>
+
+      <section aria-labelledby="investor-centre-title" className="space-y-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Finance · restricted control</p>
+          <h2 id="investor-centre-title" className="font-display text-xl font-semibold">Investor Centre</h2>
+          <p className="mt-1 text-sm text-muted">Read-only verified participation records. Financial changes and investor onboarding are not enabled here.</p>
+        </div>
+        {investorCentreQ.isPending ? <p className="text-sm text-muted">Loading investor records…</p> : null}
+        {investorCentreQ.isError ? <p role="alert" className="border border-line p-4 text-sm text-accent">Investor data unavailable. No zero balance or empty portfolio is inferred.</p> : null}
+        {!investorCentreQ.isPending && !investorCentreQ.isError ? (
+          <div className="overflow-x-auto rounded-sm border border-line">
+            <div className="border-b border-line px-4 py-3">
+              <h3 className="font-semibold">Investor participation ledger</h3>
+              <p className="text-xs text-muted">Only recorded values are displayed; missing amounts remain marked as not recorded.</p>
+            </div>
+            <table className="w-full min-w-[760px] text-left text-sm">
+              <thead className="border-b border-line text-xs uppercase tracking-wider text-muted"><tr><th className="px-3 py-3">Investor</th><th className="px-3 py-3">Title</th><th className="px-3 py-3">Reference</th><th className="px-3 py-3">Capital</th><th className="px-3 py-3">Participation</th><th className="px-3 py-3">Account link</th></tr></thead>
+              <tbody className="divide-y divide-line">
+                {(investorCentreQ.data?.records ?? []).map((row) => <tr key={row.id}>
+                  <td className="px-3 py-3">{row.linkedProfileName ?? row.investorName}</td>
+                  <td className="px-3 py-3">{row.titleName}</td>
+                  <td className="px-3 py-3">{row.investmentReference ?? "—"}</td>
+                  <td className="px-3 py-3">{row.investedAmountPaise == null ? "Not recorded" : `₹${(Number(row.investedAmountPaise) / 100).toLocaleString("en-IN")}`}</td>
+                  <td className="px-3 py-3">{row.participationPercent == null ? "Not recorded" : `${Number(row.participationPercent).toFixed(2)}%`}</td>
+                  <td className="px-3 py-3">{row.investorUserId ? "Linked" : "Unlinked"}</td>
+                </tr>)}
+                {!(investorCentreQ.data?.records.length) ? <tr><td colSpan={6} className="px-3 py-8 text-center text-muted">No investor participation records are currently recorded.</td></tr> : null}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+        <p className="text-xs text-muted">Individual investor return statements are not available from the current title-level settlement ledger. No aggregate payable is presented as an investor-specific return.</p>
       </section>
 
       <section aria-labelledby="portfolio-title" className="space-y-3">
