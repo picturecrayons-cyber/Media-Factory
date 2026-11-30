@@ -239,6 +239,22 @@ test("owners can submit license evidence but never receive reviewer or approval 
   try {
     const saved = (await f.sql.transaction((tx) => f.save(tx, owner, license))) as { grantId: string };
     assert.ok(saved.grantId);
+    const studioActor = {
+      ...owner,
+      userId: "studio-owner",
+      accountType: "studio" as const,
+      organizationId: "11111111-1111-4111-8111-111111111111",
+    };
+    await f.sql.query(`insert into bridge_titles(
+      id,owner_user_id,owner_account_type,owner_organization_id,status,master_key,poster_key,updated_at
+    ) values(
+      'studio-title','studio-owner','studio',${"'11111111-1111-4111-8111-111111111111'"}::uuid,
+      'RIGHTS_REVIEW','studio/master','studio/poster',now()
+    )`);
+    const studioGrant = (await f.sql.transaction((tx) =>
+      f.save(tx, studioActor, { ...license, titleId: "studio-title" }),
+    )) as { grantId: string };
+    assert.ok(studioGrant.grantId);
     for (const denied of [
       { ...owner, userId: "studio-user", accountType: "studio" as const },
       { ...owner, userId: "buyer-user", accountType: "buyer" as const },
