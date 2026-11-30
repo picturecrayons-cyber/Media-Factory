@@ -8,9 +8,8 @@ begin;
 
 create schema if not exists private;
 
--- The source migration recorded in the Testing ledger is absent from Git. These
--- IF NOT EXISTS definitions make clean migration replay reproduce the inspected
--- vault table contract without replacing any existing Testing table or row.
+-- Idempotent table definitions keep clean replay compatible with the recovered
+-- vault baseline and do not replace existing Testing tables or rows.
 create table if not exists public.bridge_legal_evidence_documents (
   id uuid primary key default gen_random_uuid(),
   title_id text not null references public.bridge_titles(id) on update restrict on delete restrict,
