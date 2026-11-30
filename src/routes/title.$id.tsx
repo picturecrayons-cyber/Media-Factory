@@ -97,6 +97,7 @@ function TitlePage() {
 function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const [chosenTab, setChosenTab] = useState<WorkspaceTab | null>(null);
   const buyerView = actor.accountType === "buyer" && !actor.internalRole;
+  const financeOnly = actor.internalRole === "finance";
 
   const titleQ = useQuery({
     // The same title has a redacted Buyer DTO and a full internal DTO.
@@ -106,17 +107,17 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const assetsQ = useQuery({
     queryKey: ["bridge-assets", id, actor.userId],
     queryFn: () => listTitleAssets({ data: { titleId: id } }),
-    enabled: !buyerView,
+    enabled: !buyerView && !financeOnly,
   });
   const productionAssetsQ = useQuery({
     queryKey: ["bridge-production-assets", id, actor.userId, actor.internalRole ?? actor.accountType],
     queryFn: () => listProductionAssets({ data: { titleId: id } }),
-    enabled: !buyerView,
+    enabled: !buyerView && !financeOnly,
   });
   const pubQ = useQuery({
     queryKey: ["loop-pub", id, actor.userId],
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: id } }),
-    enabled: !buyerView,
+    enabled: !buyerView && !financeOnly,
   });
 
   const reviewQ = useQuery({
@@ -133,7 +134,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
   const canViewRights = hasPermission(actor, "title.rights_review");
   const canViewRevenue = hasPermission(actor, "finance.read");
-  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS.filter((tab) => (tab !== "Rights & Deals" || canViewRights) && (tab !== "Revenue" || canViewRevenue));
+  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS.filter((tab) => (tab !== "Rights & Deals" || canViewRights) && (tab !== "Revenue" || canViewRevenue) && (!financeOnly || tab === "Overview" || tab === "Revenue"));
 
   if (titleQ.isPending) return <p className="text-sm text-muted">Loading title workspace…</p>;
   if (titleQ.isError)
@@ -219,7 +220,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           </div>
           {!buyerView ? (
             <>
-              <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
+              <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={financeOnly || (!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status))} />
 
             </>
           ) : null}
