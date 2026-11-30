@@ -364,7 +364,7 @@ security definer
 set search_path to ''
 as $function$
 begin
-  if new.status = 'VALID' and old.status is distinct from 'VALID' then
+  if new.status = 'VALID' and (tg_op = 'INSERT' or old.status is distinct from 'VALID') then
     perform private.bridge_assert_verified_grant_evidence(new.title_id, new.id);
     if not exists (
       select 1 from public.bridge_legal_cases lc
