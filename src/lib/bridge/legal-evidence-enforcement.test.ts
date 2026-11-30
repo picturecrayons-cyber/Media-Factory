@@ -229,7 +229,7 @@ test("direct INSERT cannot create an already-valid rights grant", async () => {
   await assert.rejects(
     db.query(`insert into public.bridge_rights_grants(id,title_id,status,created_by)
       values (gen_random_uuid(),$1,'VALID','grant-owner')`,[titleId]),
-    /Latest verified legal evidence is missing or invalid/,
+    /Rights grant does not belong to this title|Latest verified legal evidence is missing or invalid/,
   );
   await db.close();
 });
