@@ -211,6 +211,22 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
   return { status: next };
 }
 
+// Owner-safe draft selector: exposes only identifiers and workflow state, never evidence references or reviewer notes.
+export const getOwnerDraftGrants = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.titleId);
+    if (!title || !canOperateOnTitle(actor, title, "title.update_own")) throw new Error("Not found");
+    const sql = await getSql();
+    return sql<{ id: string; status: string; created_at: string | Date }>`select id,status,created_at
+      from bridge_rights_grants where title_id=${data.titleId} and status='DRAFT'
+      order by created_at desc`.then((rows) =>
+        rows.map((row) => ({ id: row.id, status: row.status, createdAt: new Date(row.created_at).toISOString() })),
+      );
+  });
+
 export const reviewTitleWorkflow = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(reviewInput)
@@ -255,17 +271,15 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       ? await sql<{ status: string; count: number }>`select status,count(*)::int as count from bridge_rights_grants where title_id=${data.titleId} group by status`
       : [];
     const canReadQcFindings = hasPermission(actor, "title.qc_review") || actor.internalRole === "super_admin";
-    const qc = canReadQcFindings
-      ? await sql<{
-          status: string;
-          reviewed_at: string | Date;
-          reviewer_findings: Array<{
-            note: string;
-            masterKey: string | null;
-            posterKey: string | null;
-          }>;
-        }>`select status,reviewed_at,reviewer_findings from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`
-      : await sql<{ status: string; reviewed_at: string | Date }>`select status,reviewed_at from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
+    type QcFinding = { note: string; masterKey: string | null; posterKey: string | null };
+    type QcRow = {
+      status: string;
+      reviewed_at: string | Date;
+      reviewer_findings?: QcFinding[];
+    };
+    const qc: QcRow[] = canReadQcFindings
+      ? await sql<QcRow>`select status,reviewed_at,reviewer_findings from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`
+      : await sql<QcRow>`select status,reviewed_at from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
     const legal = canReviewRights
       ? await sql<{
           status: string;
@@ -283,8 +297,14 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         ? {
             status: qc[0].status,
             reviewed_at: new Date(qc[0].reviewed_at).toISOString(),
-            ...(canReadQcFindings && "reviewer_findings" in qc[0]
-              ? { reviewer_findings: qc[0].reviewer_findings }
+            ...(canReadQcFindings
+              ? {
+                  reviewer_findings: (qc[0].reviewer_findings ?? []).map((finding) => ({
+                    note: String(finding.note),
+                    masterKey: finding.masterKey === null ? null : String(finding.masterKey),
+                    posterKey: finding.posterKey === null ? null : String(finding.posterKey),
+                  })),
+                }
               : {}),
           }
         : null,
