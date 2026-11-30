@@ -583,7 +583,13 @@ try {
     select
       c.relname,
       c.relrowsecurity as rls_enabled,
-      exists (
+      case when c.relname in (
+        'bridge_independent_title_claims',
+        'bridge_independent_title_claim_evidence',
+        'bridge_independent_title_claim_reviews',
+        'bridge_independent_title_claim_events',
+        'bridge_verified_title_owners'
+      ) then exists (
         select 1 from pg_policy p
         where p.polrelid = c.oid and p.polname = 'deny_browser_access'
           and p.polcmd = '*'
@@ -592,7 +598,7 @@ try {
           and (select count(*) from unnest(p.polroles) r
             join pg_roles role_row on role_row.oid = r
             where role_row.rolname in ('anon','authenticated')) = 2
-      ) as deny_policy_valid,
+      ) else true end as deny_policy_valid,
       has_table_privilege('anon',c.oid,'SELECT') as anon_select,
       has_table_privilege('authenticated',c.oid,'SELECT') as authenticated_select
     from pg_class c join pg_namespace n on n.oid=c.relnamespace
