@@ -300,10 +300,11 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("honors explicit internal role grants independently of account type", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
-    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), true);
-    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), true);
+  it("allows the approved Studio Super Admin identity without granting the role to other customer accounts", () => {
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin", "picturecrayons@gmail.com"), true);
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin", "other-studio@example.com"), false);
+    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin", "buyer@example.com"), false);
+    assert.equal(isValidInternalRoleAssignment("investor", "super_admin", "investor@example.com"), false);
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     const studioSuper = actor("studio-super", "studio", "super_admin");
