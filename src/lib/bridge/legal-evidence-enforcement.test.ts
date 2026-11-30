@@ -41,7 +41,8 @@ async function fixture() {
       id uuid primary key,
       title_id text not null,
       status text not null,
-      created_by text not null default 'grant-owner'
+      created_by text not null default 'grant-owner',
+      created_at timestamptz not null default now()
     );
     create table public.bridge_asset_versions (
       id uuid primary key,
@@ -187,7 +188,7 @@ test("rights approval is rejected when mandatory evidence is missing", async () 
   await assert.rejects(
     db.query(`insert into public.bridge_legal_cases(title_id,rights_grant_id,status,reviewed_by,reviewed_at)
       values ($1,$2,'APPROVED','legal-reviewer',now())`,[titleId,grantId]),
-    /Required verified legal evidence is missing/,
+    /Latest verified legal evidence is missing or invalid/,
   );
   await db.close();
 });
@@ -207,6 +208,7 @@ test("only exact-grant, independently reviewed evidence permits approval", async
 
 test("self-review cannot verify rights evidence", async () => {
   const {db,titleId,grantId}=await fixture();
+  await db.query("insert into public.bridge_profiles(user_id,email_verified,internal_role) values ('same-user',true,'legal_reviewer')");
   const docId=await verifiedDocument(db,titleId,grantId,"same-user","DISTRIBUTION_AGREEMENT");
   await assert.rejects(
     db.query(`insert into public.bridge_rights_evidence
@@ -335,7 +337,7 @@ test("an APPROVED legal case without its append-only review event is rejected", 
   await addEvidence(db,titleId,grantId,"OWNERSHIP_CHAIN","CHAIN_OF_TITLE");
   await addEvidence(db,titleId,grantId,"SIGNATORY_AUTHORITY","AUTHORIZATION_LETTER");
   await assert.rejects(db.query(`insert into public.bridge_legal_cases(title_id,rights_grant_id,status,reviewed_by,reviewed_at)
-    values ($1,$2,'APPROVED','legal-reviewer',now())`,[titleId,grantId]),/append-only Legal review event/);
+    values ($1,$2,'APPROVED','legal-reviewer',now())`,[titleId,grantId]),/independent, verified Legal review event/);
   await db.close();
 });
 
