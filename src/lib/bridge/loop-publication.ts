@@ -166,21 +166,7 @@ export async function verifyDistributionPreflight(
     exists(select 1 from bridge_legal_cases l where l.title_id=${titleId} and l.status='APPROVED'
       and l.rights_grant_id=${rightsGrantId}
       and l.evidence->0->>'grantId'=${rightsGrantId}) as legal_ok,
-    (
-      select count(distinct re.evidence_type)=3
-      from bridge_rights_evidence re
-      join bridge_legal_evidence_documents d
-        on d.id=re.legal_evidence_document_id
-       and d.title_id=re.title_id and d.rights_grant_id=re.rights_grant_id
-      where re.title_id=${titleId} and re.rights_grant_id=${rightsGrantId}
-        and re.status='VERIFIED' and re.reviewed_by is not null
-        and re.reviewed_at is not null and re.reviewed_by<>re.submitted_by
-        and re.checksum_sha256=d.checksum_sha256
-        and d.checksum_sha256 is not null
-        and d.status='UPLOAD_VERIFIED' and d.byte_size=d.expected_byte_size
-        and d.etag is not null and d.verified_at is not null
-        and re.evidence_type in ('EXECUTED_AGREEMENT','OWNERSHIP_CHAIN','SIGNATORY_AUTHORITY')
-    ) as evidence_ok
+    private.bridge_has_verified_grant_evidence(${titleId}, ${rightsGrantId}) as evidence_ok
   `;
   if (!reviews[0]?.qc_ok) reasons.push("Recorded QC approval for the current assets is required.");
   if (!reviews[0]?.legal_ok) reasons.push("Recorded legal approval for this license is required.");
@@ -326,6 +312,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       published: boolean | null;
       playback_path: string | null;
       qc_approved: boolean;
+      evidence_ok: boolean;
       legal_grant_ids: string[] | null;
       ott_preparation_status: string | null;
       packaging_status: string | null;
@@ -343,6 +330,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                  and q.reviewer_findings->0->>'masterKey'=b.master_key
                  and q.reviewer_findings->0->>'posterKey'=b.poster_key
              ) as qc_approved,
+             private.bridge_has_verified_grant_evidence(b.id, p.rights_grant_id) as evidence_ok,
              coalesce((
                select jsonb_agg(lc.evidence->0->>'grantId')
                from bridge_legal_cases lc
@@ -403,6 +391,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           Boolean(coveringGrant) &&
           publicationWindowOpen &&
           legalApproved &&
+          r.evidence_ok &&
           commercialTermsValid &&
           Boolean(r.qc_approved) &&
           gatesReady &&
@@ -423,6 +412,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
+        if (!r.evidence_ok) blockers.push("Latest grant-bound agreement, chain-of-title and signatory evidence must be verified and independently accepted");
         if (!commercialTermsValid) blockers.push("Approved TVOD revenue share must match 80% rightsholder / 20% Loop commission");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
