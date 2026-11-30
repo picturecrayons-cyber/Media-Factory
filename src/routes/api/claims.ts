@@ -405,7 +405,7 @@ export const Route = createFileRoute("/api/claims")({
                 claim_id: string; title_id: string; decision: string;
                 verified_owner_association_created: boolean;
               } }>(
-                "select bridge_private.review_independent_title_claim($1::uuid, $2::text, $3::text, $4::text, $5::text) as result",
+                "select private.review_independent_title_claim($1::uuid, $2::text, $3::text, $4::text, $5::text) as result",
                 [claimId, actor.userId, decision, reason, notes],
               );
               return reviewed[0]?.result ?? null;
