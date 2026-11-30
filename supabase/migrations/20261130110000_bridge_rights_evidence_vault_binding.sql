@@ -382,7 +382,15 @@ security definer
 set search_path to ''
 as $function$
 begin
-  if new.status = 'VALID' and case when tg_op = 'INSERT' then true else old.status is distinct from 'VALID' end then
+  if tg_op = 'INSERT' then
+    if new.status <> 'DRAFT' then
+      raise exception 'Latest verified legal evidence is missing or invalid: EXECUTED_AGREEMENT'
+        using errcode = '23514';
+    end if;
+    return new;
+  end if;
+
+  if new.status = 'VALID' and old.status is distinct from 'VALID' then
     perform private.bridge_assert_verified_grant_evidence(new.title_id, new.id);
     if not exists (
       select 1 from public.bridge_legal_cases lc
@@ -398,7 +406,7 @@ begin
       raise exception 'A matching approved legal case and append-only Legal review event are required before activating a rights grant'
         using errcode = '23514';
     end if;
-  elsif case when tg_op = 'UPDATE' then old.status = 'VALID' and new.status in ('REVOKED','EXPIRED') else false end then
+  elsif old.status = 'VALID' and new.status in ('REVOKED','EXPIRED') then
     update public.bridge_loop_publications
       set authorization_status = 'revoked', revoked_at = now(), updated_at = now()
       where rights_grant_id = new.id and authorization_status = 'authorized';
