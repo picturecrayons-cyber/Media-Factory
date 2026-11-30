@@ -137,7 +137,7 @@ export const reviewLegalEvidenceDocument = createServerFn({method:"POST"})
         values(${title.id},${data.grantId},${evidenceType},${asset[0].id},${doc.checksum_sha256},${doc.submitted_by},
           ${status},${actor.userId},now(),${data.note},${doc.id})
         returning id`;
-      await writeAudit({actorUserId:actor.userId,action:`title.legal_evidence.review_${data.decision.toLowerCase()}`,entityType:"bridge_rights_evidence",entityId:inserted[0].id,metadata:{titleId:title.id,grantId:data.grantId,documentId:doc.id,evidenceType}});
+      await writeAudit({actorUserId:actor.userId,action:`title.legal_evidence.review_${data.decision.toLowerCase()}`,entityType:"bridge_rights_evidence",entityId:inserted[0].id,metadata:{titleId:title.id,grantId:data.grantId,documentId:doc.id,evidenceType}},tx);
       return {evidenceId:inserted[0].id,status};
     });
   });
