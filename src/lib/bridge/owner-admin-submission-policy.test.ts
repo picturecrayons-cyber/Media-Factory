@@ -8,23 +8,33 @@ import {
 const ready = {
   titleStatus: "PREPARING",
   masterKey: "canonical/master",
-  posterKey: "canonical/poster",
+  posterKey: "canonical/vertical-poster",
   masterAssetVerified: true,
-  artworkAssetVerified: true,
+  verticalPosterVerified: true,
+  horizontalArtworkVerified: true,
+  thumbnailVerified: true,
   activeStudioMembership: true,
 };
 
-test("allows a Creator or active Studio owner only when canonical master and artwork are verified", () => {
+test("allows a Creator or active Studio owner only when all four canonical package assets are verified", () => {
   assert.equal(evaluateOwnerAdminSubmissionReadiness(ready).eligible, true);
 });
 
-test("blocks submission when the verified master does not match the canonical key", () => {
+test("blocks submission when the canonical master does not match or is not verified", () => {
   assert.equal(evaluateOwnerAdminSubmissionReadiness({ ...ready, masterAssetVerified: false }).eligible, false);
 });
 
-test("blocks submission when canonical artwork is missing or unverified", () => {
+test("blocks submission when the canonical vertical poster is missing or unverified", () => {
   assert.equal(evaluateOwnerAdminSubmissionReadiness({ ...ready, posterKey: null }).eligible, false);
-  assert.equal(evaluateOwnerAdminSubmissionReadiness({ ...ready, artworkAssetVerified: false }).eligible, false);
+  assert.equal(evaluateOwnerAdminSubmissionReadiness({ ...ready, verticalPosterVerified: false }).eligible, false);
+});
+
+test("blocks submission when horizontal artwork is missing or unverified", () => {
+  assert.equal(evaluateOwnerAdminSubmissionReadiness({ ...ready, horizontalArtworkVerified: false }).eligible, false);
+});
+
+test("blocks submission when thumbnail is missing or unverified", () => {
+  assert.equal(evaluateOwnerAdminSubmissionReadiness({ ...ready, thumbnailVerified: false }).eligible, false);
 });
 
 test("blocks Studio submission when active organization membership is absent", () => {
