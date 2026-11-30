@@ -217,6 +217,7 @@ begin
        and av.s3_key = latest.object_key
        and av.checksum_sha256 = re.checksum_sha256
        and av.byte_size = latest.byte_size
+       and av.created_by = re.reviewed_by
       join public.bridge_rights_grants g
         on g.id = re.rights_grant_id and g.title_id = re.title_id
       join public.bridge_profiles reviewer
@@ -311,6 +312,7 @@ begin
         and av.s3_key = doc.object_key
         and av.checksum_sha256 = new.checksum_sha256
         and av.byte_size = doc.byte_size
+        and av.created_by = new.reviewed_by
     )
   then
     raise exception 'Rights evidence must reference a checksum-verified vault document and processed asset version for the same title and grant'
