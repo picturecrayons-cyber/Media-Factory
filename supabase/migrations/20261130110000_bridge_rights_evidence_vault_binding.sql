@@ -160,6 +160,9 @@ create index if not exists bridge_legal_evidence_documents_grant_idx
 
 create index if not exists bridge_rights_evidence_grant_status_idx
   on public.bridge_rights_evidence (title_id, rights_grant_id, evidence_type, status);
+create unique index if not exists bridge_rights_evidence_legal_document_unique
+  on public.bridge_rights_evidence (legal_evidence_document_id)
+  where legal_evidence_document_id is not null;
 
 create index if not exists bridge_loop_publications_rights_grant_idx
   on public.bridge_loop_publications (bridge_title_id, rights_grant_id, authorization_status);
@@ -307,6 +310,7 @@ begin
     new.reviewed_by is null or new.reviewed_at is null
     or new.reviewed_by = new.submitted_by
     or new.reviewed_by = grant_creator
+    or length(trim(coalesce(new.review_note,''))) < 8
     or not exists (
       select 1 from public.bridge_profiles p
       where p.user_id = new.reviewed_by
@@ -461,8 +465,8 @@ begin
     raise exception 'Rights evidence is append-only; create a superseding review record'
       using errcode = '23514';
   end if;
-  if old.status = 'VERIFIED' then
-    raise exception 'Verified rights evidence is immutable'
+  if old.status in ('VERIFIED','REJECTED') then
+    raise exception 'Reviewed rights evidence is immutable'
       using errcode = '23514';
   end if;
   return new;
