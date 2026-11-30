@@ -122,7 +122,7 @@ export const getLoopCatalog = createServerFn({ method: "GET" })
                 and re.submitted_by = d.submitted_by
                 and re.checksum_sha256 = d.checksum_sha256
                 and d.checksum_sha256 is not null
-                and private.bridge_has_verified_grant_evidence(re.title_id,re.rights_grant_id)
+                and public.bridge_has_verified_grant_evidence(re.title_id,re.rights_grant_id)
                 and d.status = 'UPLOAD_VERIFIED' and d.byte_size = d.expected_byte_size
                 and d.etag is not null and d.verified_at is not null
                 and ((re.evidence_type='EXECUTED_AGREEMENT' and d.document_type in ('OWNERSHIP_AGREEMENT','DISTRIBUTION_AGREEMENT'))
