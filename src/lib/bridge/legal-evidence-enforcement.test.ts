@@ -128,6 +128,13 @@ async function verifiedDocument(db: PGlite, titleId: string, grantId: string, su
   return docId;
 }
 
+async function addLegalReviewEvent(db: PGlite, titleId: string, grantId: string) {
+  await db.query(`
+    insert into public.bridge_legal_review_events(title_id,grant_id,reviewer_user_id,decision,reviewer_note)
+    values ($1,$2,'legal-reviewer','APPROVE','Independent legal review accepted')
+  `,[titleId,grantId]);
+}
+
 async function addEvidence(db: PGlite, titleId: string, grantId: string, type: string, docType: string, reviewer="legal-reviewer") {
   const docId = await verifiedDocument(db,titleId,grantId,"title-owner",docType);
   const docs = await db.query<{object_key:string;byte_size:number;checksum_sha256:string}>(
