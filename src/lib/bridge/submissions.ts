@@ -57,8 +57,10 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
 
-    if (!["independent_creator", "studio"].includes(actor.accountType)) {
-      throw new Error("Only creator and studio accounts can submit titles");
+    // Public rights submissions are owner-originated. Internal staff identities,
+    // including Super Admin, must use the separately audited internal ingest path.
+    if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) {
+      throw new Error("Only Creator and Studio owner accounts can submit rights evidence");
     }
     assertPermission(actor, "title.create");
 
@@ -66,7 +68,8 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
     const slug = `${data.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "title"}-${id.slice(0, 6)}`;
     const sql = await getSql();
 
-    await sql`
+    return sql.transaction(async (tx) => {
+    await tx`
       insert into bridge_titles (
         id, slug, name, original_title, owner_user_id, owner_account_type, owner_organization_id, status,
         synopsis, long_synopsis, language, original_language, year, runtime_minutes,
@@ -94,7 +97,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
       returning id::text
     `;
 
-    await sql`
+    await tx`
       insert into bridge_legal_cases (title_id, status, evidence)
       values (
         ${id}, 'PENDING',
@@ -107,7 +110,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
       )
     `;
 
-    await sql`
+    await tx`
       insert into bridge_title_submission_intake (
         title_id, authority_type, authorization_evidence_type, authorization_confirmed,
         buyer_channels, screener_mode, screener_url
@@ -117,7 +120,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
       )
     `;
 
-    await sql`
+    await tx`
       insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note)
       values (${id}, null, 'DRAFT', ${actor.userId}, 'rights-ready public submission')
     `;
@@ -132,7 +135,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
         screenerMode: data.screenerMode,
         buyerChannels: data.buyerChannels,
       },
+    }, tx);
+      return { titleId: id, status: "DRAFT" as const };
     });
-
-    return { titleId: id, status: "DRAFT" as const };
   });
