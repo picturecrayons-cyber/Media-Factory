@@ -17,7 +17,7 @@ const publicationStatusMigration = readFileSync(
   "utf8",
 );
 const rightsEvidencePrivilegeMigration = readFileSync(
-  "supabase/migrations/20261130140000_bridge_rights_evidence_privilege_hardening.sql",
+  "supabase/migrations/20261130112704_bridge_rights_evidence_privilege_hardening.sql",
   "utf8",
 );
 
