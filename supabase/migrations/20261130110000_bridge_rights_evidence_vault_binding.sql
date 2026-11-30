@@ -397,7 +397,7 @@ set search_path to ''
 as $function$
 declare selected_grant uuid;
 begin
-  if new.status = 'LICENSING_READY' and old.status is distinct from 'LICENSING_READY' then
+  if new.status = 'LICENSING_READY' and (tg_op = 'INSERT' or old.status is distinct from 'LICENSING_READY') then
     select g.id into selected_grant
     from public.bridge_rights_grants g
     join public.bridge_legal_cases lc
@@ -705,12 +705,12 @@ for each row execute function private.bridge_guard_approved_legal_case_immutabil
 
 drop trigger if exists bridge_rights_grant_activation_guard on public.bridge_rights_grants;
 create trigger bridge_rights_grant_activation_guard
-before update of status on public.bridge_rights_grants
+before insert or update on public.bridge_rights_grants
 for each row execute function private.bridge_guard_rights_grant_activation();
 
 drop trigger if exists bridge_title_licensing_ready_guard on public.bridge_titles;
 create trigger bridge_title_licensing_ready_guard
-before update of status on public.bridge_titles
+before insert or update on public.bridge_titles
 for each row execute function private.bridge_guard_title_licensing_ready();
 
 drop trigger if exists bridge_loop_publication_authorization_guard on public.bridge_loop_publications;
