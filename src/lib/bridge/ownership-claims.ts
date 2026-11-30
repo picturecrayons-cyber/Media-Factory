@@ -9,6 +9,14 @@ import { assertLegalOwnershipReviewer } from "./ownership-claims-policy";
 
 
 
+
+/** Read-only legal evidence scope; Admin may inspect but cannot decide claims. */
+export function assertLegalEvidenceReader(actor: { emailVerified: boolean; internalRole: string | null }): void {
+  if (!actor.emailVerified || !["legal_reviewer", "admin"].includes(actor.internalRole ?? "")) {
+    throw new Error("Authorized internal legal evidence access required");
+  }
+}
+
 /** Safe claimant-only summary. Never returns evidence documents, legal notes or asset keys. */
 export const listCreatorOwnershipClaims = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
@@ -128,7 +136,7 @@ export const reviewIndependentTitleClaim = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole !== "legal_reviewer") throw new Error("Legal Reviewer access required");
+    assertLegalEvidenceReader(actor);
     const sql = await getSql();
     const rows = await sql.query<{ result: { claim_id: string; title_id: string; decision: string; verified_owner_association_created: boolean } }>(
       "select bridge_private.review_independent_title_claim($1::uuid, $2::text, $3::text, $4::text, $5::text) as result",
