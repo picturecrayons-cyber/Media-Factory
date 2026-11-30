@@ -317,7 +317,7 @@ test("Loop publication is rejected without the exact currently verified rights g
   const {db,titleId,grantId}=await fixture();
   await assert.rejects(
     db.query(`insert into public.bridge_loop_publications(id,bridge_title_id,rights_grant_id,authorization_status)
-      values ('pub-1',$1,$2,'authorized')`,[titleId,grantId]),
+      values ('pub-1',$1,$2,'AUTHORIZED')`,[titleId,grantId]),
     /Latest verified legal evidence is missing or invalid/,
   );
   await db.close();
@@ -331,12 +331,12 @@ test("revoking a rights grant automatically revokes its Loop publication", async
   await approveCase(db,titleId,grantId);
   await db.query("update public.bridge_rights_grants set status='VALID' where id=$1",[grantId]);
   await db.query(`insert into public.bridge_loop_publications(id,bridge_title_id,rights_grant_id,authorization_status)
-    values ('pub-2',$1,$2,'authorized')`,[titleId,grantId]);
+    values ('pub-2',$1,$2,'AUTHORIZED')`,[titleId,grantId]);
   await db.query("update public.bridge_rights_grants set status='REVOKED' where id=$1",[grantId]);
   const rows=await db.query<{authorization_status:string;revoked_at:string|null}>(
     "select authorization_status,revoked_at from public.bridge_loop_publications where id='pub-2'",
   );
-  assert.equal(rows.rows[0]?.authorization_status,"revoked");
+  assert.equal(rows.rows[0]?.authorization_status,"REVOKED");
   assert.ok(rows.rows[0]?.revoked_at);
   await db.close();
 });
