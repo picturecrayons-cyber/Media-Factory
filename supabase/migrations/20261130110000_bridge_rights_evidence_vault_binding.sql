@@ -371,14 +371,14 @@ create trigger bridge_legal_evidence_grant_immutability
 before update on public.bridge_legal_evidence_documents
 for each row execute function private.bridge_guard_legal_evidence_grant_immutability();
 
-revoke all on function private.bridge_assert_verified_grant_evidence(text, uuid) from public, anon, authenticated;
-revoke all on function private.bridge_guard_legal_evidence_grant_binding() from public, anon, authenticated;
-revoke all on function private.bridge_guard_legal_case_approval() from public, anon, authenticated;
-revoke all on function private.bridge_guard_rights_grant_activation() from public, anon, authenticated;
-revoke all on function private.bridge_guard_title_licensing_ready() from public, anon, authenticated;
-revoke all on function private.bridge_guard_legal_evidence_grant_immutability() from public, anon, authenticated;
-revoke all on function private.bridge_guard_loop_publication_authorization() from public, anon, authenticated;
-revoke all on function private.bridge_guard_verified_rights_evidence_immutability() from public, anon, authenticated;
+revoke all on function private.bridge_assert_verified_grant_evidence(text, uuid) from public;
+revoke all on function private.bridge_guard_legal_evidence_grant_binding() from public;
+revoke all on function private.bridge_guard_legal_case_approval() from public;
+revoke all on function private.bridge_guard_rights_grant_activation() from public;
+revoke all on function private.bridge_guard_title_licensing_ready() from public;
+revoke all on function private.bridge_guard_legal_evidence_grant_immutability() from public;
+revoke all on function private.bridge_guard_loop_publication_authorization() from public;
+revoke all on function private.bridge_guard_verified_rights_evidence_immutability() from public;
 
 commit;
 );
@@ -687,11 +687,11 @@ create trigger bridge_legal_evidence_grant_immutability
 before update on public.bridge_legal_evidence_documents
 for each row execute function private.bridge_guard_legal_evidence_grant_immutability();
 
-revoke all on function private.bridge_assert_verified_grant_evidence(text, uuid) from public, anon, authenticated;
-revoke all on function private.bridge_guard_legal_evidence_grant_binding() from public, anon, authenticated;
-revoke all on function private.bridge_guard_legal_case_approval() from public, anon, authenticated;
-revoke all on function private.bridge_guard_rights_grant_activation() from public, anon, authenticated;
-revoke all on function private.bridge_guard_title_licensing_ready() from public, anon, authenticated;
-revoke all on function private.bridge_guard_legal_evidence_grant_immutability() from public, anon, authenticated;
+revoke all on function private.bridge_assert_verified_grant_evidence(text, uuid) from public;
+revoke all on function private.bridge_guard_legal_evidence_grant_binding() from public;
+revoke all on function private.bridge_guard_legal_case_approval() from public;
+revoke all on function private.bridge_guard_rights_grant_activation() from public;
+revoke all on function private.bridge_guard_title_licensing_ready() from public;
+revoke all on function private.bridge_guard_legal_evidence_grant_immutability() from public;
 
 commit;
