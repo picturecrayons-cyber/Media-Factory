@@ -76,6 +76,17 @@ begin
   if v_claim.claimant_user_id = p_reviewer_user_id then
     raise exception 'Claimant cannot review their own claim';
   end if;
+  if v_claim.claimant_account_type not in ('independent_creator','studio') then
+    raise exception 'Only Creator or Studio identities can become verified claim owners';
+  end if;
+  if not exists (
+    select 1 from public.bridge_profiles claimant
+    where claimant.user_id = v_claim.claimant_user_id
+      and claimant.account_type = v_claim.claimant_account_type
+      and claimant.email_verified = true
+  ) then
+    raise exception 'Claimant must have a verified matching Bridge profile';
+  end if;
 
   if p_decision = 'APPROVED' then
     select count(*)::integer,
