@@ -101,6 +101,12 @@ function escapeHtml(value: string) {
 }
 
 async function dispatchOwnerSubmissionNotifications(sql: Sql, eventKeys?: string[]) {
+  const outboxExists = await sql<{ available: boolean }>`
+    select to_regclass('public.bridge_notification_outbox') is not null as available
+  `;
+  if (!outboxExists[0]?.available) {
+    return { attempted: 0, sent: 0, failed: 0, available: false as const };
+  }
   const claimed = await sql<{
     id: string;
     event_key: string;
@@ -133,7 +139,7 @@ async function dispatchOwnerSubmissionNotifications(sql: Sql, eventKeys?: string
     returning o.id::text, o.event_key, o.recipient_email, o.subject, o.text_body, o.html_body, o.attempts
   `;
 
-  if (!claimed.length) return { attempted: 0, sent: 0, failed: 0 };
+  if (!claimed.length) return { attempted: 0, sent: 0, failed: 0, available: true as const };
   const { sendTransactionalEmail } = await import("./mail.server");
   let sent = 0;
   let failed = 0;
@@ -175,7 +181,7 @@ async function dispatchOwnerSubmissionNotifications(sql: Sql, eventKeys?: string
       });
     }
   }
-  return { attempted: claimed.length, sent, failed };
+  return { attempted: claimed.length, sent, failed, available: true as const };
 }
 
 export const getOwnerSubmissionReadiness = createServerFn({ method: "GET" })
@@ -326,14 +332,14 @@ export const submitTitleToBridgeAdmin = createServerFn({ method: "POST" })
       const creatorSubject = `Crayons Bridge submission received: ${titleName}`;
       const creatorText = `We received your title submission for ${titleName}. Its status is SUBMITTED and is awaiting Super Admin intake review. This acknowledgement is not QC, Rights, Legal, Licensing or Marketplace approval. Open your Bridge workspace: https://www.crayonspictures.in/creator`;
       const creatorHtml = formatBrandedEmailHtml(
-        creatorSubject,
+        escapeHtml(creatorSubject),
         `<p>We received your title submission for <strong>${safeTitle}</strong>.</p><p>Its status is <strong>SUBMITTED</strong> and it is awaiting Super Admin intake review. This acknowledgement is not QC, Rights, Legal, Licensing or Marketplace approval.</p>`,
         { label: "Open Crayons Bridge", url: "https://www.crayonspictures.in/creator" },
       );
       const adminSubject = `New Bridge submission: ${titleName}`;
       const adminText = `A new title package was submitted by ${ownerName}: ${titleName}. Review it in the Super Admin CMS: https://www.crayonspictures.in/cms?tab=submissions. Intake acceptance is separate from QC, Rights, Legal, Licensing and Marketplace authorization.`;
       const adminHtml = formatBrandedEmailHtml(
-        adminSubject,
+        escapeHtml(adminSubject),
         `<p><strong>${safeTitle}</strong> was submitted by <strong>${safeOwner}</strong>.</p><p>Review the package in the Super Admin New Submissions queue. Intake acceptance does not approve QC, Rights, Legal, Licensing or Marketplace publication.</p>`,
         { label: "Open New Submissions", url: "https://www.crayonspictures.in/cms?tab=submissions" },
       );
