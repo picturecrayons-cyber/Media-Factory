@@ -625,7 +625,17 @@ try {
           and position('bridge_has_verified_title_claim' in coalesce(pg_get_expr(polqual,polrelid),'')) > 0
       ) as title_policy_exists,
       has_function_privilege('authenticated','private.bridge_has_verified_title_claim(text)','EXECUTE') as authenticated_can_check,
-      has_function_privilege('anon','private.bridge_has_verified_title_claim(text)','EXECUTE') as anon_can_check
+      has_function_privilege('anon','private.bridge_has_verified_title_claim(text)','EXECUTE') as anon_can_check,
+      to_regprocedure('private.bridge_claim_review_actor_role()') is not null as legal_role_helper_exists,
+      exists (
+        select 1 from pg_policy
+        where polrelid='public.bridge_legal_cases'::regclass
+          and polname='bridge_legal_cases_internal_legal_read'
+          and polcmd='r'
+          and position('bridge_claim_review_actor_role' in coalesce(pg_get_expr(polqual,polrelid),'')) > 0
+      ) as legal_case_policy_exists,
+      has_function_privilege('authenticated','private.bridge_claim_review_actor_role()','EXECUTE') as authenticated_can_read_legal_role,
+      has_function_privilege('anon','private.bridge_claim_review_actor_role()','EXECUTE') as anon_can_read_legal_role
   `);
   const appendOnly = await client.query(`
     select
@@ -643,6 +653,10 @@ try {
     !titleClaimPolicy.rows[0]?.title_policy_exists ||
     !titleClaimPolicy.rows[0]?.authenticated_can_check ||
     titleClaimPolicy.rows[0]?.anon_can_check ||
+    !titleClaimPolicy.rows[0]?.legal_role_helper_exists ||
+    !titleClaimPolicy.rows[0]?.legal_case_policy_exists ||
+    !titleClaimPolicy.rows[0]?.authenticated_can_read_legal_role ||
+    titleClaimPolicy.rows[0]?.anon_can_read_legal_role ||
     !appendOnly.rows[0]?.reviews_immutable ||
     !appendOnly.rows[0]?.events_immutable ||
     !appendOnly.rows[0]?.owner_associations_immutable
