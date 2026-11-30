@@ -46,7 +46,9 @@ export function WorkflowDesk({ title, actor, mode = "full" }: { title: BridgeTit
   });
   const canFinance = canOperateOnTitle(actor, title, "title.read_own", "finance.read");
   const canReviewRights = hasPermission(actor, "title.rights_review");
-  const visibleStages = mode === "prepare-only" ? ["Prepare"] as const : mode === "revenue-only" ? (canFinance ? ["Revenue"] as const : [] as const) : stages.filter((item) => (item !== "Business" && item !== "Distribution" || canReviewRights) && (item !== "Revenue" || canFinance));
+  const canPrepareLicense = canOperateOnTitle(actor, title, "title.update_own", "title.license");
+  const canAccessBusiness = canReviewRights || canPrepareLicense;
+  const visibleStages = mode === "prepare-only" ? ["Prepare"] as const : mode === "revenue-only" ? (canFinance ? ["Revenue"] as const : [] as const) : stages.filter((item) => (item !== "Business" || canAccessBusiness) && (item !== "Distribution" || canReviewRights) && (item !== "Revenue" || canFinance));
   const revenue = useQuery({
     queryKey: ["title-revenue", title.id],
     queryFn: () => getTitleRevenue({ data: { titleId: title.id } }),
@@ -220,12 +222,12 @@ export function WorkflowDesk({ title, actor, mode = "full" }: { title: BridgeTit
                 : null}
             </div>
           ) : null}
-          {stage === "Business" && canReviewRights ? (
+          {stage === "Business" && canAccessBusiness ? (
             <div className="space-y-4">
               <details className="rounded-xl border border-line p-3">
                 <summary className="cursor-pointer text-sm font-semibold">＋ Create TVOD license draft</summary>
                 <p className="mt-2 text-xs text-muted">Worldwide · {title.language}. Legal evidence is required before review.</p>
-                {canOperateOnTitle(actor, title, "title.update_own", "title.license") ? (
+                {canPrepareLicense ? (
                   <form
                     className="mt-3 grid gap-3 sm:grid-cols-2"
                     onSubmit={(e) => {
@@ -270,12 +272,16 @@ export function WorkflowDesk({ title, actor, mode = "full" }: { title: BridgeTit
                   </form>
                 ) : null}
               </details>
-              {input("Legal review note", note, setNote)}
-              <p className="text-xs text-muted" aria-live="polite">
-                {note.trim().length < 8
-                  ? `Enter at least 8 characters (${note.trim().length}/8).`
-                  : "Review note meets the minimum length."}
-              </p>
+              {canReviewRights ? (
+                <>
+                  {input("Legal review note", note, setNote)}
+                  <p className="text-xs text-muted" aria-live="polite">
+                    {note.trim().length < 8
+                      ? `Enter at least 8 characters (${note.trim().length}/8).`
+                      : "Review note meets the minimum length."}
+                  </p>
+                </>
+              ) : null}
               {Object.entries(grantsByAgreement).map(([reference, agreementGrants]) => {
                 const selectedId = selectedGrantByAgreement[reference] ?? agreementGrants[0]?.id ?? "";
                 const selectedGrant = agreementGrants.find((grant) => grant.id === selectedId) ?? agreementGrants[0];
