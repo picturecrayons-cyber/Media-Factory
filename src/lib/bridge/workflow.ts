@@ -178,7 +178,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
         !grant.window_start || !grant.window_end ||
         new Date(grant.window_start) > new Date() ||
         new Date(grant.window_end) <= new Date() ||
-        !grant.sublicensing_allowed || !grant.promotional_rights)
+        typeof grant.sublicensing_allowed !== "boolean" || typeof grant.promotional_rights !== "boolean")
       throw new Error("Grant scope, dates, sublicensing or promotional terms are incomplete");
     const terms = grant.evidence?.[0]?.commercialTerms;
     if (typeof terms?.rightsOwnerSharePct !== "number" ||
