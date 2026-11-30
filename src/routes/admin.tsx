@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,12 @@ const PRODUCTION_TITLE_IDS = new Set([
 ]);
 
 function AdminControlPlane() {
-  return <RequireBridge allow="super_admin">{(actor) => <AdminBody actor={actor} />}</RequireBridge>;
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  return (
+    <RequireBridge allow="super_admin">
+      {(actor) => pathname === "/admin" ? <AdminBody actor={actor} /> : <Outlet />}
+    </RequireBridge>
+  );
 }
 
 function AdminBody({ actor }: { actor: any }) {

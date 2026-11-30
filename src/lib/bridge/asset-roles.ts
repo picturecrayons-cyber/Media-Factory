@@ -31,3 +31,10 @@ export function hasVerifiedMasterAndArtwork(
   );
   return masterReady && artworkReady;
 }
+
+/** A QC pass remains current only while the title has not changed since review. */
+export function qcReviewIsCurrent(reviewedAt: string | Date, titleUpdatedAt: string | Date): boolean {
+  const reviewed = new Date(reviewedAt).getTime();
+  const updated = new Date(titleUpdatedAt).getTime();
+  return Number.isFinite(reviewed) && Number.isFinite(updated) && reviewed >= updated;
+}

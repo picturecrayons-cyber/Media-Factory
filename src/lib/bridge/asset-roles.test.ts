@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+import { hasVerifiedMasterAndArtwork, qcReviewIsCurrent } from "./asset-roles";
 
 const exactVerticalArtwork = [
   { kind: "master", s3_key: "verified/master" },
@@ -51,4 +51,11 @@ test("rejects an unreferenced legacy poster when the current pointer is vertical
 
 test("retains compatibility with a legacy poster when its pointer matches exactly", () => {
   assert.equal(hasVerifiedMasterAndArtwork([{ kind: "master", s3_key: "verified/master" }, { kind: "poster", s3_key: "verified/poster" }], "verified/master", "verified/poster"), true);
+});
+
+
+test("invalidates a passed QC review after any later title update", () => {
+  assert.equal(qcReviewIsCurrent("2026-11-30T10:00:00.000Z", "2026-11-30T10:00:00.000Z"), true);
+  assert.equal(qcReviewIsCurrent("2026-11-30T10:00:00.000Z", "2026-11-30T10:00:01.000Z"), false);
+  assert.equal(qcReviewIsCurrent("invalid", "2026-11-30T10:00:00.000Z"), false);
 });

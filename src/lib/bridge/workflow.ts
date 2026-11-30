@@ -7,7 +7,7 @@ import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewDa
 import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
-import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+import { hasVerifiedMasterAndArtwork, qcReviewIsCurrent } from "./asset-roles";
 
 function safeIsoDate(value: string | Date | null | undefined): string {
   if (!value) return "";
@@ -196,7 +196,17 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
 
     // Ordinary title readers may see the QC state, never reviewer notes,
     // internal findings, reviewer identity or review timestamp.
-    const qcStatus = canReadQc ? [] : await sql<{ status: string }>`select status from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
+    const qcStatus = canReadQc ? [] : await sql<{ status: string }>`
+      select case
+        when q.status = 'PASSED' and q.reviewed_at >= t.updated_at then q.status
+        when q.status = 'PASSED' then 'STALE'
+        else q.status
+      end as status
+      from bridge_qc_cases q
+      join bridge_titles t on t.id = q.title_id
+      where q.title_id = ${data.titleId}
+      order by q.created_at desc limit 1
+    `;
 
     const legal = canReadLegal ? await sql<{
       status: string;
@@ -210,7 +220,15 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         window_end: safeIsoDate(g.window_end),
       })),
       qc: canReadQc && qcFindings[0]
-        ? { ...qcFindings[0], reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString() }
+        ? {
+            ...qcFindings[0],
+            status:
+              qcFindings[0].status === "PASSED" &&
+              !qcReviewIsCurrent(qcFindings[0].reviewed_at, title.updatedAt)
+                ? "STALE"
+                : qcFindings[0].status,
+            reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString(),
+          }
         : qcStatus[0] ? { status: qcStatus[0].status } : null,
       legal: canReadLegal && legal[0]
         ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
