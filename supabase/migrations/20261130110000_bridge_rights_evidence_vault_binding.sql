@@ -160,9 +160,7 @@ create index if not exists bridge_legal_evidence_documents_grant_idx
 
 create index if not exists bridge_rights_evidence_grant_status_idx
   on public.bridge_rights_evidence (title_id, rights_grant_id, evidence_type, status);
-create unique index if not exists bridge_rights_evidence_legal_document_unique
-  on public.bridge_rights_evidence (legal_evidence_document_id)
-  where legal_evidence_document_id is not null;
+-- Multiple immutable review decisions may reference one document; the latest decision wins.
 
 create index if not exists bridge_loop_publications_rights_grant_idx
   on public.bridge_loop_publications (bridge_title_id, rights_grant_id, authorization_status);
