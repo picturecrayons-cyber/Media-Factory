@@ -89,7 +89,7 @@
 | 20261116090923 | bridge_title_owner_helper_search_path_hardening_20261116 | 824 | `486eba102805b78a28a4509466eecab3f2557cb4093dac20d619f51c6a946fba` |
 | 20261118123335 | bridge_master_language | 459 | `3a22cd57e41d7b0cbf0a40489c9b448981a9540bec672b0be34768213fc6b53c` |
 | 20261128150000 | bridge_story_concept_razorpay_submission | 2729 | `38a007d95a7d151e2707fd3b277cbdd66f41d8c5bbe068e49b8437951b929c0f` |
-| 20261130120000 | story_concept_sales_lifecycle | 7044 | `cb0afe92c151a0cdee22c0e9b4249f3af1ca27c322f9bb4293fb3c11ecbdd249` |
+| 20261130120000 | story_concept_sales_lifecycle | 8929 | `49f195e420010543fc4ff89ca63d49ff936f6ce56e508fa9027060ecdca86398` |
 
 The 2026-11-28 Story/Concept Razorpay payment row and 2026-11-30 Sales lifecycle row are **proposed, unapplied candidate migrations** added for disposable CI replay only. The remote Production migration ledger remains at 70 recorded versions; neither candidate is evidence of a Production or Testing migration.
 
