@@ -35,7 +35,7 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
 const reviewInput = z.object({
   titleId: z.string().min(1),
   decision: z.enum(["ACCEPT", "PASS", "FAIL", "APPROVE", "REJECT"]),
-  notes: z.string().max(4000).optional(),
+  notes: z.string().trim().min(8).max(2000).optional(),
 });
 
 export const reviewAdminTitle = createServerFn({ method: "POST" })
