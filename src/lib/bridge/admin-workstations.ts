@@ -45,7 +45,7 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
     const actor = await actorFor(context.userId);
     if (!actor.internalRole) throw new Error("Forbidden");
     const sql = await getSql();
-    const rows = await sql<{ id: string; status: string }>`select id, status from bridge_titles where id = ${data.titleId} limit 1`;
+    const rows = await sql<{ id: string; status: string }>`select id, status from bridge_titles where id = ${data.titleId} for update`;
     const title = rows[0];
     if (!title) throw new Error("Title not found");
     let next: string | null = null;
@@ -67,6 +67,20 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
     } else if (data.decision === "APPROVE") {
       assertPermission(actor, "title.rights_review");
       if (title.status !== "RIGHTS_REVIEW") throw new Error("Title is not in rights review");
+      const grants = await sql<{ id: string; status: string; created_by: string }>`
+        select id,status,created_by from bridge_rights_grants
+        where title_id=${title.id} and status='DRAFT'
+        order by created_at desc limit 2 for update
+      `;
+      if (grants.length !== 1) throw new Error("Exactly one draft rights grant must be selected and reviewed before approval");
+      if (grants[0].created_by === actor.userId && actor.internalRole !== "super_admin")
+        throw new Error("A reviewer cannot approve their own rights grant");
+      await sql`insert into bridge_legal_cases
+        (title_id,rights_grant_id,status,evidence,reviewed_by,reviewed_at)
+        values (${title.id},${grants[0].id},'APPROVED',
+          ${JSON.stringify(data.notes ? [{note:data.notes,grantId:grants[0].id}] : [{grantId:grants[0].id}])}::jsonb,
+          ${actor.userId},now())`;
+      await sql`update bridge_rights_grants set status='VALID' where id=${grants[0].id}`;
       next = "LICENSING_READY"; action = "rights.approve";
     } else {
       assertPermission(actor, "title.rights_review");
@@ -78,7 +92,7 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
     await sql`update bridge_titles set status = ${next}, updated_at = now() where id = ${title.id}`;
     await sql`insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note) values (${title.id}, ${title.status}, ${next}, ${actor.userId}, ${data.notes ?? null})`;
     if (data.decision === "PASS") await sql`insert into bridge_qc_cases (title_id, status, reviewer_findings, reviewed_by, reviewed_at) values (${title.id}, 'PASSED', ${JSON.stringify(data.notes ? [{ note: data.notes }] : [])}::jsonb, ${actor.userId}, now())`;
-    if (data.decision === "APPROVE") await sql`insert into bridge_legal_cases (title_id, status, evidence, reviewed_by, reviewed_at) values (${title.id}, 'APPROVED', ${JSON.stringify(data.notes ? [{ note: data.notes }] : [])}::jsonb, ${actor.userId}, now())`;
+
     await writeAudit({ actorUserId: actor.userId, action, entityType: "bridge_title", entityId: title.id, metadata: { from: title.status, to: next, notes: data.notes ?? null } });
     return { ok: true, status: next };
   });
