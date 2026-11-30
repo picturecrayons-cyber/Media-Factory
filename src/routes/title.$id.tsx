@@ -133,8 +133,9 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     ? "Overview"
     : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
   const canViewRights = hasPermission(actor, "title.rights_review");
+  const canPrepareLicense = Boolean(title && canOperateOnTitle(actor, title, "title.update_own", "title.license"));
   const canViewRevenue = hasPermission(actor, "finance.read");
-  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS.filter((tab) => (tab !== "Rights & Deals" || canViewRights) && (tab !== "Revenue" || canViewRevenue) && (!financeOnly || tab === "Overview" || tab === "Revenue"));
+  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS.filter((tab) => (tab !== "Rights & Deals" || canViewRights || canPrepareLicense) && (tab !== "Revenue" || canViewRevenue) && (!financeOnly || tab === "Overview" || tab === "Revenue"));
 
   if (titleQ.isPending) return <p className="text-sm text-muted">Loading title workspace…</p>;
   if (titleQ.isError)
