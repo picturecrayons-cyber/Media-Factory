@@ -201,6 +201,26 @@ test("verified rights evidence cannot be mutated or deleted", async () => {
   await db.close();
 });
 
+test("direct INSERT cannot create an already-valid rights grant", async () => {
+  const {db,titleId}=await fixture();
+  await assert.rejects(
+    db.query(`insert into public.bridge_rights_grants(id,title_id,status,created_by)
+      values (gen_random_uuid(),$1,'VALID','grant-owner')`,[titleId]),
+    /Required verified legal evidence is missing/,
+  );
+  await db.close();
+});
+
+test("direct INSERT cannot create a LICENSING_READY title", async () => {
+  const {db}=await fixture();
+  await assert.rejects(
+    db.query(`insert into public.bridge_titles(id,owner_user_id,status)
+      values ('forged-ready-title','title-owner','LICENSING_READY')`),
+    /LICENSING_READY requires a matching valid grant and approved legal case/,
+  );
+  await db.close();
+});
+
 test("rights approval is rejected when mandatory evidence is missing", async () => {
   const {db,titleId,grantId}=await fixture();
   await assert.rejects(
