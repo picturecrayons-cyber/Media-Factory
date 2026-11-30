@@ -2,7 +2,7 @@ import { PERMISSIONS, type AccountType, type InternalRole, type Permission, type
 
 const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
   viewer: ["title.read_catalog", "audit.read"],
-  qc_reviewer: ["title.read_catalog", "title.qc_review", "asset.sign_download", "audit.read"],
+  qc_reviewer: ["title.read_catalog", "title.qc_review", "title.qc_evidence_read", "asset.sign_download", "audit.read"],
   legal_reviewer: [
     "title.read_catalog",
     "title.rights_review",
@@ -20,6 +20,7 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
   ],
   admin: [
     "title.read_catalog",
+    "title.qc_evidence_read",
     "service.quote_create",
     "service.order_create",
     "service.fulfill",
