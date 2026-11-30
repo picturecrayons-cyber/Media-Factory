@@ -194,6 +194,12 @@ begin
         and re.reviewed_by is not null
         and re.reviewed_at is not null
         and re.reviewed_by <> re.submitted_by
+        and exists (
+          select 1 from public.bridge_profiles reviewer
+          where reviewer.user_id = re.reviewed_by
+            and reviewer.email_verified = true
+            and reviewer.internal_role in ('legal_reviewer','super_admin')
+        )
         and re.checksum_sha256 = d.checksum_sha256
         and d.checksum_sha256 is not null
         and d.status = 'UPLOAD_VERIFIED'
@@ -252,7 +258,7 @@ begin
       using errcode = '23514';
   end if;
 
-  if new.status = 'VERIFIED' and (
+  if new.status in ('VERIFIED','REJECTED') and (
     new.reviewed_by is null
     or new.reviewed_at is null
     or new.reviewed_by = new.submitted_by
@@ -263,7 +269,7 @@ begin
         and p.internal_role in ('legal_reviewer','super_admin')
     )
   ) then
-    raise exception 'An independent, verified Legal Reviewer is required to verify rights evidence'
+    raise exception 'An independent, verified Legal Reviewer is required to review rights evidence'
       using errcode = '23514';
   end if;
 
@@ -468,6 +474,10 @@ begin
     or new.byte_size <> old.expected_byte_size
     or new.etag is null
     or new.confirmed_by is null
+    or not exists (
+      select 1 from public.bridge_profiles p
+      where p.user_id = new.confirmed_by and p.email_verified = true
+    )
     or new.verified_at is null
     or new.checksum_sha256 is null
     or new.checksum_sha256 !~ '^[0-9a-fA-F]{64}$'
@@ -493,6 +503,53 @@ create trigger bridge_legal_evidence_events_immutable
 before update or delete on public.bridge_legal_evidence_events
 for each row execute function private.bridge_reject_legal_evidence_event_mutation();
 
+create or replace function private.bridge_guard_legal_evidence_document_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $function$
+begin
+  if not exists (
+    select 1 from public.bridge_profiles p
+    where p.user_id = new.submitted_by and p.email_verified = true
+  ) then
+    raise exception 'Legal evidence submission requires a verified Bridge profile'
+      using errcode = '23514';
+  end if;
+  if new.rights_grant_id is null or not exists (
+    select 1 from public.bridge_rights_grants g
+    where g.id = new.rights_grant_id
+      and g.title_id = new.title_id
+      and g.status = 'DRAFT'
+  ) then
+    raise exception 'Legal evidence must be bound to a DRAFT rights grant for the same title'
+      using errcode = '23514';
+  end if;
+  return new;
+end;
+$function$;
+
+create or replace function private.bridge_guard_approved_legal_case_immutability()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $function$
+begin
+  if tg_op = 'DELETE' then
+    if old.status = 'APPROVED' then
+      raise exception 'Approved legal cases are immutable';
+    end if;
+    return old;
+  end if;
+  if old.status = 'APPROVED' then
+    raise exception 'Approved legal cases are immutable';
+  end if;
+  return new;
+end;
+$function$;
+
 create or replace function private.bridge_guard_legal_evidence_grant_immutability()
 returns trigger
 language plpgsql
@@ -507,6 +564,11 @@ begin
 end;
 $function$;
 
+drop trigger if exists bridge_legal_evidence_document_insert_guard on public.bridge_legal_evidence_documents;
+create trigger bridge_legal_evidence_document_insert_guard
+before insert on public.bridge_legal_evidence_documents
+for each row execute function private.bridge_guard_legal_evidence_document_insert();
+
 drop trigger if exists bridge_rights_evidence_grant_binding on public.bridge_rights_evidence;
 create trigger bridge_rights_evidence_grant_binding
 before insert or update on public.bridge_rights_evidence
@@ -516,6 +578,11 @@ drop trigger if exists bridge_legal_case_approval_guard on public.bridge_legal_c
 create trigger bridge_legal_case_approval_guard
 before insert or update on public.bridge_legal_cases
 for each row execute function private.bridge_guard_legal_case_approval();
+
+drop trigger if exists bridge_approved_legal_case_immutability on public.bridge_legal_cases;
+create trigger bridge_approved_legal_case_immutability
+before update or delete on public.bridge_legal_cases
+for each row execute function private.bridge_guard_approved_legal_case_immutability();
 
 drop trigger if exists bridge_rights_grant_activation_guard on public.bridge_rights_grants;
 create trigger bridge_rights_grant_activation_guard
@@ -557,5 +624,9 @@ revoke all on function private.bridge_guard_verified_rights_evidence_immutabilit
 revoke all on function private.bridge_guard_legal_evidence_document_update() from public;
 revoke all on function private.bridge_guard_legal_evidence_document_insert() from public;
 revoke all on function private.bridge_guard_legal_evidence_grant_immutability() from public;
+revoke all on function private.bridge_guard_legal_evidence_document_insert() from public;
+revoke all on function private.bridge_guard_approved_legal_case_immutability() from public;
+revoke all on function private.bridge_reject_legal_evidence_document_delete() from public;
+revoke all on function private.bridge_reject_legal_evidence_event_mutation() from public;
 
 commit;
