@@ -5,14 +5,9 @@ import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { assertPermission } from "./rbac";
+import { assertLegalOwnershipReviewer } from "./ownership-claims-policy";
 
 
-/** Server-side reviewer gate shared by every restricted claim endpoint. */
-export function assertLegalOwnershipReviewer(actor: { emailVerified: boolean; internalRole: string | null }): void {
-  if (!actor.emailVerified || actor.internalRole !== "legal_reviewer") {
-    throw new Error("Legal Reviewer access required");
-  }
-}
 
 /** Safe claimant-only summary. Never returns evidence documents, legal notes or asset keys. */
 export const listCreatorOwnershipClaims = createServerFn({ method: "GET" })
