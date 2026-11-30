@@ -237,6 +237,46 @@ create trigger bridge_title_licensing_ready_guard
 before update of status on public.bridge_titles
 for each row execute function private.bridge_guard_title_licensing_ready();
 
+-- Permit the upload verifier to replace the untrusted upload key with only
+-- the deterministic sealed-copy key after a successful OCI copy verification.
+create or replace function private.bridge_guard_legal_evidence_document_update()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $function$
+begin
+  if
+    new.id is distinct from old.id or
+    new.title_id is distinct from old.title_id or
+    new.submitted_by is distinct from old.submitted_by or
+    new.rights_grant_id is distinct from old.rights_grant_id or
+    new.document_type is distinct from old.document_type or
+    new.file_name is distinct from old.file_name or
+    (new.object_key is distinct from old.object_key
+      and new.object_key is distinct from old.object_key || '.verified/' || old.id::text) or
+    new.content_type is distinct from old.content_type or
+    new.expected_byte_size is distinct from old.expected_byte_size or
+    new.created_at is distinct from old.created_at or
+    old.status <> 'PENDING_UPLOAD' or
+    new.status not in ('UPLOAD_VERIFIED','UPLOAD_REJECTED')
+  then
+    raise exception 'Legal evidence document metadata is immutable';
+  end if;
+  if new.status = 'UPLOAD_VERIFIED' and (
+    new.byte_size is null or new.byte_size <> old.expected_byte_size or
+    new.etag is null or new.confirmed_by is null or new.verified_at is null or
+    new.object_key is distinct from old.object_key || '.verified/' || old.id::text
+  ) then
+    raise exception 'Verified upload requires a sealed object, matching size, ETag, confirming actor and timestamp';
+  end if;
+  if new.status = 'UPLOAD_REJECTED' and new.verified_at is not null then
+    raise exception 'Rejected upload cannot have a verification timestamp';
+  end if;
+  return new;
+end;
+$function$;
+
 -- Preserve grant binding as immutable document identity, in addition to the
 -- metadata fields already protected by the vault's original trigger.
 create or replace function private.bridge_guard_legal_evidence_grant_immutability()
