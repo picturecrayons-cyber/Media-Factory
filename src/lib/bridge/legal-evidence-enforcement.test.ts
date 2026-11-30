@@ -13,6 +13,11 @@ async function fixture() {
   const db = new PGlite();
   await db.exec(`
     create schema private;
+    create table public.bridge_profiles (
+      user_id text primary key,
+      email_verified boolean not null default false,
+      internal_role text
+    );
     create table public.bridge_titles (
       id text primary key,
       status text not null
@@ -71,6 +76,7 @@ async function fixture() {
     );
   `);
   await db.exec(migration);
+  await db.query("insert into public.bridge_profiles(user_id,email_verified,internal_role) values ('legal-reviewer',true,'legal_reviewer'),('unverified-reviewer',false,'legal_reviewer'),('ordinary-admin',true,'admin')");
   const titleId = "title-test-001";
   const grantId = randomUUID();
   await db.query("insert into public.bridge_titles(id,status) values ($1,'RIGHTS_REVIEW')",[titleId]);
@@ -83,9 +89,9 @@ async function addEvidence(db: PGlite, titleId: string, grantId: string, type: s
   await db.query(`
     insert into public.bridge_legal_evidence_documents
       (id,title_id,rights_grant_id,submitted_by,document_type,file_name,object_key,
-       content_type,expected_byte_size,byte_size,etag,status,confirmed_by,verified_at)
+       content_type,expected_byte_size,byte_size,etag,status,confirmed_by,verified_at,checksum_sha256)
     values ($1,$2,$3,'title-owner',$4,'signed.pdf',$5,'application/pdf',128,128,'etag-verified',
-      'UPLOAD_VERIFIED','upload-service',now())
+      'UPLOAD_VERIFIED','upload-service',now(),repeat('a',64))
   `,[docId,titleId,grantId,docType,`private/${titleId}/${grantId}/${docId}.pdf`]);
   await db.query(`
     insert into public.bridge_rights_evidence
