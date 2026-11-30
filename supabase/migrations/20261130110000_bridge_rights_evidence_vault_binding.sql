@@ -885,12 +885,8 @@ for each row execute function private.bridge_reject_legal_evidence_event_mutatio
 
 revoke all on function private.bridge_guard_legal_review_event_insert() from public;
 revoke all on function public.bridge_has_verified_grant_evidence(text,uuid) from public;
-do $
-begin
-  if exists (select 1 from pg_roles where rolname='service_role') then
-    execute 'grant execute on function public.bridge_has_verified_grant_evidence(text,uuid) to service_role';
-  end if;
-end $;
+-- Runtime SQL uses the branch-scoped postgres DATABASE_URL; no API role grant is needed.
+
 -- Internal-only helper; trigger functions invoke it under their owner privileges.
 
 
