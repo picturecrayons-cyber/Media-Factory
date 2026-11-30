@@ -151,6 +151,20 @@ async function approveCase(db: PGlite, titleId: string, grantId: string, reviewe
     values ($1,$2,'APPROVED',$3,now())`,[titleId,grantId,reviewer]);
 }
 
+test("only service_role can execute the public evidence predicate without private-schema access", async () => {
+  const {db}=await fixture();
+  const result=await db.query<{service_role_can:boolean;authenticated_can:boolean;private_usage:boolean}>(`
+    select
+      has_function_privilege('service_role','public.bridge_has_verified_grant_evidence(text,uuid)','EXECUTE') as service_role_can,
+      has_function_privilege('authenticated','public.bridge_has_verified_grant_evidence(text,uuid)','EXECUTE') as authenticated_can,
+      has_schema_privilege('service_role','private','USAGE') as private_usage
+  `);
+  assert.equal(result.rows[0]!.service_role_can,true);
+  assert.equal(result.rows[0]!.authenticated_can,false);
+  assert.equal(result.rows[0]!.private_usage,false);
+  await db.close();
+});
+
 test("direct insertion cannot manufacture an already verified upload", async () => {
   const {db,titleId,grantId}=await fixture();
   await assert.rejects(
