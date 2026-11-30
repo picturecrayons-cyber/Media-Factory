@@ -101,7 +101,7 @@ async function fixture() {
 
 async function verifiedDocument(db: PGlite, titleId: string, grantId: string, submittedBy: string, docType: string) {
   const docId = randomUUID();
-  const objectKey = `private/${titleId}/${grantId}/${docId}.pdf`;
+  const objectKey = `bridge/private-legal-evidence/${titleId}/${grantId}/${docId}-signed.pdf`;
   await db.query(`
     insert into public.bridge_legal_evidence_documents
       (id,title_id,rights_grant_id,submitted_by,document_type,file_name,object_key,
