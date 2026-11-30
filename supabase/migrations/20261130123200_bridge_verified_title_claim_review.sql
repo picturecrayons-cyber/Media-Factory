@@ -140,6 +140,7 @@ begin
 end;
 $function$;
 
+grant usage on schema bridge_private to service_role;
 revoke all on function bridge_private.review_independent_title_claim(uuid,text,text,text,text)
   from public, anon, authenticated;
 grant execute on function bridge_private.review_independent_title_claim(uuid,text,text,text,text)
