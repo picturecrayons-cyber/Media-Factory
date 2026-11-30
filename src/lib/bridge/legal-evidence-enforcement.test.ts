@@ -98,9 +98,6 @@ async function fixture() {
     );
   `);
   await db.exec(migration);
-  await db.exec(`create trigger bridge_legal_evidence_documents_guard_update
-    before update on public.bridge_legal_evidence_documents
-    for each row execute function private.bridge_guard_legal_evidence_document_update()`);
   await db.query("insert into public.bridge_profiles(user_id,email_verified,internal_role) values ('legal-reviewer',true,'legal_reviewer'),('unverified-reviewer',false,'legal_reviewer'),('ordinary-admin',true,'admin'),('grant-owner',true,'studio'),('title-owner',true,null),('upload-service',true,'super_admin')");
   const titleId = "title-test-001";
   const grantId = randomUUID();
