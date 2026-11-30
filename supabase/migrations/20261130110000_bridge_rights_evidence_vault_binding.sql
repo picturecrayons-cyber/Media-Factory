@@ -848,6 +848,8 @@ revoke all on function private.bridge_guard_legal_review_event_insert() from pub
 revoke all on function private.bridge_has_verified_grant_evidence(text,uuid) from public;
 -- Internal-only helper; trigger functions invoke it under their owner privileges.
 
-commit;
+
 
 revoke all on function private.bridge_guard_legal_evidence_document_insert() from public;
+
+commit;
