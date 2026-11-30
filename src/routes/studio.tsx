@@ -5,6 +5,7 @@ import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
+import { CreatorOwnershipClaims } from "@/components/bridge/creator-ownership-claims";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
@@ -59,6 +60,7 @@ function Studio() {
                 <h3 className="font-display text-xl font-semibold">Finished films</h3>
                 <p className="mt-1 text-sm text-muted">Only titles authorized for this studio account should appear here.</p>
               </div>
+              <CreatorOwnershipClaims />
               <TitleList empty="No finished films are currently returned for this studio account." />
               <MyStoryConcepts />
             </section>
