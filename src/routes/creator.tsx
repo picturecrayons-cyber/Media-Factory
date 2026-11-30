@@ -7,6 +7,7 @@ import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { listTitles } from "@/lib/bridge/titles";
+import { CreatorOwnershipClaims } from "@/components/bridge/creator-ownership-claims";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
@@ -146,6 +147,7 @@ function CreatorDashboard({
       </section>
 
       <section id="my-titles" className="scroll-mt-20 space-y-4">
+        <CreatorOwnershipClaims />
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest text-accent">Your catalogue</p>
