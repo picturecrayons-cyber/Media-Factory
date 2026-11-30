@@ -65,11 +65,11 @@ export const listLegalOwnershipClaimQueue = createServerFn({ method: "GET" })
     const sql = await getSql();
     const claims = await sql<{
       id: string; title_id: string; title_name: string; claimant_user_id: string;
-      claimant_account_type: string; claimed_relationship: string; claimed_rights_scope: unknown;
+      claimant_account_type: string; claimed_relationship: string; claimed_rights_scope: string;
       status: string; submitted_at: string | Date;
     }>`
       select c.id, c.title_id, t.name as title_name, c.claimant_user_id,
-        c.claimant_account_type, c.claimed_relationship, c.claimed_rights_scope,
+        c.claimant_account_type, c.claimed_relationship, c.claimed_rights_scope::text as claimed_rights_scope,
         c.status, c.submitted_at
       from public.bridge_independent_title_claims c
       join public.bridge_titles t on t.id = c.title_id
@@ -130,7 +130,7 @@ export const reviewIndependentTitleClaim = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "legal_reviewer") throw new Error("Legal Reviewer access required");
     const sql = await getSql();
-    const rows = await sql.query<{ result: unknown }>(
+    const rows = await sql.query<{ result: { claim_id: string; title_id: string; decision: string; verified_owner_association_created: boolean } }>(
       "select bridge_private.review_independent_title_claim($1::uuid, $2::text, $3::text, $4::text, $5::text) as result",
       [data.claimId, actor.userId, data.decision, data.decisionReason, data.reviewerNotes ?? null],
     );
