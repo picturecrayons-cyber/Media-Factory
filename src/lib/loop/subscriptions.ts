@@ -98,3 +98,6 @@ export const rentTvodMovie = createServerFn({ method: "POST" })
   .handler(async () => {
     throw new Error("TVOD checkout is unavailable until a captured Razorpay payment is reconciled. No rental entitlement was created.");
   });
+
+// Server-side order creation; fulfillment remains webhook-only.
+export { createLoopTvodRentalOrder } from "./payments";
