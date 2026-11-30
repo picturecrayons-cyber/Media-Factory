@@ -197,6 +197,10 @@ begin
       raise exception 'A matching approved legal case is required before activating a rights grant'
         using errcode = '23514';
     end if;
+  elsif old.status = 'VALID' and new.status in ('REVOKED','EXPIRED') then
+    update public.bridge_loop_publications
+      set authorization_status = 'revoked', revoked_at = now(), updated_at = now()
+      where rights_grant_id = new.id and authorization_status = 'authorized';
   end if;
   return new;
 end;
@@ -227,6 +231,52 @@ begin
 end;
 $function$;
 
+create or replace function private.bridge_guard_loop_publication_authorization()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $function$
+begin
+  if new.authorization_status = 'authorized' then
+    if new.rights_grant_id is null then
+      raise exception 'Loop publication requires an exact Bridge rights grant'
+        using errcode = '23514';
+    end if;
+    perform private.bridge_assert_verified_grant_evidence(new.bridge_title_id, new.rights_grant_id);
+    if not exists (
+      select 1 from public.bridge_rights_grants g
+      join public.bridge_legal_cases lc
+        on lc.title_id = g.title_id and lc.rights_grant_id = g.id and lc.status = 'APPROVED'
+      where g.id = new.rights_grant_id and g.title_id = new.bridge_title_id and g.status = 'VALID'
+    ) then
+      raise exception 'Loop publication requires a currently valid grant and approved legal case'
+        using errcode = '23514';
+    end if;
+  end if;
+  return new;
+end;
+$function$;
+
+create or replace function private.bridge_guard_verified_rights_evidence_immutability()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $function$
+begin
+  if tg_op = 'DELETE' then
+    raise exception 'Rights evidence is append-only; create a superseding review record'
+      using errcode = '23514';
+  end if;
+  if old.status = 'VERIFIED' then
+    raise exception 'Verified rights evidence is immutable'
+      using errcode = '23514';
+  end if;
+  return new;
+end;
+$function$;
+
 drop trigger if exists bridge_rights_evidence_grant_binding on public.bridge_rights_evidence;
 create trigger bridge_rights_evidence_grant_binding
 before insert or update on public.bridge_rights_evidence
@@ -243,6 +293,18 @@ before update of status on public.bridge_rights_grants
 for each row execute function private.bridge_guard_rights_grant_activation();
 
 drop trigger if exists bridge_title_licensing_ready_guard on public.bridge_titles;
+
+drop trigger if exists bridge_loop_publication_authorization_guard on public.bridge_loop_publications;
+create trigger bridge_loop_publication_authorization_guard
+before insert or update on public.bridge_loop_publications
+for each row execute function private.bridge_guard_loop_publication_authorization();
+
+drop trigger if exists bridge_verified_rights_evidence_immutability on public.bridge_rights_evidence;
+create trigger bridge_verified_rights_evidence_immutability
+before update or delete on public.bridge_rights_evidence
+for each row execute function private.bridge_guard_verified_rights_evidence_immutability();
+
+
 create trigger bridge_title_licensing_ready_guard
 before update of status on public.bridge_titles
 for each row execute function private.bridge_guard_title_licensing_ready();
@@ -315,11 +377,29 @@ revoke all on function private.bridge_guard_legal_case_approval() from public, a
 revoke all on function private.bridge_guard_rights_grant_activation() from public, anon, authenticated;
 revoke all on function private.bridge_guard_title_licensing_ready() from public, anon, authenticated;
 revoke all on function private.bridge_guard_legal_evidence_grant_immutability() from public, anon, authenticated;
+revoke all on function private.bridge_guard_loop_publication_authorization() from public, anon, authenticated;
+revoke all on function private.bridge_guard_verified_rights_evidence_immutability() from public, anon, authenticated;
 
 commit;
 );
   end if;
 end $;
+
+alter table public.bridge_loop_publications
+  add column if not exists rights_grant_id uuid;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'bridge_loop_publications_rights_grant_fkey'
+      and conrelid = 'public.bridge_loop_publications'::regclass
+  ) then
+    alter table public.bridge_loop_publications
+      add constraint bridge_loop_publications_rights_grant_fkey
+      foreign key (rights_grant_id) references public.bridge_rights_grants(id);
+  end if;
+end $$;
 
 create index if not exists bridge_legal_evidence_documents_grant_idx
   on public.bridge_legal_evidence_documents (title_id, rights_grant_id, document_type, status);
