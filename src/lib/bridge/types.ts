@@ -88,6 +88,7 @@ export const PERMISSIONS = [
   "title.advance_upload",
   "title.qc_review",
   "title.qc_evidence_read",
+  "title.legal_evidence_read",
   "title.rights_review",
   "title.license",
   "title.approve",
