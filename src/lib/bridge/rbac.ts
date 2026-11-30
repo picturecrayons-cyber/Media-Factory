@@ -113,11 +113,15 @@ export function isValidInternalRoleAssignment(accountType: AccountType, internal
 
 /** Restricted reviewer payload scopes. These are server-side data gates, not UI flags. */
 export function canReadLegalReviewData(actor: Actor): boolean {
-  return hasPermission(actor, "title.rights_review");
+  // Verified Internal Admin may inspect legal evidence; only Legal Reviewer
+  // and Super Admin receive the rights-review action permission.
+  return canAccessAdminWorkstations(actor) || hasPermission(actor, "title.rights_review");
 }
 
 export function canReadQcReviewData(actor: Actor): boolean {
-  return hasPermission(actor, "title.qc_review");
+  // Verified Internal Admin may inspect QC findings; only QC Reviewer and
+  // Super Admin receive the QC-review action permission.
+  return canAccessAdminWorkstations(actor) || hasPermission(actor, "title.qc_review");
 }
 
 export function permissionsFor(actor: Actor): Set<Permission> {
