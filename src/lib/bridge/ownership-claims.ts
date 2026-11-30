@@ -60,7 +60,7 @@ export const listCreatorOwnershipClaims = createServerFn({ method: "GET" })
   });
 
 
-/** Legal-review queue. Restricted evidence and reviewer data never leave this Legal Reviewer-only server function. */
+/** Legal-review queue. Admin may inspect; only the Legal Reviewer decision route can approve or reject. */
 export const listLegalOwnershipClaimQueue = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
@@ -78,7 +78,7 @@ export const listLegalOwnershipClaimQueue = createServerFn({ method: "GET" })
         c.status, c.submitted_at
       from public.bridge_independent_title_claims c
       join public.bridge_titles t on t.id = c.title_id
-      where c.status = 'PENDING'
+      where c.status in ('PENDING','UNDER_REVIEW','NEEDS_INFORMATION')
       order by c.submitted_at asc
       limit 100
     `;
