@@ -400,25 +400,15 @@ export const Route = createFileRoute("/api/claims")({
                   );
                 }
               }
-              await tx`
-                insert into bridge_independent_title_claim_reviews
-                  (claim_id,reviewer_user_id,decision,reviewer_notes,decision_reason,created_at)
-                values (${claimId}::uuid,${actor.userId},${decision},${notes},${reason},now())
-              `;
-              await tx`
-                update bridge_independent_title_claims
-                set status = ${decision}, reviewer_user_id = ${actor.userId},
-                    reviewer_notes = ${notes}, decision_reason = ${reason},
-                    reviewed_at = now(), updated_at = now()
-                where id = ${claimId}::uuid
-              `;
-              await tx`
-                insert into bridge_independent_title_claim_events
-                  (claim_id, actor_user_id, event_type, event_metadata, created_at)
-                values (${claimId}::uuid, ${actor.userId}, 'LEGAL_DECISION',
-                  jsonb_build_object('decision', ${decision}, 'reason', ${reason}), now())
-              `;
-              return { id: claimId, status: decision };
+              if (reason.length < 10) return null;
+              const reviewed = await tx.query<{ result: {
+                claim_id: string; title_id: string; decision: string;
+                verified_owner_association_created: boolean;
+              } }>(
+                "select bridge_private.review_independent_title_claim($1::uuid, $2::text, $3::text, $4::text, $5::text) as result",
+                [claimId, actor.userId, decision, reason, notes],
+              );
+              return reviewed[0]?.result ?? null;
             });
             if (!result) return jsonError("Claim is not available for decision", 409);
             return Response.json({ claim: result, ownerChanged: false, rightsGrantCreated: false }, { headers: privateHeaders() });
