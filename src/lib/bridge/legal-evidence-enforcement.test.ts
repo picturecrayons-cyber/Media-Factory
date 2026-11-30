@@ -12,6 +12,8 @@ const migration = readFileSync(
 async function fixture() {
   const db = new PGlite();
   await db.exec(`
+    create role anon;
+    create role authenticated;
     create schema private;
     create table public.bridge_titles (
       id text primary key,
