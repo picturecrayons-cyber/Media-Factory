@@ -6,61 +6,83 @@ Date: 2026-12-01
 
 Repository: `picturecrayons-cyber/Media-Factory`  
 Branch: `cloudflare/bridge-preview`  
-Verified commit: `cd378c33bd420a124266030805316b1d022ced93`  
+Verified commit: `bf4c237a3fcb5ce897253f6ca4d2b609364e915b`  
 Pull request: #983
 
-## Existing repository CI — PASS
+## Repository and local Worker verification — PASS
 
-GitHub Actions run `46643023481` (CI, run 6153) completed with conclusion `success`.
+GitHub Actions CI run `46679947896` (run #6211) completed with conclusion `success`.
 
-| Job | Result |
+| Job / check | Result |
 |---|---|
-| Main gate | PASS |
-| `npm ci` | PASS |
+| npm lockfile regeneration and `npm ci` | PASS |
 | Existing Vercel-targeted build | PASS |
-| TypeScript | PASS |
-| Bridge ESLint | PASS |
-| Existing test suite | PASS |
-| Secret scan | PASS |
-| Supabase migration replay | PASS |
+| TypeScript and Bridge lint | PASS |
+| Existing Bridge test suite and secret scan | PASS |
+| Supabase migration replay in isolated CI stack | PASS |
 | PostgreSQL workflow tests | PASS |
+| Cloudflare Preview config and Testing-only binding guard tests | PASS |
+| Cloudflare Vite Worker build | PASS |
+| Cloudflare Worker-specific TypeScript check | PASS |
+| Cloudflare request-context and mail adapter unit tests | PASS |
+| Local `workerd` Worker smoke with isolated ephemeral PostgreSQL | PASS |
 
-These results verify the existing repository CI at the commit above. They do **not** verify a Cloudflare build or Worker runtime.
+The local Worker smoke returned the expected Testing target and completed `SELECT` plus a read-only transaction against the CI PostgreSQL service. It did **not** connect to the Supabase Testing project through a real Cloudflare Hyperdrive resource.
 
-## Vercel checks — BLOCKED
+## Implemented in this branch
 
-The commit status endpoint reports both `Vercel – media-factory` and `Vercel – bridge` as `failure`, with Vercel's account-deployment-blocked help URL as the target. No Vercel Production deployment was initiated by this branch.
+- Separate Cloudflare Worker entrypoint at `src/worker.ts`; the existing Node/Vercel server entrypoint remains separate.
+- Cloudflare-only Vite build mode; existing Vercel Nitro build path remains.
+- Testing-only Hyperdrive resolver validates the explicit Testing target, approved Supabase project ref, Supabase URL and PostgreSQL connection-string protocol. Missing or mismatched configuration fails closed.
+- Server database factory consumes the request-scoped Hyperdrive connection in Cloudflare build mode; the Hyperdrive SQL client is closed with request lifecycle cleanup.
+- Request-context and Hyperdrive lifecycle tests cover concurrent creation, failures and cleanup.
+- Hostinger HTTP Mail API adapter exists for Workers. SMTP is not used by the Worker path. Without its API token, mail fails closed and should remain disabled for Preview.
+- Worker smoke route is token-protected and read-only.
 
-## Cloudflare Worker verification — NOT RUN
+## External platform checks — BLOCKED / NOT VERIFIED
 
-No Cloudflare account/deployment connector is available in the current connected tool set. No authenticated Wrangler session, Worker deployment, Hyperdrive binding ID, or Cloudflare runtime test result is available.
+### Cloudflare
 
-## Source compatibility findings
+- No authenticated Cloudflare account session is available in this execution.
+- No real Hyperdrive resource has been provisioned for Supabase Testing.
+- `wrangler.jsonc` intentionally has no fake Hyperdrive ID. The local-only `wrangler.test.jsonc` uses a test binding override with ephemeral PostgreSQL.
+- No remote `workers.dev` deployment or remote HTTP/Hyperdrive smoke test has occurred.
+- Preview secrets for OCI and any optional HTTP mail token have not been configured in Cloudflare secret storage.
 
-- The app currently imports `nitro/vite` and selects `preset: "vercel"` for build/preview. This is the current Vercel build path and must remain unchanged until the Cloudflare path is independently verified.
-- The repository has `package-lock.json`; CI uses `npm ci`. Cloudflare dependencies must be added through npm and the lockfile regenerated together. Do not hand-edit lockfile dependency metadata.
-- The application uses `pg@^8.16.3`. Cloudflare Hyperdrive's official PostgreSQL guide documents `pg@8.16.3` as supported and requires Node.js compatibility. With a compatibility date on/after 2026-08-04, Cloudflare enables Node.js compatibility by default.
-- The current database selector reads process environment variables and has Vercel Preview-specific staging guards. It does not yet read a Cloudflare Hyperdrive binding. Do not assume a Hyperdrive binding is wired merely because the driver version is supported.
-- Transactional email currently imports Nodemailer and uses SMTP host/user/password settings. This path has not been verified in Workers. Preview mail must remain disabled/fail-closed until an approved HTTP delivery path is implemented and tested.
-- The root route imports `@vercel/analytics/react`; a Cloudflare build must not bundle an incompatible Vercel-only analytics dependency without an explicit supported replacement or a Cloudflare-target-specific exclusion.
-- OCI request signing and media flows have not been tested in `workerd`. Large media should continue to upload directly to OCI using signed URLs rather than being proxied through a Worker.
+### Vercel
 
-## Required before a Cloudflare Preview can be called verified
+The combined GitHub commit status still reports `Vercel – bridge` and `Vercel – media-factory` as `failure`, with Vercel's account-deployment-blocked help URL. This is an external account/billing restriction, not a failing repository build. No Vercel Production deployment was initiated by this PR.
 
-- [ ] Add `@cloudflare/vite-plugin` and Wrangler as dev dependencies using npm; commit the regenerated `package-lock.json`.
-- [ ] Add a separate Cloudflare Vite build target while preserving the Vercel target.
-- [ ] Implement a Cloudflare-specific Hyperdrive binding adapter with explicit Testing/Staging-only guard; prove it cannot select Production.
-- [ ] Exclude/replace Vercel Analytics only for the Cloudflare target.
-- [ ] Keep Preview transactional email disabled until an approved HTTP endpoint is available.
-- [ ] Configure Preview-only Supabase, OCI and Razorpay Test credentials outside source control.
-- [ ] Run Cloudflare Vite build, typecheck, tests, and local Worker-runtime smoke tests.
-- [ ] Verify Supabase auth/session/callbacks, RBAC, title workflows, OCI signed upload/download/checksum, and Razorpay Test Mode.
-- [ ] Authenticate to the Cloudflare Free account and deploy only to the `workers.dev` preview hostname.
-- [ ] Confirm no custom domains, routes, DNS, Vercel Production, billing, or integrations changed.
+### Application workflows
 
-## Safety status
+The local Worker smoke does not certify these live integrations:
+- Supabase Auth, cookies/session callbacks and role isolation against the remote Testing project.
+- OCI upload signing, download signing, checksum and protected streaming in the remote Worker runtime.
+- Bridge-to-Loop publication-grant eligibility and playback for an approved title.
+- Razorpay Test Mode order/payment/webhook flow.
+- Hostinger HTTP mail delivery (optional for the initial launch; keep disabled until configured and tested).
 
-No Production secrets were copied. No Cloudflare deployment was made. No Vercel Production, custom domain, DNS, billing, or integration settings were changed. No files were deleted or disabled.
+Existing Supabase Testing review findings still require a targeted security review: the public catalogue SECURITY DEFINER RPC grants, leaked-password protection setting, permissive-policy warnings and the recorded row-security log error. No policy/auth changes were made as part of this Preview branch.
+
+## Required next gates
+
+- [ ] Authenticate an authorized Cloudflare account session and confirm account plan/limits.
+- [ ] Create a dedicated Hyperdrive resource connected only to Supabase Testing project `jbymleftneggcgutlcqu`; add the real resource ID as the `HYPERDRIVE` binding in deployment configuration.
+- [ ] Configure only Preview-scoped secrets outside source control. Never use Production Supabase ref `mlmgugivsyoxzdgwkbpu` or Production credentials.
+- [ ] Deploy only to the Cloudflare-managed `workers.dev` hostname and verify remote HTTP smoke, database SELECT, transaction and cleanup.
+- [ ] Verify remote Supabase Auth/session/RBAC, OCI media operations and protected playback.
+- [ ] Verify Razorpay Test Mode only; no live transaction.
+- [ ] Keep outbound mail disabled unless the HTTP API secret is deliberately configured and delivery tested.
+- [ ] Resolve Vercel account deployment restriction separately; then restore `crayonsloop.in` to the Loop Vercel project after preserving and checking existing Hostinger DNS records.
+- [ ] Confirm Bridge publication grants, rights scope/windows and Loop catalogue eligibility for each intended title.
+
+## Safety and release status
+
+- PR #983 remains Draft and unmerged.
+- No Cloudflare remote deployment, custom domain or route was created.
+- No Vercel Production deployment, DNS change, billing/payment mutation, Production DB/schema/data change, mail send, live Razorpay transaction or rights approval was performed.
+- `crayonspictures.com` remains untouched.
+- Production release remains HOLD until remote platform and end-to-end gates have actual evidence.
 
 ## Official implementation references
 
