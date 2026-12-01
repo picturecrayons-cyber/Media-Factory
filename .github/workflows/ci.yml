@@ -108,8 +108,8 @@ jobs:
         run: npm ci
       - name: Build Cloudflare Worker bundle
         run: npm run build:cloudflare
-      - name: Type-check Worker integration
-        run: npm run typecheck
+      - name: Type-check Worker integration with Cloudflare runtime types
+        run: npm run typecheck:cloudflare
       - name: Verify Worker configuration and request-context unit tests
         run: node --experimental-strip-types --test src/lib/bridge/cloudflare-hyperdrive-binding.test.ts src/lib/bridge/cloudflare-request-context.test.ts
 
