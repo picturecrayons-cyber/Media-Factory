@@ -65,7 +65,19 @@ const updateInput=z.object({
   verificationStatus:z.enum(["UNVERIFIED","RESEARCHING","VERIFIED","REJECTED"]),
   prospectStatus:z.enum(["IMPORTED","RESEARCHING","CONTACTED","APPLIED","ACTIVE","INACTIVE","REJECTED"]),
   verificationNotes:z.string().max(8000).nullable().optional(),
+  officialWebsite:z.string().max(2048).refine(v=>!v||isValidHttpUrl(v),"Invalid website URL").nullable().optional(),
+  headquartersCountry:z.string().max(120).nullable().optional(),
+  buyerType:z.string().max(120).nullable().optional(),
+  territories:z.array(z.string().min(1).max(120)).max(100).default([]),
+  preferredLanguages:z.array(z.string().min(1).max(80)).max(100).default([]),
+  licensingModels:z.array(z.string().min(1).max(120)).max(100).default([]),
+  publicContactEmail:z.string().email().max(320).nullable().or(z.literal("")).optional(),
+  publicContactUrl:z.string().max(2048).refine(v=>!v||isValidHttpUrl(v),"Invalid contact URL").nullable().optional(),
 });
+function isValidHttpUrl(value:string) {
+  try { const url=new URL(value); return url.protocol==="https:" || url.protocol==="http:"; }
+  catch { return false; }
+}
 
 export const updateBuyerNetworkProspect=createServerFn({method:"POST"})
   .middleware([authMiddleware])
@@ -79,6 +91,14 @@ export const updateBuyerNetworkProspect=createServerFn({method:"POST"})
         set verification_status=${data.verificationStatus},
             prospect_status=${data.prospectStatus},
             verification_notes=${data.verificationNotes ?? null},
+            official_website=${data.officialWebsite || null},
+            headquarters_country=${data.headquartersCountry || null},
+            buyer_type=${data.buyerType || null},
+            territories=${data.territories},
+            preferred_languages=${data.preferredLanguages},
+            licensing_models=${data.licensingModels},
+            public_contact_email=${data.publicContactEmail || null},
+            public_contact_url=${data.publicContactUrl || null},
             source_verified_at=case
               when ${data.verificationStatus}='VERIFIED' then coalesce(source_verified_at, now())
               else source_verified_at
