@@ -31,7 +31,8 @@
     "test:staging-rbac": "node --experimental-strip-types scripts/staging-rbac-smoke.mjs",
     "build:cloudflare": "node scripts/with-app-env.mjs vite build --mode cloudflare",
     "preview:cloudflare": "wrangler dev --config wrangler.jsonc",
-    "typecheck:cloudflare": "tsc --noEmit -p tsconfig.worker.json"
+    "typecheck:cloudflare": "tsc --noEmit -p tsconfig.worker.json",
+    "dev:cloudflare": "node scripts/with-app-env.mjs vite dev --mode cloudflare --host 127.0.0.1 --port 3000 --strictPort"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.864.0",
