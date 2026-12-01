@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { sendWithHostingerMailApi } from "./mail.server.ts";
+import { sendWithHostingerMailApi } from "./hostinger-mail-api.ts";
 
 const options = {
   to: "preview-test@example.com",
