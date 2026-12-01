@@ -8,6 +8,30 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Produce a real npm lockfile on GitHub-hosted infrastructure. This job
+  # never writes to the repository and needs no project secrets or Vercel access.
+  cloudflare-lockfile-repair:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'cloudflare/bridge-preview')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Regenerate lockfile from package manifest
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Verify npm ci accepts the generated lockfile
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Upload generated lockfile for reviewed commit
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudflare-preview-package-lock
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 7
+
   gate:
     runs-on: ubuntu-latest
     steps:
