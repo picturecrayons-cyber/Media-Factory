@@ -9,6 +9,9 @@ export type BridgeCloudflareEnv = {
   BRIDGE_TESTING_SUPABASE_REF?: string;
   SUPABASE_URL?: string;
   HYPERDRIVE?: { connectionString?: string };
+  HOSTINGER_MAIL_API_TOKEN?: string;
+  HOSTINGER_MAILBOX_RESOURCE_ID?: string;
+  HOSTINGER_MAIL_DISPLAY_NAME?: string;
 };
 
 const TESTING_SUPABASE_REF = "jbymleftneggcgutlcqu";
