@@ -34,6 +34,22 @@ jobs:
             exit 1
           fi
 
+  # Cloudflare-only validation gate: validate configuration shape and prevent
+  # accidental Worker binding to a Production database. No secrets are required
+  # and no deploy step runs from this workflow.
+  cloudflare-preview-config:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'cloudflare/bridge-preview')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Validate isolated Worker config and app binding guard
+        run: node scripts/check-cloudflare-preview-config.mjs
+      - name: Confirm package manifest and lockfile remain npm-installable
+        run: npm ci
+
   workflow-postgres:
     needs: gate
     runs-on: ubuntu-latest
@@ -68,18 +84,14 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
           cache: npm
-
       - run: npm ci
-
       - uses: supabase/setup-cli@v1
         with:
           version: 2.80.0
-
       # Supabase CLI automatically applies files in supabase/migrations during
       # start. Hide the recovered ledger temporarily so the custom replay can
       # inject its verified local-only fixtures before applying each migration.
@@ -89,10 +101,8 @@ jobs:
           test ! -e "$RUNNER_TEMP/bridge-production-ledger-migrations"
           mv supabase/migrations "$RUNNER_TEMP/bridge-production-ledger-migrations"
           mkdir -p supabase/migrations
-
       - name: Start an isolated local Supabase stack without auto-applying the ledger
         run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector
-
       - name: Restore recovered migrations for controlled replay
         if: always()
         run: |
@@ -100,12 +110,10 @@ jobs:
             rm -rf supabase/migrations
             mv "$RUNNER_TEMP/bridge-production-ledger-migrations" supabase/migrations
           fi
-
       - name: Replay all recovered Production-ledger migrations
         run: node scripts/supabase-migration-replay.mjs
         env:
           SUPABASE_REPLAY_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
-
       - name: Stop isolated Supabase stack
         if: always()
         run: |
