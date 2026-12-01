@@ -93,3 +93,19 @@ test("waits for in-flight client creation before request cleanup", async () => {
   assert.equal(closed, true);
   assert.throws(() => getBridgeCloudflareRequestState(request), /active request-scoped Hyperdrive context/);
 });
+
+
+test("keeps Hostinger Mail API credentials inside the active request context", async () => {
+  const request = new Request("https://bridge-preview.example/mail");
+  const mailConfig = {
+    apiToken: "preview-only-token",
+    mailboxResourceId: "AC-preview-mailbox",
+    displayName: "Crayons Bridge Preview",
+  };
+
+  await withBridgeCloudflareRequest(request, "postgresql://testing", async () => {
+    assert.deepEqual(getBridgeCloudflareRequestState(request).hostingerMail, mailConfig);
+  }, mailConfig);
+
+  assert.throws(() => getBridgeCloudflareRequestState(request), /active request-scoped Hyperdrive context/);
+});
