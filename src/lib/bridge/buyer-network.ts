@@ -74,7 +74,8 @@ export const updateBuyerNetworkProspect=createServerFn({method:"POST"})
     const actor=await requireBuyerNetworkAdmin(context.userId);
     // Verification is an evidence review, not account creation, mapping publication or access grant.
     const sql=await getSql();
-    const result=await sql<{id:string;name:string;verification_status:string;prospect_status:string}>`
+    const result=await sql.transaction(async (tx) => {
+      const updated=await tx<{id:string;name:string;verification_status:string;prospect_status:string}>`
       update public.bridge_buyer_prospects
       set verification_status=${data.verificationStatus},
           prospect_status=${data.prospectStatus},
@@ -83,9 +84,9 @@ export const updateBuyerNetworkProspect=createServerFn({method:"POST"})
           updated_at=now()
       where id=${data.id}::uuid
       returning id,name,verification_status,prospect_status
-    `;
-    if(!result[0]) throw new Error("Buyer prospect not found");
-    await writeAudit({
+      `;
+      if(!updated[0]) throw new Error("Buyer prospect not found");
+      await writeAudit({
       actorUserId:actor.userId,
       action:"buyer_prospect.status_updated",
       entityType:"bridge_buyer_prospect",
