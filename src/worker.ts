@@ -32,7 +32,7 @@ export default createServerEntry({
           bridgeDatabase: { target: "testing" },
         },
       });
-      return response;
+      return response as Response;
     });
   },
 });
