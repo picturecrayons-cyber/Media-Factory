@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolveBridgeDatabaseUrl } from "../src/lib/bridge/database-binding.ts";
+import { resolveBridgeHyperdriveConnectionString } from "../src/lib/bridge/cloudflare-hyperdrive-binding.ts";
 
 const workerConfigText = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8");
 const workerConfig = JSON.parse(workerConfigText.replace(/^\s*\/\/.*$/gm, ""));
 assert.equal(workerConfig.name, "crayons-bridge-preview");
-assert.equal(workerConfig.main, "@tanstack/react-start/server-entry");
+assert.equal(workerConfig.main, "src/server.ts");
 assert.equal(workerConfig.workers_dev, true);
 assert.equal(workerConfig.routes, undefined, "Preview must not attach custom domains or routes");
 assert.equal(workerConfig.env?.production, undefined, "Preview config must not create a Production environment");
@@ -39,4 +40,33 @@ assert.throws(
 
 console.log("PASS: dedicated workers.dev Worker config has no custom domain/route.");
 console.log("PASS: existing Vercel Preview staging guard remains unchanged.");
-console.log("BLOCKED: Cloudflare Hyperdrive adapter is not implemented yet.");
+const hyperdriveTesting = {
+  BRIDGE_DATABASE_TARGET: "testing",
+  BRIDGE_TESTING_SUPABASE_REF: stagingRef,
+  SUPABASE_URL: stagingUrl,
+  HYPERDRIVE: { connectionString: "postgresql://preview:fixture@hyperdrive.example:5432/bridge" },
+};
+assert.equal(
+  resolveBridgeHyperdriveConnectionString(hyperdriveTesting),
+  hyperdriveTesting.HYPERDRIVE.connectionString,
+  "Cloudflare Preview must accept only the configured Testing Hyperdrive binding",
+);
+assert.throws(
+  () => resolveBridgeHyperdriveConnectionString({
+    ...hyperdriveTesting,
+    BRIDGE_TESTING_SUPABASE_REF: productionRef,
+    SUPABASE_URL: `https://${productionRef}.supabase.co`,
+  }),
+  /restricted to the approved Supabase Testing project/,
+  "Cloudflare Preview must reject the Production project",
+);
+assert.throws(
+  () => resolveBridgeHyperdriveConnectionString({
+    ...hyperdriveTesting,
+    BRIDGE_DATABASE_TARGET: "production",
+  }),
+  /requires BRIDGE_DATABASE_TARGET=testing/,
+  "Cloudflare Preview must fail closed for a Production target",
+);
+
+console.log("PASS: Cloudflare Hyperdrive binding accepts Testing and rejects Production.");
