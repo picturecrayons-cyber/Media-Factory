@@ -1,5 +1,5 @@
 import { getRequest } from "@tanstack/react-start/server";
-import { getBridgeCloudflareRequestState } from "./cloudflare-request-context";
+import { getBridgeCloudflareRequestState } from "./cloudflare-request-context.ts";
 import { TRANSACTIONAL_FROM, PRODUCT_NAME, LEGAL_OWNER } from "./canonical";
 import { bridgeEnv } from "./env";
 
