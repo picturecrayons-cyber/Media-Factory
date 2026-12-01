@@ -30,7 +30,8 @@
     "test:workflow-read": "node --experimental-strip-types --test src/lib/bridge/workflow-read-authorization.test.ts",
     "test:staging-rbac": "node --experimental-strip-types scripts/staging-rbac-smoke.mjs",
     "build:cloudflare": "node scripts/with-app-env.mjs vite build --mode cloudflare",
-    "preview:cloudflare": "wrangler dev --config wrangler.jsonc"
+    "preview:cloudflare": "wrangler dev --config wrangler.jsonc",
+    "typecheck:cloudflare": "tsc --noEmit -p tsconfig.worker.json"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.864.0",
