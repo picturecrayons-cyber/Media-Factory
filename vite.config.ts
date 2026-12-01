@@ -95,7 +95,9 @@ export default defineConfig(({ command, isPreview, mode }) => {
     },
   },
   plugins: [
-    pgliteBootstrapPlugin(),
+    // PGlite is the local Node/Vercel dev bootstrap; Cloudflare uses its
+    // request-scoped Hyperdrive binding and must not run the Node SSR loader.
+    ...(!cloudflareMode ? [pgliteBootstrapPlugin()] : []),
     // Dev-only /__app-env, read by scripts/check-auth-invariant.mjs.
     appEnvPlugin(),
     tailwindcss(),
