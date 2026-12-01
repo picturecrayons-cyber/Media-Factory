@@ -56,3 +56,40 @@ test("fails closed when a request has no registered Hyperdrive context", async (
     /active request-scoped Hyperdrive context/,
   );
 });
+
+
+test("closes an initialized SQL client when the request handler rejects", async () => {
+  const request = new Request("https://bridge-preview.example/error");
+  let closed = false;
+  await assert.rejects(
+    () => withBridgeCloudflareRequest(request, "postgresql://testing", async () => {
+      await getOrCreateBridgeCloudflareSql(request, async () => ({
+        sql: {},
+        close: async () => { closed = true; },
+      }));
+      throw new Error("handler failed");
+    }),
+    /handler failed/,
+  );
+  assert.equal(closed, true);
+  assert.throws(() => getBridgeCloudflareRequestState(request), /active request-scoped Hyperdrive context/);
+});
+
+test("waits for in-flight client creation before request cleanup", async () => {
+  const request = new Request("https://bridge-preview.example/in-flight");
+  let releaseCreate!: (value: { sql: object; close: () => Promise<void> }) => void;
+  let closed = false;
+  const createPromise = new Promise<{ sql: object; close: () => Promise<void> }>((resolve) => {
+    releaseCreate = resolve;
+  });
+
+  const requestPromise = withBridgeCloudflareRequest(request, "postgresql://testing", async () => {
+    const sqlPromise = getOrCreateBridgeCloudflareSql(request, async () => createPromise);
+    queueMicrotask(() => releaseCreate({ sql: {}, close: async () => { closed = true; } }));
+    await sqlPromise;
+  });
+
+  await requestPromise;
+  assert.equal(closed, true);
+  assert.throws(() => getBridgeCloudflareRequestState(request), /active request-scoped Hyperdrive context/);
+});
