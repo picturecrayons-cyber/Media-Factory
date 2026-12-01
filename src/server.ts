@@ -8,6 +8,6 @@ import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 
 export default createServerEntry({
   fetch(request, opts): Promise<Response> {
-    return handler.fetch(request, opts);
+    return Promise.resolve(handler.fetch(request, opts));
   },
 });
