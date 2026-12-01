@@ -1,5 +1,10 @@
+import { getRequest } from "@tanstack/react-start/server";
+import { getBridgeCloudflareRequestState } from "./cloudflare-request-context.ts";
+import { escapeHtml, sendWithHostingerMailApi } from "./hostinger-mail-api";
 import { TRANSACTIONAL_FROM, PRODUCT_NAME, LEGAL_OWNER } from "./canonical";
 import { bridgeEnv } from "./env";
+
+const cloudflareWorkerBuild = import.meta.env?.MODE === "cloudflare";
 
 export interface TransactionalEmailOptions {
   to: string;
@@ -42,6 +47,17 @@ export function formatBrandedEmailHtml(title: string, bodyHtml: string, cta?: { 
 }
 
 export async function sendTransactionalEmail(opts: TransactionalEmailOptions): Promise<{ ok: boolean; messageId?: string }> {
+  const html = opts.html || formatBrandedEmailHtml(opts.subject, `<p>${escapeHtml(opts.text)}</p>`);
+
+  if (cloudflareWorkerBuild) {
+    const request = getRequest();
+    const mailConfig = getBridgeCloudflareRequestState(request).hostingerMail;
+    if (!mailConfig) {
+      throw new Error("Hostinger Mail API request context is missing.");
+    }
+    return sendWithHostingerMailApi({ ...opts, html }, mailConfig);
+  }
+
   const host = bridgeEnv.smtpHost();
   const user = bridgeEnv.smtpUser();
   const pass = bridgeEnv.smtpPass();
@@ -63,7 +79,7 @@ export async function sendTransactionalEmail(opts: TransactionalEmailOptions): P
     to: opts.to,
     subject: opts.subject,
     text: opts.text,
-    html: opts.html || formatBrandedEmailHtml(opts.subject, `<p>${opts.text}</p>`),
+    html,
   });
   return { ok: true, messageId: info.messageId };
 }

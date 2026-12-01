@@ -31,6 +31,8 @@ export const bridgeEnv = {
   smtpPort: () => read("SMTP_PORT") || "587",
   smtpUser: () => read("SMTP_USER") || read("HOSTINGER_SMTP_USER"),
   smtpPass: () => read("SMTP_PASS") || read("HOSTINGER_SMTP_PASS"),
+  hostingerMailApiToken: () => read("HOSTINGER_MAIL_API_TOKEN"),
+  hostingerMailMailboxResourceId: () => read("HOSTINGER_MAILBOX_RESOURCE_ID"),
   hostingerIncomingWebhookSecret: () => read("HOSTINGER_INCOMING_WEBHOOK_SECRET"),
   hostingerIncomingMailbox: () => read("HOSTINGER_INCOMING_MAILBOX") || "abijithasokan@crayonspictures.com",
   mailFrom: () => read("MAIL_FROM") || "abijithasokan@crayonspictures.com",
@@ -57,7 +59,10 @@ export function integrationStatus() {
         bridgeEnv.ociRecoveryBucket() &&
         bridgeEnv.ociBucket() !== bridgeEnv.ociRecoveryBucket(),
     ),
-    mail: Boolean(bridgeEnv.smtpHost() && bridgeEnv.smtpUser() && bridgeEnv.smtpPass()),
+    mail: Boolean(
+      (bridgeEnv.hostingerMailApiToken() && bridgeEnv.hostingerMailMailboxResourceId()) ||
+      (bridgeEnv.smtpHost() && bridgeEnv.smtpUser() && bridgeEnv.smtpPass()),
+    ),
     hostingerIncomingWebhook: Boolean(bridgeEnv.hostingerIncomingWebhookSecret()),
   };
 }

@@ -8,13 +8,52 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Produce a real npm lockfile on GitHub-hosted infrastructure. This job
+  # writes only the generated lockfile to this PR's head branch; no project secrets or Vercel access.
+  cloudflare-lockfile-repair:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'cloudflare/bridge-preview')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Regenerate lockfile from package manifest
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Verify npm ci accepts the generated lockfile
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Commit the npm-generated lockfile to this PR branch
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "Generated lockfile is already current."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json
+            git commit -m "build: regenerate Cloudflare preview npm lockfile"
+            git push origin "HEAD:${GITHUB_HEAD_REF}"
+          fi
+      - name: Upload generated lockfile for audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudflare-preview-package-lock
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 7
+
   gate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: npm
       - run: npm ci
       # Generate TanStack's route tree before checking route type literals.
@@ -33,6 +72,124 @@ jobs:
             echo "$tracked"
             exit 1
           fi
+
+  # Cloudflare-only validation gate: validate configuration shape and prevent
+  # accidental Worker binding to a Production database. No secrets are required
+  # and no deploy step runs from this workflow.
+  cloudflare-preview-config:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'cloudflare/bridge-preview')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Validate isolated Worker config and app binding guard
+        run: node scripts/check-cloudflare-preview-config.mjs
+      - name: Confirm package manifest and lockfile remain npm-installable
+        run: npm ci
+
+  cloudflare-worker-build:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'cloudflare/bridge-preview')
+    needs: cloudflare-preview-config
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Install exact committed dependency graph
+        run: npm ci
+      - name: Build Cloudflare Worker bundle
+        run: npm run build:cloudflare
+      - name: Type-check Worker integration with Cloudflare runtime types
+        run: npm run typecheck:cloudflare
+      - name: Verify Worker configuration and request-context unit tests
+        run: node --experimental-strip-types --test src/lib/bridge/cloudflare-hyperdrive-binding.test.ts src/lib/bridge/cloudflare-request-context.test.ts src/lib/bridge/mail.server.test.ts
+
+
+  cloudflare-worker-runtime-smoke:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'cloudflare/bridge-preview')
+    needs: cloudflare-worker-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: workflow_test
+          POSTGRES_PASSWORD: workflow_test
+          POSTGRES_DB: bridge_workflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U workflow_test -d bridge_workflow_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Install exact committed dependency graph
+        run: npm ci
+      - name: Run Worker in local workerd and verify Testing database lifecycle
+        run: |
+          export CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH=wrangler.test.jsonc
+          export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="postgresql://workflow_test:workflow_test@127.0.0.1:5432/bridge_workflow_test?sslmode=disable"
+          export CLOUDFLARE_INCLUDE_PROCESS_ENV=true
+          export BRIDGE_PREVIEW_SMOKE_TOKEN="$(node --input-type=module -e 'import { randomBytes } from "node:crypto"; process.stdout.write(randomBytes(32).toString("hex"))')"
+          setsid npm run dev:cloudflare > "$RUNNER_TEMP/bridge-worker-runtime.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/bridge-worker-runtime.pid"
+          ready=false
+          for attempt in $(seq 1 30); do
+            status="$(curl --connect-timeout 2 --max-time 5 -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/bridge-worker-smoke || true)"
+            if [ "$status" != "000" ]; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != "true" ]; then
+            echo "Cloudflare Worker runtime did not become ready."
+            cat "$RUNNER_TEMP/bridge-worker-runtime.log"
+            exit 1
+          fi
+          status="$(curl --connect-timeout 2 --max-time 10 -sS -o "$RUNNER_TEMP/bridge-worker-response.json" -w '%{http_code}' -H "Authorization: Bearer $BRIDGE_PREVIEW_SMOKE_TOKEN" http://127.0.0.1:3000/api/bridge-worker-smoke)"
+          if [ "$status" != "200" ]; then
+            echo "Worker runtime smoke returned HTTP $status."
+            cat "$RUNNER_TEMP/bridge-worker-response.json"
+            cat "$RUNNER_TEMP/bridge-worker-runtime.log"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/bridge-worker-response.json" | node --input-type=module -e '
+            let input = "";
+            for await (const chunk of process.stdin) input += chunk;
+            const result = JSON.parse(input);
+            if (result.ok !== true || result.target !== "testing" || result.select !== true || result.transaction !== true) {
+              throw new Error("Worker runtime smoke response did not confirm Testing SELECT and transaction.");
+            }
+            process.stdout.write("Cloudflare workerd smoke: Testing SELECT and transaction PASS");
+          '
+      - name: Stop local Worker runtime
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/bridge-worker-runtime.pid" ]; then
+            kill -- "-$(cat "$RUNNER_TEMP/bridge-worker-runtime.pid")" 2>/dev/null || true
+          fi
+      - name: Show Worker runtime logs on failure
+        if: failure()
+        run: cat "$RUNNER_TEMP/bridge-worker-runtime.log" || true
 
   workflow-postgres:
     needs: gate
@@ -53,9 +210,11 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: npm
       - run: npm ci
       - run: npm run test:workflow
@@ -68,18 +227,16 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
           cache: npm
-
       - run: npm ci
-
       - uses: supabase/setup-cli@v1
         with:
           version: 2.80.0
-
       # Supabase CLI automatically applies files in supabase/migrations during
       # start. Hide the recovered ledger temporarily so the custom replay can
       # inject its verified local-only fixtures before applying each migration.
@@ -89,10 +246,8 @@ jobs:
           test ! -e "$RUNNER_TEMP/bridge-production-ledger-migrations"
           mv supabase/migrations "$RUNNER_TEMP/bridge-production-ledger-migrations"
           mkdir -p supabase/migrations
-
       - name: Start an isolated local Supabase stack without auto-applying the ledger
         run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector
-
       - name: Restore recovered migrations for controlled replay
         if: always()
         run: |
@@ -100,12 +255,10 @@ jobs:
             rm -rf supabase/migrations
             mv "$RUNNER_TEMP/bridge-production-ledger-migrations" supabase/migrations
           fi
-
       - name: Replay all recovered Production-ledger migrations
         run: node scripts/supabase-migration-replay.mjs
         env:
           SUPABASE_REPLAY_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
-
       - name: Stop isolated Supabase stack
         if: always()
         run: |

@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "crayons-bridge-preview",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true
+  },
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "vars": {
+    "BRIDGE_DATABASE_TARGET": "testing",
+    "BRIDGE_TESTING_SUPABASE_REF": "jbymleftneggcgutlcqu",
+    "SUPABASE_URL": "https://jbymleftneggcgutlcqu.supabase.co",
+    "HOSTINGER_MAILBOX_RESOURCE_ID": "ACd43a582e29b509435f025eca79f4",
+    "HOSTINGER_MAIL_DISPLAY_NAME": "Crayons Bridge"
+  }
+}

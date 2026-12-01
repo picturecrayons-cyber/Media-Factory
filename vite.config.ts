@@ -5,11 +5,11 @@ import { defineConfig } from "vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { cloudflare } from "@cloudflare/vite-plugin";
 import { nitro } from "nitro/vite";
 // @ts-expect-error JS plugin alongside the TS vite config
 import { appEnvPlugin } from "./scripts/app-env-plugin.mjs";
 import { isMigrationFile } from "./scripts/migration-plan.mjs";
-
 /** The files `src/lib/db.ts` globs — same directory, same non-recursive scope. */
 function hasGlobbedMigrations(root: string): boolean {
   try {
@@ -53,7 +53,9 @@ function pgliteBootstrapPlugin(): Plugin {
 // popup middleware was retired; auth callbacks are handled by the Supabase flow.
 
 // `0.0.0.0:3000` is the preview contract.
-export default defineConfig(({ command, isPreview }) => ({
+export default defineConfig(({ command, isPreview, mode }) => {
+  const cloudflareMode = mode === "cloudflare";
+  return ({
   // NEXT_PUBLIC_ is an explicit public alias for Supabase browser configuration.
   envPrefix: ["VITE_", "NEXT_PUBLIC_"],
   server: {
@@ -93,12 +95,15 @@ export default defineConfig(({ command, isPreview }) => ({
     },
   },
   plugins: [
-    pgliteBootstrapPlugin(),
+    // PGlite is the local Node/Vercel dev bootstrap; Cloudflare uses its
+    // request-scoped Hyperdrive binding and must not run the Node SSR loader.
+    ...(!cloudflareMode ? [pgliteBootstrapPlugin()] : []),
     // Dev-only /__app-env, read by scripts/check-auth-invariant.mjs.
     appEnvPlugin(),
     tailwindcss(),
+    ...(cloudflareMode ? [cloudflare({ viteEnvironment: { name: "ssr" } })] : []),
     tanstackStart(),
-    ...(command === "build" || isPreview
+    ...(!cloudflareMode && (command === "build" || isPreview)
       ? [
           nitro({
             preset: "vercel",
@@ -150,4 +155,5 @@ export default defineConfig(({ command, isPreview }) => ({
       : []),
     viteReact(),
   ],
-}));
+  });
+});
