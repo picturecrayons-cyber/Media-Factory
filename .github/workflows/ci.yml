@@ -149,11 +149,11 @@ jobs:
           export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="postgresql://workflow_test:workflow_test@127.0.0.1:5432/bridge_workflow_test?sslmode=disable"
           export CLOUDFLARE_INCLUDE_PROCESS_ENV=true
           export BRIDGE_PREVIEW_SMOKE_TOKEN="$(node --input-type=module -e 'import { randomBytes } from "node:crypto"; process.stdout.write(randomBytes(32).toString("hex"))')"
-          npm run dev:cloudflare > "$RUNNER_TEMP/bridge-worker-runtime.log" 2>&1 &
+          setsid npm run dev:cloudflare > "$RUNNER_TEMP/bridge-worker-runtime.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/bridge-worker-runtime.pid"
           ready=false
-          for attempt in $(seq 1 60); do
-            status="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/bridge-worker-smoke || true)"
+          for attempt in $(seq 1 30); do
+            status="$(curl --connect-timeout 2 --max-time 5 -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/bridge-worker-smoke || true)"
             if [ "$status" != "000" ]; then
               ready=true
               break
@@ -165,7 +165,7 @@ jobs:
             cat "$RUNNER_TEMP/bridge-worker-runtime.log"
             exit 1
           fi
-          status="$(curl -sS -o "$RUNNER_TEMP/bridge-worker-response.json" -w '%{http_code}' -H "Authorization: Bearer $BRIDGE_PREVIEW_SMOKE_TOKEN" http://127.0.0.1:3000/api/bridge-worker-smoke)"
+          status="$(curl --connect-timeout 2 --max-time 10 -sS -o "$RUNNER_TEMP/bridge-worker-response.json" -w '%{http_code}' -H "Authorization: Bearer $BRIDGE_PREVIEW_SMOKE_TOKEN" http://127.0.0.1:3000/api/bridge-worker-smoke)"
           if [ "$status" != "200" ]; then
             echo "Worker runtime smoke returned HTTP $status."
             cat "$RUNNER_TEMP/bridge-worker-response.json"
@@ -185,7 +185,7 @@ jobs:
         if: always()
         run: |
           if [ -f "$RUNNER_TEMP/bridge-worker-runtime.pid" ]; then
-            kill "$(cat "$RUNNER_TEMP/bridge-worker-runtime.pid")" 2>/dev/null || true
+            kill -- "-$(cat "$RUNNER_TEMP/bridge-worker-runtime.pid")" 2>/dev/null || true
           fi
       - name: Show Worker runtime logs on failure
         if: failure()
