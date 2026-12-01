@@ -2,8 +2,15 @@
  * Per-request Cloudflare Hyperdrive state.
  * The exact Request object is the isolation key; no client is stored globally.
  */
+export type BridgeCloudflareMailConfig = {
+  apiToken?: string;
+  mailboxResourceId?: string;
+  displayName?: string;
+};
+
 export type BridgeCloudflareRequestState = {
   connectionString: string;
+  hostingerMail?: BridgeCloudflareMailConfig;
   sqlPromise?: Promise<unknown>;
   cleanup?: () => Promise<void>;
 };
@@ -14,8 +21,12 @@ export async function withBridgeCloudflareRequest<T>(
   request: Request,
   connectionString: string,
   run: () => Promise<T>,
+  hostingerMail?: BridgeCloudflareMailConfig,
 ): Promise<T> {
-  const state: BridgeCloudflareRequestState = { connectionString };
+  const state: BridgeCloudflareRequestState = {
+    connectionString,
+    ...(hostingerMail ? { hostingerMail } : {}),
+  };
   requests.set(request, state);
   try {
     return await run();
