@@ -21,10 +21,10 @@ export async function saveLoopLicense(
   data: z.infer<typeof loopLicenseInput>,
 ) {
   data = loopLicenseInput.parse(data);
-  // TVOD evidence drafting requires licensing authority; legal approval is checked separately.
-  // Draft creation is a licensing operation, not a legal approval action.
-  // Admin/Super Admin may prepare evidence; only Legal Reviewer/Super Admin may approve it.
-  assertPermission(actor, "title.license");
+  // Evidence submission is an owner operation; it never grants review or approval.
+  // Internal operators need the explicit licensing permission to prepare on a title.
+  if (actor.internalRole) assertPermission(actor, "title.license");
+  else assertPermission(actor, "title.update_own");
   const [title] = await tx<{
     owner_user_id: string;
     owner_account_type: string;
@@ -70,7 +70,7 @@ export const submitLoopLicense = createServerFn({ method: "POST" })
 
 const reviewInput = z.object({
   titleId: z.string().min(8),
-  stage: z.enum(["QC", "LEGAL"]),
+  stage: z.enum(["QC", "LEGAL", "FINAL_APPROVAL"]),
   decision: z.enum(["APPROVE", "REJECT"]),
   note: z.string().trim().min(8).max(2000),
   grantId: z.string().uuid().optional(),
@@ -78,16 +78,26 @@ const reviewInput = z.object({
 
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
-  assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
+  if (data.stage === "LEGAL" && actor.internalRole !== "legal_reviewer")
+    throw new Error("Independent Legal Reviewer role required");
+  if (data.stage === "FINAL_APPROVAL" && actor.internalRole !== "super_admin")
+    throw new Error("Super Admin final approval required");
+  if (data.stage === "QC") assertPermission(actor, "title.qc_review");
+  if (data.stage === "LEGAL") assertPermission(actor, "title.rights_review");
+  if (data.stage === "FINAL_APPROVAL") assertPermission(actor, "title.approve");
+
   const [title] = await tx<{
     status: string;
+    owner_user_id: string;
     master_key: string | null;
     poster_key: string | null;
-  }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
+  }>`select status,owner_user_id,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
-  const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
-  if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
+  if (title.owner_user_id === actor.userId)
+    throw new Error("A title owner cannot review or approve their own submission");
+
   if (data.stage === "QC") {
+    if (title.status !== "QC_REVIEW") throw new Error("Title must be in QC_REVIEW");
     const assets = await tx<{
       id: string;
       kind: string;
@@ -101,38 +111,71 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     await tx`insert into bridge_qc_cases(title_id,status,reviewer_findings,reviewed_by,reviewed_at)
       values (${data.titleId},${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
       ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
-  } else {
-    if (!data.grantId) throw new Error("Select a license draft");
-    const [grant] = await tx<{
-      status: string;
-      window_end: string;
-      created_by: string;
-    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
-    if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
-      throw new Error("Only the verified Super Admin may approve their own license draft");
-    if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
-      throw new Error("License has expired");
+    const next = data.decision === "APPROVE" ? "RIGHTS_REVIEW" : "PREPARING";
+    await tx`update bridge_titles set status=${next},updated_at=now() where id=${data.titleId}`;
+    await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
+      values (${data.titleId},${title.status},${next},${actor.userId},${data.note})`;
+    await audit(tx, actor.userId, data.titleId, `workflow.qc.${data.decision.toLowerCase()}`, {});
+    return { status: next };
+  }
+
+  if (!data.grantId) throw new Error("Select a license draft");
+  const [grant] = await tx<{
+    status: string;
+    window_end: string;
+    created_by: string;
+  }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
+  if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
+  if (grant.created_by === actor.userId)
+    throw new Error("A license submitter cannot review or approve their own evidence");
+  if (new Date(grant.window_end) <= new Date() && data.decision === "APPROVE")
+    throw new Error("License has expired");
+
+  if (data.stage === "LEGAL") {
+    if (title.status !== "RIGHTS_REVIEW") throw new Error("Title must be in RIGHTS_REVIEW");
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
       values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
-      ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
-    await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
+      ${JSON.stringify([{ grantId: data.grantId, note: data.note, reviewStage: "INDEPENDENT_LEGAL_REVIEW" }])}::jsonb,${actor.userId},now())`;
+    if (data.decision === "REJECT") {
+      await tx`update bridge_rights_grants set status='REVOKED' where id=${data.grantId}`;
+      await tx`update bridge_titles set status='PREPARING',updated_at=now() where id=${data.titleId}`;
+      await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
+        values (${data.titleId},${title.status},'PREPARING',${actor.userId},${data.note})`;
+    }
+    await audit(tx, actor.userId, data.titleId, `workflow.legal.${data.decision.toLowerCase()}`, {
+      grantId: data.grantId,
+      reviewStage: "INDEPENDENT_LEGAL_REVIEW",
+    });
+    // Legal approval is only a recommendation. It does not validate the grant
+    // or advance the title into LICENSING_READY.
+    return { status: data.decision === "APPROVE" ? "LEGAL_REVIEW_APPROVED_PENDING_FINAL" : "PREPARING" };
   }
-  const next =
-    data.decision === "REJECT"
-      ? "PREPARING"
-      : data.stage === "QC"
-        ? "RIGHTS_REVIEW"
-        : "LICENSING_READY";
+
+  const [legalCase] = await tx<{
+    status: string;
+    reviewed_by: string | null;
+  }>`select status,reviewed_by from bridge_legal_cases
+    where title_id=${data.titleId}
+      and evidence->0->>'grantId'=${data.grantId}
+    order by reviewed_at desc nulls last,created_at desc limit 1 for update`;
+  if (legalCase?.status !== "APPROVED" || !legalCase.reviewed_by)
+    throw new Error("Latest independent Legal decision must be APPROVED before final approval");
+  if (legalCase.reviewed_by === actor.userId)
+    throw new Error("Final approver must be independent from the Legal Reviewer");
+  if (title.status !== "RIGHTS_REVIEW")
+    throw new Error("Title must remain in RIGHTS_REVIEW until final approval");
+
+  const next = data.decision === "APPROVE" ? "LICENSING_READY" : "PREPARING";
+  await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"}
+    where id=${data.grantId} and status='DRAFT'`;
   await tx`update bridge_titles set status=${next},updated_at=now() where id=${data.titleId}`;
-  await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note) values (${data.titleId},${title.status},${next},${actor.userId},${data.note})`;
-  await audit(
-    tx,
-    actor.userId,
-    data.titleId,
-    `workflow.${data.stage.toLowerCase()}.${data.decision.toLowerCase()}`,
-    { grantId: data.grantId ?? null },
-  );
+  await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
+    values (${data.titleId},${title.status},${next},${actor.userId},${data.note})`;
+  await audit(tx, actor.userId, data.titleId, `workflow.final_approval.${data.decision.toLowerCase()}`, {
+    grantId: data.grantId,
+    legalReviewerUserId: legalCase.reviewed_by,
+    approvalStage: "SUPER_ADMIN_FINAL_APPROVAL",
+  });
   return { status: next };
 }
 

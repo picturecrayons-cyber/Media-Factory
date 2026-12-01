@@ -300,12 +300,17 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
+  it("allows the approved Studio Super Admin identity without granting the role to other customer accounts", () => {
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin", "picturecrayons@gmail.com"), true);
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin", "other-studio@example.com"), false);
+    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin", "buyer@example.com"), false);
+    assert.equal(isValidInternalRoleAssignment("investor", "super_admin", "investor@example.com"), false);
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
+    const studioSuper = actor("studio-super", "studio", "super_admin");
+    assert.equal(canAccessDashboard(studioSuper), true);
+    assert.equal(workspaceHome(studioSuper), "/dashboard");
+    assert.equal(hasPermission(studioSuper, "loop.publish"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
   });
 });

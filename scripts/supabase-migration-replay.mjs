@@ -50,16 +50,25 @@ if (
   );
 }
 
-const names = (await readdir(MIGRATIONS_DIR))
+const candidateMigrations = [
+  "20261130123000_loop_checkout_orders_idempotency.sql",
+  "20261130123100_deny_unclassified_rls_tables_to_clients.sql",
+];
+const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
+const candidateSet = new Set(candidateMigrations);
+const names = allNames.filter((name) => !candidateSet.has(name));
 
 if (names.length !== EXPECTED_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
+    `Expected ${EXPECTED_MIGRATIONS} recovered Production-ledger migrations; found ${names.length}`,
   );
 }
-if (new Set(names).size !== names.length) {
+if (candidateMigrations.some((name) => !allNames.includes(name))) {
+  throw new Error("A release-candidate migration is missing from the replay source");
+}
+if (new Set(allNames).size !== allNames.length) {
   throw new Error("Duplicate migration filenames detected");
 }
 
@@ -550,6 +559,22 @@ try {
     $bridge_core_policies$;
   `);
 
+  // Apply the two release-candidate migrations only after reconstructing
+  // the verified Production baseline. They are intentionally not part of the
+  // recovered 70-migration Production ledger or its immutable hash manifest.
+  for (const name of candidateMigrations) {
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(sql);
+      await client.query("COMMIT");
+      console.log(`[migration-replay] applied release-candidate migration locally: ${name}`);
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    }
+  }
+
   const bridgeRls = await client.query(`
     select
       count(*)::int as total_bridge_tables,
@@ -674,8 +699,18 @@ try {
               and p.polname = 'bridge_story_concept_submissions_owner_only'
           )
         )
-        when c.relname = 'bridge_buyer_interest' then not exists (
-          select 1 from pg_policy p where p.polrelid = c.oid
+        when c.relname = 'bridge_buyer_interest' then exists (
+          select 1 from pg_policy p
+          where p.polrelid = c.oid
+            and p.polname = 'deny_direct_client_api_access'
+            and p.polcmd = '*'
+            and p.polpermissive = false
+            and p.polroles @> ARRAY[
+              (select oid from pg_roles where rolname = 'anon'),
+              (select oid from pg_roles where rolname = 'authenticated')
+            ]::oid[]
+            and coalesce(pg_get_expr(p.polqual, p.polrelid), '') = 'false'
+            and coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') = 'false'
         )
         when c.relname = 'bridge_delivery_jobs' then exists (
           select 1 from pg_policy p

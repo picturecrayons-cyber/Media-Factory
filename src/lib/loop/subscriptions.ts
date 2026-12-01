@@ -29,18 +29,20 @@ export const getConsumerSubscription = createServerFn({ method: "GET" })
   .handler(async ({ context }): Promise<LoopSubscription> => {
     const sql = await getSql();
     const rows = await sql<{
-      id: number;
+      id: string;
       plan_key: string;
       status: string;
-      started_at: string | Date;
-      expires_at: string | Date;
+      current_period_start: string | Date;
+      current_period_end: string | Date;
     }>`
-      select id, plan_key, status, started_at, expires_at
-      from loop_subscriptions
-      where user_id = ${context.userId}
-        and status = 'active'
-        and expires_at > now()
-      order by expires_at desc
+      select s.id, p.plan_key, s.status, s.current_period_start, s.current_period_end
+      from public.loop_subscriptions s
+      join public.loop_plans p on p.id = s.plan_id
+      where s.user_id = ${context.userId}::uuid
+        and s.status = 'active'
+        and s.current_period_start <= now()
+        and s.current_period_end > now()
+      order by s.current_period_end desc
       limit 1
     `;
 
@@ -63,57 +65,39 @@ export const getConsumerSubscription = createServerFn({ method: "GET" })
       name: plan.name,
       status: "active",
       priceInr: plan.priceInr,
-      startedAt: new Date(row.started_at).toISOString(),
-      expiresAt: new Date(row.expires_at).toISOString(),
+      startedAt: new Date(row.current_period_start).toISOString(),
+      expiresAt: new Date(row.current_period_end).toISOString(),
     };
   });
 
 /**
  * Activate a consumer subscription plan (Loop Pass)
  */
+/**
+ * Payment-gated subscription fulfillment is intentionally closed here.
+ * A browser request must never create a paid subscription without a verified,
+ * captured Razorpay order and idempotent webhook reconciliation.
+ */
 export const subscribeToLoopPass = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ planKey: z.enum(["svod_monthly", "svod_annual"]) }))
-  .handler(async ({ context, data }) => {
-    const sql = await getSql();
-    const plan = LOOP_PLANS.find((p) => p.planKey === data.planKey)!;
-    const durationDays = plan.durationDays;
-
-    await sql`
-      insert into loop_subscriptions (
-        user_id, plan_key, status, started_at, expires_at
-      ) values (
-        ${context.userId}, ${data.planKey}, 'active', now(), now() + (${durationDays} || ' days')::interval
-      )
-    `;
-
-    return { ok: true, planName: plan.name };
+  .handler(async () => {
+    throw new Error("Loop Pass checkout is unavailable until Razorpay capture reconciliation is enabled. No subscription was created.");
   });
 
 /**
  * Rent a TVOD title for 48 hours
  */
+/**
+ * TVOD entitlement is created only by the server-side captured-payment
+ * fulfillment path. Never grant access directly from a browser action.
+ */
 export const rentTvodMovie = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(z.object({ loopTitleId: z.string().min(1) }))
-  .handler(async ({ context, data }) => {
-    const sql = await getSql();
-
-    // Check title exists
-    const titles = await sql<{ id: string; title: string; tvod_rental_price: number }>`
-      select id, title, tvod_rental_price from loop_titles where id = ${data.loopTitleId} limit 1
-    `;
-    const title = titles[0];
-    if (!title) throw new Error("Title not found");
-
-    // 48 hours rental window
-    await sql`
-      insert into loop_entitlements (
-        user_id, loop_title_id, access_type, expires_at
-      ) values (
-        ${context.userId}, ${data.loopTitleId}, 'TVOD_RENTAL', now() + interval '48 hours'
-      )
-    `;
-
-    return { ok: true, title: title.title, validHours: 48 };
+  .validator(z.object({ loopTitleId: z.string().uuid() }))
+  .handler(async () => {
+    throw new Error("TVOD checkout is unavailable until a captured Razorpay payment is reconciled. No rental entitlement was created.");
   });
+
+// Server-side order creation; fulfillment remains webhook-only.
+export { createLoopTvodRentalOrder } from "./payments";
