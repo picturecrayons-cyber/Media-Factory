@@ -1,8 +1,12 @@
 import { pendingMigrations } from "../../scripts/migration-plan.mjs";
 import { resolveBridgeDatabaseUrl } from "./bridge/database-binding";
+import { getRequest } from "@tanstack/react-start/server";
+import { getOrCreateBridgeCloudflareSql } from "./bridge/cloudflare-request-context";
 
 /** Which database backend is active. */
 export type DbSource = "postgres" | "pglite";
+
+const cloudflareWorkerBuild = import.meta.env.MODE === "cloudflare";
 
 // Prefer an explicit DATABASE_URL when present. On Vercel, the native Supabase
 // integration injects POSTGRES_URL, so accept that as the canonical fallback.
@@ -62,7 +66,7 @@ function vercelPostgresRequired(): never {
  * Exception: on Vercel without `DATABASE_URL`, `dbSource` still reports `pglite`
  * but `getSql()` / `getPglite()` fail closed instead of booting WASM.
  */
-export const dbSource: DbSource = databaseUrl ? "postgres" : "pglite";
+export const dbSource: DbSource = cloudflareWorkerBuild || databaseUrl ? "postgres" : "pglite";
 
 /**
  * Minimal shared SQL surface, satisfied by both Neon and PGLite. Both the
@@ -171,6 +175,39 @@ function createPostgresSql(): Promise<Sql> {
   return globalRef.__pgSqlPromise__;
 }
 
+/**
+ * A Hyperdrive client belongs to one TanStack Start Request. Cloudflare
+ * Hyperdrive performs upstream connection pooling; this client is closed when
+ * that Request completes, so no SQL connection or credentials cross requests.
+ */
+async function createHyperdriveSql(connectionString: string): Promise<{ sql: Sql; close: () => Promise<void> }> {
+  const { Client, types } = await import("pg");
+  types.setTypeParser(OID_INT8, Number);
+  types.setTypeParser(OID_DATE, identity);
+  types.setTypeParser(OID_INTERVAL, identity);
+  const client = new Client({ connectionString, ssl: { rejectUnauthorized: false } });
+  await client.connect();
+  const run: Run = async <T>(text: string, params: unknown[]) => {
+    const result = await client.query(text, params);
+    return result.rows as T[];
+  };
+  const sql = toSql(run, async <T>(fn: (tx: Sql) => Promise<T>) => {
+    await client.query("BEGIN");
+    try {
+      const tx = toSql(async <R>(text: string, params: unknown[]) => {
+        const result = await client.query(text, params);
+        return result.rows as R[];
+      });
+      const value = await fn(tx);
+      await client.query("COMMIT");
+      return value;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    }
+  });
+  return { sql, close: async () => { await client.end(); } };
+}
 async function createPgliteSql(): Promise<Sql> {
   if (vercelWithoutPostgres) vercelPostgresRequired();
   // Embedded Postgres, imported on demand so it never loads on the Neon path.
@@ -265,6 +302,10 @@ async function createSql(): Promise<Sql> {
  * both backends — define tables there, never inline in server functions.
  */
 export function getSql(): Promise<Sql> {
+  if (cloudflareWorkerBuild) {
+    const request = getRequest();
+    return getOrCreateBridgeCloudflareSql(request, createHyperdriveSql);
+  }
   sqlPromise ??= createSql().catch((err) => {
     sqlPromise = null; // don't memoize failures — let the next call retry
     throw err;
@@ -278,6 +319,9 @@ export function getSql(): Promise<Sql> {
  * Kysely dialect). Throws when `DATABASE_URL` is set (that path uses Neon).
  */
 export async function getPglite(): Promise<import("@electric-sql/pglite").PGlite> {
+  if (cloudflareWorkerBuild) {
+    throw new Error("PGLite is disabled in Cloudflare Workers; use the request-scoped Testing Hyperdrive binding.");
+  }
   if (vercelWithoutPostgres) vercelPostgresRequired();
   if (dbSource !== "pglite") {
     throw new Error("getPglite() is only available on the PGLite fallback (no DATABASE_URL)");
@@ -301,7 +345,7 @@ export async function getPglite(): Promise<import("@electric-sql/pglite").PGlite
  * module kick it off immediately (see bottom of file).
  */
 export function ensureDbReady(): Promise<void> {
-  if (dbSource !== "pglite" || vercelWithoutPostgres) return Promise.resolve();
+  if (cloudflareWorkerBuild || dbSource !== "pglite" || vercelWithoutPostgres) return Promise.resolve();
   return getSql().then(() => undefined);
 }
 
@@ -313,6 +357,7 @@ const globalBoot = globalThis as typeof globalThis & {
 };
 if (
   typeof window === "undefined" &&
+  !cloudflareWorkerBuild &&
   dbSource === "pglite" &&
   !vercelWithoutPostgres
 ) {
