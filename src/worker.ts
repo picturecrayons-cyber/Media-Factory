@@ -26,9 +26,8 @@ declare module "@tanstack/react-router" {
  */
 export default createServerEntry({
   async fetch(request, opts): Promise<Response> {
-    const connectionString = resolveBridgeHyperdriveConnectionString(
-      env as unknown as BridgeCloudflareEnv,
-    );
+    const cloudflareEnv = env as unknown as BridgeCloudflareEnv;
+    const connectionString = resolveBridgeHyperdriveConnectionString(cloudflareEnv);
 
     return withBridgeCloudflareRequest(request, connectionString, async () => {
       const response = await handler.fetch(request, {
@@ -45,6 +44,10 @@ export default createServerEntry({
         throw new TypeError("TanStack Start server entry did not return a Response.");
       }
       return response;
+    }, {
+      apiToken: cloudflareEnv.HOSTINGER_MAIL_API_TOKEN,
+      mailboxResourceId: cloudflareEnv.HOSTINGER_MAILBOX_RESOURCE_ID,
+      displayName: cloudflareEnv.HOSTINGER_MAIL_DISPLAY_NAME,
     });
   },
 });
