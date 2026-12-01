@@ -34,6 +34,14 @@ export function BuyerNetworkDesk() {
   const [notes, setNotes] = useState("");
   const [verificationEdit, setVerificationEdit] = useState<Prospect["verification_status"]>("UNVERIFIED");
   const [pipelineEdit, setPipelineEdit] = useState<Prospect["prospect_status"]>("IMPORTED");
+  const [website, setWebsite] = useState("");
+  const [country, setCountry] = useState("");
+  const [buyerType, setBuyerType] = useState("");
+  const [territories, setTerritories] = useState("");
+  const [languages, setLanguages] = useState("");
+  const [licensingModels, setLicensingModels] = useState("");
+  const [publicEmail, setPublicEmail] = useState("");
+  const [contactUrl, setContactUrl] = useState("");
   const query = useQuery({
     queryKey: ["bridge-buyer-prospects", search, verification, pipeline, page],
     queryFn: () => listBuyerNetworkProspects({ data: {
@@ -85,7 +93,7 @@ export function BuyerNetworkDesk() {
       : query.isError ? <div className="rounded-xl border border-line p-6 text-sm">Unable to load Buyer Network: {String(query.error)}</div>
       : <div className="grid gap-3 xl:grid-cols-[minmax(0,1.3fr)_minmax(320px,.7fr)]">
         <div className="overflow-hidden rounded-2xl border border-line bg-surface">
-          {rows.length ? rows.map(row=><button key={row.id} type="button" onClick={()=>{setSelected(row.id);setNotes(row.verification_notes??"");setVerificationEdit(row.verification_status);setPipelineEdit(row.prospect_status);}}
+          {rows.length ? rows.map(row=><button key={row.id} type="button" onClick={()=>{setSelected(row.id);setNotes(row.verification_notes??"");setVerificationEdit(row.verification_status);setPipelineEdit(row.prospect_status);setWebsite(row.official_website??"");setCountry(row.headquarters_country??"");setBuyerType(row.buyer_type??"");setTerritories(row.territories.join(", "));setLanguages(row.preferred_languages.join(", "));setLicensingModels(row.licensing_models.join(", "));setPublicEmail(row.public_contact_email??"");setContactUrl(row.public_contact_url??"");}}
             className={"block w-full border-b border-line p-4 text-left last:border-0 hover:bg-elevated "+(selected===row.id?"bg-elevated":"")}>
             <div className="flex flex-wrap items-start justify-between gap-2"><span className="font-medium">{row.name}</span><span className="flex flex-wrap gap-1"><Badge>{row.verification_status}</Badge><Badge>{row.prospect_status}</Badge></span></div>
             <p className="mt-1 line-clamp-2 text-xs text-muted">{row.source_description || "No source description supplied."}</p>
@@ -118,11 +126,21 @@ export function BuyerNetworkDesk() {
                 {PIPELINE.map(value=><option key={value}>{value}</option>)}
               </select>
             </label>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              <label className="text-xs text-muted">Official website<input value={website} onChange={e=>setWebsite(e.target.value)} placeholder="https://…" className="mt-1 w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm"/></label>
+              <label className="text-xs text-muted">Headquarters country<input value={country} onChange={e=>setCountry(e.target.value)} className="mt-1 w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm"/></label>
+              <label className="text-xs text-muted">Buyer type<input value={buyerType} onChange={e=>setBuyerType(e.target.value)} placeholder="OTT / TV / Distributor…" className="mt-1 w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm"/></label>
+              <label className="text-xs text-muted">Public business email<input value={publicEmail} onChange={e=>setPublicEmail(e.target.value)} placeholder="business@company.com" className="mt-1 w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm"/></label>
+              <label className="text-xs text-muted">Public contact URL<input value={contactUrl} onChange={e=>setContactUrl(e.target.value)} placeholder="https://…" className="mt-1 w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm"/></label>
+              <label className="text-xs text-muted">Territories<input value={territories} onChange={e=>setTerritories(e.target.value)} placeholder="India, Worldwide" className="mt-1 w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm"/></label>
+              <label className="text-xs text-muted">Preferred languages<input value={languages} onChange={e=>setLanguages(e.target.value)} placeholder="Malayalam, Hindi" className="mt-1 w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm"/></label>
+              <label className="text-xs text-muted">Licensing models<input value={licensingModels} onChange={e=>setLicensingModels(e.target.value)} placeholder="SVOD, AVOD, TVOD" className="mt-1 w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm"/></label>
+            </div>
             <label className="mt-3 block text-xs text-muted">Internal research / verification notes
               <textarea value={notes} onChange={event=>setNotes(event.target.value)} maxLength={8000} rows={5} className="mt-1 w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm" />
             </label>
             <Button className="mt-3 w-full" disabled={mutation.isPending} onClick={()=>{
-              mutation.mutate({data:{id:selectedRow.id,verificationStatus:verificationEdit,prospectStatus:pipelineEdit,verificationNotes:notes}});
+              mutation.mutate({data:{id:selectedRow.id,verificationStatus:verificationEdit,prospectStatus:pipelineEdit,verificationNotes:notes,officialWebsite:website,headquartersCountry:country,buyerType,territories:territories.split(",").map(v=>v.trim()).filter(Boolean),preferredLanguages:languages.split(",").map(v=>v.trim()).filter(Boolean),licensingModels:licensingModels.split(",").map(v=>v.trim()).filter(Boolean),publicContactEmail:publicEmail,publicContactUrl:contactUrl}});
             }}>{mutation.isPending?"Saving…":"Save prospect"}</Button>
             {mutation.isError?<p className="mt-2 text-xs text-red-500">{String(mutation.error)}</p>:null}
           </> : <div className="py-8 text-sm text-muted">Select a prospect to review its source details and update its internal research status.</div>}
