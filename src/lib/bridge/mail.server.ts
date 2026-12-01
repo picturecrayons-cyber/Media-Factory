@@ -1,5 +1,72 @@
+import { getRequest } from "@tanstack/react-start/server";
+import { getBridgeCloudflareRequestState } from "./cloudflare-request-context";
 import { TRANSACTIONAL_FROM, PRODUCT_NAME, LEGAL_OWNER } from "./canonical";
 import { bridgeEnv } from "./env";
+
+const cloudflareWorkerBuild = import.meta.env?.MODE === "cloudflare";
+
+export type HostingerMailApiConfig = {
+  apiToken?: string;
+  mailboxResourceId?: string;
+  displayName?: string;
+};
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character] || character);
+}
+
+/**
+ * Send through Hostinger's HTTPS Mail API. Workers cannot use SMTP sockets;
+ * credentials are supplied from the request-scoped Cloudflare bindings.
+ */
+export async function sendWithHostingerMailApi(
+  opts: TransactionalEmailOptions,
+  config: HostingerMailApiConfig,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true }> {
+  const apiToken = config.apiToken?.trim();
+  const mailboxResourceId = config.mailboxResourceId?.trim();
+  if (!apiToken || !mailboxResourceId) {
+    throw new Error("Hostinger Mail API is not configured for Cloudflare Workers.");
+  }
+
+  const endpoint = `https://api.mail.hostinger.com/api/v1/mailboxes/${encodeURIComponent(mailboxResourceId)}/send`;
+  const payload = {
+    to: [opts.to],
+    displayName: config.displayName?.trim() || "Crayons Bridge",
+    subject: opts.subject,
+    text: opts.text,
+    html: opts.html || formatBrandedEmailHtml(opts.subject, `<p>${escapeHtml(opts.text)}</p>`),
+  };
+
+  let response: Response;
+  try {
+    response = await fetchImpl(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiToken}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    throw new Error("Hostinger Mail API request failed or timed out.");
+  }
+
+  if (!response.ok) {
+    throw new Error(`Hostinger Mail API rejected the message (HTTP ${response.status}).`);
+  }
+
+  return { ok: true };
+}
 
 export interface TransactionalEmailOptions {
   to: string;
@@ -42,6 +109,17 @@ export function formatBrandedEmailHtml(title: string, bodyHtml: string, cta?: { 
 }
 
 export async function sendTransactionalEmail(opts: TransactionalEmailOptions): Promise<{ ok: boolean; messageId?: string }> {
+  const html = opts.html || formatBrandedEmailHtml(opts.subject, `<p>${escapeHtml(opts.text)}</p>`);
+
+  if (cloudflareWorkerBuild) {
+    const request = getRequest();
+    const mailConfig = getBridgeCloudflareRequestState(request).hostingerMail;
+    if (!mailConfig) {
+      throw new Error("Hostinger Mail API request context is missing.");
+    }
+    return sendWithHostingerMailApi({ ...opts, html }, mailConfig);
+  }
+
   const host = bridgeEnv.smtpHost();
   const user = bridgeEnv.smtpUser();
   const pass = bridgeEnv.smtpPass();
@@ -63,7 +141,7 @@ export async function sendTransactionalEmail(opts: TransactionalEmailOptions): P
     to: opts.to,
     subject: opts.subject,
     text: opts.text,
-    html: opts.html || formatBrandedEmailHtml(opts.subject, `<p>${opts.text}</p>`),
+    html,
   });
   return { ok: true, messageId: info.messageId };
 }
