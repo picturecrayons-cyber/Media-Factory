@@ -72,29 +72,33 @@ export const updateBuyerNetworkProspect=createServerFn({method:"POST"})
   .validator(updateInput)
   .handler(async ({context,data})=>{
     const actor=await requireBuyerNetworkAdmin(context.userId);
-    // Verification is an evidence review, not account creation, mapping publication or access grant.
     const sql=await getSql();
-    const result=await sql.transaction(async (tx) => {
+    const prospect=await sql.transaction(async (tx) => {
       const updated=await tx<{id:string;name:string;verification_status:string;prospect_status:string}>`
-      update public.bridge_buyer_prospects
-      set verification_status=${data.verificationStatus},
-          prospect_status=${data.prospectStatus},
-          verification_notes=${data.verificationNotes ?? null},
-          source_verified_at=case when ${data.verificationStatus}='VERIFIED' then now() else source_verified_at end,
-          updated_at=now()
-      where id=${data.id}::uuid
-      returning id,name,verification_status,prospect_status
+        update public.bridge_buyer_prospects
+        set verification_status=${data.verificationStatus},
+            prospect_status=${data.prospectStatus},
+            verification_notes=${data.verificationNotes ?? null},
+            source_verified_at=case
+              when ${data.verificationStatus}='VERIFIED' then coalesce(source_verified_at, now())
+              else source_verified_at
+            end,
+            updated_at=now()
+        where id=${data.id}::uuid
+        returning id,name,verification_status,prospect_status
       `;
       if(!updated[0]) throw new Error("Buyer prospect not found");
       await writeAudit({
-      actorUserId:actor.userId,
-      action:"buyer_prospect.status_updated",
-      entityType:"bridge_buyer_prospect",
-      entityId:data.id,
-      metadata:{
-        verificationStatus:data.verificationStatus,
-        prospectStatus:data.prospectStatus,
-      },
-    },sql);
-    return {ok:true,prospect:result[0]};
+        actorUserId:actor.userId,
+        action:"buyer_prospect.status_updated",
+        entityType:"bridge_buyer_prospect",
+        entityId:data.id,
+        metadata:{
+          verificationStatus:data.verificationStatus,
+          prospectStatus:data.prospectStatus,
+        },
+      },tx);
+      return updated[0];
+    });
+    return {ok:true,prospect};
   });
