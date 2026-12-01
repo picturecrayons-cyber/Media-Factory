@@ -53,7 +53,9 @@ function pgliteBootstrapPlugin(): Plugin {
 // popup middleware was retired; auth callbacks are handled by the Supabase flow.
 
 // `0.0.0.0:3000` is the preview contract.
-export default defineConfig(({ command, isPreview, mode }) => ({
+export default defineConfig(({ command, isPreview, mode }) => {
+  const cloudflareMode = mode === "cloudflare";
+  return ({
   // NEXT_PUBLIC_ is an explicit public alias for Supabase browser configuration.
   envPrefix: ["VITE_", "NEXT_PUBLIC_"],
   server: {
@@ -97,8 +99,9 @@ export default defineConfig(({ command, isPreview, mode }) => ({
     // Dev-only /__app-env, read by scripts/check-auth-invariant.mjs.
     appEnvPlugin(),
     tailwindcss(),
+    ...(cloudflareMode ? [cloudflare({ viteEnvironment: { name: "ssr" } })] : []),
     tanstackStart(),
-    ...(command === "build" || isPreview
+    ...(!cloudflareMode && (command === "build" || isPreview)
       ? [
           nitro({
             preset: "vercel",
@@ -150,4 +153,5 @@ export default defineConfig(({ command, isPreview, mode }) => ({
       : []),
     viteReact(),
   ],
-}));
+  });
+});
