@@ -18,13 +18,19 @@ declare module "@tanstack/react-router" {
   }
 }
 
-/** Cloudflare-only Worker entrypoint; Vercel must not import this module. */
+/**
+ * Cloudflare-only TanStack Start entrypoint.
+ *
+ * Keep this module isolated from src/server.ts so the Vercel Nitro build never
+ * resolves the Cloudflare runtime-only "cloudflare:workers" module.
+ */
 export default createServerEntry({
   async fetch(request, opts): Promise<Response> {
     const connectionString = resolveBridgeHyperdriveConnectionString(
       env as unknown as BridgeCloudflareEnv,
     );
-    return await withBridgeCloudflareRequest(request, connectionString, async () => {
+
+    return withBridgeCloudflareRequest(request, connectionString, async () => {
       const response = await handler.fetch(request, {
         ...opts,
         context: {
@@ -32,7 +38,13 @@ export default createServerEntry({
           bridgeDatabase: { target: "testing" },
         },
       });
-      return response as Response;
+
+      // TanStack's server entry fetch contract is Response. Keep the explicit
+      // guard here so a framework contract change cannot leak a bad value.
+      if (!(response instanceof Response)) {
+        throw new TypeError("TanStack Start server entry did not return a Response.");
+      }
+      return response;
     });
   },
 });
