@@ -1,8 +1,6 @@
 /**
  * Per-request Cloudflare Hyperdrive state.
- *
- * The WeakMap key is the exact Request handled by TanStack Start. Nothing is
- * stored on globalThis and concurrent requests cannot share a SQL client.
+ * The exact Request object is the isolation key; no client is stored globally.
  */
 export type BridgeCloudflareRequestState = {
   connectionString: string;
@@ -23,6 +21,7 @@ export async function withBridgeCloudflareRequest<T>(
     return await run();
   } finally {
     try {
+      await state.sqlPromise?.catch(() => undefined);
       await state.cleanup?.();
     } finally {
       requests.delete(request);
@@ -30,14 +29,10 @@ export async function withBridgeCloudflareRequest<T>(
   }
 }
 
-export function getBridgeCloudflareRequestState(
-  request: Request,
-): BridgeCloudflareRequestState {
+export function getBridgeCloudflareRequestState(request: Request): BridgeCloudflareRequestState {
   const state = requests.get(request);
   if (!state) {
-    throw new Error(
-      "Cloudflare Bridge database access requires an active request-scoped Hyperdrive context.",
-    );
+    throw new Error("Cloudflare Bridge database access requires an active request-scoped Hyperdrive context.");
   }
   return state;
 }
@@ -51,6 +46,9 @@ export async function getOrCreateBridgeCloudflareSql<T>(
     state.sqlPromise = create(state.connectionString).then(({ sql, close }) => {
       state.cleanup = close;
       return sql;
+    }).catch((error) => {
+      state.sqlPromise = undefined;
+      throw error;
     });
   }
   return (await state.sqlPromise) as T;
