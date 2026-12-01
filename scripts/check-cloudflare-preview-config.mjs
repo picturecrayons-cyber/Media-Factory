@@ -6,7 +6,7 @@ import { resolveBridgeHyperdriveConnectionString } from "../src/lib/bridge/cloud
 const workerConfigText = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8");
 const workerConfig = JSON.parse(workerConfigText.replace(/^\s*\/\/.*$/gm, ""));
 assert.equal(workerConfig.name, "crayons-bridge-preview");
-assert.equal(workerConfig.main, "src/server.ts");
+assert.equal(workerConfig.main, "src/worker.ts");
 assert.equal(workerConfig.workers_dev, true);
 assert.equal(workerConfig.routes, undefined, "Preview must not attach custom domains or routes");
 assert.equal(workerConfig.env?.production, undefined, "Preview config must not create a Production environment");
