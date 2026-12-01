@@ -113,6 +113,236 @@ jobs:
       - name: Verify Worker configuration and request-context unit tests
         run: node --experimental-strip-types --test src/lib/bridge/cloudflare-hyperdrive-binding.test.ts src/lib/bridge/cloudflare-request-context.test.ts src/lib/bridge/mail.server.test.ts
 
+
+  cloudflare-worker-runtime-smoke:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'cloudflare/bridge-preview')
+    needs: cloudflare-worker-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: workflow_test
+          POSTGRES_PASSWORD: workflow_test
+          POSTGRES_DB: bridge_workflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U workflow_test -d bridge_workflow_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Install exact committed dependency graph
+        run: npm ci
+      - name: Run Worker in local workerd and verify Testing database lifecycle
+        run: |
+          export CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH=wrangler.test.jsonc
+          export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="postgresql://workflow_test:workflow_test@127.0.0.1:5432/bridge_workflow_test?sslmode=disable"
+          export CLOUDFLARE_INCLUDE_PROCESS_ENV=true
+          export BRIDGE_PREVIEW_SMOKE_TOKEN="$(node --input-type=module -e 'import { randomBytes } from "node:crypto"; process.stdout.write(randomBytes(32).toString("hex"))')"
+          npm run dev:cloudflare > "$RUNNER_TEMP/bridge-worker-runtime.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/bridge-worker-runtime.pid"
+          ready=false
+          for attempt in $(seq 1 60); do
+            status="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/bridge-worker-smoke || true)"
+            if [ "$status" != "000" ]; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != "true" ]; then
+            echo "Cloudflare Worker runtime did not become ready."
+            cat "$RUNNER_TEMP/bridge-worker-runtime.log"
+            exit 1
+          fi
+          response="$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $BRIDGE_PREVIEW_SMOKE_TOKEN" http://127.0.0.1:3000/api/bridge-worker-smoke)"
+          status="${response##*    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: workflow_test
+          POSTGRES_PASSWORD: workflow_test
+          POSTGRES_DB: bridge_workflow_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U workflow_test -d bridge_workflow_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run test:workflow
+        env:
+          BRIDGE_WORKFLOW_TEST_DATABASE_URL: postgres://workflow_test:workflow_test@127.0.0.1:5432/bridge_workflow_test
+
+  supabase-migration-replay:
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.80.0
+      # Supabase CLI automatically applies files in supabase/migrations during
+      # start. Hide the recovered ledger temporarily so the custom replay can
+      # inject its verified local-only fixtures before applying each migration.
+      - name: Quarantine recovered migrations before starting local Supabase
+        run: |
+          test -d supabase/migrations
+          test ! -e "$RUNNER_TEMP/bridge-production-ledger-migrations"
+          mv supabase/migrations "$RUNNER_TEMP/bridge-production-ledger-migrations"
+          mkdir -p supabase/migrations
+      - name: Start an isolated local Supabase stack without auto-applying the ledger
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector
+      - name: Restore recovered migrations for controlled replay
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/bridge-production-ledger-migrations" ]; then
+            rm -rf supabase/migrations
+            mv "$RUNNER_TEMP/bridge-production-ledger-migrations" supabase/migrations
+          fi
+      - name: Replay all recovered Production-ledger migrations
+        run: node scripts/supabase-migration-replay.mjs
+        env:
+          SUPABASE_REPLAY_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
+      - name: Stop isolated Supabase stack
+        if: always()
+        run: |
+          if command -v supabase >/dev/null 2>&1; then
+            supabase stop --no-backup
+          else
+            echo "Supabase CLI was not installed; no local stack was started."
+          fi
+\n'}"
+          body="${response%    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: workflow_test
+          POSTGRES_PASSWORD: workflow_test
+          POSTGRES_DB: bridge_workflow_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U workflow_test -d bridge_workflow_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run test:workflow
+        env:
+          BRIDGE_WORKFLOW_TEST_DATABASE_URL: postgres://workflow_test:workflow_test@127.0.0.1:5432/bridge_workflow_test
+
+  supabase-migration-replay:
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.80.0
+      # Supabase CLI automatically applies files in supabase/migrations during
+      # start. Hide the recovered ledger temporarily so the custom replay can
+      # inject its verified local-only fixtures before applying each migration.
+      - name: Quarantine recovered migrations before starting local Supabase
+        run: |
+          test -d supabase/migrations
+          test ! -e "$RUNNER_TEMP/bridge-production-ledger-migrations"
+          mv supabase/migrations "$RUNNER_TEMP/bridge-production-ledger-migrations"
+          mkdir -p supabase/migrations
+      - name: Start an isolated local Supabase stack without auto-applying the ledger
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector
+      - name: Restore recovered migrations for controlled replay
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/bridge-production-ledger-migrations" ]; then
+            rm -rf supabase/migrations
+            mv "$RUNNER_TEMP/bridge-production-ledger-migrations" supabase/migrations
+          fi
+      - name: Replay all recovered Production-ledger migrations
+        run: node scripts/supabase-migration-replay.mjs
+        env:
+          SUPABASE_REPLAY_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
+      - name: Stop isolated Supabase stack
+        if: always()
+        run: |
+          if command -v supabase >/dev/null 2>&1; then
+            supabase stop --no-backup
+          else
+            echo "Supabase CLI was not installed; no local stack was started."
+          fi
+\n'*}"
+          if [ "$status" != "200" ]; then
+            echo "Worker runtime smoke returned HTTP $status."
+            printf '%s\n' "$body"
+            cat "$RUNNER_TEMP/bridge-worker-runtime.log"
+            exit 1
+          fi
+          printf '%s' "$body" | node --input-type=module -e '
+            let input = "";
+            for await (const chunk of process.stdin) input += chunk;
+            const result = JSON.parse(input);
+            if (result.ok !== true || result.target !== "testing" || result.select !== true || result.transaction !== true) {
+              throw new Error("Worker runtime smoke response did not confirm Testing SELECT and transaction.");
+            }
+            process.stdout.write("Cloudflare workerd smoke: Testing SELECT and transaction PASS\\n");
+          '
+      - name: Stop local Worker runtime
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/bridge-worker-runtime.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/bridge-worker-runtime.pid")" 2>/dev/null || true
+          fi
+      - name: Show Worker runtime logs on failure
+        if: failure()
+        run: cat "$RUNNER_TEMP/bridge-worker-runtime.log" || true
+
   workflow-postgres:
     needs: gate
     runs-on: ubuntu-latest
