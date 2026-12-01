@@ -11,7 +11,6 @@ export type BridgeCloudflareEnv = {
   HYPERDRIVE?: { connectionString?: string };
 };
 
-const PRODUCTION_SUPABASE_REF = "mlmgugivsyoxzdgwkbpu";
 const TESTING_SUPABASE_REF = "jbymleftneggcgutlcqu";
 
 function supabaseProjectRef(value: string | undefined): string | null {
@@ -36,12 +35,12 @@ export function resolveBridgeHyperdriveConnectionString(
   }
 
   const configuredRef = env.BRIDGE_TESTING_SUPABASE_REF?.trim();
-  if (configuredRef !== TESTING_SUPABASE_REF || configuredRef === PRODUCTION_SUPABASE_REF) {
+  if (configuredRef !== TESTING_SUPABASE_REF) {
     throw new Error("Cloudflare Bridge Preview is restricted to the approved Supabase Testing project.");
   }
 
   const actualRef = supabaseProjectRef(env.SUPABASE_URL);
-  if (actualRef !== TESTING_SUPABASE_REF || actualRef === PRODUCTION_SUPABASE_REF) {
+  if (actualRef !== TESTING_SUPABASE_REF) {
     throw new Error("Cloudflare Preview SUPABASE_URL does not identify the approved Testing project.");
   }
 
