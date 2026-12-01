@@ -12,5 +12,6 @@
     "src/worker.ts",
     "src/lib/bridge/cloudflare-hyperdrive-binding.ts",
     "src/lib/bridge/cloudflare-request-context.ts"
-  ]
+  ],
+  "exclude": []
 }
