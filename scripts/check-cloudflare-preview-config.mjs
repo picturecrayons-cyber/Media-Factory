@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolveBridgeDatabaseUrl } from "../src/lib/bridge/database-binding.ts";
 
-const workerConfig = JSON.parse((await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8")).replace(/^\\s*\\/\\/.*$/gm, ""));
+const workerConfigText = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+const workerConfig = JSON.parse(workerConfigText.replace(/^\s*\/\/.*$/gm, ""));
 assert.equal(workerConfig.name, "crayons-bridge-preview");
 assert.equal(workerConfig.main, "@tanstack/react-start/server-entry");
 assert.equal(workerConfig.workers_dev, true);
@@ -37,6 +38,5 @@ assert.throws(
 );
 
 console.log("PASS: dedicated workers.dev Worker config has no custom domain/route.");
-console.log("PASS: Vercel Preview database target guard remains fail-closed.");
-console.log("PASS: Vercel Preview accepts only a Testing DB URL matching the configured project.");
-console.log("NOTE: Cloudflare runtime currently has no implemented binding guard; Cloudflare DB integration remains blocked until adapter work is completed.");
+console.log("PASS: existing Vercel Preview staging guard remains unchanged.");
+console.log("BLOCKED: Cloudflare Hyperdrive adapter is not implemented yet.");
