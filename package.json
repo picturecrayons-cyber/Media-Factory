@@ -28,7 +28,9 @@
     "test:cra101": "node --test scripts/cra-101-auth-flow.test.mjs",
     "test:workflow": "node --experimental-strip-types --test src/lib/bridge/workflow.test.ts",
     "test:workflow-read": "node --experimental-strip-types --test src/lib/bridge/workflow-read-authorization.test.ts",
-    "test:staging-rbac": "node --experimental-strip-types scripts/staging-rbac-smoke.mjs"
+    "test:staging-rbac": "node --experimental-strip-types scripts/staging-rbac-smoke.mjs",
+    "build:cloudflare": "node scripts/with-app-env.mjs vite build --mode cloudflare",
+    "preview:cloudflare": "wrangler dev --config wrangler.jsonc"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.864.0",
