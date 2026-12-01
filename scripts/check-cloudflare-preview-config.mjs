@@ -4,6 +4,10 @@ import { resolveBridgeDatabaseUrl } from "../src/lib/bridge/database-binding.ts"
 import { resolveBridgeHyperdriveConnectionString } from "../src/lib/bridge/cloudflare-hyperdrive-binding.ts";
 
 const workerConfigText = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+const workerEntry = await readFile(new URL("../src/worker.ts", import.meta.url), "utf8");
+const sharedServerEntry = await readFile(new URL("../src/server.ts", import.meta.url), "utf8");
+assert.match(workerEntry, /cloudflare:workers/);
+assert.doesNotMatch(sharedServerEntry, /cloudflare:workers/);
 const workerConfig = JSON.parse(workerConfigText.replace(/^\s*\/\/.*$/gm, ""));
 assert.equal(workerConfig.name, "crayons-bridge-preview");
 assert.equal(workerConfig.main, "src/worker.ts");
