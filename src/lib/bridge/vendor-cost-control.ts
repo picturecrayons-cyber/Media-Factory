@@ -124,6 +124,9 @@ export const submitVendorExpense = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     requireSuperAdmin(actor);
     if (data.periodEnd < data.periodStart) throw new Error("Expense period is invalid");
+    if (data.periodStart.slice(0,7) !== data.periodEnd.slice(0,7)) {
+      throw new Error("Vendor expense period must fit within one calendar month for monthly budget enforcement");
+    }
     const sql = await getSql();
     const rows = await sql.query(
       "insert into public.bridge_vendor_expenses(service_code,expense_type,period_start,period_end,currency,subtotal_minor,tax_minor,vendor_invoice_reference,evidence_reference,description,requested_by,idempotency_key) select $1,$2,$3::date,$4::date,$5,$6,$7,$8,$9,$10,$11,$12 where exists(select 1 from public.bridge_vendor_services where service_code=$1 and status='ACTIVE') on conflict(idempotency_key) do nothing returning id,status,total_minor",
