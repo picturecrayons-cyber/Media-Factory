@@ -138,7 +138,10 @@ export function isValidInternalRoleAssignment(
   founderIdentity = false,
 ): boolean {
   if (internalRole !== "super_admin") return true;
-  return accountType === "independent_creator" || (accountType === "studio" && founderIdentity);
+  return (
+    accountType === "independent_creator" ||
+    (accountType === "studio" && founderIdentity)
+  );
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
