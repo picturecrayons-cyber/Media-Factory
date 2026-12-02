@@ -3,7 +3,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import type { AccountType, InternalRole, Permission } from "./types";
 import type { Actor } from "./rbac";
-import { assertPermission, canAccessDashboard, isValidInternalRoleAssignment, workspaceHome } from "./rbac";
+import { assertPermission, canAccessDashboard, isFounderSuperAdminIdentity, isValidInternalRoleAssignment, workspaceHome } from "./rbac";
 import { PRODUCT_NAME, LEGAL_OWNER, PRODUCTION_DOMAIN } from "./canonical";
 import { integrationStatus } from "./env";
 import { assertNotDevUser } from "./guards";
@@ -27,8 +27,14 @@ type BridgeProfileRow = {
 };
 
 function mapRow(r: BridgeProfileRow): BridgeActor {
-  let internalRole = (r.internal_role as InternalRole | null) ?? null;
-  if (!isValidInternalRoleAssignment(r.account_type as AccountType, internalRole)) {
+  const storedInternalRole = (r.internal_role as InternalRole | null) ?? null;
+  const founderIdentity = isFounderSuperAdminIdentity({
+    userId: r.user_id,
+    email: r.email,
+    emailVerified: !!r.email_verified,
+  });
+  let internalRole = storedInternalRole;
+  if (!isValidInternalRoleAssignment(r.account_type as AccountType, internalRole, founderIdentity)) {
     // Preserve the valid account workspace, but never inherit a conflicting
     // Super Admin grant. This is an in-memory fail-closed resolution only;
     // the stored profile is not changed by session loading.
@@ -63,9 +69,9 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   if (!rows[0]) return null;
 
   const actor = mapRow(rows[0]);
-  if (actor.accountType !== "studio" || !actor.emailVerified) return actor;
 
-  // Organization scope is an optional, server-resolved capability. If its
+  // Organization scope is an optional, server-resolved capability. Preserve it
+  // for Studio + Super Admin dual-capability identities as well as Studio users. If its
   // schema is absent, keep the profile available but do not grant organization
   // scope. Never infer an ID from organization_name or use another environment's ID.
   try {
@@ -80,6 +86,7 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
         on o.id = m.organization_id
        and o.status = 'active'
       where bp.user_id = ${userId}
+        and bp.account_type = 'studio'
         and bp.organization_id is not null
       limit 1
     `;
