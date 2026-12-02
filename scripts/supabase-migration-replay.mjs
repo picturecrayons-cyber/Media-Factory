@@ -472,6 +472,18 @@ try {
     }
     const grants = await client.query(
       `select
+        coalesce((select bool_or(x.privilege_type = 'SELECT') from pg_class c
+          cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x
+          where c.oid = 'public.bridge_delivery_jobs'::regclass and x.grantee = 0), false) as public_select,
+        coalesce((select bool_or(x.privilege_type = 'INSERT') from pg_class c
+          cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x
+          where c.oid = 'public.bridge_delivery_jobs'::regclass and x.grantee = 0), false) as public_insert,
+        coalesce((select bool_or(x.privilege_type = 'UPDATE') from pg_class c
+          cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x
+          where c.oid = 'public.bridge_delivery_jobs'::regclass and x.grantee = 0), false) as public_update,
+        coalesce((select bool_or(x.privilege_type = 'DELETE') from pg_class c
+          cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x
+          where c.oid = 'public.bridge_delivery_jobs'::regclass and x.grantee = 0), false) as public_delete,
         has_table_privilege('anon', 'public.bridge_delivery_jobs', 'SELECT') as anon_select,
         has_table_privilege('anon', 'public.bridge_delivery_jobs', 'INSERT') as anon_insert,
         has_table_privilege('authenticated', 'public.bridge_delivery_jobs', 'SELECT') as authenticated_select,
@@ -487,6 +499,8 @@ try {
     );
     const grantState = grants.rows[0];
     if (
+      grantState.public_select || grantState.public_insert ||
+      grantState.public_update || grantState.public_delete ||
       grantState.anon_select || grantState.anon_insert ||
       grantState.anon_update || grantState.anon_delete ||
       grantState.authenticated_select || grantState.authenticated_insert ||
