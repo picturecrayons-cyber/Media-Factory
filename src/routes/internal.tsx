@@ -815,7 +815,7 @@ function UserManagementPanel() {
                   <td className="py-3 pr-3">
                     <select aria-label={`Internal role for ${user.email}`} value={user.internalRole ?? ""} onChange={(e) => roleMut.mutate({ targetUserId: user.userId, role: e.target.value || null })} disabled={roleMut.isPending || user.internalRole === "super_admin"} className="rounded-lg border border-line bg-elevated px-2 py-1 text-fg">
                       <option value="">No internal role</option>
-                      {INTERNAL_ROLES.filter((role) => role !== "super_admin" || user.internalRole === "super_admin").map((role) => <option key={role} value={role}>{role.replaceAll("_", " ")}</option>)}
+                      {INTERNAL_ROLES.filter((role) => role !== "super_admin" || user.canBeSuperAdmin).map((role) => <option key={role} value={role}>{role.replaceAll("_", " ")}</option>)}
                     </select>
                   </td>
                   <td className="py-3 pr-3">
