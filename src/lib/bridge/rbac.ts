@@ -128,7 +128,8 @@ function sharesStudioOrganization(
   actor: Actor,
   title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
 ): boolean {
-  return Boolean(!actor.internalRole && actor.accountType === "studio" &&
+  const founderDualCapability = isFounderDualCapabilityActor(actor as FounderAwareActor);
+  return Boolean((!actor.internalRole || founderDualCapability) && actor.accountType === "studio" &&
     title.ownerAccountType === "studio" && actor.organizationId &&
     title.ownerOrganizationId && actor.organizationId === title.ownerOrganizationId);
 }
