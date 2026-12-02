@@ -23,6 +23,7 @@ export const bridgeEnv = {
   razorpayKeyId: () => read("RAZORPAY_KEY_ID"),
   razorpayKeySecret: () => read("RAZORPAY_KEY_SECRET"),
   razorpayWebhookSecret: () => read("RAZORPAY_WEBHOOK_SECRET"),
+  storyConceptGstRateBps: () => { const raw=read("STORY_CONCEPT_GST_RATE_BPS"); if(!raw) return undefined; const value=Number(raw); return Number.isInteger(value)&&value>=0&&value<=10000?value:undefined; },
   ociTenancyOcid: () => read("OCI_TENANCY_OCID"),
   ociUserOcid: () => read("OCI_USER_OCID"),
   ociFingerprint: () => read("OCI_FINGERPRINT"),
