@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { updateTitle } from "@/lib/bridge/titles";
@@ -32,11 +32,6 @@ export function TitleMetadataEditor({ title, locked }: { title: BridgeTitle; loc
   const queryClient = useQueryClient();
   const [form, setForm] = useState<MetadataForm>(() => fromTitle(title));
   const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    setForm(fromTitle(title));
-    setSaved(false);
-  }, [title.id, title.updatedAt]);
 
   const save = useMutation({
     mutationFn: () => updateTitle({
