@@ -369,3 +369,52 @@ describe("founder Studio + Super Admin dual capability", () => {
     else process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = originalEnv;
   });
 });
+
+describe("founder Studio title ownership scope", () => {
+  const founderId = "founder-bridge-user-id";
+  const originalEnv = process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
+
+  it("allows the bound founder to keep own and same-organization Studio title actions", () => {
+    process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
+    const founder: Actor = {
+      ...actor(founderId, "studio", "super_admin"),
+      email: "abijithasokan@crayonspictures.com",
+      organizationId: "172eb4aa-05f6-4a56-abce-d5be09ca8fb0",
+    };
+    const ownTitle = {
+      ownerUserId: founderId,
+      ownerAccountType: "studio" as const,
+      ownerOrganizationId: "172eb4aa-05f6-4a56-abce-d5be09ca8fb0",
+      status: "DRAFT" as const,
+    };
+    const colleagueTitle = {
+      ...ownTitle,
+      ownerUserId: "studio-colleague",
+    };
+    const otherStudioTitle = {
+      ...ownTitle,
+      ownerUserId: "other-studio",
+      ownerOrganizationId: "different-org",
+    };
+    assert.equal(canReadTitle(founder, ownTitle), true);
+    assert.equal(canMutateTitle(founder, ownTitle, "title.update_own", "title.license"), true);
+    assert.equal(canOperateOnTitle(founder, ownTitle, "asset.sign_upload"), true);
+    assert.equal(canReadTitle(founder, colleagueTitle), true);
+    assert.equal(canMutateTitle(founder, colleagueTitle, "title.update_own", "title.license"), true);
+    assert.equal(canOperateOnTitle(founder, colleagueTitle, "asset.sign_upload"), true);
+    assert.equal(canReadTitle(founder, otherStudioTitle), false);
+    assert.equal(canMutateTitle(founder, otherStudioTitle, "title.update_own", "title.license"), false);
+    assert.equal(canOperateOnTitle(founder, otherStudioTitle, "asset.sign_upload"), false);
+    if (originalEnv === undefined) delete process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
+    else process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = originalEnv;
+  });
+
+  it("does not widen Studio permissions to a different Studio account", () => {
+    const unrelatedStudio = actor("another-studio", "studio", "super_admin");
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin", false), false);
+    assert.equal(hasPermission(unrelatedStudio, "title.create"), false);
+    assert.equal(canAccessDashboard(unrelatedStudio), true,
+      "any persisted Super Admin is a privileged staff identity, but must not get founder Studio title scope");
+    assert.equal(permissionsFor(unrelatedStudio).has("title.read_own"), false);
+  });
+});
