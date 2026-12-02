@@ -164,7 +164,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
           <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">Primary-only Preview phase</span>
         </div>
         <div className="mt-4 rounded-xl border border-line p-3 text-sm" role={primaryStorageReady ? "status" : "alert"}>
-          {workspace.data?.primaryStorageMessage ?? "Checking the Testing-only OCI Primary configuration…"}
+          {workspace.isError ? "DIT workspace is unavailable because the Testing database connection or Studio DIT membership could not be verified. Upload is disabled." : workspace.data?.primaryStorageMessage ?? "Checking the Testing-only OCI Primary configuration…"}
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label className="space-y-1 text-sm">
@@ -226,12 +226,12 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
           </Button>
           <span className="text-xs text-muted">This phase uploads to OCI Primary and independently reads back SHA-256. It does not create a Recovery copy or permit DIT sign-off.</span>
         </div>
-        {uploadProgress ? <p className="mt-3 text-xs text-muted" aria-live="polite">Verified {uploadProgress.completed} of {uploadProgress.total} source files in Primary and Recovery Vaults.</p> : null}
+        {uploadProgress ? <p className="mt-3 text-xs text-muted" aria-live="polite">Uploaded and read-back verified {uploadProgress.completed} of {uploadProgress.total} source files in OCI Primary.</p> : null}
       </section>
 
       <section className="space-y-3">
         <div className="flex items-end justify-between gap-3">
-          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify the Primary Vault and Recovery Vault independently before DIT sign-off.</p></div>
+          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Review source manifest registration and Primary-only SHA-256 verification. Recovery and sign-off are not enabled in this phase.</p></div>
           <Button size="sm" variant="outline" onClick={() => void refresh()}>Refresh</Button>
         </div>
         {workspace.isPending ? <p className="rounded-xl border border-line p-4 text-sm text-muted">Loading DIT sessions…</p> : null}
@@ -240,7 +240,6 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         {sessions.map((session) => {
           const primary = session.copies.find((copy) => copy.copyType === "PRIMARY");
           const recovery = session.copies.find((copy) => copy.copyType === "RECOVERY");
-          const att = attestations[session.id] ?? { folders: false, names: false, card: false };
           const signedOff = session.status === "SIGNED_OFF";
           return (
             <article key={session.id} className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
@@ -271,7 +270,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                     <div key={type} className="rounded-xl border border-line p-3">
                       <div className="flex items-center justify-between gap-2">
                         <p className="font-semibold">{type === "PRIMARY" ? "Primary Vault" : "Recovery Vault"}</p>
-                        <span className="text-xs text-muted">{copy ? copy.verified ? "Object read-back verified" : "Verification incomplete" : "Not verified"}</span>
+                        <span className="text-xs text-muted">{copy ? copy.verified ? "Object read-back verified" : "Verification incomplete" : type === "PRIMARY" ? "Not verified" : "Disabled in Primary-only phase"}</span>
                       </div>
                       {copy ? <p className="mt-2 break-all text-xs text-muted">{copy.fileCount} files · {formatBytes(copy.totalBytes)} · Manifest SHA-256 {copy.manifestSha256.slice(0, 16)}…</p> : null}
                     </div>
