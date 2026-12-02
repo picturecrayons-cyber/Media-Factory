@@ -144,9 +144,15 @@ export async function requireActor(userId: string): Promise<BridgeActor> {
   return actor;
 }
 
-export async function requireVerifiedActor(userId: string): Promise<BridgeActor> {
+export async function requireVerifiedActor(
+  userId: string,
+  aal?: "aal1" | "aal2",
+): Promise<BridgeActor> {
   const actor = await requireActor(userId);
   if (!actor.emailVerified) throw new Error("Email verification required");
+  if (actor.internalRole === "super_admin" && aal !== "aal2") {
+    throw new Error("AAL2 authentication required for Super Admin actions");
+  }
   return actor;
 }
 
