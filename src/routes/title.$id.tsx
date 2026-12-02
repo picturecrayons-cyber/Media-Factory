@@ -40,6 +40,7 @@ import {
   sessionStorageKey,
 } from "@/lib/bridge/multipart-upload";
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
+import { TitleMetadataEditor } from "@/components/bridge/title-metadata-editor";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -260,6 +261,13 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           {!buyerView ? (
             <>
               <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
+              <TitleMetadataEditor
+                title={title}
+                locked={
+                  !canOperateOnTitle(actor, title, "title.update_own", "title.license") ||
+                  (!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status))
+                }
+              />
               {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
