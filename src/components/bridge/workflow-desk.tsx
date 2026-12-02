@@ -19,7 +19,8 @@ import { publicationIsActive } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
-const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
+const stages = ["Prepare", "Rights", "Distribution", "Revenue"] as const;
+const lifecycleSteps = ["Prepare", "QC", "Rights", "Distribution"] as const;
 export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
   const [stage, setStage] = useState<(typeof stages)[number]>("Prepare");
   const [settlementRef, setSettlementRef] = useState("");
@@ -41,7 +42,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   });
   const visibleStages = stages.filter((item) =>
     item === "Prepare" ||
-    (item === "Business" && hasPermission(actor, "title.license")) ||
+    (item === "Rights" && hasPermission(actor, "title.license")) ||
     (item === "Distribution" && hasPermission(actor, "loop.publish")) ||
     (item === "Revenue" && hasPermission(actor, "finance.read")),
   );
@@ -134,6 +135,23 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   return (
     <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
       <h2 className="font-display text-xl">Title operations</h2>
+      <ol aria-label="Title lifecycle" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {lifecycleSteps.map((step, index) => {
+          const status = title.status;
+          const activeIndex = status === "DRAFT" || status === "UPLOADING" || status === "PREPARING" ? 0
+            : status === "QC_REVIEW" ? 1
+            : status === "RIGHTS_REVIEW" ? 2
+            : 3;
+          const complete = index < activeIndex;
+          const active = index === activeIndex;
+          return (
+            <li key={step} aria-current={active ? "step" : undefined} className={`rounded-lg border px-3 py-2 text-sm ${active ? "border-accent bg-elevated font-semibold text-fg" : complete ? "border-line text-fg" : "border-line text-muted"}`}>
+              <span className="mr-2 text-xs text-muted">0{index + 1}</span>{step}
+              <span className="mt-1 block text-[10px] uppercase tracking-wider text-muted">{complete ? "Complete" : active ? "Current step" : "Next"}</span>
+            </li>
+          );
+        })}
+      </ol>
       <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
         {visibleStages.map((s) => (
           <button
@@ -217,7 +235,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               ))}
             </div>
           ) : null}
-          {stage === "Business" ? (
+          {stage === "Rights" ? (
             <div className="space-y-4">
               <details className="rounded-xl border border-line p-3">
                 <summary className="cursor-pointer text-sm font-semibold">＋ Create TVOD license draft</summary>
