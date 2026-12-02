@@ -70,7 +70,7 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   // scope. Never infer an ID from organization_name or use another environment's ID.
   try {
     const memberships = await sql<{ organization_id: string; organization_name: string }>`
-      select bp.organization_id, o.name as organization_name
+      select bp.organization_id, o.legal_name as organization_name
       from bridge_profiles bp
       join bridge_organization_memberships m
         on m.organization_id = bp.organization_id
