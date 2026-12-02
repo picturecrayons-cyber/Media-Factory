@@ -96,43 +96,31 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
   if (!orgId) {
     return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and submission_type = 'finished_film' and merged_into_title_id is null order by updated_at desc limit 200`
-      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and submission_type = 'finished_film' order by updated_at desc limit 200`;
-  }
-  return mergeColumnAvailable
     ? sql<TitleRow>`
         select t.* from bridge_titles t
         where t.submission_type = 'finished_film'
           and t.merged_into_title_id is null
-          and (
-            t.owner_user_id = ${userId}
-            or (
-              t.owner_account_type = 'studio'
-              and t.owner_organization_id = ${orgId}
-              and exists (
-                select 1 from bridge_organization_memberships m
-                where m.organization_id = ${orgId}
-                  and m.user_id = ${userId}
-                  and m.status = 'active'
-              )
-            )
+          and t.owner_account_type = 'studio'
+          and t.owner_organization_id = ${orgId}
+          and exists (
+            select 1 from bridge_organization_memberships m
+            where m.organization_id = ${orgId}
+              and m.user_id = ${userId}
+              and m.status = 'active'
           )
         order by t.updated_at desc limit 200
       `
     : sql<TitleRow>`
         select t.* from bridge_titles t
         where t.submission_type = 'finished_film'
-          and (t.owner_user_id = ${userId}
-          or (
-            t.owner_account_type = 'studio'
-            and t.owner_organization_id = ${orgId}
-            and exists (
-              select 1 from bridge_organization_memberships m
-              where m.organization_id = ${orgId}
-                and m.user_id = ${userId}
-                and m.status = 'active'
-            )
-          ))
+          and t.owner_account_type = 'studio'
+          and t.owner_organization_id = ${orgId}
+          and exists (
+            select 1 from bridge_organization_memberships m
+            where m.organization_id = ${orgId}
+              and m.user_id = ${userId}
+              and m.status = 'active'
+          )
         order by t.updated_at desc limit 200
       `;
 }
