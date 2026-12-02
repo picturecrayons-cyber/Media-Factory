@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
+import { isFounderSuperAdminIdentity } from "./rbac.ts";
 
 const actor = (
   userId: string,
@@ -317,8 +318,7 @@ describe("founder Studio + Super Admin dual capability", () => {
 
   it("recognizes only the configured, verified founder identity", () => {
     process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
-    const { isFounderSuperAdminIdentity } = require("./rbac.ts");
-    assert.equal(isFounderSuperAdminIdentity({
+      assert.equal(isFounderSuperAdminIdentity({
       userId: founderId,
       email: "abijithasokan@crayonspictures.com",
       emailVerified: true,
@@ -343,7 +343,6 @@ describe("founder Studio + Super Admin dual capability", () => {
   });
 
   it("allows Studio + Super Admin only for the explicit founder binding", () => {
-    const { isValidInternalRoleAssignment } = require("./rbac.ts");
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin", true), true);
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin", false), false);
     assert.equal(isValidInternalRoleAssignment("buyer", "super_admin", true), false);
