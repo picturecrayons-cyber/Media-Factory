@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome, permissionsFor } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
-import { isFounderSuperAdminIdentity } from "./rbac.ts";
+import { isExistingSuperAdminIdentity, isFounderSuperAdminIdentity } from "./rbac.ts";
 
 const actor = (
   userId: string,
@@ -305,7 +305,7 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
+    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
   });
@@ -345,16 +345,37 @@ describe("founder Studio + Super Admin dual capability", () => {
     restoreFounderEnv();
   });
 
-  it("allows Studio + Super Admin only for the explicit founder binding", () => {
+  it("allows Studio + Super Admin only for an explicitly bound privileged identity", () => {
     process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin", true), true);
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin", false), false);
-    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin", false), true);
+    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin", false), false);
     assert.equal(isValidInternalRoleAssignment("buyer", "super_admin", true), false);
     assert.equal(isValidInternalRoleAssignment("investor", "super_admin", true), false);
     assert.equal(isValidInternalRoleAssignment("studio", "admin", false), true);
-    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin", false), true);
     restoreFounderEnv();
+  });
+
+  it("recognizes the existing verified Super Admin only by its configured user ID and exact email", () => {
+    const original = process.env.BRIDGE_EXISTING_SUPER_ADMIN_USER_ID;
+    process.env.BRIDGE_EXISTING_SUPER_ADMIN_USER_ID = "existing-super-admin-id";
+    assert.equal(isExistingSuperAdminIdentity({
+      userId: "existing-super-admin-id",
+      email: "picturecrayons@gmail.com",
+      emailVerified: true,
+    }), true);
+    assert.equal(isExistingSuperAdminIdentity({
+      userId: "different-id",
+      email: "picturecrayons@gmail.com",
+      emailVerified: true,
+    }), false);
+    assert.equal(isExistingSuperAdminIdentity({
+      userId: "existing-super-admin-id",
+      email: "picturecrayons@gmail.com",
+      emailVerified: false,
+    }), false);
+    if (original === undefined) delete process.env.BRIDGE_EXISTING_SUPER_ADMIN_USER_ID;
+    else process.env.BRIDGE_EXISTING_SUPER_ADMIN_USER_ID = original;
   });
 
   it("retains Studio owner permissions and Super Admin permissions simultaneously", () => {
@@ -415,16 +436,17 @@ describe("founder Studio title ownership scope", () => {
     process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
     const unrelatedStudio = actor("another-studio", "studio");
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin", false), false);
-    assert.equal(permissionsFor(unrelatedStudio).has("title.read_own"), false);
+    assert.equal(permissionsFor(unrelatedStudio).has("title.read_own"), true,
+      "ordinary Studio accounts retain their own title permissions");
     assert.equal(canReadTitle(unrelatedStudio, {
       ownerUserId: "another-studio",
       status: "DRAFT",
       ownerAccountType: "studio",
       ownerOrganizationId: "other-org",
-    }), true, "generic super admin can read catalog via staff access, but must not gain Studio-only owner mutation powers");
-    assert.equal(hasPermission(unrelatedStudio, "title.create"), true,
-      "generic Super Admin still has its explicit internal permission set");
-    assert.equal(canAccessDashboard(unrelatedStudio), false);
+    }), true, "ordinary Studio accounts can read their own title");
+    assert.equal(hasPermission(unrelatedStudio, "title.create"), true);
+    assert.equal(canAccessDashboard(unrelatedStudio), false,
+      "ordinary Studio accounts do not receive Super Admin dashboard access");
     if (originalEnv === undefined) delete process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
     else process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = originalEnv;
   });
