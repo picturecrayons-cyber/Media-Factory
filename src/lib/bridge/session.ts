@@ -3,7 +3,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import type { AccountType, InternalRole, Permission } from "./types";
 import type { Actor } from "./rbac";
-import { assertPermission, canAccessDashboard, isFounderSuperAdminIdentity, isValidInternalRoleAssignment, workspaceHome } from "./rbac";
+import { assertPermission, canAccessDashboard, isExistingSuperAdminIdentity, isFounderSuperAdminIdentity, isValidInternalRoleAssignment, workspaceHome } from "./rbac";
 import { PRODUCT_NAME, LEGAL_OWNER, PRODUCTION_DOMAIN } from "./canonical";
 import { integrationStatus } from "./env";
 import { assertNotDevUser } from "./guards";
@@ -33,8 +33,14 @@ function mapRow(r: BridgeProfileRow): BridgeActor {
     email: r.email,
     emailVerified: !!r.email_verified,
   });
+  const existingSuperAdminIdentity = isExistingSuperAdminIdentity({
+    userId: r.user_id,
+    email: r.email,
+    emailVerified: !!r.email_verified,
+  });
+  const privilegedIdentity = founderIdentity || existingSuperAdminIdentity;
   let internalRole = storedInternalRole;
-  if (!isValidInternalRoleAssignment(r.account_type as AccountType, internalRole, founderIdentity)) {
+  if (!isValidInternalRoleAssignment(r.account_type as AccountType, internalRole, privilegedIdentity)) {
     // Preserve the valid account workspace, but never inherit a conflicting
     // Super Admin grant. This is an in-memory fail-closed resolution only;
     // the stored profile is not changed by session loading.
@@ -60,7 +66,7 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   const sql = await getSql();
 
   // Profile resolution must not depend on optional Studio organization schema.
-  // In particular, the production super-admin profile is an independent_creator.
+  // Keep the base profile query independent of optional organization schema.
   const rows = await sql<BridgeProfileRow>`
     select bp.user_id, bp.email, bp.display_name, bp.account_type, bp.organization_name,
       null::text as organization_id, bp.internal_role, bp.email_verified
