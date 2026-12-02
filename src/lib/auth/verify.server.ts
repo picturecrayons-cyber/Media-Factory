@@ -34,6 +34,7 @@ export type VerifiedUser = {
   id: string;
   email: string | null;
   email_confirmed_at: string | null;
+  aal: "aal1" | "aal2";
   banned_until?: string | null;
   user_metadata?: Record<string, unknown>;
 };
@@ -75,8 +76,10 @@ export async function getSessionUser(bearerToken?: string): Promise<VerifiedUser
       const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
         session_id?: unknown;
         sub?: unknown;
+        aal?: unknown;
       };
-      if (claims.sub !== user.id || typeof claims.session_id !== "string") {
+      if (claims.sub !== user.id || typeof claims.session_id !== "string" ||
+          (claims.aal !== "aal1" && claims.aal !== "aal2")) {
         throw new Error("Missing or mismatched session claims");
       }
       sessionId = claims.session_id;
@@ -113,6 +116,7 @@ export async function getSessionUser(bearerToken?: string): Promise<VerifiedUser
       id: user.id,
       email: user.email ?? null,
       email_confirmed_at: user.email_confirmed_at ?? null,
+      aal: (JSON.parse(Buffer.from(bearerToken.split(".")[1], "base64url").toString("utf8")) as { aal: "aal1" | "aal2" }).aal,
       banned_until: account.banned_until ?? null,
       user_metadata: user.user_metadata,
     };

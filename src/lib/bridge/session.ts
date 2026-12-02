@@ -10,6 +10,7 @@ import { assertNotDevUser } from "./guards";
 import { isMissingOrganizationSchemaError, workspaceFailureCode } from "./workspace-schema";
 
 export type BridgeActor = Actor & {
+  aal?: "aal1" | "aal2";
   email: string;
   displayName: string;
   organizationName: string | null;
@@ -144,10 +145,19 @@ export async function requireActor(userId: string): Promise<BridgeActor> {
   return actor;
 }
 
-export async function requireVerifiedActor(userId: string): Promise<BridgeActor> {
+export async function requireVerifiedActor(
+  userId: string,
+  aal?: "aal1" | "aal2",
+): Promise<BridgeActor> {
   const actor = await requireActor(userId);
   if (!actor.emailVerified) throw new Error("Email verification required");
-  return actor;
+  // AAL2 is a control-plane requirement for Super Admin only. Standard
+  // Creator, Studio, Buyer, Investor and delegated staff accounts retain
+  // their normal authentication flow.
+  if (actor.internalRole === "super_admin" && aal !== "aal2") {
+    throw new Error("AAL2 authentication required. Complete the authenticator challenge and retry.");
+  }
+  return { ...actor, aal };
 }
 
 export function requireActorPermission(actor: Actor, permission: Permission) {
@@ -187,7 +197,7 @@ export const getDashboardSession = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     if (!canAccessDashboard(actor)) throw new Error("Super admin access required");
     return { profile: actor };
   });
