@@ -16,7 +16,7 @@ Use camera A, B or C. Keep the camera card and original folder hierarchy intact.
 In Studio → DIT Agent, select the finished film, camera unit, camera/card labels, shoot date, source volume and source path. Upload the generated JSON manifest and register it.
 
 ## Verify copies
-Upload the original camera-card files to the OCI Primary Vault. The server independently reads each Primary object back, copies it to the OCI Recovery Vault, and verifies size and SHA-256 in both buckets against the registered source manifest. A session is eligible for handover only when every source file is verified in both Primary and Recovery storage.
+Upload the original camera-card files to the OCI Primary Vault. The server independently reads each Primary object back, copies it to the OCI Recovery Vault, and verifies size and SHA-256 under both approved object prefixes in the same OCI bucket against the registered source manifest. A session is eligible for handover only when every source file is verified in both Primary and Recovery storage.
 
 ## Sign-off
 Confirm that folder structure and original filenames are preserved and that the original camera card is retained. Enter an operator note. Studio-side final sign-off remains blocked; the verified dual-copy ingest is handed over to separately authorized Crayons DIT Operations.
