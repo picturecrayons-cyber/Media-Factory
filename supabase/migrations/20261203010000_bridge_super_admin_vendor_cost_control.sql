@@ -122,7 +122,7 @@ create policy bridge_vendor_usage_snapshots_deny_browser on public.bridge_vendor
 
 revoke all on public.bridge_vendor_services,public.bridge_vendor_budgets,public.bridge_vendor_expenses,public.bridge_vendor_expense_events,public.bridge_vendor_usage_snapshots from public,anon,authenticated;
 grant select,insert,update on public.bridge_vendor_services to service_role;
-grant select,insert on public.bridge_vendor_budgets to service_role;
+grant select,insert,update on public.bridge_vendor_budgets to service_role;
 grant select,insert,update on public.bridge_vendor_expenses to service_role;
 grant select,insert on public.bridge_vendor_expense_events to service_role;
 grant select,insert on public.bridge_vendor_usage_snapshots to service_role;
