@@ -32,6 +32,7 @@ export type VerifiedUser = {
   id: string;
   email: string | null;
   email_confirmed_at: string | null;
+  banned_until?: string | null;
   user_metadata?: Record<string, unknown>;
 };
 
@@ -56,14 +57,19 @@ export async function getSessionUser(bearerToken?: string): Promise<VerifiedUser
       id?: string;
       email?: string | null;
       email_confirmed_at?: string | null;
+      banned_until?: string | null;
       user_metadata?: Record<string, unknown>;
     };
 
     if (!user.id) return null;
+    if (user.banned_until && new Date(user.banned_until).getTime() > Date.now()) {
+      throw new UnauthorizedError("This account is suspended.");
+    }
     return {
       id: user.id,
       email: user.email ?? null,
       email_confirmed_at: user.email_confirmed_at ?? null,
+      banned_until: user.banned_until ?? null,
       user_metadata: user.user_metadata,
     };
   } catch (err) {
