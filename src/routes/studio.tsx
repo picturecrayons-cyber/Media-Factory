@@ -12,72 +12,83 @@ function Studio() {
   return (
     <RequireBridge allow="studio">
       {(actor) => (
-        <BridgeShell actor={actor} title="Studio dashboard">
-          <div className="mx-auto max-w-5xl space-y-8 px-1 pb-16">
-            <section id="home" className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Studio workspace</p>
-                <h2 className="mt-1 font-display text-2xl font-semibold sm:text-3xl">{actor.organizationName || actor.displayName}</h2>
-                <p className="mt-1 max-w-2xl text-sm text-muted">Manage studio-owned titles and coordinate organization, production and DIT work. Member access and title visibility remain server-authorized.</p>
+        <BridgeShell actor={actor} title="Studio Desk">
+          <div className="mx-auto max-w-6xl space-y-6 pb-12">
+            <header className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Crayons Bridge · Studio Desk</p>
+              <h2 className="font-display text-3xl font-semibold">Welcome back, {actor.organizationName || actor.displayName}</h2>
+              <p className="text-sm text-muted">Your organization workspace is ready. Submit a film or continue studio work.</p>
+            </header>
+
+            <section aria-labelledby="studio-actions" className="space-y-3">
+              <h3 id="studio-actions" className="font-display text-xl font-semibold">What would you like to do?</h3>
+              <div className="grid gap-3 md:grid-cols-2">
+                <Link to="/submit-film" className="rounded-2xl border border-line bg-surface p-5 transition hover:border-accent">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-accent">Finished Film</p>
+                  <h4 className="mt-2 text-xl font-semibold">Submit a Finished Film</h4>
+                  <p className="mt-2 text-sm text-muted">Submit your completed film, metadata and assets for Bridge review.</p>
+                  <p className="mt-4 text-sm font-semibold text-accent">New Finished Film →</p>
+                </Link>
+                <Link to="/submit-concept" className="rounded-2xl border border-line bg-surface p-5 transition hover:border-accent">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-accent">Paid service</p>
+                  <h4 className="mt-2 text-xl font-semibold">Submit a Story / Concept</h4>
+                  <p className="mt-2 text-sm text-muted">Submit a story, screenplay or concept for professional curation.</p>
+                  <p className="mt-4 text-sm font-semibold text-accent">₹1,499 + applicable GST · Submit Concept →</p>
+                  <p className="mt-2 text-xs text-muted">Submission acceptance requires server-verified payment.</p>
+                </Link>
               </div>
-              <div className="flex flex-wrap gap-2"><Link to="/submit-film" className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg">New Finished Film</Link><Link to="/submit-concept" className="rounded-full border border-line px-4 py-2 text-sm font-semibold">Story / Concept</Link><Link to="/deliveries" className="rounded-full border border-line px-4 py-2 text-sm font-semibold">View deliveries</Link></div>
             </section>
 
-            <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Studio workspace navigation">
-              <a href="#studio-titles" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Studio Titles</strong><p className="mt-1 text-sm text-muted">Finished films and story concepts</p></a>
-              <a href="#studio-dit" className="rounded-sm border border-line p-4 hover:border-accent"><strong>DIT Workspace</strong><p className="mt-1 text-sm text-muted">Source-card preparation and media handover</p></a>
-              <Link to="/account" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Account</strong><p className="mt-1 text-sm text-muted">Studio account profile</p></Link>
-              <a href="#studio-members" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Team Access</strong><p className="mt-1 text-sm text-muted">Verified Studio membership and roles</p></a>
+            <section aria-label="Studio workspace shortcuts" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <Shortcut href="#studio-titles" title="My Titles" detail="Organization-owned films" />
+              <Shortcut href="#studio-tools" title="Review Status" detail="Title review and delivery progress" />
+              <Shortcut href="#studio-tools" title="My Assets" detail="Studio-authorized media and DIT" />
+              <Link to="/deliveries" className="rounded-xl border border-line p-4 hover:border-accent"><p className="font-semibold">Deliveries</p><p className="mt-1 text-xs text-muted">Authorized handovers</p></Link>
             </section>
 
-            <section id="studio-titles" className="space-y-6">
-              <div className="space-y-4">
-                <div>
-                  <h3 className="font-display text-xl font-semibold">New submission</h3>
-                  <p className="mt-1 text-sm text-muted">Choose a dedicated submission workflow. Every title remains subject to Bridge QC, Legal and Rights approvals.</p>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Link to="/submit-film" className="rounded-sm border border-line p-4 hover:border-accent">
-                    <strong>New Finished Film</strong>
-                    <p className="mt-1 text-sm text-muted">Submit a completed film for rights and buyer review</p>
-                  </Link>
-                  <Link to="/submit-concept" className="rounded-sm border border-line p-4 hover:border-accent">
-                    <strong>Story / Concept</strong>
-                    <p className="mt-1 text-sm text-muted">Submit a story or concept for separate curation</p>
-                  </Link>
-                </div>
+            <section aria-labelledby="studio-business" className="space-y-3">
+              <div><h3 id="studio-business" className="font-display text-xl font-semibold">Business & Earnings</h3><p className="text-sm text-muted">Only organization-authorized, verified commercial records are displayed.</p></div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <BusinessStatus title="Buyer Interest" detail="Buyer enquiry feed not connected" />
+                <BusinessStatus title="Investor Interest" detail="Investor interest feed not connected" />
+                <BusinessStatus title="Licensing" detail="Verified license-deal feed not connected" />
+                <BusinessStatus title="Studio Earnings" detail="Verified payable ledger not connected" />
               </div>
+              <div className="rounded-xl border border-line p-4"><p className="font-semibold">Payout Setup</p><p className="mt-1 text-sm text-muted">Organization beneficiary onboarding and payout history require verified payable reconciliation and an authorized payout integration.</p><p className="mt-2 text-xs font-semibold text-muted">NOT CONNECTED · No payout action is available</p></div>
+            </section>
 
-              <div className="border-t border-line pt-5">
-                <h3 className="font-display text-xl font-semibold">Studio Catalogue · Finished Films</h3>
-                <p className="mt-1 text-sm text-muted">Only titles authorized for this studio account should appear here.</p>
-              </div>
-              <TitleList empty="No finished films are currently returned for this studio account." />
+            <section id="studio-titles" className="space-y-3">
+              <h3 className="font-display text-xl font-semibold">Studio Titles</h3>
+              <p className="text-sm text-muted">Only records returned for this authenticated Studio organization are shown.</p>
+              <TitleList empty="No finished films are currently returned for this Studio organization." />
               <MyStoryConcepts />
             </section>
 
-
-            <section id="studio-members" className="space-y-3">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-display text-xl font-semibold">Team Access & Roles</h3>
-                </div>
-                <p className="mt-1 text-sm text-muted">Verified Studio membership is shown read-only. Member invitations, role changes and owner transfers remain disabled until their server-side authorization workflow is available.</p>
+            <details id="studio-tools" className="rounded-xl border border-line p-4">
+              <summary className="cursor-pointer font-semibold">Production, DIT & Team tools</summary>
+              <div className="mt-5 space-y-6">
+                <section className="space-y-2">
+                  <h4 className="font-semibold">Single-copy DIT handover</h4>
+                  <p className="text-sm text-muted">Prepare source-card manifests, upload original camera media to OCI Primary, and track object read-back, size and SHA-256 verification. This is one stored copy, not a redundant backup. Final verification and sign-off remain with authorized Crayons DIT Operations.</p>
+                  <DitAgentDesk actor={actor} />
+                </section>
+                <section className="space-y-2">
+                  <h4 className="font-semibold">Team Access</h4>
+                  <p className="text-sm text-muted">Verified Studio membership is shown read-only. Invitations, role changes and owner transfers remain disabled until their server-side authorization workflow is available.</p>
+                  <StudioMemberDesk />
+                </section>
               </div>
-              <StudioMemberDesk />
-            </section>
-
-            <section id="studio-dit" className="space-y-3">
-              <div>
-                <h3 className="font-display text-xl font-semibold">My DIT Workspace · Media Handover</h3>
-                <p className="mt-1 text-sm text-muted">Prepare source-card manifests, upload original camera media and track OCI Primary read-back and SHA-256 verification. Active Studio DIT membership is required. Final verification and sign-off remain with Crayons-authorized DIT Operations.</p>
-              </div>
-              <DitAgentDesk actor={actor} />
-            </section>
-
-         </div>
+            </details>
+          </div>
         </BridgeShell>
       )}
     </RequireBridge>
   );
+}
+
+function Shortcut({ href, title, detail }: { href: string; title: string; detail: string }) {
+  return <a href={href} className="rounded-xl border border-line p-4 transition hover:border-accent"><p className="font-semibold">{title}</p><p className="mt-1 text-xs text-muted">{detail}</p></a>;
+}
+function BusinessStatus({ title, detail }: { title: string; detail: string }) {
+  return <article className="rounded-xl border border-line p-4"><p className="font-semibold">{title}</p><p className="mt-2 text-xs text-muted">{detail}</p><p className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-muted">NOT CONNECTED</p></article>;
 }
