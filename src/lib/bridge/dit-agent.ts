@@ -472,10 +472,10 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
     await sql.transaction(async (tx) => {
       await tx`
         insert into bridge_dit_copy_verifications (
-          session_id, copy_type, copy_root, manifest_sha256, file_count, total_bytes, verified, created_by
+          session_id, copy_type, copy_root, manifest_sha256, file_count, total_bytes, verified, created_by, verification_method
         ) values (
           ${data.sessionId}::uuid, ${data.copyType}, ${data.copyRoot}, ${digest},
-          ${totals.fileCount}, ${totals.totalBytes}, ${verified}, ${actor.userId}
+          ${totals.fileCount}, ${totals.totalBytes}, ${verified}, ${actor.userId}, 'oci_readback_sha256'
         )
         on conflict (session_id, copy_type) do update set
           copy_root = excluded.copy_root,
