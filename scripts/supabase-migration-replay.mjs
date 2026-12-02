@@ -476,14 +476,23 @@ try {
         has_table_privilege('anon', 'public.bridge_delivery_jobs', 'INSERT') as anon_insert,
         has_table_privilege('authenticated', 'public.bridge_delivery_jobs', 'SELECT') as authenticated_select,
         has_table_privilege('authenticated', 'public.bridge_delivery_jobs', 'INSERT') as authenticated_insert,
+        has_table_privilege('anon', 'public.bridge_delivery_jobs', 'UPDATE') as anon_update,
+        has_table_privilege('anon', 'public.bridge_delivery_jobs', 'DELETE') as anon_delete,
+        has_table_privilege('authenticated', 'public.bridge_delivery_jobs', 'UPDATE') as authenticated_update,
+        has_table_privilege('authenticated', 'public.bridge_delivery_jobs', 'DELETE') as authenticated_delete,
         has_table_privilege('service_role', 'public.bridge_delivery_jobs', 'SELECT') as service_select,
-        has_table_privilege('service_role', 'public.bridge_delivery_jobs', 'INSERT') as service_insert`,
+        has_table_privilege('service_role', 'public.bridge_delivery_jobs', 'INSERT') as service_insert,
+        has_table_privilege('service_role', 'public.bridge_delivery_jobs', 'UPDATE') as service_update,
+        has_table_privilege('service_role', 'public.bridge_delivery_jobs', 'DELETE') as service_delete`,
     );
     const grantState = grants.rows[0];
     if (
       grantState.anon_select || grantState.anon_insert ||
+      grantState.anon_update || grantState.anon_delete ||
       grantState.authenticated_select || grantState.authenticated_insert ||
-      !grantState.service_select || !grantState.service_insert
+      grantState.authenticated_update || grantState.authenticated_delete ||
+      !grantState.service_select || !grantState.service_insert ||
+      !grantState.service_update || !grantState.service_delete
     ) {
       throw new Error(`Candidate migration privilege verification failed: ${JSON.stringify(grantState)}`);
     }
@@ -775,7 +784,7 @@ try {
   }
 
   console.log(
-    `[migration-replay] PASS: all ${names.length} Production-ledger migrations replayed in a fresh local Supabase stack.`,
+    `[migration-replay] PASS: replayed ${replayNames.length} historical Production-ledger migrations and applied/verified ${candidateNames.length} candidate migration(s) in a fresh local Supabase stack.`,
   );
 } finally {
   client.release();
