@@ -205,13 +205,7 @@ function sharesStudioOrganization(
 ): boolean {
   const actorOrg = actor.organizationId;
   const ownerOrg = title.ownerOrganizationId;
-  const founderDualCapability = actor.internalRole === "super_admin" &&
-    actor.accountType === "studio" &&
-    isFounderSuperAdminIdentity({
-      userId: actor.userId,
-      email: actor.email ?? "",
-      emailVerified: actor.emailVerified,
-    });
+  const founderDualCapability = isFounderDualCapabilityActor(actor);
   return Boolean(
     (!actor.internalRole || founderDualCapability) &&
     actor.accountType === "studio" &&
