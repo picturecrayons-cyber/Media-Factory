@@ -286,6 +286,9 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
     `;
     const asset = rows[0];
     if (!asset) throw new Error("Not found");
+    if (actor.accountType === "buyer" && !actor.internalRole && ["ownership_evidence", "distribution_agreement"].includes(asset.kind)) {
+      throw new Error("Not found");
+    }
     const title = await loadTitle(asset.title_id);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
     const entitled = await hasLicenseEntitlement(actor.userId, title.id);
@@ -339,7 +342,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
     `;
     return {
       assets: rows
-        .filter((r) => !buyer || !["master", "technical", "censor_certificate"].includes(r.kind))
+        .filter((r) => !buyer || !["master", "technical", "censor_certificate", "ownership_evidence", "distribution_agreement"].includes(r.kind))
         .map((r) => ({
           id: r.id,
           kind: r.kind,
