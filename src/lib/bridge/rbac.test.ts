@@ -311,7 +311,7 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
+  it("keeps explicit Super Admin role independent from Studio, Buyer and Investor account types", () => {
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), true);
@@ -319,6 +319,19 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
   });
+  
+  it("routes a verified Studio account with an explicit Super Admin role to the Super Admin control centre", () => {
+    const studioSuperAdmin = actor("studio-super-admin", "studio", "super_admin");
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
+    assert.equal(canAccessDashboard(studioSuperAdmin), true);
+    assert.equal(workspaceHome(studioSuperAdmin), "/dashboard");
+    assert.equal(hasPermission(studioSuperAdmin, "title.approve"), true);
+    assert.equal(hasPermission(studioSuperAdmin, "loop.publish"), true);
+    const unverifiedStudioSuperAdmin = actor("studio-super-admin-unverified", "studio", "super_admin", false);
+    assert.equal(canAccessDashboard(unverifiedStudioSuperAdmin), false);
+    assert.equal(workspaceHome(unverifiedStudioSuperAdmin), "/internal");
+  });
+
 });
 
 
