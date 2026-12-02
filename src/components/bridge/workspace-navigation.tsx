@@ -1,5 +1,3 @@
-import type { ReactNode } from "react";
-
 type WorkspaceMode = "creator" | "studio";
 
 const ITEMS = [
