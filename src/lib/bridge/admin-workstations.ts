@@ -7,9 +7,9 @@ import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 
-async function actorFor(userId: string) {
+async function actorFor(userId: string, aal?: "aal1" | "aal2") {
   assertNotDevUser(userId);
-  return requireVerifiedActor(userId);
+  return requireVerifiedActor(userId, aal);
 }
 
 export const listAdminWorkstations = createServerFn({ method: "GET" })
