@@ -134,7 +134,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   if (actor.accountType === "buyer" && !actor.internalRole) return null;
   return (
     <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
-      <h2 className="font-display text-xl">Title operations</h2>
+      <h2 className="font-display text-xl">Film progress</h2>
       <ol aria-label="Title lifecycle" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {lifecycleSteps.map((step, index) => {
           const status = title.status;
@@ -180,20 +180,20 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
         <>
           {stage === "Prepare" ? (
             <div className="space-y-3">
-              <p role="status" aria-live="polite">
+              <p role="status" aria-live="polite" className="text-sm text-muted">
                 {title.status === "QC_REVIEW" && !hasPermission(actor, "title.qc_review")
-                  ? "Submitted successfully. Your title is now in the Bridge QC queue. No further Studio action is needed unless QC requests changes."
-                  : title.status === "PREPARING" || title.status === "UPLOADING" || title.status === "DRAFT"
-                    ? "Step 1: upload the main film. Step 2: keep the posters. Step 3: submit for QC. QC is not reviewed yet."
-                    : `Lifecycle: ${title.status}. QC: ${workflow.data?.qc?.status ?? "Not reviewed"}.`}
+                  ? "Submitted for QC. Bridge review is in progress. We will show any required corrections here."
+                  : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
+                    ? "Upload the main film, add the posters and artwork, then submit for QC once the required files are verified."
+                    : `Current status: ${title.status.replaceAll("_", " ")}.`}
               </p>
               {canOperateOnTitle(actor, title, "title.advance_upload", "title.ingest_internal") &&
               ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
                 ? button(
                     title.status === "DRAFT"
-                      ? "Begin upload"
+                      ? "Continue to file upload"
                       : title.status === "UPLOADING"
-                        ? "Prepare package"
+                        ? "Continue preparation"
                         : "Submit for QC",
                     () =>
                       advanceTitle({
