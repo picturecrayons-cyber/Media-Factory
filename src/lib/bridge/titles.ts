@@ -14,6 +14,9 @@ import { loopStageType } from "./loop-lanes";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
 
+// Confirmed internal QA title; keep it out of Studio production catalogues.
+const INTERNAL_TEST_TITLE_IDS = ["ef7beeb5944445286c73294a0f3edfed"] as const;
+
 type TitleRow = {
   id: string;
   slug: string;
@@ -102,6 +105,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
           and t.merged_into_title_id is null
           and t.owner_account_type = 'studio'
           and t.owner_organization_id = ${orgId}
+          and t.id <> all(${[...INTERNAL_TEST_TITLE_IDS]}::text[])
           and exists (
             select 1 from bridge_organization_memberships m
             where m.organization_id = ${orgId}
