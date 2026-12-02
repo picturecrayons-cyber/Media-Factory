@@ -77,12 +77,7 @@ function CreatorDashboard({
               rights clearance and authorized delivery.
             </p>
           </div>
-          <Link
-            to="/account"
-            className="inline-flex min-h-10 items-center rounded-full border border-line-strong px-4 py-2 text-sm font-semibold transition hover:border-accent"
-          >
-            Account & access <span aria-hidden="true" className="ml-2">↗</span>
-          </Link>
+          <div className="flex flex-wrap gap-2"><Link to="/submit-film" className="inline-flex min-h-10 items-center rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg">New Finished Film</Link><Link to="/submit-concept" className="inline-flex min-h-10 items-center rounded-full border border-line-strong px-4 py-2 text-sm font-semibold">Story / Concept</Link><Link to="/account" className="inline-flex min-h-10 items-center rounded-full border border-line-strong px-4 py-2 text-sm font-semibold transition hover:border-accent">Account & access</Link></div>
         </div>
         <div className="relative mt-7 grid gap-2 sm:grid-cols-4">
           {[
