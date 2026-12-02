@@ -61,46 +61,55 @@ export const createStoryConceptOrder=createServerFn({method:"POST"}).middleware(
     const keyHash=createHash("sha256").update(`${actor.userId}:${data.idempotencyKey}`).digest("hex");
     const submissionId=`${keyHash.slice(0,8)}-${keyHash.slice(8,12)}-4${keyHash.slice(13,16)}-a${keyHash.slice(17,20)}-${keyHash.slice(20,32)}`;
     const paymentRecordId=`sc_${keyHash.slice(0,32)}`;
-    const priorConcept=await sql<{working_title:string;logline:string|null;synopsis:string|null;owner_user_id:string}>(
-      "select working_title,logline,synopsis,owner_user_id from public.bridge_concept_submissions where id=$1::uuid limit 1",
-      [submissionId]
-    );
+    const priorConcept=await sql<{working_title:string;logline:string|null;synopsis:string|null;owner_user_id:string}>`
+      select working_title,logline,synopsis,owner_user_id from public.bridge_concept_submissions where id=${submissionId}::uuid limit 1
+    `;
     if(priorConcept[0] && (priorConcept[0].owner_user_id!==actor.userId || priorConcept[0].working_title!==data.titleName || priorConcept[0].logline!==data.logline || priorConcept[0].synopsis!==data.synopsis)) {
       throw new Error("Idempotency key was already used for different Story / Concept content");
     }
-    const existing=await sql<{provider_order_id:string|null;amount_paise:number;id:string}>(
-      "select provider_order_id,amount_paise,id from public.bridge_payments where user_id=$1 and purpose=$2 and idempotency_key=$3 limit 1",
-      [actor.userId,"story_concept_curation",data.idempotencyKey]
-    );
+    const existing=await sql<{provider_order_id:string|null;amount_paise:number;id:string}>`
+      select provider_order_id,amount_paise,id from public.bridge_payments
+      where user_id=${actor.userId} and purpose='story_concept_curation' and idempotency_key=${data.idempotencyKey} limit 1
+    `;
     const fee=STORY_CONCEPT_FEE_PAISE;
     const gstRateBps=bridgeEnv.storyConceptGstRateBps();
     if(gstRateBps===undefined) throw new Error("Story / Concept GST rate is not configured by Finance");
     const tax=Math.round(fee*gstRateBps/10000);
     const total=fee+tax;
     if(existing[0]?.provider_order_id) return {orderId:existing[0].provider_order_id,amountPaise:existing[0].amount_paise,currency:"INR",keyId,submissionId};
-    await sql.query(
-      "insert into public.bridge_concept_submissions (id,owner_user_id,owner_account_type,owner_organization_id,working_title,logline,synopsis,language,genre,estimated_budget_range,target_platforms,treatment_url,screenplay_url,payment_amount_paise,payment_tax_paise,payment_status,curation_status) values ($1::uuid,$2,$3,$4::uuid,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'PENDING','PENDING') on conflict (id) do nothing",
-      [submissionId,actor.userId,actor.accountType,actor.accountType==="studio"?actor.organizationId:null,data.titleName,data.logline,data.synopsis,data.language,data.genre,data.estimatedBudgetRange??null,data.targetPlatforms,data.treatmentUrl||null,data.screenplayUrl||null,total,tax]
-    );
-    await sql.query(
-      "insert into public.bridge_payments (id,user_id,title_id,purpose,provider,amount_paise,currency,status,idempotency_key) values ($1,$2,null,'story_concept_curation','razorpay',$3,'INR','created',$4) on conflict (user_id,purpose,idempotency_key) do nothing",
-      [paymentRecordId,actor.userId,total,data.idempotencyKey]
-    );
-    const prior=await sql.query<{provider_order_id:string|null;id:string}>(
-      "select provider_order_id,id from public.bridge_payments where user_id=$1 and purpose='story_concept_curation' and idempotency_key=$2 limit 1",
-      [actor.userId,data.idempotencyKey]
-    );
-    if(prior[0]?.provider_order_id) return {orderId:prior[0].provider_order_id,amountPaise:total,currency:"INR",keyId:bridgeEnv.razorpayKeyId(),submissionId};
+    await sql`
+      insert into public.bridge_concept_submissions
+        (id,owner_user_id,owner_account_type,owner_organization_id,working_title,logline,synopsis,language,genre,
+         estimated_budget_range,target_platforms,treatment_url,screenplay_url,payment_amount_paise,payment_tax_paise,payment_status,curation_status)
+      values (${submissionId}::uuid,${actor.userId},${actor.accountType},${actor.accountType==="studio"?actor.organizationId:null}::uuid,
+        ${data.titleName},${data.logline},${data.synopsis},${data.language},${data.genre},${data.estimatedBudgetRange??null},
+        ${data.targetPlatforms},${data.treatmentUrl||null},${data.screenplayUrl||null},${total},${tax},'PENDING','PENDING')
+      on conflict (id) do nothing
+    `;
+    await sql`
+      insert into public.bridge_payments
+        (id,user_id,title_id,purpose,provider,amount_paise,currency,status,idempotency_key)
+      values (${paymentRecordId},${actor.userId},null,'story_concept_curation','razorpay',${total},'INR','created',${data.idempotencyKey})
+      on conflict (user_id,purpose,idempotency_key) do nothing
+    `;
+    const prior=await sql<{provider_order_id:string|null;id:string}>`
+      select provider_order_id,id from public.bridge_payments
+      where user_id=${actor.userId} and purpose='story_concept_curation' and idempotency_key=${data.idempotencyKey} limit 1
+    `;
+    if(prior[0]?.provider_order_id) return {orderId:prior[0].provider_order_id,amountPaise:total,currency:"INR",keyId,submissionId};
     const rz=await createRazorpayOrder(total,paymentRecordId,{purpose:"story_concept_curation",submissionId,userId:actor.userId});
-    const linked=await sql.query<{provider_order_id:string}>(
-      "update public.bridge_payments set provider_order_id=$1 where id=$2 and provider_order_id is null returning provider_order_id",
-      [rz.id,prior[0]?.id??paymentRecordId]
-    );
-    const finalOrder=linked[0]?.provider_order_id??(await sql.query<{provider_order_id:string}>(
-      "select provider_order_id from public.bridge_payments where id=$1",[prior[0]?.id??paymentRecordId]
-    ))[0]?.provider_order_id;
+    const linked=await sql<{provider_order_id:string}>`
+      update public.bridge_payments set provider_order_id=${rz.id}
+      where id=${prior[0]?.id??paymentRecordId} and provider_order_id is null returning provider_order_id
+    `;
+    const finalOrder=linked[0]?.provider_order_id??(await sql<{provider_order_id:string}>`
+      select provider_order_id from public.bridge_payments where id=${prior[0]?.id??paymentRecordId}
+    `)[0]?.provider_order_id;
     if(!finalOrder) throw new Error("Razorpay order could not be bound to the payment record");
-    await sql.query("update public.bridge_concept_submissions set payment_order_id=$1,payment_amount_paise=$2,payment_tax_paise=$3,updated_at=now() where id=$4::uuid and owner_user_id=$5",[finalOrder,total,tax,submissionId,actor.userId]);
+    await sql`
+      update public.bridge_concept_submissions set payment_order_id=${finalOrder},payment_amount_paise=${total},
+        payment_tax_paise=${tax},updated_at=now() where id=${submissionId}::uuid and owner_user_id=${actor.userId}
+    `;
     await writeAudit({actorUserId:actor.userId,action:"story_concept.payment_order_created",entityType:"bridge_concept_submission",entityId:submissionId,metadata:{orderId:rz.id,feePaise:fee,taxPaise:tax,totalPaise:total}});
     return {orderId:finalOrder,amountPaise:total,currency:"INR",keyId,submissionId};
   });
