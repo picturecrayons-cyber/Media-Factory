@@ -506,6 +506,9 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
   .validator(signoffInput)
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
+    if (process.env.VERCEL_ENV === "preview") {
+      throw new Error("DIT sign-off is disabled during the approved Primary-only Preview test phase");
+    }
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
     await sql.transaction(async (tx) => {
