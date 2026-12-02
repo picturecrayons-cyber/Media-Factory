@@ -68,8 +68,8 @@ function Studio() {
               <summary className="cursor-pointer font-semibold">Production, DIT & Team tools</summary>
               <div className="mt-5 space-y-6">
                 <section className="space-y-2">
-                  <h4 className="font-semibold">Single-copy DIT handover</h4>
-                  <p className="text-sm text-muted">Prepare source-card manifests, upload original camera media to OCI Primary, and track object read-back, size and SHA-256 verification. This is one stored copy, not a redundant backup. Final verification and sign-off remain with authorized Crayons DIT Operations.</p>
+                  <h4 className="font-semibold">Dual-copy DIT handover</h4>
+                  <p className="text-sm text-muted">Prepare source-card manifests, upload original camera media to OCI Primary, create and verify the OCI Recovery copy, and track object read-back, size and SHA-256 in both buckets. Both copies are required for handover. Final verification and sign-off remain with authorized Crayons DIT Operations.</p>
                   <DitAgentDesk actor={actor} />
                 </section>
                 <section className="space-y-2">
