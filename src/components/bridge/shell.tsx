@@ -2,7 +2,6 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { UserButton } from "@/lib/auth/gates";
 import type { BridgeActor } from "@/lib/bridge/session";
-import { isFounderDualCapabilityActor } from "@/lib/bridge/rbac";
 import { cn } from "@/lib/cn";
 
 type NavItem = { to: string; label: string };
@@ -24,10 +23,6 @@ function navigationFor(actor: BridgeActor): NavItem[] {
     if (actor.internalRole === "super_admin") {
       items.unshift({ to: "/dashboard", label: "Founder Centre" });
       items.push({ to: "/cms", label: "Loop Gateway" });
-    }
-
-    if (isFounderDualCapabilityActor(actor)) {
-      items.splice(1, 0, { to: "/studio", label: "Studio Home" });
     }
 
     return [...items, { to: "/account", label: "Account" }];
