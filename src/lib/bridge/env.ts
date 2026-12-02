@@ -5,6 +5,17 @@ function read(key: string): string | undefined {
   return v || undefined;
 }
 
+function objectPrefix(key: string, fallback: string): string | undefined {
+  const value = read(key) ?? fallback;
+  const normalized = value.replace(/^\\/+/, "");
+  if (
+    !normalized.endsWith("/") ||
+    normalized.includes("..") ||
+    !/^[A-Za-z0-9._/-]+$/.test(normalized)
+  ) return undefined;
+  return normalized;
+}
+
 export const bridgeEnv = {
   supabaseUrl: () => resolveCanonicalSupabaseUrl(read("VITE_SUPABASE_URL"), read("NEXT_PUBLIC_SUPABASE_URL")),
   supabaseAnon: () => read("VITE_SUPABASE_PUBLISHABLE_KEY") || read("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY") || read("SUPABASE_PUBLISHABLE_KEY") || read("VITE_SUPABASE_ANON_KEY"),
@@ -20,6 +31,8 @@ export const bridgeEnv = {
   ociNamespace: () => read("OCI_NAMESPACE"),
   ociBucket: () => read("OCI_BUCKET_NAME"),
   ociRecoveryBucket: () => read("OCI_RECOVERY_BUCKET_NAME"),
+  ociPrimaryPrefix: () => objectPrefix("OCI_PRIMARY_PREFIX", "bridge-dit/"),
+  ociRecoveryPrefix: () => objectPrefix("OCI_RECOVERY_PREFIX", "bridge-dit-recovery/"),
   // Legacy AWS/S3 compatibility adapter only; never used by production readiness.
   awsRegion: () => read("AWS_REGION"),
   awsBucket: () => read("AWS_S3_MEDIA_BUCKET") || read("S3_MEDIA_BUCKET") || read("AWS_S3_BUCKET"),
@@ -51,10 +64,14 @@ export function integrationStatus() {
         bridgeEnv.ociRegion() &&
         bridgeEnv.ociBucket(),
     ),
+    // Primary and Recovery may share one bucket; separate object-name prefixes
+    // provide the isolation boundary for the approved Testing configuration.
     ociRecovery: Boolean(
       bridgeEnv.ociBucket() &&
         bridgeEnv.ociRecoveryBucket() &&
-        bridgeEnv.ociBucket() !== bridgeEnv.ociRecoveryBucket(),
+        bridgeEnv.ociPrimaryPrefix() &&
+        bridgeEnv.ociRecoveryPrefix() &&
+        bridgeEnv.ociPrimaryPrefix() !== bridgeEnv.ociRecoveryPrefix(),
     ),
     mail: Boolean(bridgeEnv.smtpHost() && bridgeEnv.smtpUser() && bridgeEnv.smtpPass()),
     hostingerIncomingWebhook: Boolean(bridgeEnv.hostingerIncomingWebhookSecret()),
