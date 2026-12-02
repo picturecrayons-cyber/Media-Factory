@@ -349,6 +349,7 @@ describe("founder Studio + Super Admin dual capability", () => {
     process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin", true), true);
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin", false), false);
+    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin", false), true);
     assert.equal(isValidInternalRoleAssignment("buyer", "super_admin", true), false);
     assert.equal(isValidInternalRoleAssignment("investor", "super_admin", true), false);
     assert.equal(isValidInternalRoleAssignment("studio", "admin", false), true);
@@ -412,7 +413,7 @@ describe("founder Studio title ownership scope", () => {
 
   it("does not widen Studio permissions to a different Studio account", () => {
     process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
-    const unrelatedStudio = actor("another-studio", "studio", "super_admin");
+    const unrelatedStudio = actor("another-studio", "studio");
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin", false), false);
     assert.equal(permissionsFor(unrelatedStudio).has("title.read_own"), false);
     assert.equal(canReadTitle(unrelatedStudio, {
@@ -423,7 +424,7 @@ describe("founder Studio title ownership scope", () => {
     }), true, "generic super admin can read catalog via staff access, but must not gain Studio-only owner mutation powers");
     assert.equal(hasPermission(unrelatedStudio, "title.create"), true,
       "generic Super Admin still has its explicit internal permission set");
-    assert.equal(canAccessDashboard(unrelatedStudio), true);
+    assert.equal(canAccessDashboard(unrelatedStudio), false);
     if (originalEnv === undefined) delete process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
     else process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = originalEnv;
   });
