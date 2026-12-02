@@ -17,6 +17,8 @@ export function resolvePostLoginDestination(input: {
   next: string | null;
   sessionHome: string | null | undefined;
 }): string {
+  // Internal Super Admin routing is server-resolved and must not be overridden by a stale workspace redirect.
+  if (input.sessionHome === "/dashboard") return "/dashboard";
   const next = input.next;
   const safeNext = Boolean(
     next && next.startsWith("/") && !next.startsWith("//") && !next.includes("://"),
