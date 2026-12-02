@@ -91,13 +91,26 @@ async function listCatalog(sql: Sql): Promise<TitleRow[]> {
   return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
 }
 
-async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
+async function listOwned(
+  sql: Sql,
+  userId: string,
+  organizationId: string | null | undefined,
+  hideTestFixtures = false,
+): Promise<TitleRow[]> {
   const orgId = organizationId || null;
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
+  const includeUnclassified = !hideTestFixtures;
   if (!orgId) {
     return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null order by updated_at desc limit 200`
-      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
+      ? sql<TitleRow>`select * from bridge_titles
+          where owner_user_id = ${userId}
+            and merged_into_title_id is null
+            and (${includeUnclassified} or record_classification <> 'TEST')
+          order by updated_at desc limit 200`
+      : sql<TitleRow>`select * from bridge_titles
+          where owner_user_id = ${userId}
+            and (${includeUnclassified} or record_classification <> 'TEST')
+          order by updated_at desc limit 200`;
   }
   return mergeColumnAvailable
     ? sql<TitleRow>`
@@ -116,11 +129,13 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
               )
             )
           )
+          and (${includeUnclassified} or t.record_classification <> 'TEST')
         order by t.updated_at desc limit 200
       `
     : sql<TitleRow>`
         select t.* from bridge_titles t
-        where t.owner_user_id = ${userId}
+        where (
+          t.owner_user_id = ${userId}
           or (
             t.owner_account_type = 'studio'
             and t.owner_organization_id = ${orgId}
@@ -131,6 +146,8 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
                 and m.status = 'active'
             )
           )
+        )
+          and (${includeUnclassified} or t.record_classification <> 'TEST')
         order by t.updated_at desc limit 200
       `;
 }
@@ -361,7 +378,7 @@ export const listTitles = createServerFn({ method: "GET" })
       }
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null, actor.accountType === "studio");
     }
     return { titles: rows.flatMap((row) => {
       try {
