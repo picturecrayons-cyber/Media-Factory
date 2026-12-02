@@ -38,7 +38,7 @@ const submissionSchema = z.object({
     "OTHER",
   ]),
   authorizationConfirmed: z.literal(true),
-  buyerChannels: z.array(z.string().trim().min(2).max(80)).max(30),
+  buyerChannels: z.array(z.string().trim().min(2).max(80)).min(1).max(30),
   screenerMode: z.enum(["NONE", "PRIVATE_BRIDGE", "SECURE_EXTERNAL"]),
   screenerUrl: z.string().url().max(2000).optional(),
 }).superRefine((data, ctx) => {
@@ -47,6 +47,15 @@ const submissionSchema = z.object({
   }
   if (data.screenerMode === "SECURE_EXTERNAL" && !data.screenerUrl) {
     ctx.addIssue({ code: "custom", path: ["screenerUrl"], message: "Secure screener URL is required" });
+  }
+  if (data.screenerMode === "SECURE_EXTERNAL" && data.screenerUrl) {
+    try {
+      if (new URL(data.screenerUrl).protocol !== "https:") {
+        ctx.addIssue({ code: "custom", path: ["screenerUrl"], message: "Secure screener URL must use HTTPS" });
+      }
+    } catch {
+      ctx.addIssue({ code: "custom", path: ["screenerUrl"], message: "Secure screener URL must be valid" });
+    }
   }
 });
 
