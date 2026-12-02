@@ -58,7 +58,7 @@ function MfaPanel() {
     if (factorResult.error) throw factorResult.error;
     if (assuranceResult.error) throw assuranceResult.error;
     setFactors(factorResult.data.totp.map((f) => ({ id: f.id, status: f.status, friendly_name: f.friendly_name })));
-    setAal(assuranceResult.data.currentLevel);
+    setAal(assuranceResult.data.currentLevel ?? "unknown");
     const preferred = factorResult.data.totp.find((f) => f.status === "verified") ?? factorResult.data.totp[0];
     if (preferred) setFactorId(preferred.id);
   }
