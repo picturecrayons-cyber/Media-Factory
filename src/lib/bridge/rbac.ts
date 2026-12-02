@@ -52,7 +52,6 @@ const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
     "asset.sign_download",
     "entitlement.read_own",
     "delivery.read",
-    "delivery.read_finance",
   ],
   studio: [
     "title.create",
@@ -65,7 +64,6 @@ const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
     "asset.sign_download",
     "entitlement.read_own",
     "delivery.read",
-    "delivery.read_finance",
   ],
   buyer: [
     "title.read_catalog",
@@ -190,6 +188,10 @@ export function hasAccountPermission(actor: Actor, permission: Permission): bool
 export function hasStaffPermission(actor: Actor, permission: Permission): boolean {
   const staff = actor.internalRole ? INTERNAL_PERMISSIONS[actor.internalRole] : undefined;
   return actor.emailVerified && Boolean(staff) && staff!.includes(permission);
+}
+
+export function hasDitMembershipRole(role: string): boolean {
+  return role === "dit";
 }
 
 export function hasPermission(actor: Actor, permission: Permission): boolean {
