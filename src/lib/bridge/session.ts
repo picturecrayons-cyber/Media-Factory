@@ -54,7 +54,7 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   const sql = await getSql();
 
   // Profile resolution must not depend on optional Studio organization schema.
-  // In particular, the production super-admin profile is an independent_creator.
+  // Internal role is independent of account type; preserve explicit Super Admin grants for Studio accounts.
   const rows = await sql<BridgeProfileRow>`
     select bp.user_id, bp.email, bp.display_name, bp.account_type, bp.organization_name,
       null::text as organization_id, bp.internal_role, bp.email_verified
@@ -135,9 +135,12 @@ export async function requireActor(userId: string): Promise<BridgeActor> {
   return actor;
 }
 
-export async function requireVerifiedActor(userId: string): Promise<BridgeActor> {
+export async function requireVerifiedActor(userId: string, aal?: "aal1" | "aal2"): Promise<BridgeActor> {
   const actor = await requireActor(userId);
   if (!actor.emailVerified) throw new Error("Email verification required");
+  if (actor.internalRole === "super_admin" && aal !== "aal2") {
+    throw new Error("AAL2 authentication required for Super Admin actions");
+  }
   return actor;
 }
 
@@ -178,7 +181,7 @@ export const getDashboardSession = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     if (!canAccessDashboard(actor)) throw new Error("Super admin access required");
     return { profile: actor };
   });

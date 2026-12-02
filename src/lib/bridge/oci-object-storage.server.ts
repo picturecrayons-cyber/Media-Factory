@@ -423,7 +423,9 @@ export async function deleteObject(key: string, bucket?: string) {
 
 export function titleAssetKey(opts: { ownerUserId: string; titleId: string; kind: string; filename: string }) {
   const safe = opts.filename.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80);
-  return `bridge/${opts.ownerUserId}/${opts.titleId}/${opts.kind}/${Date.now()}-${safe}`;
+  const prefix = bridgeEnv.ociAssetPrefix();
+  if (!prefix) throw new Error("OCI asset object prefix is invalid");
+  return `${prefix}${opts.ownerUserId}/${opts.titleId}/${opts.kind}/${Date.now()}-${safe}`;
 }
 
 

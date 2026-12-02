@@ -8,6 +8,7 @@ import {
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
 import { advanceTitle } from "@/lib/bridge/titles";
+import { requestAssetDownload } from "@/lib/bridge/assets";
 import {
   authorizeLoopPublication,
   getLoopPublication,
@@ -20,7 +21,15 @@ import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
 const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
-export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
+export function WorkflowDesk({
+  title,
+  actor,
+  assets,
+}: {
+  title: BridgeTitle;
+  actor: BridgeActor;
+  assets: Array<{ id: string; kind: string; verified: boolean }>;
+}) {
   const [stage, setStage] = useState<(typeof stages)[number]>("Prepare");
   const [settlementRef, setSettlementRef] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
@@ -39,7 +48,13 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
   });
-  const canFinance = canOperateOnTitle(actor, title, "title.read_own", "finance.read");
+  const visibleStages = stages.filter((item) =>
+    item === "Prepare" ||
+    (item === "Business" && hasPermission(actor, "title.license")) ||
+    (item === "Distribution" && hasPermission(actor, "loop.publish")) ||
+    (item === "Revenue" && hasPermission(actor, "finance.read")),
+  );
+  const canFinance = Boolean(actor.internalRole && hasPermission(actor, "finance.read"));
   const revenue = useQuery({
     queryKey: ["title-revenue", title.id],
     queryFn: () => getTitleRevenue({ data: { titleId: title.id } }),
@@ -94,6 +109,16 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     link.click();
     URL.revokeObjectURL(url);
   }
+  const ownershipEvidenceAssets = assets.filter((asset) => asset.kind === "ownership_evidence" && asset.verified);
+  const agreementEvidenceAssets = assets.filter((asset) => asset.kind === "distribution_agreement" && asset.verified);
+  async function downloadEvidence(assetId: string) {
+    try {
+      const signed = await requestAssetDownload({ data: { assetId } });
+      window.open(signed.url, "_blank", "noopener,noreferrer");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Evidence download failed");
+    }
+  }
   const grants = workflow.data?.grants ?? [];
   const grantsByAgreement = grants.reduce<Record<string, typeof grants>>((groups, grant) => {
     const reference = grant.evidence[0]?.agreementReference ?? "Not recorded";
@@ -129,7 +154,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
       <h2 className="font-display text-xl">Title operations</h2>
       <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
-        {stages.map((s) => (
+        {visibleStages.map((s) => (
           <button
             type="button"
             key={s}
@@ -167,7 +192,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
                 ? button(
                     title.status === "DRAFT"
-                      ? "Start ingest"
+                      ? "Begin upload"
                       : title.status === "UPLOADING"
                         ? "Prepare package"
                         : "Submit for QC",
@@ -241,8 +266,19 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   >
                     {input("License starts", start, setStart, "datetime-local")}
                     {input("License ends", end, setEnd, "datetime-local")}
-                    {input("Agreement reference", agreement, setAgreement)}
-                    {input("Ownership evidence reference", ownership, setOwnership)}
+                    <label className="block text-xs text-muted">Executed distribution agreement
+                      <select className="mt-1 h-10 w-full rounded-lg border border-line bg-elevated px-3 text-sm text-fg" value={agreement} onChange={(e) => setAgreement(e.target.value)}>
+                        <option value="">Select a verified agreement document</option>
+                        {agreementEvidenceAssets.map((asset) => <option key={asset.id} value={asset.id}>Agreement document · {asset.id.slice(0, 8)}</option>)}
+                      </select>
+                    </label>
+                    <label className="block text-xs text-muted">Ownership / chain-of-title evidence
+                      <select className="mt-1 h-10 w-full rounded-lg border border-line bg-elevated px-3 text-sm text-fg" value={ownership} onChange={(e) => setOwnership(e.target.value)}>
+                        <option value="">Select a verified ownership document</option>
+                        {ownershipEvidenceAssets.map((asset) => <option key={asset.id} value={asset.id}>Ownership evidence · {asset.id.slice(0, 8)}</option>)}
+                      </select>
+                    </label>
+                    <p className="text-xs text-muted sm:col-span-2">Upload both documents in the title Files tab first. Only verified, title-scoped evidence files can be attached to this draft.</p>
                     {input("Rights owner share (%)", ownerShare, setOwnerShare, "number")}
                     <label className="flex items-center gap-2 text-sm">
                       <input
@@ -253,7 +289,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       Exclusive license
                     </label>
                     <button
-                      disabled={action.isPending || !start || !end || agreement.trim().length < 8 || ownership.trim().length < 8 || ownerShare === ""}
+                      disabled={action.isPending || !start || !end || !agreement || !ownership || ownerShare === ""}
                       className="rounded-lg border border-line px-4 py-2 text-sm sm:col-span-2"
                     >
                       {action.isPending ? "Saving…" : "Save draft"}
@@ -335,8 +371,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               new Date(selectedGrant.window_end) > new Date(selectedGrant.window_start) &&
                               new Date(selectedGrant.window_end) > new Date();
                             const checks = [
-                              ["Ownership evidence reference recorded", Boolean(evidence?.ownershipReference?.trim())],
-                              ["Agreement reference recorded", Boolean(evidence?.agreementReference?.trim())],
+                              ["Verified ownership evidence file attached", ownershipEvidenceAssets.some((asset) => asset.id === evidence?.ownershipReference)],
+                              ["Verified distribution agreement file attached", agreementEvidenceAssets.some((asset) => asset.id === evidence?.agreementReference)],
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
                               ["Revenue-share split recorded and totals 100%", validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
@@ -355,8 +391,16 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                   ))}
                                 </ul>
                                 <div className="grid gap-1 border-t border-line pt-2 text-xs text-muted sm:grid-cols-2">
-                                  <p>Ownership ref: {evidence?.ownershipReference || "Not recorded"}</p>
-                                  <p>Agreement ref: {evidence?.agreementReference || "Not recorded"}</p>
+                                  <p>
+                                    Ownership evidence: {ownershipEvidenceAssets.some((asset) => asset.id === evidence?.ownershipReference)
+                                      ? <button type="button" className="underline" onClick={() => void downloadEvidence(evidence!.ownershipReference!)}>Download verified document</button>
+                                      : "Not uploaded / not verified"}
+                                  </p>
+                                  <p>
+                                    Distribution agreement: {agreementEvidenceAssets.some((asset) => asset.id === evidence?.agreementReference)
+                                      ? <button type="button" className="underline" onClick={() => void downloadEvidence(evidence!.agreementReference!)}>Download verified document</button>
+                                      : "Not uploaded / not verified"}
+                                  </p>
                                   <p>Rights owner share: {typeof ownerShare === "number" && Number.isInteger(ownerShare) ? `${ownerShare}%` : "Not recorded"}</p>
                                   <p>Distributor share: {typeof distributorShare === "number" && Number.isInteger(distributorShare) ? `${distributorShare}%` : "Not recorded"}</p>
                                 </div>
@@ -475,7 +519,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
           {stage === "Revenue" ? (
             <div className="space-y-3">
               {!canFinance ? (
-                <p>Revenue access requires title ownership or finance permission.</p>
+                <p>Revenue access requires an authorized Finance role.</p>
               ) : revenue.isPending ? (
                 <p>Loading canonical receipts…</p>
               ) : revenue.isError ? (

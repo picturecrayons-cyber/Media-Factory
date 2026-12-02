@@ -13,6 +13,7 @@ import { persistVerifiedAsset } from "./asset-confirmation";
 import { downloadDecision } from "./delivery-policy";
 import { uploadUrlLifetimeSeconds } from "./upload-url-lifetime";
 import { validateOttIngestFile, type OttIngestKind } from "./ott-ingest-spec";
+import { validateRightsEvidenceFile } from "./rights-evidence";
 
 const UPLOADABLE: ReadonlySet<string> = new Set(["DRAFT", "UPLOADING", "PREPARING"]);
 
@@ -38,20 +39,29 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "asset.sign_upload");
     const title = await loadTitle(data.titleId);
     if (!title) throw new Error("Not found");
     if (!canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload")) throw new Error("Forbidden");
     if (!UPLOADABLE.has(title.status)) throw new Error("Uploads are closed for this status");
-    if (!["master", "poster", "poster_vertical", "poster_horizontal", "thumbnail", "subtitle", "screener", "technical", "censor_certificate"].includes(data.kind))
-      throw new Error("This asset kind is not supported by the OTT ingest uploader");
-    const ingestValidation = validateOttIngestFile({
-      kind: data.kind as OttIngestKind,
-      filename: data.filename,
-      contentType: data.contentType,
-    });
-    if (!ingestValidation.ok) throw new Error(ingestValidation.message);
+    if (data.kind === "ownership_evidence" || data.kind === "distribution_agreement") {
+      const evidenceValidation = validateRightsEvidenceFile({
+        filename: data.filename,
+        contentType: data.contentType,
+        byteSize: data.byteSize ?? 0,
+      });
+      if (!evidenceValidation.ok) throw new Error(evidenceValidation.message);
+    } else {
+      if (!["master", "poster", "poster_vertical", "poster_horizontal", "thumbnail", "subtitle", "screener", "technical", "censor_certificate"].includes(data.kind))
+        throw new Error("This asset kind is not supported by the OTT ingest uploader");
+      const ingestValidation = validateOttIngestFile({
+        kind: data.kind as OttIngestKind,
+        filename: data.filename,
+        contentType: data.contentType,
+      });
+      if (!ingestValidation.ok) throw new Error(ingestValidation.message);
+    }
     const { signUpload, titleAssetKey } = await import("./oci-object-storage.server");
     const key = titleAssetKey({
       ownerUserId: title.ownerUserId,
@@ -80,9 +90,9 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
     return { assetId: id, ...signed };
   });
 
-async function openUploadAsset(userId: string, assetId: string) {
+async function openUploadAsset(userId: string, assetId: string, aal?: "aal1" | "aal2") {
   assertNotDevUser(userId);
-  const actor = await requireVerifiedActor(userId);
+  const actor = await requireVerifiedActor(userId, aal);
   assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "asset.sign_upload");
   const sql = await getSql();
   const rows = await sql<{
@@ -111,7 +121,7 @@ export const beginAssetMultipart = createServerFn({ method: "POST" })
     byteSize: z.number().int().positive().max(200 * 1024 * 1024 * 1024),
   }))
   .handler(async ({ context, data }) => {
-    const asset = await openUploadAsset(context.userId, data.assetId);
+    const asset = await openUploadAsset(context.userId, data.assetId, context.aal);
     if (asset.byte_size != null) return { assetId: asset.id, alreadyVerified: true as const };
     const { beginMultipartUpload } = await import("./oci-object-storage.server");
     const expiresIn = uploadUrlLifetimeSeconds(data.byteSize);
@@ -133,7 +143,7 @@ export const commitAssetMultipart = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ assetId: z.string().min(8), partBaseUrl: z.string().url().max(2000) }))
   .handler(async ({ context, data }) => {
-    const asset = await openUploadAsset(context.userId, data.assetId);
+    const asset = await openUploadAsset(context.userId, data.assetId, context.aal);
     if (asset.byte_size != null) return { committed: true };
     const { commitMultipartUpload } = await import("./oci-object-storage.server");
     await commitMultipartUpload(data.partBaseUrl, asset.s3_key);
@@ -144,7 +154,7 @@ export const abortAssetMultipart = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ assetId: z.string().min(8), partBaseUrl: z.string().url().max(2000) }))
   .handler(async ({ context, data }) => {
-    const asset = await openUploadAsset(context.userId, data.assetId);
+    const asset = await openUploadAsset(context.userId, data.assetId, context.aal);
     const { abortMultipartUpload } = await import("./oci-object-storage.server");
     await abortMultipartUpload(data.partBaseUrl, asset.s3_key);
     return { aborted: true };
@@ -160,7 +170,7 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "asset.sign_upload");
     const sql = await getSql();
     const rows = await sql<{
@@ -262,7 +272,7 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
   .validator(z.object({ assetId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, "asset.sign_download");
     const sql = await getSql();
     const rows = await sql<{
@@ -276,6 +286,9 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
     `;
     const asset = rows[0];
     if (!asset) throw new Error("Not found");
+    if (actor.accountType === "buyer" && !actor.internalRole && ["ownership_evidence", "distribution_agreement"].includes(asset.kind)) {
+      throw new Error("Not found");
+    }
     const title = await loadTitle(asset.title_id);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
     const entitled = await hasLicenseEntitlement(actor.userId, title.id);
@@ -311,7 +324,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
     const sql = await getSql();
@@ -329,7 +342,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
     `;
     return {
       assets: rows
-        .filter((r) => !buyer || !["master", "technical", "censor_certificate"].includes(r.kind))
+        .filter((r) => !buyer || !["master", "technical", "censor_certificate", "ownership_evidence", "distribution_agreement"].includes(r.kind))
         .map((r) => ({
           id: r.id,
           kind: r.kind,
@@ -354,7 +367,7 @@ export const listProductionAssets = createServerFn({ method: "GET" })
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     if (actor.accountType === "buyer" && !actor.internalRole) throw new Error("Not found");
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
