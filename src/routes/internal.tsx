@@ -189,7 +189,7 @@ function StoryConceptOversight() {
                   <Button
                     key={status}
                     type="button"
-                    variant={status === "REJECTED" ? "outline" : "secondary"}
+                    variant="outline"
                     disabled={curationMut.isPending}
                     onClick={() => curationMut.mutate({ id: concept.id, status })}
                     className="rounded-full text-xs"
