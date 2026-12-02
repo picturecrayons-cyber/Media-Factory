@@ -43,7 +43,7 @@ export function NewSubmissionPanel() {
         >
           <p className="font-medium">Finished Film</p>
           <p className="mt-1 text-xs leading-relaxed text-muted">
-            Free path. Record → QC → Rights → License → Deliver.
+            ₹0 submission. Record → QC → Rights → License → Deliver.
           </p>
         </button>
 
@@ -57,7 +57,7 @@ export function NewSubmissionPanel() {
           >
             <p className="font-medium">Story / Concept</p>
             <p className="mt-1 text-xs leading-relaxed text-muted">
-              Network submission. Admin curation → buyers & investors.
+              ₹0 basic submission. Admin curation → buyer / investor introduction.
             </p>
           </button>
         ) : (
