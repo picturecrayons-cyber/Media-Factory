@@ -60,3 +60,10 @@ for (const [label, databaseUrl] of rejectedTargets) {
     assert.doesNotMatch(result.stderr, /ECONNREFUSED|ENOTFOUND|ETIMEDOUT/);
   });
 }
+
+test("Testing-only independent title claim migration replays outside the historical Production ledger", () => {
+  assert.match(replaySource, /TESTING_ONLY_MIGRATIONS/);
+  assert.ok(replaySource.includes("20261129171500_bridge_independent_title_claims.sql"));
+  assert.match(replaySource, /claimSecurity/);
+  assert.match(replaySource, /claimAppendOnly/);
+});

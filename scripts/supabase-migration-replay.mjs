@@ -18,6 +18,7 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
 const EXPECTED_MIGRATIONS = 70;
+const TESTING_ONLY_MIGRATIONS = new Set(["20261129171500_bridge_independent_title_claims.sql"]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -50,16 +51,14 @@ if (
   );
 }
 
-const names = (await readdir(MIGRATIONS_DIR))
+const allMigrationNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
-
-if (names.length !== EXPECTED_MIGRATIONS) {
-  throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
-  );
-}
-if (new Set(names).size !== names.length) {
+const testingOnlyNames = allMigrationNames.filter((name) => TESTING_ONLY_MIGRATIONS.has(name));
+const names = allMigrationNames.filter((name) => !TESTING_ONLY_MIGRATIONS.has(name));
+if (testingOnlyNames.length !== TESTING_ONLY_MIGRATIONS.size) throw new Error("A declared Testing-only migration is missing");
+if (names.length !== EXPECTED_MIGRATIONS) throw new Error(`Expected ${EXPECTED_MIGRATIONS} historical Production migrations; found ${names.length}`);
+if (new Set(allMigrationNames).size !== allMigrationNames.length) {
   throw new Error("Duplicate migration filenames detected");
 }
 
@@ -447,6 +446,46 @@ try {
     console.log(`[migration-replay] applied ${name}`);
   }
 
+  for (const name of testingOnlyNames) {
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+    await client.query("BEGIN");
+    try { await client.query(sql); await client.query("COMMIT"); }
+    catch (error) { await client.query("ROLLBACK"); throw new Error(`Testing-only migration failed: ${name}: ${error?.message || error}`); }
+    console.log(`[migration-replay] applied Testing-only migration ${name}`);
+  }
+
+  const claimSecurity = await client.query(`
+    select c.relname,c.relrowsecurity as rls_enabled,
+      exists (select 1 from pg_policy p where p.polrelid=c.oid and p.polname='deny_browser_access'
+        and p.polcmd='*' and position('false' in coalesce(pg_get_expr(p.polqual,p.polrelid),''))>0
+        and position('false' in coalesce(pg_get_expr(p.polwithcheck,p.polrelid),''))>0
+        and (select count(*) from unnest(p.polroles) role_id join pg_roles r on r.oid=role_id
+          where r.rolname in ('anon','authenticated'))=2) as deny_policy_valid,
+      has_table_privilege('anon',c.oid,'SELECT') as anon_select,
+      has_table_privilege('authenticated',c.oid,'SELECT') as authenticated_select,
+      has_table_privilege('service_role',c.oid,'SELECT') as service_select,
+      has_table_privilege('service_role',c.oid,'INSERT') as service_insert,
+      has_table_privilege('service_role',c.oid,'UPDATE') as service_update,
+      has_table_privilege('service_role',c.oid,'DELETE') as service_delete
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relname in (
+      'bridge_independent_title_claims','bridge_independent_title_claim_evidence',
+      'bridge_independent_title_claim_reviews','bridge_independent_title_claim_events'
+    ) order by c.relname
+  `);
+  const claimAppendOnly = await client.query(`
+    select count(*)::int as count from pg_trigger where not tgisinternal
+      and tgname in ('bridge_independent_title_claim_reviews_append_only','bridge_independent_title_claim_events_append_only')
+  `);
+  if (claimSecurity.rows.length!==4 || claimSecurity.rows.some((r)=>
+      !r.rls_enabled || !r.deny_policy_valid || r.anon_select || r.authenticated_select ||
+      !r.service_select || !r.service_insert || r.service_delete ||
+      (['bridge_independent_title_claims','bridge_independent_title_claim_evidence'].includes(r.relname)
+        ? !r.service_update : r.service_update)) || claimAppendOnly.rows[0]?.count!==2) {
+    throw new Error("Independent claim RLS/grants/append-only verification failed: "+JSON.stringify({claimSecurity:claimSecurity.rows,claimAppendOnly:claimAppendOnly.rows}));
+  }
+  console.log("[migration-replay] verified four private claim tables and append-only review/event history");
+
   // Production's current Bridge Data API security baseline is not fully
   // represented by the 69-row migration ledger. Recreate it locally after
   // replay from read-only Production catalog evidence only.
@@ -732,7 +771,7 @@ try {
   }
 
   console.log(
-    `[migration-replay] PASS: all ${names.length} Production-ledger migrations replayed in a fresh local Supabase stack.`,
+    `[migration-replay] PASS: all ${names.length} historical Production-ledger migrations and ${testingOnlyNames.length} Testing-only migrations replayed in a fresh local Supabase stack.`,
   );
 } finally {
   client.release();
