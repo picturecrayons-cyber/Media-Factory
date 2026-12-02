@@ -153,21 +153,22 @@ export function canReadQcReviewData(actor: Actor): boolean {
   return canAccessAdminWorkstations(actor) || hasPermission(actor, "title.qc_review");
 }
 
-export function permissionsFor(actor: Actor): Set<Permission> {
+export type FounderAwareActor = Actor & { email?: string };
+
+export function permissionsFor(actor: FounderAwareActor): Set<Permission> {
   // Ordinary internal staff identities are governed only by their explicit
-  // staff role. The explicitly bound founder dual-capability identity is the
-  // sole exception: retain Studio account permissions as well as Super Admin
-  // permissions so its existing Studio title workflow is not lost.
+  // staff role. The identity-bound founder dual-capability identity is the
+  // sole exception: retain Studio permissions while adding Super Admin powers.
   const staff = actor.internalRole ? INTERNAL_PERMISSIONS[actor.internalRole] : undefined;
-  if (actor.internalRole === "super_admin" && isFounderSuperAdminIdentity({
-    userId: actor.userId,
-    email: (actor as Actor & { email?: string }).email ?? "",
-    emailVerified: actor.emailVerified,
-  })) {
-    return new Set<Permission>([
-      ...staff!,
-      ...ACCOUNT_PERMISSIONS.studio,
-    ]);
+  const isFounderDualCapability = actor.internalRole === "super_admin" &&
+    actor.accountType === "studio" &&
+    isFounderSuperAdminIdentity({
+      userId: actor.userId,
+      email: actor.email ?? "",
+      emailVerified: actor.emailVerified,
+    });
+  if (isFounderDualCapability) {
+    return new Set<Permission>([...staff!, ...ACCOUNT_PERMISSIONS.studio]);
   }
   if (staff) return new Set<Permission>(staff);
   return new Set<Permission>(ACCOUNT_PERMISSIONS[actor.accountType] ?? []);
