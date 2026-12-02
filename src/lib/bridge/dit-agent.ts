@@ -4,8 +4,11 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
+import { hasDitMembershipRole } from "./rbac";
 import { assertNotDevUser } from "./guards";
 import { ditManifestDigest, ditManifestTotals, normalizeDitFiles } from "./dit-manifest";
+
+const INTERNAL_TEST_TITLE_IDS = ["ef7beeb5944445286c73294a0f3edfed"] as const;
 const loadDitOciStorage = createServerOnlyFn(async () => {
   const [{ bridgeEnv }, storage] = await Promise.all([
     import("./env"),
@@ -90,8 +93,8 @@ async function requireDitOperator(userId: string) {
       and status = 'active'
     limit 1
   `;
-  if (!roles[0] || !["owner", "admin", "producer", "dit"].includes(roles[0].membership_role)) {
-    throw new Error("An active Studio owner, admin, producer or DIT membership is required");
+  if (!roles[0] || !hasDitMembershipRole(roles[0].membership_role)) {
+    throw new Error("An active Studio DIT membership is required");
   }
   return actor;
 }
@@ -166,6 +169,7 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
       )
         and submission_type = 'finished_film'
         and merged_into_title_id is null
+        and id <> all(${[...INTERNAL_TEST_TITLE_IDS]}::text[])
       order by updated_at desc
       limit 200
     `;
@@ -189,8 +193,7 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
           select id, session_id, copy_type, copy_root, manifest_sha256, file_count,
             total_bytes, verified, created_at
           from bridge_dit_copy_verifications
-          where session_id = any(${ids}::uuid[])
-          order by created_at desc
+          where session_id = any(${ids}::uuid[]) order by created_at desc
         `
       : [];
     return {
@@ -269,11 +272,13 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
     const { bridgeEnv, signUpload } = await loadDitOciStorage();
     const primaryBucket = bridgeEnv.ociBucket();
     const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-    if (!primaryBucket || !recoveryBucket) {
-      throw new Error("DIT media transfer is disabled until OCI Primary and Recovery buckets are configured");
+    const primaryPrefix = bridgeEnv.ociPrimaryPrefix();
+    const recoveryPrefix = bridgeEnv.ociRecoveryPrefix();
+    if (!primaryBucket || !recoveryBucket || !primaryPrefix || !recoveryPrefix) {
+      throw new Error("DIT media transfer is disabled until OCI Primary and Recovery prefixes are configured");
     }
-    if (primaryBucket === recoveryBucket) {
-      throw new Error("OCI Primary and Recovery Vault must use different buckets");
+    if (primaryPrefix === recoveryPrefix) {
+      throw new Error("OCI Primary and Recovery Vault must use different object-name prefixes");
     }
 
     const manifestFiles = await sql<{ byte_size: number | string; sha256: string }>`
@@ -296,7 +301,7 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
       return { alreadyUploaded: true as const, relativePath: data.relativePath };
     }
 
-    const objectKey = `bridge-dit/${actor.organizationId}/${data.sessionId}/PRIMARY/${data.relativePath}`;
+    const objectKey = `${primaryPrefix}${actor.organizationId}/${data.sessionId}/${data.relativePath}`;
     const signed = await signUpload({
       key: objectKey,
       contentType: "application/octet-stream",
@@ -340,8 +345,10 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
     const { bridgeEnv, verifyObject, verifyObjectSha256, sealVerifiedObject } = await loadDitOciStorage();
     const primaryBucket = bridgeEnv.ociBucket();
     const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-    if (!primaryBucket || !recoveryBucket || primaryBucket === recoveryBucket) {
-      throw new Error("Separate OCI Primary and Recovery buckets are required for DIT verification");
+    const primaryPrefix = bridgeEnv.ociPrimaryPrefix();
+    const recoveryPrefix = bridgeEnv.ociRecoveryPrefix();
+    if (!primaryBucket || !recoveryBucket || !primaryPrefix || !recoveryPrefix || primaryPrefix === recoveryPrefix) {
+      throw new Error("Distinct OCI Primary and Recovery prefixes are required for DIT verification");
     }
     const rows = await sql<{
       object_key: string; sha256: string; byte_size: number | string; status: string;
@@ -370,7 +377,7 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
       Number(primary.byte_size),
       primaryBucket,
     );
-    const recoveryKey = `bridge-dit/${actor.organizationId}/${data.sessionId}/RECOVERY/${data.relativePath}`;
+    const recoveryKey = `${recoveryPrefix}${actor.organizationId}/${data.sessionId}/${data.relativePath}`;
     await sealVerifiedObject(primary.object_key, recoveryKey, sourceMeta.etag, undefined, recoveryBucket);
     const recoveryMeta = await verifyObject(recoveryKey, "application/octet-stream", recoveryBucket);
     if (recoveryMeta.byteSize !== Number(primary.byte_size) || !recoveryMeta.etag) {
@@ -472,10 +479,10 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
     await sql.transaction(async (tx) => {
       await tx`
         insert into bridge_dit_copy_verifications (
-          session_id, copy_type, copy_root, manifest_sha256, file_count, total_bytes, verified, created_by
+          session_id, copy_type, copy_root, manifest_sha256, file_count, total_bytes, verified, created_by, verification_method
         ) values (
           ${data.sessionId}::uuid, ${data.copyType}, ${data.copyRoot}, ${digest},
-          ${totals.fileCount}, ${totals.totalBytes}, ${verified}, ${actor.userId}
+          ${totals.fileCount}, ${totals.totalBytes}, ${verified}, ${actor.userId}, 'oci_readback_sha256'
         )
         on conflict (session_id, copy_type) do update set
           copy_root = excluded.copy_root,
@@ -507,67 +514,8 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
 export const signOffDitIngestSession = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(signoffInput)
-  .handler(async ({ context, data }) => {
+  .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireDitOperator(context.userId);
-    const sql = await getSql();
-    await sql.transaction(async (tx) => {
-      const rows = await tx<SessionRow>`
-        select id, title_id, organization_id, created_by, camera_unit, camera_label, card_label,
-          shoot_date::text as shoot_date, source_volume, source_root, source_manifest_sha256,
-          source_file_count, source_total_bytes, status, signoff_note, created_at, signed_off_at
-        from bridge_dit_ingest_sessions
-        where id = ${data.sessionId}::uuid and organization_id = ${actor.organizationId}
-        for update
-      `;
-      if (!rows[0]) throw new Error("DIT ingest session was not found");
-      if (rows[0].status === "SIGNED_OFF") throw new Error("DIT ingest session is already signed off");
-      const copies = await tx<{ copy_type: string; verified: boolean }>`
-        select copy_type, verified from bridge_dit_copy_verifications
-        where session_id = ${data.sessionId}::uuid
-      `;
-      const verifiedTypes = new Set(copies.filter((copy) => copy.verified).map((copy) => copy.copy_type));
-      const { bridgeEnv } = await loadDitOciStorage();
-      const primaryBucket = bridgeEnv.ociBucket();
-      const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-      if (!primaryBucket || !recoveryBucket || primaryBucket === recoveryBucket) {
-        throw new Error("Distinct OCI Primary and Recovery buckets are required before DIT sign-off");
-      }
-      const actualCopies = await tx<{ primary_count: number; recovery_count: number; source_count: number }>`
-        select
-          (select count(*)::int from bridge_dit_ingest_files f
-            join bridge_dit_storage_objects o on o.session_id=f.session_id and o.relative_path=f.relative_path
-            where f.session_id=${data.sessionId}::uuid and o.copy_type='PRIMARY'
-              and o.bucket_name=${primaryBucket} and o.status='VERIFIED'
-              and o.sha256=f.sha256 and o.byte_size=f.byte_size) as primary_count,
-          (select count(*)::int from bridge_dit_ingest_files f
-            join bridge_dit_storage_objects o on o.session_id=f.session_id and o.relative_path=f.relative_path
-            where f.session_id=${data.sessionId}::uuid and o.copy_type='RECOVERY'
-              and o.bucket_name=${recoveryBucket} and o.status='VERIFIED'
-              and o.sha256=f.sha256 and o.byte_size=f.byte_size) as recovery_count,
-          (select count(*)::int from bridge_dit_ingest_files f
-            where f.session_id=${data.sessionId}::uuid) as source_count
-      `;
-      const evidence = actualCopies[0];
-      const sourceCount = Number(evidence?.source_count ?? 0);
-      if (!verifiedTypes.has("PRIMARY") || !verifiedTypes.has("RECOVERY") ||
-          sourceCount === 0 ||
-          Number(evidence?.primary_count ?? 0) !== sourceCount ||
-          Number(evidence?.recovery_count ?? 0) !== sourceCount) {
-        throw new Error("Sign-off is blocked until every source file has matching OCI Primary and Recovery objects verified by SHA-256");
-      }
-      await tx`
-        update bridge_dit_ingest_sessions set status = 'SIGNED_OFF', signoff_note = ${data.signoffNote},
-          signed_off_by = ${actor.userId}, signed_off_at = now(), updated_at = now()
-        where id = ${data.sessionId}::uuid
-      `;
-      await audit(tx, actor.userId, "dit.ingest_signed_off", data.sessionId, {
-        folderStructurePreserved: true,
-        originalFilenamesPreserved: true,
-        cameraCardRetained: true,
-        primaryAndRecoveryVerified: true,
-        note: data.signoffNote,
-      });
-    });
-    return { sessionId: data.sessionId, status: "SIGNED_OFF" as const };
+    await requireDitOperator(context.userId);
+    throw new Error("Final DIT sign-off is reserved for separately authorized Crayons DIT Operations. Studio DIT memberships may prepare and hand over media but cannot final-sign-off an ingest session.");
   });

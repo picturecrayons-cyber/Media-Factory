@@ -52,7 +52,6 @@ const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
     "asset.sign_download",
     "entitlement.read_own",
     "delivery.read",
-    "delivery.read_finance",
   ],
   studio: [
     "title.create",
@@ -65,7 +64,6 @@ const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
     "asset.sign_download",
     "entitlement.read_own",
     "delivery.read",
-    "delivery.read_finance",
   ],
   buyer: [
     "title.read_catalog",
@@ -102,12 +100,13 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
 }
 
 /**
- * Super Admin is an internal grant, not an account-type default. Block the
- * known invalid Studio/Buyer/Investor combinations while preserving the
- * explicitly assigned independent-creator founder dual-capability account.
+ * Internal roles are independent of public workspace account types.
+ * A verified Super Admin may retain a Creator, Studio, Buyer, or Investor
+ * account identity while receiving the separate central-governance workspace.
+ * Operational permissions remain governed by the explicit internal role.
  */
-export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
-  return !(internalRole === "super_admin" && accountType !== "independent_creator");
+export function isValidInternalRoleAssignment(_accountType: AccountType, _internalRole: InternalRole | null): boolean {
+  return true;
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
@@ -190,6 +189,10 @@ export function hasAccountPermission(actor: Actor, permission: Permission): bool
 export function hasStaffPermission(actor: Actor, permission: Permission): boolean {
   const staff = actor.internalRole ? INTERNAL_PERMISSIONS[actor.internalRole] : undefined;
   return actor.emailVerified && Boolean(staff) && staff!.includes(permission);
+}
+
+export function hasDitMembershipRole(role: string): boolean {
+  return role === "dit";
 }
 
 export function hasPermission(actor: Actor, permission: Permission): boolean {

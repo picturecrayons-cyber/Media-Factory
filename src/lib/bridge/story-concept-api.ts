@@ -1,307 +1,185 @@
-/**
- * Story / Concept submission – server functions (RPC).
- * Pattern matches titles.ts (not named *.server.ts).
- */
-
+/** Story / Concept intake uses its own canonical table; it never creates a Finished Film title. */
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission } from "./rbac";
 import { writeAudit } from "./audit";
+import { createHash } from "node:crypto";
+import { bridgeEnv } from "./env";
+
 import { assertNotDevUser } from "./guards";
-import {
-  STORY_CONCEPT_ENABLED,
-  CURATION_TRANSITIONS,
-  type CurationStatus,
-  type StoryConceptSubmission,
-} from "./story-concept";
+import { CURATION_TRANSITIONS, type CurationStatus, type StoryConceptSubmission } from "./story-concept";
 
 type ConceptRow = {
-  id: string;
-  title_id: string;
-  logline: string | null;
-  synopsis: string | null;
-  treatment_url: string | null;
-  screenplay_url: string | null;
-  genre: string[] | null;
-  estimated_budget_range: string | null;
-  target_platforms: string[] | null;
-  curation_status: string;
-  admin_notes: string | null;
-  introduced_to_buyers_at: string | Date | null;
-  created_at: string | Date;
-  updated_at: string | Date;
+  id:string; working_title:string; owner_user_id:string; owner_account_type:string;
+  owner_organization_id:string|null; logline:string|null; synopsis:string|null;
+  treatment_url:string|null; screenplay_url:string|null; genre:string[]|null;
+  estimated_budget_range:string|null; target_platforms:string[]|null;
+  payment_status:string; curation_status:string; admin_notes:string|null;
+  introduced_to_buyers_at:string|Date|null; created_at:string|Date; updated_at:string|Date;
 };
-
-function asIso(v: string | Date | null | undefined): string | null {
-  if (v == null) return null;
-  return v instanceof Date ? v.toISOString() : String(v);
+function iso(v:string|Date|null|undefined):string|null { return v==null?null:v instanceof Date?v.toISOString():String(v); }
+function mapConcept(r:ConceptRow):StoryConceptSubmission {
+  return {id:r.id,title_id:null,logline:r.logline,synopsis:r.synopsis,treatment_url:r.treatment_url,
+    screenplay_url:r.screenplay_url,genre:r.genre??[],estimated_budget_range:r.estimated_budget_range,
+    target_platforms:r.target_platforms??[],curation_status:r.curation_status as CurationStatus,
+    admin_notes:r.admin_notes,introduced_to_buyers_at:iso(r.introduced_to_buyers_at),
+    created_at:iso(r.created_at)??"",updated_at:iso(r.updated_at)??""};
 }
-
-function mapConcept(r: ConceptRow): StoryConceptSubmission {
-  return {
-    id: r.id,
-    title_id: r.title_id,
-    logline: r.logline,
-    synopsis: r.synopsis,
-    treatment_url: r.treatment_url,
-    screenplay_url: r.screenplay_url,
-    genre: r.genre ?? [],
-    estimated_budget_range: r.estimated_budget_range,
-    target_platforms: r.target_platforms ?? [],
-    curation_status: r.curation_status as CurationStatus,
-    admin_notes: r.admin_notes,
-    introduced_to_buyers_at: asIso(r.introduced_to_buyers_at),
-    created_at: asIso(r.created_at) ?? "",
-    updated_at: asIso(r.updated_at) ?? "",
-  };
-}
-
-function slugify(name: string, id: string): string {
-  const base = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48);
-  return `${base || "concept"}-${id.slice(0, 6)}`;
-}
-
-function migrationHint(err: unknown): never {
-  const msg = err instanceof Error ? err.message : String(err);
-  if (
-    /bridge_story_concept_submissions|submission_type|does not exist|undefined_column|undefined_table/i.test(
-      msg,
-    )
-  ) {
-    throw new Error(
-      "Story/Concept tables are not installed yet. Apply migration 20261027_story_concept_submission.sql on Supabase, then retry.",
-    );
-  }
-  throw err instanceof Error ? err : new Error(msg);
-}
-
-function requireCurationStaff(actor: { internalRole?: string | null }) {
-  if (!actor.internalRole) throw new Error("Forbidden");
-  // Align with rights/QC operators — not read-only viewers.
-  assertPermission(actor as Parameters<typeof assertPermission>[0], "title.rights_review");
-}
-
-const createPayloadSchema = z.object({
-  titleName: z.string().min(1).max(160),
-  logline: z.string().min(10).max(500),
-  synopsis: z.string().min(40).max(8000),
-  genre: z.array(z.string().min(1).max(40)).max(12).default([]),
-  estimatedBudgetRange: z.string().max(80).optional(),
-  targetPlatforms: z.array(z.string().min(1).max(40)).max(12).default([]),
-  treatmentUrl: z.string().url().max(500).optional().or(z.literal("")),
-  screenplayUrl: z.string().url().max(500).optional().or(z.literal("")),
-  language: z.string().min(2).max(40).default("Malayalam"),
+const payload=z.object({
+  titleName:z.string().trim().min(1).max(160),logline:z.string().trim().min(10).max(500),
+  synopsis:z.string().trim().min(40).max(8000),genre:z.array(z.string().min(1).max(40)).max(12).default([]),
+  estimatedBudgetRange:z.string().max(80).optional(),targetPlatforms:z.array(z.string().min(1).max(40)).max(12).default([]),
+  treatmentUrl:z.string().url().max(500).optional().or(z.literal("")),
+  screenplayUrl:z.string().url().max(500).optional().or(z.literal("")),
+  language:z.string().min(2).max(40).default("Malayalam"),
 });
+const orderPayload = payload.extend({idempotencyKey:z.string().min(12).max(80)});
+const STORY_CONCEPT_FEE_PAISE = 149900;
 
-export const createStoryConceptSubmission = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator(createPayloadSchema)
-  .handler(async ({ context, data }) => {
+
+async function createRazorpayOrder(amount:number,receipt:string,notes:Record<string,string>) {
+  const keyId=bridgeEnv.razorpayKeyId(),keySecret=bridgeEnv.razorpayKeySecret();
+  if(!keyId || !keySecret) throw new Error("Razorpay checkout is not configured");
+  const auth=Buffer.from(`${keyId}:${keySecret}`).toString("base64");
+  const response=await fetch("https://api.razorpay.com/v1/orders",{method:"POST",
+    headers:{Authorization:`Basic ${auth}`,"Content-Type":"application/json"},
+    body:JSON.stringify({amount,currency:"INR",receipt:receipt.slice(0,40),notes})});
+  if(!response.ok) throw new Error("Razorpay order creation failed");
+  return await response.json() as {id:string;amount:number;currency:string};
+}
+
+/** Create a payment-pending private draft and a server-priced Razorpay order. Only a captured, amount-matched webhook verifies it for curation. */
+export const createStoryConceptOrder=createServerFn({method:"POST"}).middleware([authMiddleware]).validator(orderPayload)
+  .handler(async({context,data})=>{
     assertNotDevUser(context.userId);
-    if (!STORY_CONCEPT_ENABLED) {
-      throw new Error("Story / Concept submissions are not enabled yet.");
+    const actor=await requireVerifiedActor(context.userId);
+    if(actor.internalRole || !["independent_creator","studio"].includes(actor.accountType)) throw new Error("Creator or Studio account required");
+    const keyId=bridgeEnv.razorpayKeyId(); if(!keyId || !bridgeEnv.razorpayKeySecret()) throw new Error("Razorpay checkout is not configured");
+    const sql=await getSql();
+    const keyHash=createHash("sha256").update(`${actor.userId}:${data.idempotencyKey}`).digest("hex");
+    const submissionId=`${keyHash.slice(0,8)}-${keyHash.slice(8,12)}-4${keyHash.slice(13,16)}-a${keyHash.slice(17,20)}-${keyHash.slice(20,32)}`;
+    const paymentRecordId=`sc_${keyHash.slice(0,32)}`;
+    const priorConcept=await sql<{working_title:string;logline:string|null;synopsis:string|null;owner_user_id:string}>`
+      select working_title,logline,synopsis,owner_user_id from public.bridge_concept_submissions where id=${submissionId}::uuid limit 1
+    `;
+    if(priorConcept[0] && (priorConcept[0].owner_user_id!==actor.userId || priorConcept[0].working_title!==data.titleName || priorConcept[0].logline!==data.logline || priorConcept[0].synopsis!==data.synopsis)) {
+      throw new Error("Idempotency key was already used for different Story / Concept content");
     }
-
-    const actor = await requireVerifiedActor(context.userId);
-    assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "title.create");
-
-    const titleId = randomBytes(16).toString("hex");
-    const slug = slugify(data.titleName, titleId);
-    const sql = await getSql();
-
-    try {
-      await sql`
-        insert into bridge_titles (
-          id, slug, name, owner_user_id, owner_account_type, status,
-          synopsis, language, content_type, owner_organization_id, submission_type
-        ) values (
-          ${titleId},
-          ${slug},
-          ${data.titleName},
-          ${actor.userId},
-          ${actor.accountType},
-          ${"DRAFT"},
-          ${data.synopsis},
-          ${data.language},
-          ${"OTHER"},
-          ${actor.accountType === "studio" ? actor.organizationId ?? null : null},
-          ${"story_concept"}
-        )
-      `;
-
-      await sql`
-        insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note)
-        values (${titleId}, null, ${"DRAFT"}, ${actor.userId}, ${"story concept submission received"})
-      `;
-
-      const conceptRows = await sql<ConceptRow>`
-        insert into bridge_story_concept_submissions (
-          title_id, logline, synopsis, treatment_url, screenplay_url,
-          genre, estimated_budget_range, target_platforms, curation_status
-        ) values (
-          ${titleId},
-          ${data.logline},
-          ${data.synopsis},
-          ${data.treatmentUrl || null},
-          ${data.screenplayUrl || null},
-          ${data.genre},
-          ${data.estimatedBudgetRange ?? null},
-          ${data.targetPlatforms},
-          ${"PENDING"}
-        )
-        returning *
-      `;
-
-      const concept = conceptRows[0];
-      if (!concept) throw new Error("Story concept create failed");
-
-      await writeAudit({
-        actorUserId: actor.userId,
-        action: "story_concept.create",
-        entityType: "bridge_story_concept_submission",
-        entityId: concept.id,
-        metadata: { titleId },
-      });
-
-      return {
-        titleId,
-        concept: mapConcept(concept),
-      };
-    } catch (err) {
-      migrationHint(err);
-    }
+    const existing=await sql<{provider_order_id:string|null;amount_paise:number;id:string}>`
+      select provider_order_id,amount_paise,id from public.bridge_payments
+      where user_id=${actor.userId} and purpose='story_concept_curation' and idempotency_key=${data.idempotencyKey} limit 1
+    `;
+    const fee=STORY_CONCEPT_FEE_PAISE;
+    const gstRateBps=bridgeEnv.storyConceptGstRateBps();
+    if(gstRateBps===undefined) throw new Error("Story / Concept GST rate is not configured by Finance");
+    const tax=Math.round(fee*gstRateBps/10000);
+    const total=fee+tax;
+    if(existing[0]?.provider_order_id) return {orderId:existing[0].provider_order_id,amountPaise:existing[0].amount_paise,currency:"INR",keyId,submissionId};
+    await sql`
+      insert into public.bridge_concept_submissions
+        (id,owner_user_id,owner_account_type,owner_organization_id,working_title,logline,synopsis,language,genre,
+         estimated_budget_range,target_platforms,treatment_url,screenplay_url,payment_amount_paise,payment_tax_paise,payment_status,curation_status)
+      values (${submissionId}::uuid,${actor.userId},${actor.accountType},${actor.accountType==="studio"?actor.organizationId:null}::uuid,
+        ${data.titleName},${data.logline},${data.synopsis},${data.language},${data.genre},${data.estimatedBudgetRange??null},
+        ${data.targetPlatforms},${data.treatmentUrl||null},${data.screenplayUrl||null},${total},${tax},'PENDING','PENDING')
+      on conflict (id) do nothing
+    `;
+    await sql`
+      insert into public.bridge_payments
+        (id,user_id,title_id,purpose,provider,amount_paise,currency,status,idempotency_key)
+      values (${paymentRecordId},${actor.userId},null,'story_concept_curation','razorpay',${total},'INR','created',${data.idempotencyKey})
+      on conflict (user_id,purpose,idempotency_key) do nothing
+    `;
+    const prior=await sql<{provider_order_id:string|null;id:string}>`
+      select provider_order_id,id from public.bridge_payments
+      where user_id=${actor.userId} and purpose='story_concept_curation' and idempotency_key=${data.idempotencyKey} limit 1
+    `;
+    if(prior[0]?.provider_order_id) return {orderId:prior[0].provider_order_id,amountPaise:total,currency:"INR",keyId,submissionId};
+    const rz=await createRazorpayOrder(total,paymentRecordId,{purpose:"story_concept_curation",submissionId,userId:actor.userId});
+    const linked=await sql<{provider_order_id:string}>`
+      update public.bridge_payments set provider_order_id=${rz.id}
+      where id=${prior[0]?.id??paymentRecordId} and provider_order_id is null returning provider_order_id
+    `;
+    const finalOrder=linked[0]?.provider_order_id??(await sql<{provider_order_id:string}>`
+      select provider_order_id from public.bridge_payments where id=${prior[0]?.id??paymentRecordId}
+    `)[0]?.provider_order_id;
+    if(!finalOrder) throw new Error("Razorpay order could not be bound to the payment record");
+    await sql`
+      update public.bridge_concept_submissions set payment_order_id=${finalOrder},payment_amount_paise=${total},
+        payment_tax_paise=${tax},updated_at=now() where id=${submissionId}::uuid and owner_user_id=${actor.userId}
+    `;
+    await writeAudit({actorUserId:actor.userId,action:"story_concept.payment_order_created",entityType:"bridge_concept_submission",entityId:submissionId,metadata:{orderId:rz.id,feePaise:fee,taxPaise:tax,totalPaise:total}});
+    return {orderId:finalOrder,amountPaise:total,currency:"INR",keyId,submissionId};
   });
 
-export const listMyStoryConcepts = createServerFn({ method: "GET" })
-  .middleware([authMiddleware])
-  .handler(async ({ context }) => {
+export const verifyStoryConceptPayment=createServerFn({method:"POST"}).middleware([authMiddleware])
+  .validator(z.object({orderId:z.string().min(4),paymentId:z.string().min(4),signature:z.string().min(8)}))
+  .handler(async({context,data})=>{
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
-    const sql = await getSql();
-
-    try {
-      const rows = await sql<ConceptRow & { title_name: string }>`
-        select c.*, t.name as title_name
-        from bridge_story_concept_submissions c
-        join bridge_titles t on t.id = c.title_id
-        where t.owner_user_id = ${actor.userId}
-           or (
-             t.owner_account_type = 'studio'
-             and t.owner_organization_id is not null
-             and t.owner_organization_id = ${actor.organizationId ?? null}
-           )
-        order by c.created_at desc
-        limit 100
-      `;
-
-      return {
-        concepts: rows.map((r) => ({
-          ...mapConcept(r),
-          titleName: r.title_name,
-        })),
-      };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/bridge_story_concept_submissions|does not exist|undefined_table/i.test(msg)) {
-        return { concepts: [] };
-      }
-      throw err;
-    }
+    const actor=await requireVerifiedActor(context.userId);
+    const {verifyRazorpaySignature,paymentVerifyBody}=await import("./razorpay-crypto");
+    const secret=bridgeEnv.razorpayKeySecret(); if(!secret) throw new Error("Razorpay is not configured");
+    if(!verifyRazorpaySignature({secret,body:paymentVerifyBody(data.orderId,data.paymentId),signature:data.signature})) throw new Error("Invalid payment signature");
+    const {grantFromCapturedPayment}=await import("./payments");
+    const result=await grantFromCapturedPayment({orderId:data.orderId,paymentId:data.paymentId,actorUserId:actor.userId});
+    return {...result,verified:true};
   });
 
-export const listPendingStoryConcepts = createServerFn({ method: "GET" })
-  .middleware([authMiddleware])
-  .handler(async ({ context }) => {
+export const listMyStoryConcepts=createServerFn({method:"GET"}).middleware([authMiddleware])
+  .handler(async({context})=>{
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
-    requireCurationStaff(actor);
-
-    const sql = await getSql();
-    try {
-      const rows = await sql<ConceptRow & { title_name: string; owner_user_id: string }>`
-        select c.*, t.name as title_name, t.owner_user_id
-        from bridge_story_concept_submissions c
-        join bridge_titles t on t.id = c.title_id
-        where c.curation_status in ('PENDING', 'UNDER_REVIEW', 'APPROVED')
-        order by c.created_at asc
-        limit 200
-      `;
-
-      return {
-        concepts: rows.map((r) => ({
-          ...mapConcept(r),
-          titleName: r.title_name,
-          ownerUserId: r.owner_user_id,
-        })),
-      };
-    } catch (err) {
-      migrationHint(err);
-    }
+    const actor=await requireVerifiedActor(context.userId);
+    const sql=await getSql();
+    const rows=await sql<ConceptRow>`
+      select * from bridge_concept_submissions
+      where owner_user_id=${actor.userId}
+         or (owner_account_type='studio' and owner_organization_id is not null
+             and owner_organization_id=${actor.organizationId??null}::uuid
+             and exists(select 1 from bridge_organization_memberships m
+               where m.organization_id=bridge_concept_submissions.owner_organization_id
+                 and m.user_id=${actor.userId} and m.status='active'))
+      order by created_at desc limit 100
+    `;
+    return {concepts:rows.map(r=>({...mapConcept(r),titleName:r.working_title,paymentStatus:r.payment_status}))};
   });
 
-export const updateStoryConceptCuration = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator(
-    z.object({
-      id: z.string().uuid(),
-      status: z.enum(["PENDING", "UNDER_REVIEW", "APPROVED", "REJECTED", "INTRODUCED_TO_BUYERS"]),
-      adminNotes: z.string().max(2000).optional(),
-    }),
-  )
-  .handler(async ({ context, data }) => {
-    assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
-    requireCurationStaff(actor);
+async function requireCurationAdmin(userId:string) {
+  const actor=await requireVerifiedActor(userId);
+  if(actor.internalRole!=="admin" && actor.internalRole!=="super_admin") throw new Error("Bridge Admin access required for Story / Concept curation");
+  return actor;
+}
+export const listPendingStoryConcepts=createServerFn({method:"GET"}).middleware([authMiddleware])
+  .handler(async({context})=>{
+    assertNotDevUser(context.userId); await requireCurationAdmin(context.userId);
+    const sql=await getSql();
+    const rows=await sql<ConceptRow>`
+      select * from bridge_concept_submissions where payment_status='VERIFIED'
+        and curation_status in ('PENDING','UNDER_REVIEW','APPROVED')
+      order by created_at asc limit 200
+    `;
+    return {concepts:rows.map(r=>({...mapConcept(r),titleName:r.working_title,ownerUserId:r.owner_user_id,paymentStatus:r.payment_status}))};
+  });
 
-    const sql = await getSql();
-    try {
-      const existing = await sql<ConceptRow>`
-        select * from bridge_story_concept_submissions where id = ${data.id} limit 1
+export const updateStoryConceptCuration=createServerFn({method:"POST"}).middleware([authMiddleware])
+  .validator(z.object({id:z.string().uuid(),status:z.enum(["PENDING","UNDER_REVIEW","APPROVED","REJECTED","INTRODUCED_TO_BUYERS"]),adminNotes:z.string().max(2000).optional()}))
+  .handler(async({context,data})=>{
+    assertNotDevUser(context.userId); const actor=await requireCurationAdmin(context.userId); const sql=await getSql();
+    return sql.transaction(async tx=>{
+      const rows=await tx<ConceptRow>`select * from bridge_concept_submissions where id=${data.id}::uuid for update`;
+      const current=rows[0];
+      if(!current || current.payment_status!=="VERIFIED") throw new Error("Paid and verified submission not found");
+      const from=current.curation_status as CurationStatus;
+      if(!(CURATION_TRANSITIONS[from]??[]).includes(data.status)) throw new Error(`Invalid curation transition: ${from} → ${data.status}`);
+      const updated=await tx<ConceptRow>`
+        update bridge_concept_submissions set curation_status=${data.status},admin_notes=${data.adminNotes??null},updated_at=now(),
+          introduced_to_buyers_at=case when ${data.status}='INTRODUCED_TO_BUYERS' then coalesce(introduced_to_buyers_at,now()) else introduced_to_buyers_at end
+        where id=${data.id}::uuid and payment_status='VERIFIED' returning *
       `;
-      const current = existing[0];
-      if (!current) throw new Error("Not found");
-
-      const from = current.curation_status as CurationStatus;
-      const allowed = CURATION_TRANSITIONS[from] ?? [];
-      if (!allowed.includes(data.status)) {
-        throw new Error(`Invalid curation transition: ${from} → ${data.status}`);
-      }
-
-      const rows = await sql<ConceptRow>`
-        update bridge_story_concept_submissions
-        set
-          curation_status = ${data.status},
-          admin_notes = ${data.adminNotes ?? null},
-          updated_at = now(),
-          introduced_to_buyers_at = case
-            when ${data.status} = 'INTRODUCED_TO_BUYERS' then coalesce(introduced_to_buyers_at, now())
-            else introduced_to_buyers_at
-          end
-        where id = ${data.id}
-        returning *
-      `;
-
-      const concept = rows[0];
-      if (!concept) throw new Error("Not found");
-
-      await writeAudit({
-        actorUserId: actor.userId,
-        action: "story_concept.curation_update",
-        entityType: "bridge_story_concept_submission",
-        entityId: concept.id,
-        metadata: { from, status: data.status },
-      });
-
-      return { concept: mapConcept(concept) };
-    } catch (err) {
-      migrationHint(err);
-    }
+      const concept=updated[0]; if(!concept) throw new Error("Curation update failed");
+      await writeAudit({actorUserId:actor.userId,action:"story_concept.curation_update",entityType:"bridge_concept_submission",
+        entityId:concept.id,metadata:{from,status:data.status,paymentStatus:concept.payment_status}},tx);
+      return {concept:mapConcept(concept)};
+    });
   });
