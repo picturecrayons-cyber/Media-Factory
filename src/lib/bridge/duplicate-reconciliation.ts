@@ -73,7 +73,7 @@ function iso(value: string | Date | null) {
 
 async function actorFor(userId: string) {
   assertNotDevUser(userId);
-  const actor = await requireVerifiedActor(userId);
+  const actor = await requireVerifiedActor(userId, aal);
   if (!actor.internalRole) throw new Error("Forbidden");
   assertPermission(actor, "title.read_catalog");
   return actor;
