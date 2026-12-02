@@ -406,8 +406,6 @@ describe("founder Studio title ownership scope", () => {
       "Studio title changes remain scoped to the founder-owned title");
     assert.equal(canOperateOnTitle(founder, otherStudioTitle, "asset.sign_upload"), false,
       "Studio asset upload remains scoped to the founder-owned title");
-    assert.equal(canMutateTitle(founder, otherStudioTitle, "title.update_own", "title.license"), false);
-    assert.equal(canOperateOnTitle(founder, otherStudioTitle, "asset.sign_upload"), false);
     if (originalEnv === undefined) delete process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
     else process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = originalEnv;
   });
