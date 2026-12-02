@@ -112,12 +112,14 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
       };
       await Promise.all(Array.from({ length: Math.min(2, sourceManifest.files.length) }, () => worker()));
 
-      await recordDitCopyVerification({ data: {
-        sessionId: sessionId,
-        copyType: "PRIMARY",
-        copyRoot: "OCI Primary Vault",
-        manifest: sourceManifest,
-      } });
+      for (const type of ["PRIMARY", "RECOVERY"] as const) {
+        await recordDitCopyVerification({ data: {
+          sessionId: sessionId,
+          copyType: type,
+          copyRoot: type === "PRIMARY" ? "OCI Primary Vault" : "OCI Recovery Vault",
+          manifest: sourceManifest,
+        } });
+      }
       return { sessionId };
     },
     onSuccess: async () => {
@@ -224,12 +226,12 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
           </Button>
           <span className="text-xs text-muted">Original files upload to OCI Primary; Bridge independently reads each object back and verifies its SHA-256 checksum.</span>
         </div>
-        {uploadProgress ? <p className="mt-3 text-xs text-muted" aria-live="polite">Verified {uploadProgress.completed} of {uploadProgress.total} source files in OCI Primary.</p> : null}
+        {uploadProgress ? <p className="mt-3 text-xs text-muted" aria-live="polite">Verified {uploadProgress.completed} of {uploadProgress.total} source files in OCI Primary and Recovery.</p> : null}
       </section>
 
       <section className="space-y-3">
         <div className="flex items-end justify-between gap-3">
-          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify every original file in OCI Primary before handing the media to Crayons DIT Operations.</p></div>
+          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify every original file in both OCI Primary and Recovery before handing the media to Crayons DIT Operations.</p></div>
           <Button size="sm" variant="outline" onClick={() => void refresh()}>Refresh</Button>
         </div>
         {workspace.isPending ? <p className="rounded-xl border border-line p-4 text-sm text-muted">Loading DIT sessions…</p> : null}
@@ -237,6 +239,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         {!workspace.isPending && !workspace.isError && !sessions.length ? <p className="rounded-xl border border-line p-4 text-sm text-muted">No DIT ingest sessions registered yet.</p> : null}
         {sessions.map((session) => {
           const primary = session.copies.find((copy) => copy.copyType === "PRIMARY");
+          const recovery = session.copies.find((copy) => copy.copyType === "RECOVERY");
           return (
             <article key={session.id} className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -259,22 +262,29 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                   }}>Resume ingest</Button> : null}
                 </div>
               </div>
-              <div className="mt-4 rounded-xl border border-line p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="font-semibold">OCI Primary Storage</p>
-                  <span className="text-xs text-muted">{primary ? primary.verified ? "Object read-back verified" : "Verification incomplete" : "Not verified"}</span>
-                </div>
-                {primary ? <p className="mt-2 break-all text-xs text-muted">{primary.fileCount} files · {formatBytes(primary.totalBytes)} · Manifest SHA-256 {primary.manifestSha256.slice(0, 16)}…</p> : null}
+              <div className="mt-4 grid gap-3 md:grid-cols-2">
+                {(["PRIMARY", "RECOVERY"] as const).map((type) => {
+                  const copy = type === "PRIMARY" ? primary : recovery;
+                  return (
+                    <div key={type} className="rounded-xl border border-line p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-semibold">{type === "PRIMARY" ? "OCI Primary Vault" : "OCI Recovery Vault"}</p>
+                        <span className="text-xs text-muted">{copy ? copy.verified ? "Object read-back verified" : "Verification incomplete" : "Not verified"}</span>
+                      </div>
+                      {copy ? <p className="mt-2 break-all text-xs text-muted">{copy.fileCount} files · {formatBytes(copy.totalBytes)} · Manifest SHA-256 {copy.manifestSha256.slice(0, 16)}…</p> : null}
+                    </div>
+                  );
+                })}
               </div>
               <p className="mt-4 rounded-lg border border-line px-3 py-2 text-sm text-muted">
-                Studio DIT can prepare manifests, upload original camera files and submit single-copy Primary storage verification evidence. Final ingest verification and sign-off are reserved for separately authorized Crayons DIT Operations.
+                Studio DIT can prepare manifests, upload original camera files and submit dual-copy Primary and Recovery verification evidence. Final ingest verification and sign-off are reserved for separately authorized Crayons DIT Operations.
               </p>
             </article>
           );
         })}
       </section>
       <p className="rounded-xl border border-line p-4 text-xs leading-5 text-muted">
-        Studio handover boundary: the browser uploads original camera files to the OCI Primary Vault. Bridge independently reads each object back and verifies size and SHA-256 against the source manifest. This is a single stored copy, not a redundant backup. It remains preparation evidence only and does not constitute Crayons DIT final verification or sign-off.
+        Studio handover boundary: the browser uploads original camera files to the OCI Primary Vault. Bridge independently reads each Primary object back, creates the Recovery copy, and verifies size and SHA-256 in both buckets against the source manifest. Both copies are required for handover. This remains preparation evidence only and does not constitute Crayons DIT final verification or sign-off.
       </p>
     </div>
   );
