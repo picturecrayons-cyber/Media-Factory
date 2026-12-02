@@ -19,6 +19,7 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
+import { listPendingStoryConcepts, updateStoryConceptCuration } from "@/lib/bridge/story-concept-api";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
 
@@ -70,7 +71,10 @@ function InternalBody({
       {/* 3. Team Invitation Module */}
       {canInvite ? <InviteForm /> : null}
 
-      {/* 4. Catalog Queue */}
+      {/* 4. Story / Concept oversight */}
+      {canManageUsers ? <StoryConceptOversight /> : null}
+
+      {/* 5. Catalog Queue */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
@@ -110,6 +114,99 @@ function InternalBody({
         </div>
       </section>
     </div>
+  );
+}
+
+
+function StoryConceptOversight() {
+  const qc = useQueryClient();
+  const conceptsQ = useQuery({
+    queryKey: ["bridge-story-concepts-pending"],
+    queryFn: () => listPendingStoryConcepts(),
+  });
+  const curationMut = useMutation({
+    mutationFn: (input: { id: string; status: "PENDING" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "INTRODUCED_TO_BUYERS"; adminNotes?: string }) =>
+      updateStoryConceptCuration({ data: input }),
+    onSuccess: () => {
+      toast.success("Story / Concept curation updated");
+      void qc.invalidateQueries({ queryKey: ["bridge-story-concepts-pending"] });
+      void qc.invalidateQueries({ queryKey: ["bridge-audit"] });
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Curation update failed"),
+  });
+
+  const concepts = conceptsQ.data?.concepts ?? [];
+  const transitions: Record<string, Array<"UNDER_REVIEW" | "APPROVED" | "REJECTED" | "PENDING" | "INTRODUCED_TO_BUYERS">> = {
+    PENDING: ["UNDER_REVIEW", "APPROVED", "REJECTED"],
+    UNDER_REVIEW: ["APPROVED", "REJECTED", "PENDING"],
+    APPROVED: ["INTRODUCED_TO_BUYERS", "UNDER_REVIEW"],
+  };
+
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="font-display text-2xl font-semibold text-fg">Story / Concept Oversight</h2>
+          <p className="text-xs text-muted">
+            Manage the existing curation queue. Curation does not approve ownership, legal clearance,
+            QC, licensing or publication.
+          </p>
+        </div>
+        <span className="text-xs font-mono text-muted">
+          {concepts.length} active submission{concepts.length === 1 ? "" : "s"}
+        </span>
+      </div>
+      {conceptsQ.isPending ? <p className="text-sm text-muted">Loading Story / Concept submissions…</p> : null}
+      {conceptsQ.isError ? <p role="alert" className="text-sm text-muted">Story / Concept submissions could not be loaded.</p> : null}
+      {!conceptsQ.isPending && !conceptsQ.isError && concepts.length === 0 ? (
+        <div className="rounded-xl border border-line bg-surface p-4 text-sm text-muted">
+          No active Story / Concept submissions are waiting in the curation queue.
+        </div>
+      ) : null}
+      <div className="grid gap-3">
+        {concepts.map((concept) => (
+          <article key={concept.id} className="rounded-xl border border-line bg-surface p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-semibold text-fg">{concept.titleName}</h3>
+                <p className="text-xs text-muted">Submission ID: {concept.id}</p>
+              </div>
+              <span className="rounded-full border border-line px-2.5 py-1 text-[11px] font-semibold text-muted">
+                {concept.curation_status.replaceAll("_", " ")}
+              </span>
+            </div>
+            {concept.logline ? <p className="text-sm text-fg">{concept.logline}</p> : null}
+            {concept.synopsis ? <p className="text-xs leading-relaxed text-muted">{concept.synopsis}</p> : null}
+            <div className="grid gap-2 text-xs text-muted sm:grid-cols-2">
+              <p>Genres: {concept.genre.length ? concept.genre.join(", ") : "Not specified"}</p>
+              <p>Target platforms: {concept.target_platforms.length ? concept.target_platforms.join(", ") : "Not specified"}</p>
+              <p>Budget: {concept.estimated_budget_range || "Not specified"}</p>
+              <p>Submitted: {concept.created_at ? new Date(concept.created_at).toLocaleString() : "Unknown"}</p>
+            </div>
+            {(transitions[concept.curation_status] ?? []).length ? (
+              <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+                {(transitions[concept.curation_status] ?? []).map((status) => (
+                  <Button
+                    key={status}
+                    type="button"
+                    variant={status === "REJECTED" ? "outline" : "secondary"}
+                    disabled={curationMut.isPending}
+                    onClick={() => curationMut.mutate({ id: concept.id, status })}
+                    className="rounded-full text-xs"
+                  >
+                    {status.replaceAll("_", " ")}
+                  </Button>
+                ))}
+              </div>
+            ) : (
+              <p className="border-t border-line pt-3 text-xs text-muted">
+                Curation endpoint reached. Further buyer, legal and rights actions remain separate workflows.
+              </p>
+            )}
+          </article>
+        ))}
+      </div>
+    </section>
   );
 }
 
