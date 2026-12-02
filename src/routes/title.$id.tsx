@@ -26,6 +26,7 @@ import {
   OTT_INGEST_SPEC,
   getOttIngestAccept,
   validateOttIngestFile,
+  type OttIngestKind,
 } from "@/lib/bridge/ott-ingest-spec";
 import { validateRightsEvidenceFile } from "@/lib/bridge/rights-evidence";
 import { asciiUploadName } from "@/lib/bridge/latin1";
@@ -1065,7 +1066,9 @@ function FileTypeCard({
   onFile: (file: File) => void;
   onDownload?: () => void;
 }) {
-  const spec = OTT_INGEST_SPEC[kind];
+  const spec = kind === "ownership_evidence" || kind === "distribution_agreement"
+    ? { extensions: [".pdf", ".png", ".jpg", ".jpeg"] as const }
+    : OTT_INGEST_SPEC[kind as OttIngestKind];
   const ready = status === "Ready";
   return (
     <div className={`rounded-xl border p-4 ${ready ? "border-green-200 bg-green-50/60" : status === "Required" ? "border-line-strong bg-elevated/50" : "border-line"}`}>
