@@ -5,6 +5,7 @@ import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
+import { WorkspaceNavigation } from "@/components/bridge/workspace-navigation";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
@@ -14,13 +15,15 @@ function Studio() {
       {(actor) => (
         <BridgeShell actor={actor} title="Studio Desk">
           <div className="mx-auto max-w-6xl space-y-8 pb-12">
-            <header className="space-y-2">
+            <header id="studio-overview" className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Crayons Bridge · Studio workspace</p>
               <h1 className="font-display text-3xl font-semibold">Welcome, {actor.organizationName || actor.displayName}</h1>
               <p className="max-w-3xl text-sm leading-6 text-muted">Manage your organization’s finished films, production files, team access and verified business activity from one workspace.</p>
             </header>
 
-            <section aria-labelledby="studio-start" className="space-y-3">
+            <WorkspaceNavigation mode="studio" />
+
+            <section id="studio-add-title" aria-labelledby="studio-start" className="space-y-3">
               <div>
                 <h2 id="studio-start" className="font-display text-xl font-semibold">Start or continue</h2>
                 <p className="mt-1 text-sm text-muted">Finished Film submissions and Story / Concept submissions follow separate review paths.</p>
@@ -61,11 +64,14 @@ function Studio() {
                 <Link to="/submit-film" className="rounded-full border border-line px-4 py-2 text-sm font-semibold transition hover:border-accent">Submit another title</Link>
               </div>
               <TitleList empty="No finished films are currently available to this Studio organization. Submit a title or ask an organization administrator to verify the title-to-Studio association." />
-              <div className="rounded-xl border border-line bg-surface p-4">
-                <h3 className="font-semibold">Story & Concept submissions</h3>
-                <p className="mt-1 text-sm text-muted">Tracked separately from Finished Film titles and Title Workspace.</p>
-                <div className="mt-3"><MyStoryConcepts /></div>
+            </section>
+
+            <section id="studio-concepts" aria-labelledby="studio-concepts-heading" className="scroll-mt-6 space-y-3">
+              <div>
+                <h2 id="studio-concepts-heading" className="font-display text-xl font-semibold">My Story / Concept Submissions</h2>
+                <p className="mt-1 text-sm text-muted">Separate curation workflow. These submissions are not Finished Film titles, licensing records or Loop publications.</p>
               </div>
+              <div className="rounded-2xl border border-line bg-surface p-5"><MyStoryConcepts /></div>
             </section>
 
             <section id="studio-workflow" aria-labelledby="studio-workflow-heading" className="scroll-mt-6 space-y-3">
