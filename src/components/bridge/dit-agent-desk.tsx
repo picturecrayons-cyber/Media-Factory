@@ -19,7 +19,6 @@ type ManifestDraft = {
   root?: string;
   files: Array<{ relativePath: string; byteSize: number; sha256: string }>;
 };
-type Attestations = { folders: boolean; names: boolean; card: boolean };
 
 async function readManifest(file: File): Promise<ManifestDraft> {
   const value = JSON.parse(await file.text()) as Partial<ManifestDraft>;
