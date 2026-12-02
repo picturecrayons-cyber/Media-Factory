@@ -30,6 +30,7 @@ export const bridgeEnv = {
   ociRegion: () => read("OCI_REGION"),
   ociNamespace: () => read("OCI_NAMESPACE"),
   ociBucket: () => read("OCI_BUCKET_NAME"),
+  ociAssetPrefix: () => objectPrefix("OCI_ASSET_PREFIX", "bridge-assets/"),
   ociRecoveryBucket: () => read("OCI_RECOVERY_BUCKET_NAME"),
   ociPrimaryPrefix: () => objectPrefix("OCI_PRIMARY_PREFIX", "bridge-dit/"),
   ociRecoveryPrefix: () => objectPrefix("OCI_RECOVERY_PREFIX", "bridge-dit-recovery/"),
