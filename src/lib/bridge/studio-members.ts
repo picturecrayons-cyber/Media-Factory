@@ -61,6 +61,13 @@ export const inviteStudioMember = createServerFn({ method: "POST" }).middleware(
     const token=randomBytes(32).toString("hex");
     const hash=createHash("sha256").update(token).digest("hex");
     const expires=new Date(Date.now()+7*86400000);
+    const alreadyMember=await sql<{user_id:string}>`
+      select m.user_id from bridge_organization_memberships m
+      join bridge_profiles p on p.user_id=m.user_id
+      where m.organization_id=${actor.organizationId}::uuid and lower(p.email)=${email}
+        and m.status in ('active','suspended') limit 1
+    `;
+    if(alreadyMember.length) throw new Error("This email already has a membership in the Studio organization");
     const existing=await sql<{id:string}>`
       select id::text as id from bridge_organization_invites
       where organization_id=${actor.organizationId}::uuid and lower(email)=${email}
@@ -167,6 +174,11 @@ export const transferStudioOwnership = createServerFn({ method: "POST" }).middle
     const {actor,sql}=await manager(context.userId,["owner"]);
     if(data.newOwnerUserId===actor.userId) throw new Error("Choose another active admin");
     await sql.transaction(async tx=>{
+      const currentOwner=await tx<{membership_role:string}>`
+        select membership_role from bridge_organization_memberships
+        where organization_id=${actor.organizationId}::uuid and user_id=${actor.userId} and status='active' for update
+      `;
+      if(currentOwner[0]?.membership_role!=="owner") throw new Error("Current owner membership changed; refresh and retry");
       const rows=await tx<{membership_role:string}>`
         select membership_role from bridge_organization_memberships
         where organization_id=${actor.organizationId}::uuid and user_id=${data.newOwnerUserId} and status='active' for update
