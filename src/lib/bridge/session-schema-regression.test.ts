@@ -24,7 +24,8 @@ test("conflicting Super Admin assignment is reduced to account-only permissions 
   const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
   assert.match(source, /const privilegedIdentity = founderIdentity \|\| existingSuperAdminIdentity/);
   assert.match(source, /isValidInternalRoleAssignment\(r\.account_type as AccountType, internalRole, privilegedIdentity\)/);
-  assert.match(source, /BRIDGE_EXISTING_SUPER_ADMIN_USER_ID/);
+  const rbacSource = readFileSync(new URL("./rbac.ts", import.meta.url), "utf8");
+  assert.match(rbacSource, /BRIDGE_EXISTING_SUPER_ADMIN_USER_ID/);
   assert.match(source, /invalid Super Admin\/account-type combination; applying account-only permissions/);
   assert.match(source, /internalRole = null/);
   assert.doesNotMatch(source, /update bridge_profiles|delete from bridge_profiles/i);
