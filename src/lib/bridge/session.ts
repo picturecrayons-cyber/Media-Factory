@@ -70,33 +70,29 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
 
   const actor = mapRow(rows[0]);
 
-  // Organization scope is an optional, server-resolved capability. Preserve it
-  // for Studio + Super Admin dual-capability identities as well as Studio users. If its
-  // schema is absent, keep the profile available but do not grant organization
-  // scope. Never infer an ID from organization_name or use another environment's ID.
-  try {
-    const memberships = await sql<{ organization_id: string }>`
-      select bp.organization_id
-      from bridge_profiles bp
-      join bridge_organization_memberships m
-        on m.organization_id = bp.organization_id
-       and m.user_id = bp.user_id
-       and m.status = 'active'
-      join bridge_organizations o
-        on o.id = m.organization_id
-       and o.status = 'active'
-      where bp.user_id = ${userId}
-        and bp.account_type = 'studio'
-        and bp.organization_id is not null
-      limit 1
-    `;
-    actor.organizationId = memberships[0]?.organization_id ?? null;
-  } catch (error) {
-    if (!isMissingOrganizationSchemaError(error)) throw error;
-    actor.organizationId = null;
-    console.warn("[bridge-session] optional organization schema unavailable; profile loaded without organization scope", {
-      code: workspaceFailureCode(error),
-    });
+  // Organization scope is optional and resolved only through an active Studio
+  // membership. The base profile query never references organization schema.
+  if (actor.accountType === "studio" && actor.emailVerified) {
+    try {
+      const memberships = await sql<{ organization_id: string }>`
+        select m.organization_id::text as organization_id
+        from bridge_organization_memberships m
+        join bridge_organizations o
+          on o.id = m.organization_id
+         and o.status = 'active'
+        where m.user_id = ${userId}
+          and m.status = 'active'
+        order by case when m.membership_role = 'owner' then 0 else 1 end, m.created_at asc
+        limit 1
+      `;
+      actor.organizationId = memberships[0]?.organization_id ?? null;
+    } catch (error) {
+      if (!isMissingOrganizationSchemaError(error)) throw error;
+      actor.organizationId = null;
+      console.warn("[bridge-session] optional organization schema unavailable; profile loaded without organization scope", {
+        code: workspaceFailureCode(error),
+      });
+    }
   }
   return actor;
 }
