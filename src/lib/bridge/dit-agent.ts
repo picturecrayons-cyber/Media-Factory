@@ -508,67 +508,8 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
 export const signOffDitIngestSession = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(signoffInput)
-  .handler(async ({ context, data }) => {
+  .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireDitOperator(context.userId);
-    const sql = await getSql();
-    await sql.transaction(async (tx) => {
-      const rows = await tx<SessionRow>`
-        select id, title_id, organization_id, created_by, camera_unit, camera_label, card_label,
-          shoot_date::text as shoot_date, source_volume, source_root, source_manifest_sha256,
-          source_file_count, source_total_bytes, status, signoff_note, created_at, signed_off_at
-        from bridge_dit_ingest_sessions
-        where id = ${data.sessionId}::uuid and organization_id = ${actor.organizationId}
-        for update
-      `;
-      if (!rows[0]) throw new Error("DIT ingest session was not found");
-      if (rows[0].status === "SIGNED_OFF") throw new Error("DIT ingest session is already signed off");
-      const copies = await tx<{ copy_type: string; verified: boolean }>`
-        select copy_type, verified from bridge_dit_copy_verifications
-        where session_id = ${data.sessionId}::uuid
-      `;
-      const verifiedTypes = new Set(copies.filter((copy) => copy.verified).map((copy) => copy.copy_type));
-      const { bridgeEnv } = await loadDitOciStorage();
-      const primaryBucket = bridgeEnv.ociBucket();
-      const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-      if (!primaryBucket || !recoveryBucket || primaryBucket === recoveryBucket) {
-        throw new Error("Distinct OCI Primary and Recovery buckets are required before DIT sign-off");
-      }
-      const actualCopies = await tx<{ primary_count: number; recovery_count: number; source_count: number }>`
-        select
-          (select count(*)::int from bridge_dit_ingest_files f
-            join bridge_dit_storage_objects o on o.session_id=f.session_id and o.relative_path=f.relative_path
-            where f.session_id=${data.sessionId}::uuid and o.copy_type='PRIMARY'
-              and o.bucket_name=${primaryBucket} and o.status='VERIFIED'
-              and o.sha256=f.sha256 and o.byte_size=f.byte_size) as primary_count,
-          (select count(*)::int from bridge_dit_ingest_files f
-            join bridge_dit_storage_objects o on o.session_id=f.session_id and o.relative_path=f.relative_path
-            where f.session_id=${data.sessionId}::uuid and o.copy_type='RECOVERY'
-              and o.bucket_name=${recoveryBucket} and o.status='VERIFIED'
-              and o.sha256=f.sha256 and o.byte_size=f.byte_size) as recovery_count,
-          (select count(*)::int from bridge_dit_ingest_files f
-            where f.session_id=${data.sessionId}::uuid) as source_count
-      `;
-      const evidence = actualCopies[0];
-      const sourceCount = Number(evidence?.source_count ?? 0);
-      if (!verifiedTypes.has("PRIMARY") || !verifiedTypes.has("RECOVERY") ||
-          sourceCount === 0 ||
-          Number(evidence?.primary_count ?? 0) !== sourceCount ||
-          Number(evidence?.recovery_count ?? 0) !== sourceCount) {
-        throw new Error("Sign-off is blocked until every source file has matching OCI Primary and Recovery objects verified by SHA-256");
-      }
-      await tx`
-        update bridge_dit_ingest_sessions set status = 'SIGNED_OFF', signoff_note = ${data.signoffNote},
-          signed_off_by = ${actor.userId}, signed_off_at = now(), updated_at = now()
-        where id = ${data.sessionId}::uuid
-      `;
-      await audit(tx, actor.userId, "dit.ingest_signed_off", data.sessionId, {
-        folderStructurePreserved: true,
-        originalFilenamesPreserved: true,
-        cameraCardRetained: true,
-        primaryAndRecoveryVerified: true,
-        note: data.signoffNote,
-      });
-    });
-    return { sessionId: data.sessionId, status: "SIGNED_OFF" as const };
+    await requireDitOperator(context.userId);
+    throw new Error("Final DIT sign-off is reserved for separately authorized Crayons DIT Operations. Studio DIT memberships may prepare and hand over media but cannot final-sign-off an ingest session.");
   });
