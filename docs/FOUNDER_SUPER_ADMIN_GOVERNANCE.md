@@ -36,6 +36,19 @@ The existing verified Super Admin identity `picturecrayons@gmail.com` must remai
 7. Append-only audit events for every role, membership, identity, or account-status mutation.
 8. Use reversible or compensating actions; never delete user profiles, title records, assets, or audit history as a shortcut.
 
+## Implemented on the governance branch
+
+- Server-only Super Admin user inventory with search and bounded pagination.
+- Internal-role changes are transactionally written with append-only Bridge audit events.
+- Super Admin is available only for the two exact, verified, server-ID-bound identities; ordinary invites cannot grant Super Admin.
+- Last-Super-Admin and self-role-change protections are enforced.
+- Studio membership status changes preserve owner membership and are audited.
+- Account suspension/restoration uses the Supabase Auth Admin ban API and requires a verified Bridge↔Loop Auth identity link, Super Admin AAL2 and a reason.
+- Bridge server authentication rejects accounts whose Supabase Auth ban is active. Loop's shared Auth context and admin resolver also reject active bans.
+- Loop exposes only a read-only account/access inventory. Internal roles remain Bridge-owned.
+
+Account suspension does not itself revoke already-issued access JWTs at the instant of the ban. Those tokens may remain valid until expiry; this limitation must be included in the release decision and any required session-revocation follow-up.
+
 ## Required verification
 
 - Unit tests for dual-capability RBAC and founder identity binding.
