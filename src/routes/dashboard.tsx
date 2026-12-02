@@ -68,7 +68,7 @@ function DashboardBody() {
   return (
     <div className="space-y-7">
       <section>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">StreamVista OPC PVT LTD · Internal control</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Crayons Bridge · Platform control</p>
         <p className="mt-1 text-sm text-muted">Business · Production · Access · Audit</p>
       </section>
 
