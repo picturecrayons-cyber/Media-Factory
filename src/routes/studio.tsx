@@ -17,7 +17,7 @@ function Studio() {
           <div className="mx-auto max-w-6xl space-y-8 pb-12">
             <header id="studio-overview" className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Crayons Bridge · Studio workspace</p>
-              <h1 className="font-display text-3xl font-semibold">Welcome, {actor.organizationName || actor.displayName}</h1>
+              <h1 className="font-display text-3xl font-semibold">Your Studio workspace</h1>
               <p className="max-w-3xl text-sm leading-6 text-muted">Manage your organization’s finished films, production files, team access and verified business activity from one workspace.</p>
             </header>
 
@@ -25,7 +25,7 @@ function Studio() {
 
             <section id="studio-add-title" aria-labelledby="studio-start" className="space-y-3">
               <div>
-                <h2 id="studio-start" className="font-display text-xl font-semibold">Start or continue</h2>
+                <h2 id="studio-start" className="font-display text-xl font-semibold">Add New Title</h2>
                 <p className="mt-1 text-sm text-muted">Finished Film submissions and Story / Concept submissions follow separate review paths.</p>
               </div>
               <div className="grid gap-3 md:grid-cols-2">
@@ -43,16 +43,6 @@ function Studio() {
                   <p className="mt-2 text-xs text-muted">Curation begins only after payment is verified.</p>
                 </Link>
               </div>
-            </section>
-
-            <section aria-label="Studio workspace navigation" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Shortcut href="#studio-titles" title="My Studio Titles" detail="Organization-scoped film records" />
-              <Shortcut href="#studio-workflow" title="Production & DIT" detail="Verified files and technical handover" />
-              <Shortcut href="#studio-team" title="Team Access" detail="Members, invitations and roles" />
-              <Link to="/deliveries" className="rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
-                <p className="font-semibold">Vendor & Deliveries</p>
-                <p className="mt-1 text-xs text-muted">Authorized delivery requests and handovers</p>
-              </Link>
             </section>
 
             <section id="studio-titles" aria-labelledby="studio-titles-heading" className="scroll-mt-6 space-y-4">
