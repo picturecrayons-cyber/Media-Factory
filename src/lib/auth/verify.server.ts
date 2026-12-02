@@ -36,6 +36,7 @@ export type VerifiedUser = {
   email_confirmed_at: string | null;
   banned_until?: string | null;
   user_metadata?: Record<string, unknown>;
+  aal: "aal1" | "aal2";
 };
 
 export async function getSessionUser(bearerToken?: string): Promise<VerifiedUser | null> {
@@ -76,6 +77,7 @@ export async function getSessionUser(bearerToken?: string): Promise<VerifiedUser
       const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
         session_id?: unknown;
         sub?: unknown;
+        aal?: unknown;
       };
       if (
         claims.sub !== user.id ||
