@@ -22,7 +22,7 @@ After the separately approved storage copy has completed, scan the Primary Vault
 Confirm that folder structure and original filenames are preserved and that the original camera card is retained. Enter an operator note. Sign-off remains blocked until both copies match.
 
 ## Security and production boundaries
-- Only verified members with an active Studio organization membership and role owner, admin, producer or dit can access DIT operations.
+- Only verified members with an active Studio organization membership and the explicit `dit` membership role can access DIT operations.
 - The title must be a finished-film record owned by the active Studio organization. Story & Concept records are excluded.
 - DIT sessions, file manifests and copy evidence are server-only tables with RLS enabled and browser Data API privileges revoked.
 - Every source registration, copy verification and sign-off writes a Bridge audit event.
