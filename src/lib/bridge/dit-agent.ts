@@ -446,7 +446,7 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
     const totals = ditManifestTotals(files);
     const { bridgeEnv } = await loadDitOciStorage();
     const expectedBucket = data.copyType === "PRIMARY"
-      ? bridgeEnv.ociBucket()
+      ? (await requireDitPrimaryStorage()).bucket
       : bridgeEnv.ociRecoveryBucket();
     if (!expectedBucket) throw new Error("The requested OCI vault is not configured");
 
