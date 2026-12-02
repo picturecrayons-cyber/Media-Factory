@@ -156,18 +156,3 @@ function Metric({ label, value, note }: { label: string; value: number; note: st
     </article>
   );
 }
-
-function Shortcut({ to, number, title, detail }: {
-  to: "/workspace" | "/deliveries";
-  number: string;
-  title: string;
-  detail: string;
-}) {
-  return (
-    <Link to={to} className="rounded-xl border border-line p-4 transition hover:border-accent">
-      <p className="text-xs font-semibold text-accent">{number}</p>
-      <p className="mt-2 font-semibold">{title}</p>
-      <p className="mt-1 text-xs text-muted">{detail}</p>
-    </Link>
-  );
-}
