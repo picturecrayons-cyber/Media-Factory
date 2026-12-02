@@ -52,7 +52,8 @@ create table if not exists public.bridge_vendor_expenses (
   paid_at timestamptz,
   idempotency_key text unique,
   check (period_end >= period_start),
-  check ((status in ('PENDING_APPROVAL','REJECTED','VOID') and decided_at is null) or status in ('APPROVED','PAID') or status='REJECTED')
+  check ((status in ('PENDING_APPROVAL','VOID') and decided_at is null) or (status in ('APPROVED','REJECTED','PAID') and decided_at is not null)),
+  check ((status='PAID' and paid_at is not null) or (status<>'PAID' and paid_at is null))
 );
 create index if not exists bridge_vendor_expenses_service_period_idx
   on public.bridge_vendor_expenses(service_code,period_start desc);
