@@ -188,19 +188,27 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
     const sql = await getSql();
 
     try {
-      const rows = await sql<ConceptRow & { title_name: string }>`
-        select c.*, t.name as title_name
-        from bridge_story_concept_submissions c
-        join bridge_titles t on t.id = c.title_id
-        where t.owner_user_id = ${actor.userId}
-           or (
-             t.owner_account_type = 'studio'
-             and t.owner_organization_id is not null
-             and t.owner_organization_id = ${actor.organizationId ?? null}
-           )
-        order by c.created_at desc
-        limit 100
-      `;
+      const rows = actor.accountType === "studio"
+        ? actor.organizationId
+          ? await sql<ConceptRow & { title_name: string }>`
+              select c.*, t.name as title_name
+              from bridge_story_concept_submissions c
+              join bridge_titles t on t.id = c.title_id
+              where t.owner_account_type = 'studio'
+                and t.owner_organization_id = ${actor.organizationId}
+              order by c.created_at desc
+              limit 100
+            `
+          : []
+        : await sql<ConceptRow & { title_name: string }>`
+            select c.*, t.name as title_name
+            from bridge_story_concept_submissions c
+            join bridge_titles t on t.id = c.title_id
+            where t.owner_account_type = ${actor.accountType}
+              and t.owner_user_id = ${actor.userId}
+            order by c.created_at desc
+            limit 100
+          `;
 
       return {
         concepts: rows.map((r) => ({
@@ -209,11 +217,7 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
         })),
       };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/bridge_story_concept_submissions|does not exist|undefined_table/i.test(msg)) {
-        return { concepts: [] };
-      }
-      throw err;
+      migrationHint(err);
     }
   });
 
