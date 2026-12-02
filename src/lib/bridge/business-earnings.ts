@@ -226,3 +226,130 @@ export const verifyLicensingDealEvidence = createServerFn({ method: "POST" })
     `;
     return { verified:rows.length===1, verificationId:rows[0]?.id ?? null };
   });
+
+
+const beneficiaryInput = z.object({
+  provider:z.enum(["RAZORPAY","MANUAL"]),
+  providerAccountReference:z.string().trim().min(4).max(240),
+});
+
+export const registerPayoutBeneficiary = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(beneficiaryInput)
+  .handler(async ({ context,data }) => {
+    assertNotDevUser(context.userId);
+    const actor=await requireVerifiedActor(context.userId);
+    const owner=ownerSql(actor);
+    const sql=await getSql();
+    const type=actor.accountType==="studio" ? "STUDIO" : "CREATOR";
+    const rows=await sql<{id:string;verification_status:string}>`
+      insert into bridge_payout_beneficiaries
+        (beneficiary_type,beneficiary_user_id,organization_id,provider,provider_account_reference)
+      values (${type},${type==="CREATOR"?owner.userId:null},${type==="STUDIO"?owner.organizationId:null},${data.provider},${data.providerAccountReference})
+      on conflict do nothing returning id,verification_status
+    `;
+    if(rows[0]) return {beneficiaryId:rows[0].id,status:rows[0].verification_status};
+    const existing=await sql<{id:string;verification_status:string}>`
+      select id,verification_status from bridge_payout_beneficiaries
+      where (${type==="CREATOR"} and beneficiary_type='CREATOR' and beneficiary_user_id=${owner.userId})
+        or (${type==="STUDIO"} and beneficiary_type='STUDIO' and organization_id=${owner.organizationId})
+      limit 1
+    `;
+    return {beneficiaryId:existing[0]?.id??null,status:existing[0]?.verification_status??"NOT_FOUND"};
+  });
+
+export const requestOwnerPayout = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ idempotencyKey:z.string().trim().min(12).max(180) }))
+  .handler(async ({ context,data }) => {
+    assertNotDevUser(context.userId);
+    const actor=await requireVerifiedActor(context.userId);
+    const owner=ownerSql(actor);
+    const sql=await getSql();
+    const type=actor.accountType==="studio"?"STUDIO":"CREATOR";
+    const beneficiary=await sql<{id:string}>`
+      select id from bridge_payout_beneficiaries
+      where verification_status='VERIFIED'
+        and ((${type==="CREATOR"} and beneficiary_type='CREATOR' and beneficiary_user_id=${owner.userId})
+          or (${type==="STUDIO"} and beneficiary_type='STUDIO' and organization_id=${owner.organizationId}))
+      limit 1
+    `;
+    if(!beneficiary[0]) throw new Error("Verified payout beneficiary required");
+    const payable=await sql<{amount_paise:string|number;settlement_ids:string[]}>`
+      select coalesce(sum(s.creator_payable_paise),0) as amount_paise,
+        coalesce(array_agg(s.id::text),array[]::text[]) as settlement_ids
+      from bridge_title_settlements s join bridge_titles t on t.id=s.title_id
+      where s.status in ('PENDING','PARTIAL','SETTLED')
+        and (t.owner_user_id=${owner.userId}
+          or (${owner.studio} and t.owner_account_type='studio' and t.owner_organization_id=${owner.organizationId}))
+    `;
+    const reserved=await sql<{amount_paise:string|number}>`
+      select coalesce(sum(p.amount_paise),0) as amount_paise
+      from bridge_payout_requests p join bridge_payout_beneficiaries b on b.id=p.beneficiary_id
+      where b.id=${beneficiary[0].id} and p.status in ('PENDING_APPROVAL','APPROVED','PAID')
+    `;
+    const amount=Math.max(0,Number(payable[0]?.amount_paise??0)-Number(reserved[0]?.amount_paise??0));
+    if(amount<=0) throw new Error("No reconciled payable balance available");
+    const created=await sql.transaction(async tx=>{
+      const rows=await tx<{id:string}>`
+        insert into bridge_payout_requests(beneficiary_id,amount_paise,idempotency_key,payable_snapshot,requested_by)
+        values (${beneficiary[0].id},${amount},${data.idempotencyKey},
+          ${JSON.stringify({source:"bridge_title_settlements",settlementIds:payable[0]?.settlement_ids??[],calculatedAt:new Date().toISOString()})}::jsonb,
+          ${actor.userId})
+        on conflict(idempotency_key) do nothing returning id
+      `;
+      if(!rows[0]) return null;
+      await tx`insert into bridge_payout_events(payout_request_id,event_type,actor_user_id,metadata)
+        values (${rows[0].id},'REQUESTED',${actor.userId},'{}'::jsonb)`;
+      return rows[0].id;
+    });
+    return {payoutRequestId:created,amountPaise:created?amount:0,status:created?"PENDING_APPROVAL":"ALREADY_REQUESTED"};
+  });
+
+const payoutDecision = z.object({ payoutRequestId:z.string().uuid(), note:z.string().trim().min(3).max(1000).optional() });
+
+export const approveOwnerPayout = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(payoutDecision)
+  .handler(async ({ context,data }) => {
+    assertNotDevUser(context.userId);
+    const actor=await requireVerifiedActor(context.userId);
+    assertPermission(actor,"finance.record_settlement");
+    if(!["finance","admin","super_admin"].includes(actor.internalRole??"")) throw new Error("Finance authorization required");
+    const sql=await getSql();
+    return sql.transaction(async tx=>{
+      const rows=await tx<{id:string;status:string;requested_by:string;verification_status:string}>`
+        select p.id,p.status,p.requested_by,b.verification_status
+        from bridge_payout_requests p join bridge_payout_beneficiaries b on b.id=p.beneficiary_id
+        where p.id=${data.payoutRequestId} for update of p
+      `;
+      const p=rows[0];
+      if(!p || p.status!=="PENDING_APPROVAL" || p.verification_status!=="VERIFIED") throw new Error("Payout is not eligible for approval");
+      if(p.requested_by===actor.userId) throw new Error("Requester cannot approve their own payout");
+      await tx`update bridge_payout_requests set status='APPROVED',approved_by=${actor.userId},approved_at=now(),updated_at=now() where id=${p.id}`;
+      await tx`insert into bridge_payout_events(payout_request_id,event_type,actor_user_id,metadata)
+        values (${p.id},'APPROVED',${actor.userId},${JSON.stringify({note:data.note??null})}::jsonb)`;
+      return {approved:true,status:"APPROVED"};
+    });
+  });
+
+export const recordPayoutCompletion = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ payoutRequestId:z.string().uuid(),providerPayoutReference:z.string().trim().min(4).max(240) }))
+  .handler(async ({ context,data }) => {
+    assertNotDevUser(context.userId);
+    const actor=await requireVerifiedActor(context.userId);
+    assertPermission(actor,"finance.record_settlement");
+    if(!["finance","admin","super_admin"].includes(actor.internalRole??"")) throw new Error("Finance authorization required");
+    const sql=await getSql();
+    return sql.transaction(async tx=>{
+      const rows=await tx<{id:string;status:string}>`
+        select id,status from bridge_payout_requests where id=${data.payoutRequestId} for update
+      `;
+      if(!rows[0] || rows[0].status!=="APPROVED") throw new Error("Only an approved payout can be reconciled as paid");
+      await tx`update bridge_payout_requests set status='PAID',provider_payout_reference=${data.providerPayoutReference},paid_at=now(),updated_at=now() where id=${data.payoutRequestId}`;
+      await tx`insert into bridge_payout_events(payout_request_id,event_type,actor_user_id,metadata)
+        values (${data.payoutRequestId},'PAID',${actor.userId},${JSON.stringify({providerPayoutReference:data.providerPayoutReference})}::jsonb)`;
+      return {recorded:true,status:"PAID"};
+    });
+  });
