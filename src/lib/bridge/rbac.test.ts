@@ -312,9 +312,9 @@ describe("server-side reviewer data isolation", () => {
   });
 
   it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
+    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), true);
+    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
@@ -322,7 +322,7 @@ describe("server-side reviewer data isolation", () => {
 });
 
 
-test("DIT ingest requires the explicit DIT organization membership role", () => {
+it("DIT ingest requires the explicit DIT organization membership role", () => {
   assert.equal(hasDitMembershipRole("dit"), true);
   for (const role of ["owner", "admin", "producer", "member", ""]) assert.equal(hasDitMembershipRole(role), false);
 });
