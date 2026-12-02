@@ -1,101 +1,73 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { CreateTitleForm } from "@/components/bridge/title-desk";
 import { StoryConceptForm } from "@/components/bridge/story-concept-form";
-import { Button } from "@/components/ui/button";
 import { STORY_CONCEPT_ENABLED } from "@/lib/bridge/story-concept";
 
-type SubmissionPath = "none" | "finished_film" | "story_concept";
-
 export function NewSubmissionPanel() {
-  const [path, setPath] = useState<SubmissionPath>("none");
-
-  if (path === "none") {
-    return (
-      <div className="flex justify-end">
-        <Button type="button" onClick={() => setPath("finished_film")} className="rounded-full px-6">
-          + New submission
-        </Button>
-      </div>
-    );
-  }
+  const [showStoryConcept, setShowStoryConcept] = useState(false);
 
   return (
-    <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm font-medium">Choose submission type</p>
-        <button
-          type="button"
-          onClick={() => setPath("none")}
-          className="text-xs text-muted underline-offset-2 hover:underline"
+    <div className="grid gap-3 sm:grid-cols-2">
+      <article className="rounded-xl border border-line bg-surface p-4">
+        <p className="text-xs font-semibold uppercase tracking-widest text-accent">Finished film</p>
+        <h3 className="mt-2 font-display text-xl font-semibold">Submit a completed title</h3>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          Follow five guided steps. Review the information before creating your Bridge draft.
+        </p>
+        <ol className="mt-4 space-y-1 text-xs text-muted">
+          <li>1. Title details</li>
+          <li>2. Rights scope</li>
+          <li>3. Authorization</li>
+          <li>4. Buyer access</li>
+          <li>5. Review & submit</li>
+        </ol>
+        <Link
+          to="/submit-film"
+          className="mt-5 inline-flex min-h-11 w-full items-center justify-center rounded-full bg-accent px-5 text-sm font-semibold text-accent-fg transition hover:bg-accent-strong"
         >
-          Cancel
-        </button>
-      </div>
+          Start finished-film submission →
+        </Link>
+        <p className="mt-2 text-xs text-muted">
+          Submission creates a draft only. QC, Rights, Legal, licensing and publication are separate approvals.
+        </p>
+      </article>
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <button
-          type="button"
-          onClick={() => setPath("finished_film")}
-          className={`rounded-xl border p-4 text-left transition ${
-            path === "finished_film" ? "border-fg bg-fg/5" : "border-line hover:border-line-strong"
-          }`}
-        >
-          <p className="font-medium">Finished Film</p>
-          <p className="mt-1 text-xs leading-relaxed text-muted">
-            Free path. Record → QC → Rights → License → Deliver.
-          </p>
-        </button>
-
+      <article className="rounded-xl border border-line bg-surface p-4">
+        <p className="text-xs font-semibold uppercase tracking-widest text-muted">Separate workflow</p>
+        <h3 className="mt-2 font-display text-xl font-semibold">Story / Concept</h3>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          For an idea, script or project that is not yet a finished film. It enters a separate curation process.
+        </p>
         {STORY_CONCEPT_ENABLED ? (
           <button
             type="button"
-            onClick={() => setPath("story_concept")}
-            className={`rounded-xl border p-4 text-left transition ${
-              path === "story_concept" ? "border-fg bg-fg/5" : "border-line hover:border-line-strong"
-            }`}
+            className="mt-5 inline-flex min-h-11 w-full items-center justify-center rounded-full border border-line-strong bg-surface px-5 text-sm font-semibold text-fg hover:bg-accent-soft"
+            onClick={() => setShowStoryConcept((current) => !current)}
+            aria-expanded={showStoryConcept}
           >
-            <p className="font-medium">Story / Concept</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted">
-              Network submission. Admin curation → buyers & investors.
-            </p>
+            {showStoryConcept ? "Close Story / Concept form" : "Start Story / Concept submission"}
           </button>
         ) : (
-          <div className="rounded-xl border border-dashed border-line p-4 text-left opacity-60">
-            <p className="font-medium">Story / Concept</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted">
-              Coming soon. Enable after migration + STORY_CONCEPT_ENABLED.
-            </p>
-          </div>
-        )}
-      </div>
-
-      {path === "finished_film" && (
-        <div className="mt-6 border-t border-line pt-6">
-          <h2 className="text-sm font-semibold">Add finished title</h2>
-          <div className="mt-3">
-            <CreateTitleForm concise />
-          </div>
-          <p className="mt-3 text-xs text-muted">
-            Prefer the full rights-ready form?{" "}
-            <Link to="/submit-film" className="underline underline-offset-2">
-              Open detailed submission
-            </Link>
+          <p className="mt-5 rounded-lg border border-dashed border-line p-3 text-xs text-muted">
+            Story / Concept submission is currently disabled.
           </p>
-        </div>
-      )}
+        )}
+        <p className="mt-2 text-xs text-muted">
+          This does not create a finished-film title or publish anything to Crayons Loop.
+        </p>
+      </article>
 
-      {path === "story_concept" && STORY_CONCEPT_ENABLED && (
-        <div className="mt-6 border-t border-line pt-6">
-          <h2 className="text-sm font-semibold">Story / Concept</h2>
-          <p className="mt-1 text-xs text-muted">
-            Submit for admin curation. Not published to Loop automatically.
+      {showStoryConcept && STORY_CONCEPT_ENABLED ? (
+        <section className="rounded-xl border border-line bg-surface p-4 sm:col-span-2">
+          <h3 className="font-semibold">Story / Concept submission</h3>
+          <p className="mt-1 text-sm text-muted">
+            Complete the separate concept form for internal curation. It is not a finished-film submission.
           </p>
           <div className="mt-4">
             <StoryConceptForm />
           </div>
-        </div>
-      )}
+        </section>
+      ) : null}
     </div>
   );
 }

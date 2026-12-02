@@ -19,8 +19,9 @@ const submissionSchema = z.object({
   rightsLanguages: z.array(z.string().trim().min(2).max(40)).min(1).max(30),
   territories: z.array(z.string().trim().min(2).max(80)).min(1).max(200),
   exploitation: z.array(z.string().trim().min(2).max(80)).min(1).max(30),
-  windowStart: z.string().datetime(),
-  windowEnd: z.string().datetime(),
+  windowStart: z.string().datetime().nullable().optional(),
+  windowEnd: z.string().datetime().nullable().optional(),
+  proposedLicenseTermYears: z.number().int().min(5).max(30).default(5),
   exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
   authorityType: z.enum([
     "RIGHTS_OWNER",
@@ -42,7 +43,10 @@ const submissionSchema = z.object({
   screenerMode: z.enum(["NONE", "PRIVATE_BRIDGE", "SECURE_EXTERNAL"]),
   screenerUrl: z.string().url().max(2000).optional(),
 }).superRefine((data, ctx) => {
-  if (new Date(data.windowEnd) <= new Date(data.windowStart)) {
+  if (Boolean(data.windowStart) !== Boolean(data.windowEnd)) {
+    ctx.addIssue({ code: "custom", path: ["windowEnd"], message: "Provide both existing rights dates or leave both blank" });
+  }
+  if (data.windowStart && data.windowEnd && new Date(data.windowEnd) <= new Date(data.windowStart)) {
     ctx.addIssue({ code: "custom", path: ["windowEnd"], message: "Rights end must be after rights start" });
   }
   if (data.screenerMode === "SECURE_EXTERNAL" && !data.screenerUrl) {
@@ -87,7 +91,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
       ) values (
         ${id}, 'DISTRIBUTION', ${JSON.stringify(data.territories)}::jsonb,
         ${JSON.stringify(data.rightsLanguages)}::jsonb, ${JSON.stringify(data.exploitation)}::jsonb,
-        ${data.windowStart}, ${data.windowEnd}, ${data.exclusivity},
+        ${data.windowStart ?? null}, ${data.windowEnd ?? null}, ${data.exclusivity},
         ${JSON.stringify([{ type: data.authorizationEvidenceType, status: "PENDING_REVIEW" }])}::jsonb,
         'DRAFT', ${actor.userId}
       )
@@ -110,10 +114,10 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
     await sql`
       insert into bridge_title_submission_intake (
         title_id, authority_type, authorization_evidence_type, authorization_confirmed,
-        buyer_channels, screener_mode, screener_url
+        buyer_channels, screener_mode, screener_url, proposed_license_term_years
       ) values (
         ${id}, ${data.authorityType}, ${data.authorizationEvidenceType}, ${data.authorizationConfirmed},
-        ${JSON.stringify(data.buyerChannels)}::jsonb, ${data.screenerMode}, ${data.screenerUrl ?? null}
+        ${JSON.stringify(data.buyerChannels)}::jsonb, ${data.screenerMode}, ${data.screenerUrl ?? null}, ${data.proposedLicenseTermYears}
       )
     `;
 
