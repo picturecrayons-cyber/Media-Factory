@@ -9,13 +9,14 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
     "asset.sign_download",
     "audit.read",
   ],
-  finance: [
+  licensing_reviewer: [
     "title.read_catalog",
-    "finance.read",
-    "finance.record_settlement",
-    "entitlement.read_own",
+    "title.license",
+    "title.negotiate",
     "audit.read",
   ],
+  // Finance is deliberately read-only. Settlement evidence remains a separate permission.
+  finance: ["title.read_catalog", "finance.read", "delivery.read_finance", "audit.read"],
   admin: [
     "title.read_catalog",
     "service.quote_create",
@@ -173,9 +174,10 @@ const ROLE_GRANTS: Record<InternalRole, readonly InternalRole[]> = {
   viewer: [],
   qc_reviewer: [],
   legal_reviewer: [],
+  licensing_reviewer: [],
   finance: [],
-  admin: ["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin"],
-  super_admin: ["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin", "super_admin"],
+  admin: ["viewer", "qc_reviewer", "legal_reviewer", "licensing_reviewer", "finance", "admin"],
+  super_admin: ["viewer", "qc_reviewer", "legal_reviewer", "licensing_reviewer", "finance", "admin", "super_admin"],
 };
 
 export function canGrantInternalRole(actor: Actor, role: InternalRole): boolean {
