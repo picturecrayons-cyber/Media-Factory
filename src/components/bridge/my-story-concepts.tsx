@@ -25,8 +25,7 @@ export function MyStoryConcepts() {
         const logline=listLogline(c.logline);
         return <li key={c.id} className="px-4 py-4">
           <p className="font-medium">{(c as {titleName?:string}).titleName??"Concept"}</p>
-          <p className="text-sm text-muted">{STATUS_LABEL[c.curation_status]??c.curation_status}
-            {c.paymentStatus==="UNVERIFIED"?" · Legacy payment evidence requires review":""}
+          <p className="text-sm text-muted">{c.paymentStatus==="PENDING"?"Awaiting payment":c.paymentStatus==="FAILED"?"Payment failed — submit again":c.paymentStatus==="UNVERIFIED"?"Legacy payment evidence requires review":STATUS_LABEL[c.curation_status]??c.curation_status}
             {logline?` · ${logline}`:""}
           </p>
         </li>;
