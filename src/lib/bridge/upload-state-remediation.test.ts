@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { ASSET_KINDS, type AssetKind } from "./types.ts";
 import { persistVerifiedAsset } from "./asset-confirmation.ts";
-import { validateOttIngestFile } from "./ott-ingest-spec.ts";
+import { validateOttIngestFile, type OttIngestKind } from "./ott-ingest-spec.ts";
 
 test("all 9 supported asset types are valid in OTT ingest specification", () => {
   const expectedKinds: AssetKind[] = [
