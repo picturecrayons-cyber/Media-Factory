@@ -130,9 +130,20 @@ export const submitVendorExpense = createServerFn({ method: "POST" })
       [data.serviceCode,data.expenseType,data.periodStart,data.periodEnd,data.currency,data.subtotalMinor,data.taxMinor,data.invoiceReference ?? null,data.evidenceReference ?? null,data.description,actor.userId,data.idempotencyKey],
     );
     if (!rows[0]) {
-      const existing = await sql.query("select id,status,total_minor from public.bridge_vendor_expenses where idempotency_key=$1",[data.idempotencyKey]);
+      const existing = await sql.query("select id,status,total_minor,service_code,expense_type,period_start,period_end,currency,subtotal_minor,tax_minor,description from public.bridge_vendor_expenses where idempotency_key=$1",[data.idempotencyKey]);
       if (!existing[0]) throw new Error("Vendor service missing or inactive");
-      return { expense:existing[0],duplicate:true };
+      const prior = existing[0];
+      const sameRequest =
+        prior.service_code === data.serviceCode &&
+        prior.expense_type === data.expenseType &&
+        String(prior.period_start).slice(0,10) === data.periodStart &&
+        String(prior.period_end).slice(0,10) === data.periodEnd &&
+        prior.currency === data.currency &&
+        Number(prior.subtotal_minor) === data.subtotalMinor &&
+        Number(prior.tax_minor) === data.taxMinor &&
+        prior.description === data.description;
+      if (!sameRequest) throw new Error("Idempotency key was already used for a different expense payload");
+      return { expense:{id:prior.id,status:prior.status,total_minor:prior.total_minor},duplicate:true };
     }
     await sql.query("insert into public.bridge_vendor_expense_events(expense_id,event_type,actor_user_id,reason,metadata) values($1,'SUBMITTED',$2,$3,$4::jsonb)",[rows[0].id,actor.userId,data.description,JSON.stringify({serviceCode:data.serviceCode})]);
     await writeAudit({ actorUserId:actor.userId,action:"finance.vendor_expense_submitted",entityType:"bridge_vendor_expense",entityId:rows[0].id,metadata:{serviceCode:data.serviceCode,totalMinor:rows[0].total_minor,currency:data.currency} });
