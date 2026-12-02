@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
+import { WorkspaceNavigation } from "@/components/bridge/workspace-navigation";
 import { listTitles } from "@/lib/bridge/titles";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
@@ -42,7 +43,9 @@ function CreatorDashboard({ actor }: { actor: { userId: string; displayName: str
         </p>
       </header>
 
-      <section aria-labelledby="creator-actions" className="space-y-3">
+      <WorkspaceNavigation mode="creator" />
+
+      <section id="creator-add-title" aria-labelledby="creator-actions" className="space-y-3">
         <div>
           <h3 id="creator-actions" className="font-display text-xl font-semibold">Start or continue</h3>
           <p className="text-sm text-muted">Choose the correct submission path. Story concepts are kept separate from finished films.</p>
@@ -65,10 +68,10 @@ function CreatorDashboard({ actor }: { actor: { userId: string; displayName: str
         </div>
       </section>
 
-      <section aria-labelledby="creator-overview" className="space-y-3">
+      <section id="creator-overview" aria-labelledby="creator-overview-heading" className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h3 id="creator-overview" className="font-display text-xl font-semibold">Film overview</h3>
+            <h3 id="creator-overview-heading" className="font-display text-xl font-semibold">Film overview</h3>
             <p className="text-sm text-muted">Counts are based only on records returned for your authenticated Creator account.</p>
           </div>
           <Link to="/workspace" className="text-sm font-semibold text-accent hover:underline">Open My Titles →</Link>
@@ -117,16 +120,16 @@ function CreatorDashboard({ actor }: { actor: { userId: string; displayName: str
         </div>
       </section>
 
-      <section aria-labelledby="creator-concepts" className="space-y-3">
+      <section id="creator-concepts" aria-labelledby="creator-concepts-heading" className="space-y-3">
         <div>
-          <h3 id="creator-concepts" className="font-display text-xl font-semibold">Story & concept submissions</h3>
+          <h3 id="creator-concepts-heading" className="font-display text-xl font-semibold">Story & concept submissions</h3>
           <p className="text-sm text-muted">This is a separate paid curation service, not a finished-film title or a Loop publication.</p>
         </div>
         <MyStoryConcepts />
       </section>
 
-      <section aria-labelledby="creator-business" className="rounded-xl border border-line p-4">
-        <h3 id="creator-business" className="font-display text-lg font-semibold">Business & earnings visibility</h3>
+      <section id="creator-business" aria-labelledby="creator-business-heading" className="rounded-xl border border-line p-4">
+        <h3 id="creator-business-heading" className="font-display text-lg font-semibold">Business & earnings visibility</h3>
         <p className="mt-1 text-sm text-muted">
           Buyer interest, investor interest, licensing statements and creator earnings will appear here only when verified, account-scoped backend feeds and reconciled payable records are available.
         </p>
