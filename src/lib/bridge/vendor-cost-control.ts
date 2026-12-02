@@ -94,13 +94,26 @@ export const setVendorMonthlyBudget = createServerFn({ method: "POST" })
       const service = await sql.query("select service_code from public.bridge_vendor_services where service_code=$1 and status='ACTIVE'",[data.serviceCode]);
       if (!service[0]) throw new Error("Active vendor service required");
     }
-    const rows = await sql.query(
-      "insert into public.bridge_vendor_budgets(service_code,period_month,currency,budget_limit_minor,reason,configured_by) values($1,$2::date,$3,$4,$5,$6) on conflict do nothing returning id",
-      [data.serviceCode ?? null,data.periodMonth,data.currency,data.limitMinor,data.reason,actor.userId],
-    );
-    if (!rows[0]) throw new Error("Budget already exists for this vendor/month/currency; create a new period or reconcile the existing budget");
-    await writeAudit({ actorUserId:actor.userId,action:"finance.vendor_budget_configured",entityType:"bridge_vendor_budget",entityId:rows[0].id,metadata:{serviceCode:data.serviceCode ?? null,periodMonth:data.periodMonth,currency:data.currency,limitMinor:data.limitMinor} });
-    return { budgetId:rows[0].id,limitMinor:data.limitMinor };
+    const result = await sql.transaction(async (tx) => {
+      const existing = await tx.query(
+        "select id,budget_limit_minor from public.bridge_vendor_budgets where service_code is not distinct from $1 and period_month=$2::date and currency=$3 for update",
+        [data.serviceCode ?? null,data.periodMonth,data.currency],
+      );
+      if (existing[0]) {
+        const updated = await tx.query(
+          "update public.bridge_vendor_budgets set budget_limit_minor=$2,reason=$3,configured_by=$4 where id=$1 returning id,budget_limit_minor",
+          [existing[0].id,data.limitMinor,data.reason,actor.userId],
+        );
+        return { ...updated[0],previousLimitMinor:existing[0].budget_limit_minor,updated:true };
+      }
+      const inserted = await tx.query(
+        "insert into public.bridge_vendor_budgets(service_code,period_month,currency,budget_limit_minor,reason,configured_by) values($1,$2::date,$3,$4,$5,$6) returning id,budget_limit_minor",
+        [data.serviceCode ?? null,data.periodMonth,data.currency,data.limitMinor,data.reason,actor.userId],
+      );
+      return { ...inserted[0],previousLimitMinor:null,updated:false };
+    });
+    await writeAudit({ actorUserId:actor.userId,action:"finance.vendor_budget_configured",entityType:"bridge_vendor_budget",entityId:result.id,metadata:{serviceCode:data.serviceCode ?? null,periodMonth:data.periodMonth,currency:data.currency,previousLimitMinor:result.previousLimitMinor,limitMinor:data.limitMinor,updated:result.updated} });
+    return { budgetId:result.id,limitMinor:data.limitMinor,updated:result.updated };
   });
 
 export const submitVendorExpense = createServerFn({ method: "POST" })
