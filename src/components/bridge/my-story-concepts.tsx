@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { listMyStoryConcepts } from "@/lib/bridge/story-concept-api";
 import { STORY_CONCEPT_ENABLED } from "@/lib/bridge/story-concept";
+import { dashboardQueryKey, withDashboardTimeout } from "@/lib/bridge/dashboard-query";
 
 const STATUS_LABEL: Record<string, string> = {
   PENDING: "Pending review",
@@ -17,16 +18,17 @@ function listLogline(value: string | null | undefined) {
   return text.length > 80 ? `${text.slice(0, 80)}…` : text;
 }
 
-export function MyStoryConcepts() {
+export function MyStoryConcepts({ scope }: { scope: { userId: string; organizationId?: string | null } }) {
   const query = useQuery({
-    queryKey: ["my-story-concepts"],
-    queryFn: () => listMyStoryConcepts(),
+    queryKey: dashboardQueryKey("story-concepts", scope.userId, scope.organizationId),
+    queryFn: () => withDashboardTimeout(() => listMyStoryConcepts(), "Story & Concept"),
+    retry: false,
     enabled: STORY_CONCEPT_ENABLED,
   });
 
   if (!STORY_CONCEPT_ENABLED) return null;
   if (query.isLoading) return <p className="text-sm text-muted">Loading concepts…</p>;
-  if (query.isError) return null;
+  if (query.isError) return <div role="alert" className="space-y-2 text-sm text-accent"><p>Story & Concept is temporarily unavailable. Please retry.</p><button type="button" className="font-semibold underline" onClick={() => void query.refetch()}>Retry</button></div>;
 
   const concepts = query.data?.concepts ?? [];
   if (!concepts.length) return null;

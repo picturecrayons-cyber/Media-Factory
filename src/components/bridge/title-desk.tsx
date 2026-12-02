@@ -8,15 +8,16 @@ import { createTitle, listTitles } from "@/lib/bridge/titles";
 import { listTitleAssets } from "@/lib/bridge/assets";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
+import { dashboardQueryKey, withDashboardTimeout } from "@/lib/bridge/dashboard-query";
 
-export function TitleList({ empty, query = "" }: { empty: string; query?: string }) {
+export function TitleList({ empty, query = "", scope }: { empty: string; query?: string; scope: { userId: string; organizationId?: string | null } }) {
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles"],
-    queryFn: () => listTitles(),
+    queryKey: dashboardQueryKey("titles", scope.userId, scope.organizationId),
+    queryFn: () => withDashboardTimeout(() => listTitles(), "Title gallery"),
     staleTime: 30_000,
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,
-    retry: 1,
+    retry: false,
   });
   const titles = (titlesQ.data?.titles ?? []).filter((t) =>
     !query || `${t.name} ${t.language} ${t.year ?? ""}`.toLowerCase().includes(query.toLowerCase())
