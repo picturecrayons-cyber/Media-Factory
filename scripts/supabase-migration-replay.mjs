@@ -786,7 +786,7 @@ try {
          and email_verified = true
          and internal_role = 'super_admin') as existing_admin_preserved,
       (select count(*)::int from public.bridge_audit_logs
-       where actor_user_id = $3
+       where actor_user_id = 'system:migration'
          and entity_id = $1
          and action = 'user.internal_role.granted') as audit_events
   `, [
