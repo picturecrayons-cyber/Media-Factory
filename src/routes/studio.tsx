@@ -106,10 +106,6 @@ function Studio() {
   );
 }
 
-function Shortcut({ href, title, detail }: { href: string; title: string; detail: string }) {
-  return <a href={href} className="rounded-xl border border-line bg-surface p-4 transition hover:border-accent"><p className="font-semibold">{title}</p><p className="mt-1 text-xs text-muted">{detail}</p></a>;
-}
-
 function BusinessStatus({ title, detail }: { title: string; detail: string }) {
   return <article className="rounded-xl border border-line bg-surface p-4"><p className="font-semibold">{title}</p><p className="mt-2 text-xs leading-5 text-muted">{detail}</p><p className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-muted">NOT CONNECTED</p></article>;
 }
