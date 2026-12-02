@@ -14,7 +14,7 @@ import {
   revokeLoopPublication,
   suspendLoopPublication,
 } from "@/lib/bridge/loop-publication";
-import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
+import { hasPermission, canOperateOnTitle, canReadTitle } from "@/lib/bridge/rbac";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
@@ -39,7 +39,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
   });
-  const canFinance = canOperateOnTitle(actor, title, "title.read_own", "finance.read");
+  const canFinance = hasPermission(actor, "finance.read") && canReadTitle(actor, title);
   const revenue = useQuery({
     queryKey: ["title-revenue", title.id],
     queryFn: () => getTitleRevenue({ data: { titleId: title.id } }),
