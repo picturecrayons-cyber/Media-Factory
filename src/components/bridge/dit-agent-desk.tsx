@@ -6,7 +6,6 @@ import {
   getDitWorkspace,
   recordDitCopyVerification,
   requestDitFileUpload,
-  signOffDitIngestSession,
   verifyDitFileUpload,
 } from "@/lib/bridge/dit-agent";
 
@@ -20,7 +19,6 @@ type ManifestDraft = {
   root?: string;
   files: Array<{ relativePath: string; byteSize: number; sha256: string }>;
 };
-type Attestations = { folders: boolean; names: boolean; card: boolean };
 
 async function readManifest(file: File): Promise<ManifestDraft> {
   const value = JSON.parse(await file.text()) as Partial<ManifestDraft>;
@@ -50,8 +48,6 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   const [uploadProgress, setUploadProgress] = useState<{ completed: number; total: number } | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
-  const [attestations, setAttestations] = useState<Record<string, Attestations>>({});
-  const [signoffNotes, setSignoffNotes] = useState<Record<string, string>>({});
   const [fileError, setFileError] = useState("");
 
   const refresh = async () => queryClient.invalidateQueries({ queryKey });
@@ -140,17 +136,6 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
       await refresh();
     },
   });
-  const signoffMutation = useMutation({
-    mutationFn: (args: { sessionId: string; signoffNote: string }) =>
-      signOffDitIngestSession({ data: {
-        ...args,
-        folderStructurePreserved: true,
-        originalFilenamesPreserved: true,
-        cameraCardRetained: true,
-      } }),
-    onSuccess: refresh,
-  });
-
   const handleSourceFile = async (file?: File) => {
     if (!file) return;
     try {
@@ -168,6 +153,8 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
     setSourceMediaFiles(files ? Array.from(files) : []);
   };
   const sessions = workspace.data?.sessions ?? [];
+  if (workspace.isPending) return <p className="text-sm text-muted">Verifying DIT membership…</p>;
+  if (workspace.isError || !workspace.data) return <p role="alert" className="text-sm text-muted">DIT controls are available only to an active, authorized DIT member.</p>;
 
   return (
     <div className="space-y-5">
@@ -175,7 +162,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-xl font-semibold">DIT ingest desk</h2>
-            <p className="mt-1 text-sm text-muted">Camera-card inventory, checksum evidence and two-copy verification for {actor.organizationName || "this Studio"}.</p>
+            <p className="mt-1 text-sm text-muted">Camera-card inventory, checksum evidence and single-copy verification for {actor.organizationName || "this Studio"}.</p>
           </div>
           <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">Camera A / B / C</span>
         </div>
@@ -237,14 +224,14 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
           <Button disabled={createMutation.isPending || !titleId || !cardLabel.trim() || !sourceVolume.trim() || !sourceRoot.trim() || !sourceManifest || !sourceMediaFiles.length} onClick={() => createMutation.mutate()}>
             {createMutation.isPending ? "Uploading and verifying…" : activeSessionId ? "Resume camera-card ingest" : "Register and ingest camera card"}
           </Button>
-          <span className="text-xs text-muted">Original files upload to OCI Primary; Bridge creates and verifies the Recovery copy independently.</span>
+          <span className="text-xs text-muted">Original files upload to OCI Primary; Bridge independently reads each object back and verifies its SHA-256 checksum.</span>
         </div>
-        {uploadProgress ? <p className="mt-3 text-xs text-muted" aria-live="polite">Verified {uploadProgress.completed} of {uploadProgress.total} source files in Primary and Recovery Vaults.</p> : null}
+        {uploadProgress ? <p className="mt-3 text-xs text-muted" aria-live="polite">Verified {uploadProgress.completed} of {uploadProgress.total} source files in OCI Primary and Recovery.</p> : null}
       </section>
 
       <section className="space-y-3">
         <div className="flex items-end justify-between gap-3">
-          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify the Primary Vault and Recovery Vault independently before DIT sign-off.</p></div>
+          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify every original file under both OCI Primary and Recovery prefixes before handing the media to Crayons DIT Operations.</p></div>
           <Button size="sm" variant="outline" onClick={() => void refresh()}>Refresh</Button>
         </div>
         {workspace.isPending ? <p className="rounded-xl border border-line p-4 text-sm text-muted">Loading DIT sessions…</p> : null}
@@ -253,8 +240,6 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         {sessions.map((session) => {
           const primary = session.copies.find((copy) => copy.copyType === "PRIMARY");
           const recovery = session.copies.find((copy) => copy.copyType === "RECOVERY");
-          const att = attestations[session.id] ?? { folders: false, names: false, card: false };
-          const signedOff = session.status === "SIGNED_OFF";
           return (
             <article key={session.id} className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -265,7 +250,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{session.status.replaceAll("_", " ")}</span>
-                  {!signedOff ? <Button size="sm" variant="outline" onClick={() => {
+                  {session.status !== "SIGNED_OFF" ? <Button size="sm" variant="outline" onClick={() => {
                     setActiveSessionId(session.id);
                     setTitleId(session.title_id);
                     setCameraUnit(session.camera_unit as "A" | "B" | "C");
@@ -283,7 +268,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                   return (
                     <div key={type} className="rounded-xl border border-line p-3">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="font-semibold">{type === "PRIMARY" ? "Primary Vault" : "Recovery Vault"}</p>
+                        <p className="font-semibold">{type === "PRIMARY" ? "OCI Primary Vault" : "OCI Recovery Vault"}</p>
                         <span className="text-xs text-muted">{copy ? copy.verified ? "Object read-back verified" : "Verification incomplete" : "Not verified"}</span>
                       </div>
                       {copy ? <p className="mt-2 break-all text-xs text-muted">{copy.fileCount} files · {formatBytes(copy.totalBytes)} · Manifest SHA-256 {copy.manifestSha256.slice(0, 16)}…</p> : null}
@@ -291,31 +276,15 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                   );
                 })}
               </div>
-              {!signedOff ? (
-                <div className="mt-4 rounded-xl border border-line p-3">
-                  <p className="font-semibold">DIT sign-off checks</p>
-                  <div className="mt-2 grid gap-2 text-sm sm:grid-cols-3">
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={att.folders} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, folders: event.target.checked } }))} /> Folder structure preserved</label>
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={att.names} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, names: event.target.checked } }))} /> Original filenames preserved</label>
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={att.card} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, card: event.target.checked } }))} /> Original camera card retained</label>
-                  </div>
-                  <textarea className="mt-3 min-h-20 w-full rounded-lg border border-line bg-bg p-3 text-sm" placeholder="DIT sign-off note (minimum 8 characters)" value={signoffNotes[session.id] ?? ""} onChange={(event) => setSignoffNotes((current) => ({ ...current, [session.id]: event.target.value }))} />
-                  <div className="mt-3 flex flex-wrap items-center gap-3">
-                    <Button size="sm" disabled={!primary?.verified || !recovery?.verified || !att.folders || !att.names || !att.card || (signoffNotes[session.id] ?? "").trim().length < 8 || signoffMutation.isPending}
-                      onClick={() => signoffMutation.mutate({ sessionId: session.id, signoffNote: signoffNotes[session.id] ?? "" })}>Sign off ingest</Button>
-                    <span className="text-xs text-muted">Both checksum matches and all three operator attestations are required.</span>
-                  </div>
-                  {signoffMutation.error ? <p role="alert" className="mt-2 text-sm text-red-600">{signoffMutation.error.message}</p> : null}
-                </div>
-              ) : (
-                <p className="mt-4 rounded-lg border border-line px-3 py-2 text-sm">Signed off by the recorded DIT operator. {session.signoff_note}</p>
-              )}
+              <p className="mt-4 rounded-lg border border-line px-3 py-2 text-sm text-muted">
+                Studio DIT can prepare manifests, upload original camera files and submit dual-prefix Primary and Recovery verification evidence. Final ingest verification and sign-off are reserved for separately authorized Crayons DIT Operations.
+              </p>
             </article>
           );
         })}
       </section>
       <p className="rounded-xl border border-line p-4 text-xs leading-5 text-muted">
-        Production boundary: the browser uploads original camera files directly to the OCI Primary Vault. Bridge copies each file to a separately configured OCI Recovery Vault, reads both objects back and verifies SHA-256 against the registered source manifest before it permits DIT sign-off.
+        Studio handover boundary: the browser uploads original camera files to the OCI Primary Vault. Bridge independently reads each Primary object back, creates the Recovery copy, and verifies size and SHA-256 under both approved object prefixes in the same OCI bucket against the source manifest. Both copies are required for handover. This remains preparation evidence only and does not constitute Crayons DIT final verification or sign-off.
       </p>
     </div>
   );
