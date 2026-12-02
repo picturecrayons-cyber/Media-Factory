@@ -76,7 +76,7 @@ begin
           'previousRole', null,
           'nextRole', 'super_admin',
           'targetEmail', 'abijithasokan@crayonspictures.com',
-          'source', 'approved_founder_super_admin_production_rollout',
+          'source', 'approved_founder_super_admin_identity_grant',
           'accountTypePreserved', 'studio',
           'existingSuperAdminPreserved', 'picturecrayons@gmail.com'
         )::text
