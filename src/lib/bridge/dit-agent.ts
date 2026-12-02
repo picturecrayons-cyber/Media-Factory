@@ -190,7 +190,7 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
           select id, session_id, copy_type, copy_root, manifest_sha256, file_count,
             total_bytes, verified, created_at
           from bridge_dit_copy_verifications
-          where session_id = any(${ids}::uuid[])
+          where session_id = any(${ids}::uuid[]) and copy_type = 'PRIMARY'
           order by created_at desc
         `
       : [];
@@ -415,7 +415,7 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
       `;
       const matches = await tx<{ count: number }>`
         select count(*)::int as count from bridge_dit_copy_verifications
-        where session_id = ${data.sessionId}::uuid and verified = true
+        where session_id = ${data.sessionId}::uuid and verified = true and copy_type = 'PRIMARY'
       `;
       await tx`
         update bridge_dit_ingest_sessions set status = ${Number(matches[0]?.count ?? 0) >= 1 ? "READY_FOR_SIGNOFF" : "SOURCE_VERIFIED"},
