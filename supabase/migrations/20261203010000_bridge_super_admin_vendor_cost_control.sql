@@ -5,7 +5,7 @@ create table if not exists public.bridge_vendor_services (
   vendor_name text not null,
   category text not null check (category in ('CLOUD_STORAGE','APP_HOSTING','DATABASE','SOURCE_CONTROL','EMAIL','PAYMENTS','API','OTHER')),
   status text not null default 'ACTIVE' check (status in ('ACTIVE','PAUSED','RETIRED')),
-  billing_mode text not null default 'MANUAL' check (billing_mode in ('MANUAL','INVOICE_IMPORT','API_METERED')),
+  billing_mode text not null default 'MANUAL' check (billing_mode in ('MANUAL','INVOICE_IMPORT')),
   account_reference text,
   billing_currency text not null default 'INR' check (billing_currency ~ '^[A-Z]{3}$'),
   notes text not null default '',
