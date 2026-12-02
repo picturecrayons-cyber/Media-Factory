@@ -787,9 +787,16 @@ try {
          and email_verified = true
          and internal_role = 'super_admin') as existing_admin_preserved,
       (select count(*)::int from public.bridge_audit_logs
+       where actor_user_id = 'system:migration'
+         and entity_id = $1
+         and action = 'user.internal_role.granted'
+         and metadata like '%approved_founder_super_admin_identity_grant%'
+         and metadata like '%SYSTEM_MIGRATION%'
+         and metadata like '%20261202100000_bridge_founder_super_admin_identity_grant.sql%') as system_audit_events,
+      (select count(*)::int from public.bridge_audit_logs
        where actor_user_id = $3
          and entity_id = $1
-         and action = 'user.internal_role.granted') as audit_events
+         and action = 'user.internal_role.granted') as incorrectly_attributed_admin_events
   `, [
     FOUNDER_REPLAY_FIXTURE_ID,
     FOUNDER_REPLAY_FIXTURE_EMAIL,
@@ -799,9 +806,30 @@ try {
   const grantState = founderGrantCheck.rows[0];
   if (grantState.founder_granted !== 1 ||
       grantState.existing_admin_preserved !== 1 ||
-      grantState.audit_events !== 1) {
+      grantState.system_audit_events !== 1 ||
+      grantState.incorrectly_attributed_admin_events !== 0) {
     throw new Error("Synthetic founder grant verification failed: " + JSON.stringify(grantState));
   }
+
+  // A second replay must be a no-op: preserve the founder and existing admin,
+  // and never add a second grant/audit event.
+  const founderGrantSql = await readFile(
+    join(MIGRATIONS_DIR, "20261202100000_bridge_founder_super_admin_identity_grant.sql"),
+    "utf8",
+  );
+  await client.query(founderGrantSql);
+  const idempotentAudit = await client.query(`
+    select count(*)::int as count
+    from public.bridge_audit_logs
+    where actor_user_id = 'system:migration'
+      and entity_id = $1
+      and action = 'user.internal_role.granted'
+      and metadata like '%approved_founder_super_admin_identity_grant%'
+  `, [FOUNDER_REPLAY_FIXTURE_ID]);
+  if (idempotentAudit.rows[0]?.count !== 1) {
+    throw new Error("Founder Super Admin grant migration replay is not idempotent");
+  }
+  console.log("[migration-replay] verified system-attributed founder grant, existing-admin preservation, exact audit metadata, idempotent rerun and fixture cleanup");
   await client.query(
     "delete from public.bridge_profiles where user_id = any($1::text[])",
     [[FOUNDER_REPLAY_FIXTURE_ID, ADMIN_REPLAY_FIXTURE_ID]],
