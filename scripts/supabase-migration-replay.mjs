@@ -495,7 +495,16 @@ try {
         has_table_privilege('service_role', 'public.bridge_delivery_jobs', 'SELECT') as service_select,
         has_table_privilege('service_role', 'public.bridge_delivery_jobs', 'INSERT') as service_insert,
         has_table_privilege('service_role', 'public.bridge_delivery_jobs', 'UPDATE') as service_update,
-        has_table_privilege('service_role', 'public.bridge_delivery_jobs', 'DELETE') as service_delete`,
+        has_table_privilege('service_role', 'public.bridge_delivery_jobs', 'DELETE') as service_delete,
+        has_table_privilege('public', 'public.bridge_delivery_jobs', 'TRUNCATE') as public_truncate,
+        has_table_privilege('public', 'public.bridge_delivery_jobs', 'REFERENCES') as public_references,
+        has_table_privilege('public', 'public.bridge_delivery_jobs', 'TRIGGER') as public_trigger,
+        has_table_privilege('anon', 'public.bridge_delivery_jobs', 'TRUNCATE') as anon_truncate,
+        has_table_privilege('anon', 'public.bridge_delivery_jobs', 'REFERENCES') as anon_references,
+        has_table_privilege('anon', 'public.bridge_delivery_jobs', 'TRIGGER') as anon_trigger,
+        has_table_privilege('authenticated', 'public.bridge_delivery_jobs', 'TRUNCATE') as authenticated_truncate,
+        has_table_privilege('authenticated', 'public.bridge_delivery_jobs', 'REFERENCES') as authenticated_references,
+        has_table_privilege('authenticated', 'public.bridge_delivery_jobs', 'TRIGGER') as authenticated_trigger`,
     );
     const grantState = grants.rows[0];
     if (
@@ -505,6 +514,9 @@ try {
       grantState.anon_update || grantState.anon_delete ||
       grantState.authenticated_select || grantState.authenticated_insert ||
       grantState.authenticated_update || grantState.authenticated_delete ||
+      grantState.public_truncate || grantState.public_references || grantState.public_trigger ||
+      grantState.anon_truncate || grantState.anon_references || grantState.anon_trigger ||
+      grantState.authenticated_truncate || grantState.authenticated_references || grantState.authenticated_trigger ||
       !grantState.service_select || !grantState.service_insert ||
       !grantState.service_update || !grantState.service_delete
     ) {
