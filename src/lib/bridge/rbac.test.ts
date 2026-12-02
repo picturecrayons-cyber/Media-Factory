@@ -349,6 +349,10 @@ describe("founder Studio + Super Admin dual capability", () => {
     process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin", true), true);
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin", false), false);
+    assert.equal(isValidInternalRoleAssignment("platform_admin", "super_admin", true), true,
+      "Testing compatibility is allowed only for an exact privileged identity");
+    assert.equal(isValidInternalRoleAssignment("platform_admin", "super_admin", false), false,
+      "platform_admin account_type alone must never grant Super Admin");
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin", false), false);
     assert.equal(isValidInternalRoleAssignment("buyer", "super_admin", true), false);
     assert.equal(isValidInternalRoleAssignment("investor", "super_admin", true), false);
