@@ -7,6 +7,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { Button } from "@/components/ui/button";
 import { inviteInternalRole } from "@/lib/bridge/profiles";
+import { listBridgeUsers, setBridgeInternalRole, setBridgeOrganizationMembership, setBridgeAccountSuspension } from "@/lib/bridge/user-management";
 import { listAuditLogs, listTitles } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
@@ -18,6 +19,7 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
+import { listPendingStoryConcepts, updateStoryConceptCuration } from "@/lib/bridge/story-concept-api";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
 
@@ -31,6 +33,7 @@ function Internal() {
           </p>
           <InternalBody
             canInvite={hasPermission(actor, "users.invite_internal")}
+            canManageUsers={actor.internalRole === "super_admin"}
             canPublish={hasPermission(actor, "loop.publish")}
             canRevoke={hasPermission(actor, "loop.revoke")}
           />
@@ -42,10 +45,12 @@ function Internal() {
 
 function InternalBody({
   canInvite,
+  canManageUsers,
   canPublish,
   canRevoke,
 }: {
   canInvite: boolean;
+  canManageUsers: boolean;
   canPublish: boolean;
   canRevoke: boolean;
 }) {
@@ -60,10 +65,16 @@ function InternalBody({
       {/* 1. Master Distribution Desk */}
       <DistributionDesk canPublish={canPublish} canRevoke={canRevoke} />
 
-      {/* 2. Team Invitation Module */}
+      {/* 2. Canonical user and access governance */}
+      {canManageUsers ? <UserManagementPanel /> : null}
+
+      {/* 3. Team Invitation Module */}
       {canInvite ? <InviteForm /> : null}
 
-      {/* 3. Catalog Queue */}
+      {/* 4. Story / Concept oversight */}
+      {canManageUsers ? <StoryConceptOversight /> : null}
+
+      {/* 5. Catalog Queue */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
@@ -78,7 +89,7 @@ function InternalBody({
         <TitlePosterGallery titles={titles} />
       </section>
 
-      {/* 4. Immutable Audit Trail */}
+      {/* 5. Immutable Audit Trail */}
       <section className="space-y-4">
         <div>
           <h2 className="font-display text-2xl font-semibold text-fg">Audit Ledger</h2>
@@ -103,6 +114,99 @@ function InternalBody({
         </div>
       </section>
     </div>
+  );
+}
+
+
+function StoryConceptOversight() {
+  const qc = useQueryClient();
+  const conceptsQ = useQuery({
+    queryKey: ["bridge-story-concepts-pending"],
+    queryFn: () => listPendingStoryConcepts(),
+  });
+  const curationMut = useMutation({
+    mutationFn: (input: { id: string; status: "PENDING" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "INTRODUCED_TO_BUYERS"; adminNotes?: string }) =>
+      updateStoryConceptCuration({ data: input }),
+    onSuccess: () => {
+      toast.success("Story / Concept curation updated");
+      void qc.invalidateQueries({ queryKey: ["bridge-story-concepts-pending"] });
+      void qc.invalidateQueries({ queryKey: ["bridge-audit"] });
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Curation update failed"),
+  });
+
+  const concepts = conceptsQ.data?.concepts ?? [];
+  const transitions: Record<string, Array<"UNDER_REVIEW" | "APPROVED" | "REJECTED" | "PENDING" | "INTRODUCED_TO_BUYERS">> = {
+    PENDING: ["UNDER_REVIEW", "APPROVED", "REJECTED"],
+    UNDER_REVIEW: ["APPROVED", "REJECTED", "PENDING"],
+    APPROVED: ["INTRODUCED_TO_BUYERS", "UNDER_REVIEW"],
+  };
+
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="font-display text-2xl font-semibold text-fg">Story / Concept Oversight</h2>
+          <p className="text-xs text-muted">
+            Manage the existing curation queue. Curation does not approve ownership, legal clearance,
+            QC, licensing or publication.
+          </p>
+        </div>
+        <span className="text-xs font-mono text-muted">
+          {concepts.length} active submission{concepts.length === 1 ? "" : "s"}
+        </span>
+      </div>
+      {conceptsQ.isPending ? <p className="text-sm text-muted">Loading Story / Concept submissions…</p> : null}
+      {conceptsQ.isError ? <p role="alert" className="text-sm text-muted">Story / Concept submissions could not be loaded.</p> : null}
+      {!conceptsQ.isPending && !conceptsQ.isError && concepts.length === 0 ? (
+        <div className="rounded-xl border border-line bg-surface p-4 text-sm text-muted">
+          No active Story / Concept submissions are waiting in the curation queue.
+        </div>
+      ) : null}
+      <div className="grid gap-3">
+        {concepts.map((concept) => (
+          <article key={concept.id} className="rounded-xl border border-line bg-surface p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-semibold text-fg">{concept.titleName}</h3>
+                <p className="text-xs text-muted">Submission ID: {concept.id}</p>
+              </div>
+              <span className="rounded-full border border-line px-2.5 py-1 text-[11px] font-semibold text-muted">
+                {concept.curation_status.replaceAll("_", " ")}
+              </span>
+            </div>
+            {concept.logline ? <p className="text-sm text-fg">{concept.logline}</p> : null}
+            {concept.synopsis ? <p className="text-xs leading-relaxed text-muted">{concept.synopsis}</p> : null}
+            <div className="grid gap-2 text-xs text-muted sm:grid-cols-2">
+              <p>Genres: {concept.genre.length ? concept.genre.join(", ") : "Not specified"}</p>
+              <p>Target platforms: {concept.target_platforms.length ? concept.target_platforms.join(", ") : "Not specified"}</p>
+              <p>Budget: {concept.estimated_budget_range || "Not specified"}</p>
+              <p>Submitted: {concept.created_at ? new Date(concept.created_at).toLocaleString() : "Unknown"}</p>
+            </div>
+            {(transitions[concept.curation_status] ?? []).length ? (
+              <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+                {(transitions[concept.curation_status] ?? []).map((status) => (
+                  <Button
+                    key={status}
+                    type="button"
+                    variant="outline"
+                    disabled={curationMut.isPending}
+                    onClick={() => curationMut.mutate({ id: concept.id, status })}
+                    className="rounded-full text-xs"
+                  >
+                    {status.replaceAll("_", " ")}
+                  </Button>
+                ))}
+              </div>
+            ) : (
+              <p className="border-t border-line pt-3 text-xs text-muted">
+                Curation endpoint reached. Further buyer, legal and rights actions remain separate workflows.
+              </p>
+            )}
+          </article>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -709,7 +813,7 @@ function InviteForm() {
           onChange={(e) => setRole(e.target.value as (typeof INTERNAL_ROLES)[number])}
           className="mt-1 h-10 w-full rounded-xl border border-line bg-elevated px-3 text-sm text-fg focus:border-accent focus:outline-none"
         >
-          {INTERNAL_ROLES.map((r) => (
+          {INTERNAL_ROLES.filter((r) => r !== "super_admin").map((r) => (
             <option key={r} value={r}>
               {r.replaceAll("_", " ")}
             </option>
@@ -727,5 +831,116 @@ function InviteForm() {
         </Button>
       </div>
     </form>
+  );
+}
+
+
+function UserManagementPanel() {
+  const qc = useQueryClient();
+  const [query, setQuery] = useState("");
+  const [reason, setReason] = useState("Access review decision");
+  const usersQ = useQuery({
+    queryKey: ["bridge-users", query],
+    queryFn: () => listBridgeUsers({ data: { query, limit: 50, offset: 0 } }),
+    retry: false,
+  });
+
+  const roleMut = useMutation({
+    mutationFn: ({ targetUserId, role }: { targetUserId: string; role: string | null }) =>
+      setBridgeInternalRole({ data: { targetUserId, role: role as (typeof INTERNAL_ROLES)[number] | null } }),
+    onSuccess: () => {
+      toast.success("Internal role updated");
+      void qc.invalidateQueries({ queryKey: ["bridge-users"] });
+      void qc.invalidateQueries({ queryKey: ["bridge-audit"] });
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Role update failed"),
+  });
+  const membershipMut = useMutation({
+    mutationFn: ({ targetUserId, organizationId, status }: { targetUserId: string; organizationId: string; status: "active" | "suspended" | "removed" }) =>
+      setBridgeOrganizationMembership({ data: { targetUserId, organizationId, status } }),
+    onSuccess: () => {
+      toast.success("Organization membership updated");
+      void qc.invalidateQueries({ queryKey: ["bridge-users"] });
+      void qc.invalidateQueries({ queryKey: ["bridge-audit"] });
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Membership update failed"),
+  });
+  const suspensionMut = useMutation({
+    mutationFn: ({ targetUserId, suspended }: { targetUserId: string; suspended: boolean }) =>
+      setBridgeAccountSuspension({ data: { targetUserId, suspended, reason } }),
+    onSuccess: () => {
+      toast.success("Auth account status updated");
+      void qc.invalidateQueries({ queryKey: ["bridge-users"] });
+      void qc.invalidateQueries({ queryKey: ["bridge-audit"] });
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Account status update failed"),
+  });
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-display text-2xl font-semibold text-fg">Users & Access Governance</h2>
+          <p className="text-xs text-muted">Bridge is the canonical authority for internal roles and Studio membership. Every change is audited.</p>
+        </div>
+        <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">Super Admin · MFA required</span>
+      </div>
+      <label className="block text-xs font-semibold text-muted">
+        Search users
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name, email or Bridge ID" className="mt-1 h-10 w-full rounded-xl border border-line bg-elevated px-3 text-sm text-fg" />
+      </label>
+      <label className="block text-xs font-semibold text-muted">
+        Reason for account suspension / restoration
+        <input value={reason} onChange={(e) => setReason(e.target.value)} minLength={5} maxLength={500} className="mt-1 h-10 w-full rounded-xl border border-line bg-elevated px-3 text-sm text-fg" />
+      </label>
+      {usersQ.isPending ? <p className="text-sm text-muted">Loading user inventory…</p> : null}
+      {usersQ.isError ? <p role="alert" className="text-sm text-accent">User inventory unavailable. Check MFA and server configuration.</p> : null}
+      {usersQ.data ? (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[850px] text-left text-xs">
+            <thead><tr className="border-b border-line text-muted"><th className="py-2 pr-3">User</th><th className="py-2 pr-3">Account</th><th className="py-2 pr-3">Internal role</th><th className="py-2 pr-3">Studio membership</th><th className="py-2 pr-3">Auth status</th><th className="py-2">Actions</th></tr></thead>
+            <tbody>
+              {usersQ.data.users.map((user) => (
+                <tr key={user.userId} className="border-b border-line/70 align-top">
+                  <td className="py-3 pr-3">
+                    <div className="font-semibold text-fg">{user.displayName || "Unnamed user"}</div>
+                    <div className="text-muted">{user.email}</div>
+                    <div className="mt-1 font-mono text-[10px] text-faint">{user.userId}</div>
+                    {!user.emailVerified ? <div className="mt-1 text-accent">Email unverified</div> : null}
+                  </td>
+                  <td className="py-3 pr-3">{user.accountType}</td>
+                  <td className="py-3 pr-3">
+                    <select aria-label={`Internal role for ${user.email}`} value={user.internalRole ?? ""} onChange={(e) => roleMut.mutate({ targetUserId: user.userId, role: e.target.value || null })} disabled={roleMut.isPending || user.internalRole === "super_admin"} className="rounded-lg border border-line bg-elevated px-2 py-1 text-fg">
+                      <option value="">No internal role</option>
+                      {INTERNAL_ROLES.filter((role) => role !== "super_admin" || user.canBeSuperAdmin).map((role) => <option key={role} value={role}>{role.replaceAll("_", " ")}</option>)}
+                    </select>
+                  </td>
+                  <td className="py-3 pr-3">
+                    {user.organizationName ? <><div>{user.organizationName}</div><div className="text-muted">{user.membershipRole} · {user.membershipStatus}</div>
+                      {user.membershipRole !== "owner" ? <button type="button" disabled={membershipMut.isPending} onClick={() => membershipMut.mutate({ targetUserId: user.userId, organizationId: user.organizationId!, status: user.membershipStatus === "suspended" ? "active" : "suspended" })} className="mt-1 underline text-accent">{user.membershipStatus === "suspended" ? "Reactivate membership" : "Suspend membership"}</button> : <span className="text-muted">Owner protected</span>}
+                    </> : <span className="text-muted">No active membership</span>}
+                  </td>
+                  <td className="py-3 pr-3">
+                    <div>{user.suspended ? "Suspended" : "Active"}</div>
+                    <div className="text-muted">{user.linkedAuthIdentity ? "Bridge↔Loop linked" : "No verified Auth link"}</div>
+                  </td>
+                  <td className="py-3">
+                    {user.internalRole === "super_admin" ? <span className="text-muted">Protected Super Admin</span> : user.linkedAuthIdentity ? (
+                      <button type="button" disabled={suspensionMut.isPending || reason.trim().length < 5} onClick={() => {
+                        const next = !user.suspended;
+                        if (window.confirm(`${next ? "Suspend" : "Restore"} ${user.email}?`)) suspensionMut.mutate({ targetUserId: user.userId, suspended: next });
+                      }} className="rounded-full border border-line px-3 py-1.5 font-semibold text-fg hover:border-accent">
+                        {user.suspended ? "Restore account" : "Suspend account"}
+                      </button>
+                    ) : <span className="text-muted">Auth link required</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-3 text-xs text-muted">Showing {usersQ.data.users.length} of {usersQ.data.total} users. Account suspension uses Supabase Auth ban; active access tokens may remain valid until their expiry, so verify session expiry behavior before enabling this control in Production.</p>
+        </div>
+      ) : null}
+    </section>
   );
 }
