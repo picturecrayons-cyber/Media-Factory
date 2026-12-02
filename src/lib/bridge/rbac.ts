@@ -132,16 +132,31 @@ export function isFounderSuperAdminIdentity(input: {
   );
 }
 
+export const EXISTING_SUPER_ADMIN_EMAIL = "picturecrayons@gmail.com";
+
+export function isExistingSuperAdminIdentity(input: {
+  userId: string;
+  email: string;
+  emailVerified: boolean;
+}): boolean {
+  const configuredAdminUserId = process.env.BRIDGE_EXISTING_SUPER_ADMIN_USER_ID?.trim();
+  return Boolean(
+    configuredAdminUserId &&
+    input.userId === configuredAdminUserId &&
+    input.emailVerified &&
+    input.email.trim().toLowerCase() === EXISTING_SUPER_ADMIN_EMAIL
+  );
+}
+
 export function isValidInternalRoleAssignment(
   accountType: AccountType,
   internalRole: InternalRole | null,
-  founderIdentity = false,
+  privilegedIdentity = false,
 ): boolean {
   if (internalRole !== "super_admin") return true;
-  // Preserve the already-provisioned legacy Super Admin account type while
-  // allowing Studio only for the separately identity-bound founder.
-  return accountType === "independent_creator" ||
-    (accountType === "studio" && founderIdentity);
+  // Studio Super Admin is valid only for one of the two exact, verified,
+  // server-ID-bound identities: the existing admin or the founder.
+  return accountType === "studio" && privilegedIdentity;
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
