@@ -90,6 +90,11 @@ export function isFounderDualCapabilityActor(actor: FounderAwareActor): boolean 
     });
 }
 
+export function canAccessStudioWorkspace(actor: FounderAwareActor): boolean {
+  if (!actor.emailVerified || actor.accountType !== "studio") return false;
+  return !actor.internalRole || isFounderDualCapabilityActor(actor);
+}
+
 export function permissionsFor(actor: FounderAwareActor): Set<Permission> {
   const staff = actor.internalRole ? INTERNAL_PERMISSIONS[actor.internalRole] : undefined;
   if (isFounderDualCapabilityActor(actor)) {
