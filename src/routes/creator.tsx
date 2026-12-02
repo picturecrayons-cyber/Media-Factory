@@ -40,11 +40,14 @@ function Creator() {
 function CreatorDashboard({
   actor,
 }: {
-  actor: { userId: string; organizationId?: string | null };
+  actor: { userId: string; accountType: string; organizationId?: string | null };
 }) {
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles", actor.userId, actor.organizationId],
+    queryKey: ["bridge-titles", actor.userId, actor.accountType, actor.organizationId ?? null],
     queryFn: () => listTitles(),
+    staleTime: 30_000,
+    gcTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
     retry: 1,
   });
   const titles = titlesQ.data?.titles ?? [];
@@ -159,7 +162,7 @@ function CreatorDashboard({
           </a>
         </div>
         <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-          <TitleList empty="No titles are available for this account yet. Start a submission to add your first title." />
+          <TitleList actor={actor} empty="No titles are available for this account yet. Start a submission to add your first title." />
         </div>
       </section>
 
@@ -180,7 +183,7 @@ function CreatorDashboard({
             Keep story concepts separate from finished-film title records. A concept submission is not a
             finished film or a license-ready asset.
           </p>
-          <MyStoryConcepts />
+          <MyStoryConcepts actor={actor} />
         </div>
       </section>
 

@@ -17,16 +17,37 @@ function listLogline(value: string | null | undefined) {
   return text.length > 80 ? `${text.slice(0, 80)}…` : text;
 }
 
-export function MyStoryConcepts() {
+export function MyStoryConcepts({
+  actor,
+}: {
+  actor: { userId: string; accountType: string; organizationId?: string | null };
+}) {
   const query = useQuery({
-    queryKey: ["my-story-concepts"],
+    queryKey: ["my-story-concepts", actor.userId, actor.accountType, actor.organizationId ?? null],
     queryFn: () => listMyStoryConcepts(),
     enabled: STORY_CONCEPT_ENABLED,
   });
 
   if (!STORY_CONCEPT_ENABLED) return null;
   if (query.isLoading) return <p className="text-sm text-muted">Loading concepts…</p>;
-  if (query.isError) return null;
+  if (query.isError) {
+    return (
+      <div role="alert" className="rounded-sm border border-line p-4 text-sm">
+        <p className="text-muted">Story & Concept records could not be loaded.</p>
+        <p className="mt-1 text-xs text-muted">
+          {query.error instanceof Error ? query.error.message : "The data source did not respond."}
+        </p>
+        <button
+          type="button"
+          onClick={() => void query.refetch()}
+          disabled={query.isFetching}
+          className="mt-3 font-semibold text-accent underline disabled:opacity-50"
+        >
+          {query.isFetching ? "Retrying…" : "Retry"}
+        </button>
+      </div>
+    );
+  }
 
   const concepts = query.data?.concepts ?? [];
   if (!concepts.length) return null;
