@@ -39,7 +39,13 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
   });
-  const canFinance = canOperateOnTitle(actor, title, "title.read_own", "finance.read");
+  const visibleStages = stages.filter((item) =>
+    item === "Prepare" ||
+    (item === "Business" && hasPermission(actor, "title.license")) ||
+    (item === "Distribution" && hasPermission(actor, "loop.publish")) ||
+    (item === "Revenue" && hasPermission(actor, "finance.read")),
+  );
+  const canFinance = Boolean(actor.internalRole && hasPermission(actor, "finance.read"));
   const revenue = useQuery({
     queryKey: ["title-revenue", title.id],
     queryFn: () => getTitleRevenue({ data: { titleId: title.id } }),
@@ -129,7 +135,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
       <h2 className="font-display text-xl">Title operations</h2>
       <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
-        {stages.map((s) => (
+        {visibleStages.map((s) => (
           <button
             type="button"
             key={s}
@@ -167,7 +173,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
                 ? button(
                     title.status === "DRAFT"
-                      ? "Start ingest"
+                      ? "Begin upload"
                       : title.status === "UPLOADING"
                         ? "Prepare package"
                         : "Submit for QC",
@@ -475,7 +481,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
           {stage === "Revenue" ? (
             <div className="space-y-3">
               {!canFinance ? (
-                <p>Revenue access requires title ownership or finance permission.</p>
+                <p>Revenue access requires an authorized Finance role.</p>
               ) : revenue.isPending ? (
                 <p>Loading canonical receipts…</p>
               ) : revenue.isError ? (
