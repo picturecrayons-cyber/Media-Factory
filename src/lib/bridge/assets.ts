@@ -13,6 +13,7 @@ import { persistVerifiedAsset } from "./asset-confirmation";
 import { downloadDecision } from "./delivery-policy";
 import { uploadUrlLifetimeSeconds } from "./upload-url-lifetime";
 import { validateOttIngestFile, type OttIngestKind } from "./ott-ingest-spec";
+import { validateRightsEvidenceFile } from "./rights-evidence";
 
 const UPLOADABLE: ReadonlySet<string> = new Set(["DRAFT", "UPLOADING", "PREPARING"]);
 
@@ -44,14 +45,23 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
     if (!title) throw new Error("Not found");
     if (!canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload")) throw new Error("Forbidden");
     if (!UPLOADABLE.has(title.status)) throw new Error("Uploads are closed for this status");
-    if (!["master", "poster", "poster_vertical", "poster_horizontal", "thumbnail", "subtitle", "screener", "technical", "censor_certificate"].includes(data.kind))
-      throw new Error("This asset kind is not supported by the OTT ingest uploader");
-    const ingestValidation = validateOttIngestFile({
-      kind: data.kind as OttIngestKind,
-      filename: data.filename,
-      contentType: data.contentType,
-    });
-    if (!ingestValidation.ok) throw new Error(ingestValidation.message);
+    if (data.kind === "ownership_evidence" || data.kind === "distribution_agreement") {
+      const evidenceValidation = validateRightsEvidenceFile({
+        filename: data.filename,
+        contentType: data.contentType,
+        byteSize: data.byteSize ?? 0,
+      });
+      if (!evidenceValidation.ok) throw new Error(evidenceValidation.message);
+    } else {
+      if (!["master", "poster", "poster_vertical", "poster_horizontal", "thumbnail", "subtitle", "screener", "technical", "censor_certificate"].includes(data.kind))
+        throw new Error("This asset kind is not supported by the OTT ingest uploader");
+      const ingestValidation = validateOttIngestFile({
+        kind: data.kind as OttIngestKind,
+        filename: data.filename,
+        contentType: data.contentType,
+      });
+      if (!ingestValidation.ok) throw new Error(ingestValidation.message);
+    }
     const { signUpload, titleAssetKey } = await import("./oci-object-storage.server");
     const key = titleAssetKey({
       ownerUserId: title.ownerUserId,
