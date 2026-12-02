@@ -42,9 +42,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   });
   const visibleStages = stages.filter((item) =>
     item === "Prepare" ||
-    (item === "Rights" && hasPermission(actor, "title.license")) ||
-    (item === "Distribution" && hasPermission(actor, "loop.publish")) ||
-    (item === "Revenue" && hasPermission(actor, "finance.read")),
+    (Boolean(actor.internalRole) && item === "Rights" && hasPermission(actor, "title.license")) ||
+    (Boolean(actor.internalRole) && item === "Distribution" && hasPermission(actor, "loop.publish")) ||
+    (Boolean(actor.internalRole) && item === "Revenue" && hasPermission(actor, "finance.read")),
   );
   const canFinance = Boolean(actor.internalRole && hasPermission(actor, "finance.read"));
   const revenue = useQuery({
@@ -152,7 +152,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
           );
         })}
       </ol>
-      <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
+      {visibleStages.length > 1 ? <nav className="flex flex-wrap gap-2" aria-label="Internal title operations">
         {visibleStages.map((s) => (
           <button
             type="button"
@@ -164,7 +164,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
             {s}
           </button>
         ))}
-      </nav>
+      </nav> : null}
       {error ? (
         <p role="alert" className="text-sm text-red-500">
           {error}
