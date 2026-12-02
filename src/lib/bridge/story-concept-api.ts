@@ -5,7 +5,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { bridgeEnv } from "./env";
 
 import { assertNotDevUser } from "./guards";
