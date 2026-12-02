@@ -147,6 +147,12 @@ export async function requireActor(userId: string): Promise<BridgeActor> {
 export async function requireVerifiedActor(userId: string): Promise<BridgeActor> {
   const actor = await requireActor(userId);
   if (!actor.emailVerified) throw new Error("Email verification required");
+  const { getSessionUser } = await import("@/lib/auth/verify.server");
+  const { getBearerToken } = await import("@/lib/auth/client");
+  const sessionUser = await getSessionUser((await getBearerToken()) ?? undefined);
+  if (!sessionUser || sessionUser.aal !== "aal2") {
+    throw new Error("AAL2 authentication required. Complete the authenticator challenge and retry.");
+  }
   return actor;
 }
 
