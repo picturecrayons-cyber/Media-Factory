@@ -13,6 +13,7 @@ import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
+import { isFinishedFilmCatalogueRecord } from "./catalogue-classification";
 
 type TitleRow = {
   id: string;
@@ -22,6 +23,7 @@ type TitleRow = {
   owner_user_id: string;
   owner_account_type: string;
   owner_organization_id?: string | null;
+  submission_type?: string | null;
   status: string;
   synopsis: string;
   language: string;
@@ -94,33 +96,19 @@ async function listCatalog(sql: Sql): Promise<TitleRow[]> {
 async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
   const orgId = organizationId || null;
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
+  let rows: TitleRow[];
+
   if (!orgId) {
-    return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null order by updated_at desc limit 200`
-      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
-  }
-  return mergeColumnAvailable
-    ? sql<TitleRow>`
-        select t.* from bridge_titles t
-        where t.merged_into_title_id is null
-          and (
-            t.owner_user_id = ${userId}
-            or (
-              t.owner_account_type = 'studio'
-              and t.owner_organization_id = ${orgId}
-              and exists (
-                select 1 from bridge_organization_memberships m
-                where m.organization_id = ${orgId}
-                  and m.user_id = ${userId}
-                  and m.status = 'active'
-              )
-            )
-          )
-        order by t.updated_at desc limit 200
-      `
-    : sql<TitleRow>`
-        select t.* from bridge_titles t
-        where t.owner_user_id = ${userId}
+    rows = mergeColumnAvailable
+      ? await sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and submission_type = 'finished_film' and merged_into_title_id is null order by updated_at desc limit 200`
+      : await sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and submission_type = 'finished_film' order by updated_at desc limit 200`;
+  } else if (mergeColumnAvailable) {
+    rows = await sql<TitleRow>`
+      select t.* from bridge_titles t
+      where t.submission_type = 'finished_film'
+        and t.merged_into_title_id is null
+        and (
+          t.owner_user_id = ${userId}
           or (
             t.owner_account_type = 'studio'
             and t.owner_organization_id = ${orgId}
@@ -131,8 +119,43 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
                 and m.status = 'active'
             )
           )
-        order by t.updated_at desc limit 200
-      `;
+        )
+      order by t.updated_at desc limit 200
+    `;
+  } else {
+    rows = await sql<TitleRow>`
+      select t.* from bridge_titles t
+      where t.submission_type = 'finished_film'
+        and (
+          t.owner_user_id = ${userId}
+          or (
+            t.owner_account_type = 'studio'
+            and t.owner_organization_id = ${orgId}
+            and exists (
+              select 1 from bridge_organization_memberships m
+              where m.organization_id = ${orgId}
+                and m.user_id = ${userId}
+                and m.status = 'active'
+            )
+          )
+        )
+      order by t.updated_at desc limit 200
+    `;
+  }
+
+  // Keep a misclassified concept out of the finished-film workspace as well.
+  if (!rows.length) return rows;
+  const conceptTable = await sql<{ available: boolean }>`
+    select to_regclass('public.bridge_story_concept_submissions') is not null as available
+  `;
+  if (!conceptTable[0]?.available) return [];
+  const conceptRows = await sql<{ title_id: string }>`
+    select title_id::text as title_id
+    from bridge_story_concept_submissions
+    where title_id::text = any(${rows.map((row) => row.id)}::text[])
+  `;
+  const conceptTitleIds = new Set(conceptRows.map((row) => row.title_id));
+  return rows.filter((row) => isFinishedFilmCatalogueRecord(row, conceptTitleIds));
 }
 
 function slugify(name: string, id: string): string {
@@ -262,7 +285,7 @@ export const createTitle = createServerFn({ method: "POST" })
         insert into bridge_titles (
           id, slug, name, name_ml, owner_user_id, owner_account_type, status,
           synopsis, language, year, runtime_minutes, licensing_fee_paise,
-          content_type, country_of_origin, release_date, credits, owner_organization_id
+          content_type, country_of_origin, release_date, credits, owner_organization_id, submission_type
         ) values (
           ${id}, ${slug}, ${data.name}, ${data.nameMl ?? null}, ${actor.userId}, ${actor.accountType},
           ${"DRAFT"}, ${data.synopsis ?? ""}, ${data.language ?? "Malayalam"},
@@ -272,7 +295,7 @@ export const createTitle = createServerFn({ method: "POST" })
             ...(data.director ? [{ role: "Director", name: data.director }] : []),
             ...(data.producer ? [{ role: "Producer", name: data.producer }] : []),
             ...(data.cast ?? []).map((name) => ({ role: "Cast", name })),
-          ])}::jsonb, ${actor.accountType === "studio" ? actor.organizationId ?? null : null}
+          ])}::jsonb, ${actor.accountType === "studio" ? actor.organizationId ?? null : null}, 'finished_film'
         )
       `;
 
