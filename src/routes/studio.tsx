@@ -74,7 +74,7 @@ function Studio() {
                 </section>
                 <section className="space-y-2">
                   <h4 className="font-semibold">Team Access</h4>
-                  <p className="text-sm text-muted">Verified Studio membership is shown read-only. Invitations, role changes and owner transfers remain disabled until their server-side authorization workflow is available.</p>
+                  <p className="text-sm text-muted">Manage organization-scoped invitations, member roles and protected owner transfer. Platform Admin and Super Admin privileges remain separate from Studio membership.</p>
                   <StudioMemberDesk />
                 </section>
               </div>
