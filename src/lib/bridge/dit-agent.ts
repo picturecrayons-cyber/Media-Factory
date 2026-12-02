@@ -7,6 +7,8 @@ import { requireVerifiedActor } from "./session";
 import { hasDitMembershipRole } from "./rbac";
 import { assertNotDevUser } from "./guards";
 import { ditManifestDigest, ditManifestTotals, normalizeDitFiles } from "./dit-manifest";
+
+const INTERNAL_TEST_TITLE_IDS = ["ef7beeb5944445286c73294a0f3edfed"] as const;
 const loadDitOciStorage = createServerOnlyFn(async () => {
   const [{ bridgeEnv }, storage] = await Promise.all([
     import("./env"),
@@ -167,6 +169,7 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
       )
         and submission_type = 'finished_film'
         and merged_into_title_id is null
+        and id <> all(${[...INTERNAL_TEST_TITLE_IDS]}::text[])
       order by updated_at desc
       limit 200
     `;
