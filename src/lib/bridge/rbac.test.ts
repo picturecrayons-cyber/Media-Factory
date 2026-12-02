@@ -228,6 +228,45 @@ describe("PRD authorization matrix", () => {
     assert.equal(canReadTitle(member, creatorOwnedSameName), false);
   });
 
+  it("preserves the founder's Studio organization workspace alongside Super Admin access", () => {
+    const founderId = "founder-bridge-user-id";
+    const original = process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
+    process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
+    try {
+      const founder: Actor & { email: string } = {
+        userId: founderId,
+        email: "abijithasokan@crayonspictures.com",
+        emailVerified: true,
+        accountType: "studio",
+        internalRole: "super_admin",
+        organizationId: "11111111-1111-4111-8111-111111111111",
+      };
+      const sameOrgTitle = {
+        ownerUserId: "studio-member",
+        ownerAccountType: "studio" as const,
+        ownerOrganizationId: "11111111-1111-4111-8111-111111111111",
+        status: "DRAFT" as const,
+      };
+      const otherOrgTitle = {
+        ...sameOrgTitle,
+        ownerOrganizationId: "22222222-2222-4222-8222-222222222222",
+      };
+
+      assert.equal(hasPermission(founder, "title.create"), true);
+      assert.equal(canAccessTitleWorkspace(founder), true);
+      assert.equal(canReadTitle(founder, sameOrgTitle), true);
+      assert.equal(canMutateTitle(founder, sameOrgTitle, "title.update_own", "title.license"), true);
+      assert.equal(canOperateOnTitle(founder, sameOrgTitle, "asset.sign_upload"), true);
+      assert.equal(canReadTitle(founder, otherOrgTitle), false);
+      assert.equal(canMutateTitle(founder, otherOrgTitle, "title.update_own", "title.license"), false);
+      assert.equal(canOperateOnTitle(founder, otherOrgTitle, "asset.sign_upload"), false);
+      assert.equal(workspaceHome(founder), "/dashboard");
+    } finally {
+      if (original === undefined) delete process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
+      else process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = original;
+    }
+  });
+
   it("routes operators away from the super-admin dashboard", () => {
     assert.equal(workspaceHome(creator()), "/creator");
     assert.equal(workspaceHome(studio()), "/studio");
