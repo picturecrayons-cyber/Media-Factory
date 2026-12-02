@@ -16,7 +16,7 @@ const serviceSchema = z.object({
   serviceCode: z.string().regex(/^[A-Z][A-Z0-9_]{1,39}$/),
   vendorName: z.string().min(2).max(120),
   category: z.enum(["CLOUD_STORAGE","APP_HOSTING","DATABASE","SOURCE_CONTROL","EMAIL","PAYMENTS","API","OTHER"]),
-  billingMode: z.enum(["MANUAL","INVOICE_IMPORT","API_METERED"]).default("MANUAL"),
+  billingMode: z.enum(["MANUAL","INVOICE_IMPORT"]).default("MANUAL"),
   accountReference: z.string().max(160).nullable().optional(),
   currency: z.string().regex(/^[A-Z]{3}$/).default("INR"),
   notes: z.string().max(1000).default(""),
@@ -173,4 +173,60 @@ export const decideVendorExpense = createServerFn({ method: "POST" })
     });
     await writeAudit({ actorUserId:actor.userId,action:data.decision === "APPROVED" ? "finance.vendor_expense_approved" : "finance.vendor_expense_rejected",entityType:"bridge_vendor_expense",entityId:data.expenseId,metadata:{reason:data.reason,totalMinor:result.total_minor} });
     return result;
+  });
+
+
+const paidSchema = z.object({
+  expenseId: z.string().uuid(),
+  paymentReference: z.string().min(2).max(160),
+  paidAt: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+});
+
+export const markVendorExpensePaid = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(paidSchema)
+  .handler(async ({ context,data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireSuperAdmin(actor);
+    const sql = await getSql();
+    const result = await sql.transaction(async (tx) => {
+      const rows = await tx.query("select id,status,total_minor,currency from public.bridge_vendor_expenses where id=$1 for update",[data.expenseId]);
+      const expense = rows[0];
+      if (!expense || expense.status !== "APPROVED") throw new Error("Only an approved vendor expense can be marked paid");
+      const updated = await tx.query("update public.bridge_vendor_expenses set status='PAID',paid_at=$2::date where id=$1 and status='APPROVED' returning id,status,total_minor,currency",[data.expenseId,data.paidAt]);
+      if (!updated[0]) throw new Error("Expense payment state changed; reload and retry");
+      await tx.query("insert into public.bridge_vendor_expense_events(expense_id,event_type,actor_user_id,reason,metadata) values($1,'MARKED_PAID',$2,$3,$4::jsonb)",[data.expenseId,actor.userId,"Payment evidence recorded",JSON.stringify({paymentReference:data.paymentReference,paidAt:data.paidAt})]);
+      return updated[0];
+    });
+    await writeAudit({actorUserId:actor.userId,action:"finance.vendor_expense_marked_paid",entityType:"bridge_vendor_expense",entityId:data.expenseId,metadata:{paymentReference:data.paymentReference,paidAt:data.paidAt,totalMinor:result.total_minor,currency:result.currency}});
+    return result;
+  });
+
+const usageSchema = z.object({
+  serviceCode: z.string().regex(/^[A-Z][A-Z0-9_]{1,39}$/),
+  metricCode: z.string().min(2).max(80),
+  metricValue: z.number().nonnegative(),
+  unit: z.string().min(1).max(40),
+  observedAt: z.string().datetime(),
+  source: z.enum(["MANUAL","VENDOR_INVOICE"]),
+  sourceReference: z.string().max(200).nullable().optional(),
+  evidence: z.record(z.string(),z.unknown()).default({}),
+});
+
+export const recordVendorUsageSnapshot = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(usageSchema)
+  .handler(async ({ context,data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireSuperAdmin(actor);
+    const sql = await getSql();
+    const rows = await sql.query(
+      "insert into public.bridge_vendor_usage_snapshots(service_code,metric_code,metric_value,unit,observed_at,source,source_reference,evidence,recorded_by) select $1,$2,$3,$4,$5::timestamptz,$6,$7,$8::jsonb,$9 where exists(select 1 from public.bridge_vendor_services where service_code=$1) on conflict(service_code,metric_code,observed_at,source) do nothing returning id",
+      [data.serviceCode,data.metricCode,data.metricValue,data.unit,data.observedAt,data.source,data.sourceReference ?? null,JSON.stringify(data.evidence),actor.userId],
+    );
+    if (!rows[0]) throw new Error("Usage snapshot already recorded or vendor service does not exist");
+    await writeAudit({actorUserId:actor.userId,action:"finance.vendor_usage_recorded",entityType:"bridge_vendor_usage_snapshot",entityId:rows[0].id,metadata:{serviceCode:data.serviceCode,metricCode:data.metricCode,metricValue:data.metricValue,unit:data.unit,source:data.source}});
+    return {snapshotId:rows[0].id,recorded:true};
   });
