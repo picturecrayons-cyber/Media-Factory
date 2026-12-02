@@ -8,12 +8,6 @@ import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
-const comingSoonModules = [
-  ["Productions", "Project-level production tracking and milestone management."],
-  ["Schedule", "Shared production and delivery calendar."],
-  ["Insights", "Verified portfolio and performance analytics."],
-] as const;
-
 function Studio() {
   return (
     <RequireBridge allow="studio">
@@ -31,9 +25,9 @@ function Studio() {
 
             <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Studio workspace navigation">
               <a href="#studio-titles" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Studio Titles</strong><p className="mt-1 text-sm text-muted">Finished films and story concepts</p></a>
-              <a href="#studio-operations" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Production & DIT</strong><p className="mt-1 text-sm text-muted">Production operations and media handover</p></a>
+              <a href="#studio-dit" className="rounded-sm border border-line p-4 hover:border-accent"><strong>DIT Workspace</strong><p className="mt-1 text-sm text-muted">Source-card preparation and media handover</p></a>
               <Link to="/account" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Account</strong><p className="mt-1 text-sm text-muted">Studio account profile</p></Link>
-              <a href="#studio-dit" className="rounded-sm border border-line p-4 hover:border-accent"><strong>DIT Agent</strong><p className="mt-1 text-sm text-muted">Camera-card manifest, checksum evidence and sign-off</p></a>
+              <a href="#studio-members" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Team Access</strong><p className="mt-1 text-sm text-muted">Verified Studio membership and roles</p></a>
             </section>
 
             <section id="studio-titles" className="space-y-6">
@@ -55,7 +49,7 @@ function Studio() {
               </div>
 
               <div className="border-t border-line pt-5">
-                <h3 className="font-display text-xl font-semibold">Finished films</h3>
+                <h3 className="font-display text-xl font-semibold">Studio Catalogue · Finished Films</h3>
                 <p className="mt-1 text-sm text-muted">Only titles authorized for this studio account should appear here.</p>
               </div>
               <TitleList empty="No finished films are currently returned for this studio account." />
@@ -66,40 +60,22 @@ function Studio() {
             <section id="studio-members" className="space-y-3">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-display text-xl font-semibold">Members & Roles</h3>
-                  <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Role management — Coming soon</span>
+                  <h3 className="font-display text-xl font-semibold">Team Access & Roles</h3>
                 </div>
-                <p className="mt-1 text-sm text-muted">The verified member roster is read-only. Invitations, access changes and owner transfers are not enabled from this workspace.</p>
+                <p className="mt-1 text-sm text-muted">Verified Studio membership is shown read-only. Member invitations, role changes and owner transfers remain disabled until their server-side authorization workflow is available.</p>
               </div>
               <StudioMemberDesk />
             </section>
 
             <section id="studio-dit" className="space-y-3">
               <div>
-                <h3 className="font-display text-xl font-semibold">Studio DIT Agent</h3>
-                <p className="mt-1 text-sm text-muted">Register source-card manifests, compare Primary and Recovery manifest evidence, and record operator sign-off. Server actions are restricted to active Studio DIT membership.</p>
+                <h3 className="font-display text-xl font-semibold">My DIT Workspace · Media Handover</h3>
+                <p className="mt-1 text-sm text-muted">Prepare source-card manifests, upload original camera media and track Primary / Recovery checksum evidence. Active Studio DIT membership is required. Final verification and sign-off remain with Crayons-authorized DIT Operations.</p>
               </div>
               <DitAgentDesk actor={actor} />
             </section>
 
-            <section id="studio-operations" className="space-y-3">
-              <div>
-                <h3 className="font-display text-xl font-semibold">Coming soon</h3>
-                <p className="mt-1 text-sm text-muted">These modules are not connected yet. They are shown for visibility only and are not presented as active services.</p>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {comingSoonModules.map(([name, description]) => (
-                  <article key={name} className="rounded-sm border border-dashed border-line p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="font-semibold">{name}</h4>
-                      <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Coming soon</span>
-                    </div>
-                    <p className="mt-2 text-sm text-muted">{description}</p>
-                  </article>
-                ))}
-              </div>
-            </section>
-          </div>
+         </div>
         </BridgeShell>
       )}
     </RequireBridge>
