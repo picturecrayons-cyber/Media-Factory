@@ -7,7 +7,7 @@ function read(key: string): string | undefined {
 
 function objectPrefix(key: string, fallback: string): string | undefined {
   const value = read(key) ?? fallback;
-  const normalized = value.replace(/^\\/+/, "");
+  const normalized = value.replace(/^\/+/, "");
   if (
     !normalized.endsWith("/") ||
     normalized.includes("..") ||
