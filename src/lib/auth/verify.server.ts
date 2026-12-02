@@ -69,6 +69,7 @@ export async function getSessionUser(bearerToken?: string): Promise<VerifiedUser
     // and read the authoritative ban timestamp from auth.users on every
     // server-authenticated request. Missing claims or DB errors fail closed.
     let sessionId: string | null = null;
+    let assuranceLevel: "aal1" | "aal2";
     try {
       const payload = bearerToken.split(".")[1];
       if (!payload) throw new Error("Missing JWT payload");
@@ -80,6 +81,7 @@ export async function getSessionUser(bearerToken?: string): Promise<VerifiedUser
         throw new Error("Missing or mismatched session claims");
       }
       sessionId = claims.session_id;
+      assuranceLevel = claims.aal;
     } catch {
       throw new UnauthorizedError("Authentication session claims are invalid.");
     }
@@ -114,6 +116,7 @@ export async function getSessionUser(bearerToken?: string): Promise<VerifiedUser
       email: user.email ?? null,
       email_confirmed_at: user.email_confirmed_at ?? null,
       banned_until: account.banned_until ?? null,
+      aal: assuranceLevel!,
       user_metadata: user.user_metadata,
     };
   } catch (err) {
