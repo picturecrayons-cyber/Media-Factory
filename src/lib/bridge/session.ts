@@ -135,9 +135,12 @@ export async function requireActor(userId: string): Promise<BridgeActor> {
   return actor;
 }
 
-export async function requireVerifiedActor(userId: string): Promise<BridgeActor> {
+export async function requireVerifiedActor(userId: string, aal?: "aal1" | "aal2"): Promise<BridgeActor> {
   const actor = await requireActor(userId);
   if (!actor.emailVerified) throw new Error("Email verification required");
+  if (actor.internalRole === "super_admin" && aal !== "aal2") {
+    throw new Error("AAL2 authentication required for Super Admin actions");
+  }
   return actor;
 }
 
@@ -178,7 +181,7 @@ export const getDashboardSession = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     if (!canAccessDashboard(actor)) throw new Error("Super admin access required");
     return { profile: actor };
   });
