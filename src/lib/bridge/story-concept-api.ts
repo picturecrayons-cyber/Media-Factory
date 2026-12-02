@@ -56,6 +56,7 @@ export const createStoryConceptOrder=createServerFn({method:"POST"}).middleware(
     assertNotDevUser(context.userId);
     const actor=await requireVerifiedActor(context.userId);
     if(actor.internalRole || !["independent_creator","studio"].includes(actor.accountType)) throw new Error("Creator or Studio account required");
+    const keyId=bridgeEnv.razorpayKeyId(); if(!keyId || !bridgeEnv.razorpayKeySecret()) throw new Error("Razorpay checkout is not configured");
     const sql=await getSql();
     const keyHash=createHash("sha256").update(`${actor.userId}:${data.idempotencyKey}`).digest("hex");
     const submissionId=`${keyHash.slice(0,8)}-${keyHash.slice(8,12)}-4${keyHash.slice(13,16)}-a${keyHash.slice(17,20)}-${keyHash.slice(20,32)}`;
@@ -67,7 +68,7 @@ export const createStoryConceptOrder=createServerFn({method:"POST"}).middleware(
     const fee=STORY_CONCEPT_FEE_PAISE;
     const tax=Math.round(fee*STORY_CONCEPT_GST_BPS/10000);
     const total=fee+tax;
-    if(existing[0]?.provider_order_id) return {orderId:existing[0].provider_order_id,amountPaise:existing[0].amount_paise,currency:"INR",keyId:bridgeEnv.razorpayKeyId(),submissionId};
+    if(existing[0]?.provider_order_id) return {orderId:existing[0].provider_order_id,amountPaise:existing[0].amount_paise,currency:"INR",keyId,submissionId};
     await sql.query(
       "insert into public.bridge_concept_submissions (id,owner_user_id,owner_account_type,owner_organization_id,working_title,logline,synopsis,language,genre,estimated_budget_range,target_platforms,treatment_url,screenplay_url,payment_amount_paise,payment_tax_paise,payment_status,curation_status) values ($1::uuid,$2,$3,$4::uuid,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'PENDING','PENDING') on conflict (id) do nothing",
       [submissionId,actor.userId,actor.accountType,actor.accountType==="studio"?actor.organizationId:null,data.titleName,data.logline,data.synopsis,data.language,data.genre,data.estimatedBudgetRange??null,data.targetPlatforms,data.treatmentUrl||null,data.screenplayUrl||null,total,tax]
@@ -82,11 +83,17 @@ export const createStoryConceptOrder=createServerFn({method:"POST"}).middleware(
     );
     if(prior[0]?.provider_order_id) return {orderId:prior[0].provider_order_id,amountPaise:total,currency:"INR",keyId:bridgeEnv.razorpayKeyId(),submissionId};
     const rz=await createRazorpayOrder(total,paymentRecordId,{purpose:"story_concept_curation",submissionId,userId:actor.userId});
-    await sql.query("update public.bridge_payments set provider_order_id=$1 where id=$2",[rz.id,prior[0]?.id??paymentRecordId]);
-    await sql.query("update public.bridge_concept_submissions set payment_order_id=$1,payment_amount_paise=$2,payment_tax_paise=$3,updated_at=now() where id=$4::uuid and owner_user_id=$5",[rz.id,total,tax,submissionId,actor.userId]);
+    const linked=await sql.query<{provider_order_id:string}>(
+      "update public.bridge_payments set provider_order_id=$1 where id=$2 and provider_order_id is null returning provider_order_id",
+      [rz.id,prior[0]?.id??paymentRecordId]
+    );
+    const finalOrder=linked[0]?.provider_order_id??(await sql.query<{provider_order_id:string}>(
+      "select provider_order_id from public.bridge_payments where id=$1",[prior[0]?.id??paymentRecordId]
+    ))[0]?.provider_order_id;
+    if(!finalOrder) throw new Error("Razorpay order could not be bound to the payment record");
+    await sql.query("update public.bridge_concept_submissions set payment_order_id=$1,payment_amount_paise=$2,payment_tax_paise=$3,updated_at=now() where id=$4::uuid and owner_user_id=$5",[finalOrder,total,tax,submissionId,actor.userId]);
     await writeAudit({actorUserId:actor.userId,action:"story_concept.payment_order_created",entityType:"bridge_concept_submission",entityId:submissionId,metadata:{orderId:rz.id,feePaise:fee,taxPaise:tax,totalPaise:total}});
-    const keyId=bridgeEnv.razorpayKeyId(); if(!keyId) throw new Error("Razorpay checkout is not configured");
-    return {orderId:rz.id,amountPaise:total,currency:"INR",keyId,submissionId};
+    return {orderId:finalOrder,amountPaise:total,currency:"INR",keyId,submissionId};
   });
 
 export const verifyStoryConceptPayment=createServerFn({method:"POST"}).middleware([authMiddleware])
