@@ -41,7 +41,8 @@ function navigationFor(actor: BridgeActor): NavItem[] {
     ],
     buyer: [{ to: "/buyer", label: "Buyer Desk" }],
     investor: [{ to: "/investor", label: "Portfolio" }],
-  };
+    platform_admin: [{ to: "/dashboard", label: "Admin Dashboard" }],
+};
 
   return [...accountNavigation[actor.accountType], { to: "/account", label: "Account" }];
 }
