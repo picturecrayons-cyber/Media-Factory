@@ -262,6 +262,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             <>
               <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
               <TitleMetadataEditor
+                key={title.updatedAt}
                 title={title}
                 locked={
                   !canOperateOnTitle(actor, title, "title.update_own", "title.license") ||
