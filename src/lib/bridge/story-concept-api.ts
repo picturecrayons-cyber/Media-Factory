@@ -109,6 +109,9 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
     if (!STORY_CONCEPT_ENABLED) {
       throw new Error("Story / Concept submissions are not enabled yet.");
     }
+    // Fail closed: the legacy create path has no verified Razorpay payment reference.
+    // Never persist a paid-service submission before webhook/payment verification exists.
+    throw new Error("Story / Concept payment verification is not configured. Unpaid submissions are disabled.");
 
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "title.create");
