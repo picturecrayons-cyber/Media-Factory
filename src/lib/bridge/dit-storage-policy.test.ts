@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
 import { getDitPrimaryStorageReadiness } from "./dit-storage-policy";
 
 const complete = {
@@ -11,14 +12,15 @@ const complete = {
 
 describe("DIT Primary OCI readiness", () => {
   it("fails closed when OCI credentials are missing", () => {
-    expect(getDitPrimaryStorageReadiness({
+    const result = getDitPrimaryStorageReadiness({
       ...complete,
       privateKey: undefined,
       primaryPrefix: "bridge-testing/",
       vercelEnv: "preview",
       databaseTarget: "staging",
       testingScopeConfirmed: true,
-    }).ready).toBe(false);
+    });
+    assert.equal(result.ready, false);
   });
 
   it("requires the Preview runtime to be bound to the Testing database", () => {
@@ -29,8 +31,8 @@ describe("DIT Primary OCI readiness", () => {
       databaseTarget: "production",
       testingScopeConfirmed: true,
     });
-    expect(result.ready).toBe(false);
-    expect(result.message).toContain("Testing database");
+    assert.equal(result.ready, false);
+    assert.match(result.message, /Testing database/);
   });
 
   it("requires the exact bridge-testing/ prefix in Preview", () => {
@@ -41,8 +43,8 @@ describe("DIT Primary OCI readiness", () => {
       databaseTarget: "staging",
       testingScopeConfirmed: true,
     });
-    expect(result.ready).toBe(false);
-    expect(result.message).toContain("bridge-testing/");
+    assert.equal(result.ready, false);
+    assert.match(result.message, /bridge-testing\//);
   });
 
   it("requires explicit confirmation that the OCI identity is prefix restricted", () => {
@@ -53,18 +55,18 @@ describe("DIT Primary OCI readiness", () => {
       databaseTarget: "staging",
       testingScopeConfirmed: false,
     });
-    expect(result.ready).toBe(false);
-    expect(result.message).toContain("restricted");
+    assert.equal(result.ready, false);
+    assert.match(result.message, /restricted/);
   });
 
   it("allows only a confirmed Testing-scoped Preview Primary upload", () => {
-    expect(getDitPrimaryStorageReadiness({
+    assert.deepEqual(getDitPrimaryStorageReadiness({
       ...complete,
       primaryPrefix: "bridge-testing/",
       vercelEnv: "preview",
       databaseTarget: "staging",
       testingScopeConfirmed: true,
-    })).toEqual({
+    }), {
       ready: true,
       message: "Testing-only OCI Primary is configured. This phase verifies Primary only; Recovery and sign-off remain disabled.",
     });
@@ -72,13 +74,14 @@ describe("DIT Primary OCI readiness", () => {
 
   it("rejects unsafe prefixes", () => {
     for (const primaryPrefix of ["/bridge-testing/", "bridge-testing/../prod/", "bridge-testing"]) {
-      expect(getDitPrimaryStorageReadiness({
+      const result = getDitPrimaryStorageReadiness({
         ...complete,
         primaryPrefix,
         vercelEnv: "preview",
         databaseTarget: "staging",
         testingScopeConfirmed: true,
-      }).ready).toBe(false);
+      });
+      assert.equal(result.ready, false, primaryPrefix);
     }
   });
 });
