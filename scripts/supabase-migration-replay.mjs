@@ -20,6 +20,7 @@ const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
 const HISTORICAL_MIGRATIONS = 70;
 const PR_ONLY_MIGRATIONS = new Set([
   "20261202100000_bridge_founder_super_admin_identity_grant.sql",
+  "20261203000000_bridge_studio_title_fixture_classification.sql",
 ]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
@@ -814,8 +815,52 @@ try {
   }
   console.log("[migration-replay] verified synthetic founder Super Admin grant, existing-admin preservation, audit event and fixture cleanup");
 
+  const classificationColumn = await client.query(`
+    select is_nullable, column_default
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'bridge_titles'
+      and column_name = 'record_classification'
+  `);
+  if (
+    classificationColumn.rows.length !== 1 ||
+    classificationColumn.rows[0].is_nullable !== "NO" ||
+    !String(classificationColumn.rows[0].column_default).includes("UNCLASSIFIED")
+  ) {
+    throw new Error("Title fixture classification must be NOT NULL and default to UNCLASSIFIED");
+  }
+  const classificationFixtureIds = [
+    "bridge-classification-visible-fixture",
+    "bridge-classification-test-fixture",
+  ];
+  await client.query(`
+    insert into public.bridge_titles (
+      id, slug, name, owner_user_id, owner_account_type, status, synopsis, language, record_classification
+    ) values
+      ($1, $2, 'Visible unclassified fixture', $3, 'studio', 'DRAFT', 'Replay fixture', 'Malayalam', 'UNCLASSIFIED'),
+      ($4, $5, 'Hidden test fixture', $3, 'studio', 'DRAFT', 'Replay fixture', 'Malayalam', 'TEST')
+  `, [
+    classificationFixtureIds[0], "bridge-classification-visible-fixture", FIXTURE_USER_ID,
+    classificationFixtureIds[1], "bridge-classification-test-fixture",
+  ]);
+  const classificationCounts = await client.query(`
+    select
+      count(*) filter (where record_classification <> 'TEST')::int as studio_visible,
+      count(*) filter (where record_classification = 'TEST')::int as explicit_test
+    from public.bridge_titles
+    where id = any($1::text[])
+  `, [classificationFixtureIds]);
+  if (
+    classificationCounts.rows[0]?.studio_visible !== 1 ||
+    classificationCounts.rows[0]?.explicit_test !== 1
+  ) {
+    throw new Error("Explicit TEST classification did not isolate Studio-visible titles");
+  }
+  await client.query("delete from public.bridge_titles where id = any($1::text[])", [classificationFixtureIds]);
+  console.log("[migration-replay] verified UNCLASSIFIED default and TEST-only Studio/DIT filtering semantics");
+
   console.log(
-    `[migration-replay] PASS: all ${names.length} migrations (historical ledger + PR-only grant) replayed in a fresh local Supabase stack.`,
+    `[migration-replay] PASS: all ${names.length} migrations (historical ledger + PR-only migrations) replayed in a fresh local Supabase stack.`,
   );
 } finally {
   client.release();
