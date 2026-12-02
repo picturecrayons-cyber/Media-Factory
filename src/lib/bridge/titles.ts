@@ -515,7 +515,20 @@ async function assertLicensingReady(titleId: string) {
           and r.status = 'VALID'
           and exists (
             select 1 from jsonb_array_elements(r.evidence) e
-            where coalesce(e->>'type', '') not in ('RIGHTS_BASIS', 'AUTHORIZATION_ATTESTATION')
+            where exists (
+              select 1 from bridge_assets a
+              where a.id = e->>'ownershipReference'
+                and a.title_id = r.title_id
+                and a.kind = 'ownership_evidence'
+                and coalesce(a.byte_size, 0) > 0
+            )
+            and exists (
+              select 1 from bridge_assets a
+              where a.id = e->>'agreementReference'
+                and a.title_id = r.title_id
+                and a.kind = 'distribution_agreement'
+                and coalesce(a.byte_size, 0) > 0
+            )
           )
       ) as rights_evidence_ok,
       exists (
