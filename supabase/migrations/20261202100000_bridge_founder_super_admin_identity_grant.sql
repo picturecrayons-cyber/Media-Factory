@@ -68,7 +68,7 @@ begin
       (actor_user_id, action, entity_type, entity_id, metadata)
     values
       (
-        v_existing_admin_id,
+        'system:migration',
         'user.internal_role.granted',
         'bridge_profile',
         v_founder_id,
@@ -77,6 +77,8 @@ begin
           'nextRole', 'super_admin',
           'targetEmail', 'abijithasokan@crayonspictures.com',
           'source', 'approved_founder_super_admin_identity_grant',
+          'actorType', 'SYSTEM_MIGRATION',
+          'migration', '20261202100000_bridge_founder_super_admin_identity_grant.sql',
           'accountTypePreserved', 'studio',
           'existingSuperAdminPreserved', 'picturecrayons@gmail.com'
         )::text
