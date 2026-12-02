@@ -168,6 +168,8 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
     setSourceMediaFiles(files ? Array.from(files) : []);
   };
   const sessions = workspace.data?.sessions ?? [];
+  if (workspace.isPending) return <p className="text-sm text-muted">Verifying DIT membership…</p>;
+  if (workspace.isError || !workspace.data) return <p role="alert" className="text-sm text-muted">DIT controls are available only to an active, authorized DIT member.</p>;
 
   return (
     <div className="space-y-5">
