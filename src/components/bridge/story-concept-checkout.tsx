@@ -37,6 +37,7 @@ export function StoryConceptCheckoutForm({email,displayName}:{email:string;displ
       const idempotencyKey=crypto.randomUUID();
       const order=await createStoryConceptOrder({data:{titleName,logline,synopsis,language,genre,
         estimatedBudgetRange:budget,targetPlatforms:platforms,treatmentUrl,screenplayUrl,idempotencyKey}});
+      if(!order.keyId) throw new Error("Razorpay public key is not configured");
       const checkout=new RazorpayCheckout({key:order.keyId,order_id:order.orderId,amount:order.amountPaise,
         currency:order.currency,name:"Crayons Bridge",description:"Story / Concept professional curation",
         prefill:{name:displayName,email},theme:{color:"#1d4ed8"},
