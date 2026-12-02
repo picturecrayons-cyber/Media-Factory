@@ -105,7 +105,7 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
 /**
  * Super Admin is an internal grant, not an account-type default. Block the
  * known invalid Studio/Buyer/Investor combinations while preserving the
- * explicitly assigned independent-creator founder dual-capability account.
+ * explicitly bound Studio founder identity with a verified email and server-configured user ID.
  */
 /**
  * Founder dual-capability is an explicit, identity-bound exception. Account
