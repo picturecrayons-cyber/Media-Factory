@@ -39,7 +39,12 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
   });
-  const visibleStages = actor.internalRole ? stages : ["Prepare"] as const;
+  const visibleStages = stages.filter((item) =>
+    item === "Prepare" ||
+    (item === "Business" && hasPermission(actor, "title.license")) ||
+    (item === "Distribution" && hasPermission(actor, "loop.publish")) ||
+    (item === "Revenue" && hasPermission(actor, "finance.read")),
+  );
   const canFinance = Boolean(actor.internalRole && hasPermission(actor, "finance.read"));
   const revenue = useQuery({
     queryKey: ["title-revenue", title.id],
