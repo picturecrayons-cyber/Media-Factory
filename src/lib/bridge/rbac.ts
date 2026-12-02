@@ -74,6 +74,7 @@ const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
   investor: [
     "entitlement.read_own",
   ],
+  platform_admin: [],
 };
 
 export type Actor = {
