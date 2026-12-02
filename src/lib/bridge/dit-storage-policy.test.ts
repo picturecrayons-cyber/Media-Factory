@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { getDitPrimaryStorageReadiness } from "./dit-storage-policy";
+import { getDitPrimaryStorageReadiness } from "./dit-storage-policy.ts";
 
 const complete = {
   tenancy: "ocid1.tenancy.example",
