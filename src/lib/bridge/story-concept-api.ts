@@ -5,6 +5,9 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
+import { createHash, randomBytes } from "node:crypto";
+import { bridgeEnv } from "./env";
+
 import { assertNotDevUser } from "./guards";
 import { CURATION_TRANSITIONS, type CurationStatus, type StoryConceptSubmission } from "./story-concept";
 
@@ -32,13 +35,71 @@ const payload=z.object({
   screenplayUrl:z.string().url().max(500).optional().or(z.literal("")),
   language:z.string().min(2).max(40).default("Malayalam"),
 });
-/** No submission is persisted until a server-verified paid order can be bound to it. */
-export const createStoryConceptSubmission=createServerFn({method:"POST"}).middleware([authMiddleware]).validator(payload)
-  .handler(async({context})=>{
+const orderPayload = payload.extend({idempotencyKey:z.string().min(12).max(80)});
+const STORY_CONCEPT_FEE_PAISE = 149900;
+const STORY_CONCEPT_GST_BPS = 1800;
+
+async function createRazorpayOrder(amount:number,receipt:string,notes:Record<string,string>) {
+  const keyId=bridgeEnv.razorpayKeyId(),keySecret=bridgeEnv.razorpayKeySecret();
+  if(!keyId || !keySecret) throw new Error("Razorpay checkout is not configured");
+  const auth=Buffer.from(`${keyId}:${keySecret}`).toString("base64");
+  const response=await fetch("https://api.razorpay.com/v1/orders",{method:"POST",
+    headers:{Authorization:`Basic ${auth}`,"Content-Type":"application/json"},
+    body:JSON.stringify({amount,currency:"INR",receipt:receipt.slice(0,40),notes})});
+  if(!response.ok) throw new Error("Razorpay order creation failed");
+  return await response.json() as {id:string;amount:number;currency:string};
+}
+
+/** Create a payment-pending private draft and a server-priced Razorpay order. Only a captured, amount-matched webhook verifies it for curation. */
+export const createStoryConceptOrder=createServerFn({method:"POST"}).middleware([authMiddleware]).validator(orderPayload)
+  .handler(async({context,data})=>{
     assertNotDevUser(context.userId);
     const actor=await requireVerifiedActor(context.userId);
     if(actor.internalRole || !["independent_creator","studio"].includes(actor.accountType)) throw new Error("Creator or Studio account required");
-    throw new Error("Story / Concept payment verification is not configured. No unpaid submission has been created.");
+    const sql=await getSql();
+    const keyHash=createHash("sha256").update(`${actor.userId}:${data.idempotencyKey}`).digest("hex");
+    const submissionId=`${keyHash.slice(0,8)}-${keyHash.slice(8,12)}-4${keyHash.slice(13,16)}-a${keyHash.slice(17,20)}-${keyHash.slice(20,32)}`;
+    const paymentRecordId=`sc_${keyHash.slice(0,32)}`;
+    const existing=await sql<{provider_order_id:string|null;amount_paise:number;id:string}>(
+      "select provider_order_id,amount_paise,id from public.bridge_payments where user_id=$1 and purpose=$2 and idempotency_key=$3 limit 1",
+      [actor.userId,"story_concept_curation",data.idempotencyKey]
+    );
+    const fee=STORY_CONCEPT_FEE_PAISE;
+    const tax=Math.round(fee*STORY_CONCEPT_GST_BPS/10000);
+    const total=fee+tax;
+    if(existing[0]?.provider_order_id) return {orderId:existing[0].provider_order_id,amountPaise:existing[0].amount_paise,currency:"INR",keyId:bridgeEnv.razorpayKeyId(),submissionId};
+    await sql.query(
+      "insert into public.bridge_concept_submissions (id,owner_user_id,owner_account_type,owner_organization_id,working_title,logline,synopsis,language,genre,estimated_budget_range,target_platforms,treatment_url,screenplay_url,payment_amount_paise,payment_tax_paise,payment_status,curation_status) values ($1::uuid,$2,$3,$4::uuid,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'PENDING','PENDING') on conflict (id) do nothing",
+      [submissionId,actor.userId,actor.accountType,actor.accountType==="studio"?actor.organizationId:null,data.titleName,data.logline,data.synopsis,data.language,data.genre,data.estimatedBudgetRange??null,data.targetPlatforms,data.treatmentUrl||null,data.screenplayUrl||null,total,tax]
+    );
+    await sql.query(
+      "insert into public.bridge_payments (id,user_id,title_id,purpose,provider,amount_paise,currency,status,idempotency_key) values ($1,$2,null,'story_concept_curation','razorpay',$3,'INR','created',$4) on conflict (user_id,purpose,idempotency_key) do nothing",
+      [paymentRecordId,actor.userId,total,data.idempotencyKey]
+    );
+    const prior=await sql.query<{provider_order_id:string|null;id:string}>(
+      "select provider_order_id,id from public.bridge_payments where user_id=$1 and purpose='story_concept_curation' and idempotency_key=$2 limit 1",
+      [actor.userId,data.idempotencyKey]
+    );
+    if(prior[0]?.provider_order_id) return {orderId:prior[0].provider_order_id,amountPaise:total,currency:"INR",keyId:bridgeEnv.razorpayKeyId(),submissionId};
+    const rz=await createRazorpayOrder(total,paymentRecordId,{purpose:"story_concept_curation",submissionId,userId:actor.userId});
+    await sql.query("update public.bridge_payments set provider_order_id=$1 where id=$2",[rz.id,prior[0]?.id??paymentRecordId]);
+    await sql.query("update public.bridge_concept_submissions set payment_order_id=$1,payment_amount_paise=$2,payment_tax_paise=$3,updated_at=now() where id=$4::uuid and owner_user_id=$5",[rz.id,total,tax,submissionId,actor.userId]);
+    await writeAudit({actorUserId:actor.userId,action:"story_concept.payment_order_created",entityType:"bridge_concept_submission",entityId:submissionId,metadata:{orderId:rz.id,feePaise:fee,taxPaise:tax,totalPaise:total}});
+    const keyId=bridgeEnv.razorpayKeyId(); if(!keyId) throw new Error("Razorpay checkout is not configured");
+    return {orderId:rz.id,amountPaise:total,currency:"INR",keyId,submissionId};
+  });
+
+export const verifyStoryConceptPayment=createServerFn({method:"POST"}).middleware([authMiddleware])
+  .validator(z.object({orderId:z.string().min(4),paymentId:z.string().min(4),signature:z.string().min(8)}))
+  .handler(async({context,data})=>{
+    assertNotDevUser(context.userId);
+    const actor=await requireVerifiedActor(context.userId);
+    const {verifyRazorpaySignature,paymentVerifyBody}=await import("./razorpay-crypto");
+    const secret=bridgeEnv.razorpayKeySecret(); if(!secret) throw new Error("Razorpay is not configured");
+    if(!verifyRazorpaySignature({secret,body:paymentVerifyBody(data.orderId,data.paymentId),signature:data.signature})) throw new Error("Invalid payment signature");
+    const {grantFromCapturedPayment}=await import("./payments");
+    const result=await grantFromCapturedPayment({orderId:data.orderId,paymentId:data.paymentId,actorUserId:actor.userId});
+    return {...result,verified:true};
   });
 
 export const listMyStoryConcepts=createServerFn({method:"GET"}).middleware([authMiddleware])
