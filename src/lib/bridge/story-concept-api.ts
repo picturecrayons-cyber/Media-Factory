@@ -61,6 +61,13 @@ export const createStoryConceptOrder=createServerFn({method:"POST"}).middleware(
     const keyHash=createHash("sha256").update(`${actor.userId}:${data.idempotencyKey}`).digest("hex");
     const submissionId=`${keyHash.slice(0,8)}-${keyHash.slice(8,12)}-4${keyHash.slice(13,16)}-a${keyHash.slice(17,20)}-${keyHash.slice(20,32)}`;
     const paymentRecordId=`sc_${keyHash.slice(0,32)}`;
+    const priorConcept=await sql<{working_title:string;logline:string|null;synopsis:string|null;owner_user_id:string}>(
+      "select working_title,logline,synopsis,owner_user_id from public.bridge_concept_submissions where id=$1::uuid limit 1",
+      [submissionId]
+    );
+    if(priorConcept[0] && (priorConcept[0].owner_user_id!==actor.userId || priorConcept[0].working_title!==data.titleName || priorConcept[0].logline!==data.logline || priorConcept[0].synopsis!==data.synopsis)) {
+      throw new Error("Idempotency key was already used for different Story / Concept content");
+    }
     const existing=await sql<{provider_order_id:string|null;amount_paise:number;id:string}>(
       "select provider_order_id,amount_paise,id from public.bridge_payments where user_id=$1 and purpose=$2 and idempotency_key=$3 limit 1",
       [actor.userId,"story_concept_curation",data.idempotencyKey]
