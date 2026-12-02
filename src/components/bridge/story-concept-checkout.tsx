@@ -1,4 +1,5 @@
 import { useEffect,useState } from "react";
+import type { FormEvent } from "react";
 import { createStoryConceptOrder,verifyStoryConceptPayment } from "@/lib/bridge/story-concept-api";
 import { Button } from "@/components/ui/button";
 
@@ -28,14 +29,15 @@ export function StoryConceptCheckoutForm({email,displayName}:{email:string;displ
     document.body.appendChild(script);return()=>{script.onload=null;script.onerror=null;};
   },[]);
   const toggle=(values:string[],value:string,set:(next:string[])=>void)=>set(values.includes(value)?values.filter(x=>x!==value):[...values,value]);
-  async function submit(e:React.FormEvent<HTMLFormElement>){
+  async function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();setBusy(true);setMessage("");
     try{
-      if(!window.Razorpay) throw new Error("Razorpay checkout is not ready. Refresh and retry.");
+      const RazorpayCheckout=window.Razorpay;
+      if(!RazorpayCheckout) throw new Error("Razorpay checkout is not ready. Refresh and retry.");
       const idempotencyKey=crypto.randomUUID();
       const order=await createStoryConceptOrder({data:{titleName,logline,synopsis,language,genre,
         estimatedBudgetRange:budget,targetPlatforms:platforms,treatmentUrl,screenplayUrl,idempotencyKey}});
-      const checkout=new window.Razorpay({key:order.keyId,order_id:order.orderId,amount:order.amountPaise,
+      const checkout=new RazorpayCheckout({key:order.keyId,order_id:order.orderId,amount:order.amountPaise,
         currency:order.currency,name:"Crayons Bridge",description:"Story / Concept professional curation",
         prefill:{name:displayName,email},theme:{color:"#1d4ed8"},
         handler:async response=>{
