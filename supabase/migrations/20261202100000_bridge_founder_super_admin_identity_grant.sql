@@ -64,11 +64,13 @@ begin
       raise exception 'Founder Super Admin grant stopped: guarded update did not affect exactly the expected profile';
     end if;
 
+    -- The migration runner is the actor here. Do not attribute this database
+    -- migration to the existing administrator or to the founder's user session.
     insert into public.bridge_audit_logs
       (actor_user_id, action, entity_type, entity_id, metadata)
     values
       (
-        v_existing_admin_id,
+        'system:migration',
         'user.internal_role.granted',
         'bridge_profile',
         v_founder_id,
@@ -77,8 +79,10 @@ begin
           'nextRole', 'super_admin',
           'targetEmail', 'abijithasokan@crayonspictures.com',
           'source', 'approved_founder_super_admin_identity_grant',
+          'executionContext', 'database_migration',
           'accountTypePreserved', 'studio',
-          'existingSuperAdminPreserved', 'picturecrayons@gmail.com'
+          'existingSuperAdminPreserved', 'picturecrayons@gmail.com',
+          'existingSuperAdminVerified', v_existing_admin_id is not null
         )::text
       );
   end if;
