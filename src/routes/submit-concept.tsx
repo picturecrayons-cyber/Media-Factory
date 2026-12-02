@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
+import { StoryConceptCheckoutForm } from "@/components/bridge/story-concept-checkout";
 
 export const Route = createFileRoute("/submit-concept")({ component: SubmitConcept });
 
@@ -21,13 +22,7 @@ function SubmitConcept() {
                 Your submission is accepted only after server-verified payment.
               </p>
             </header>
-            <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-3">
-              <p className="font-semibold">Payment workflow not yet enabled</p>
-              <p className="text-sm text-muted">
-                The verified Razorpay order, webhook and paid-submission record are not connected in this release.
-                To prevent unpaid submissions, the form is temporarily locked. Do not transfer money outside the Bridge payment flow.
-              </p>
-            </section>
+            <StoryConceptCheckoutForm email={actor.email} displayName={actor.displayName} />
           </main>
         </BridgeShell>
       )}
