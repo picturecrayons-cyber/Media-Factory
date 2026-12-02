@@ -151,6 +151,7 @@ export async function loadTitle(id: string): Promise<BridgeTitle | null> {
   const rows = await sql<TitleRow>`
     select t.* from bridge_titles t
     where t.id = ${id}
+      and t.submission_type = 'finished_film'
     limit 1
   `;
   return rows[0] ? mapTitle(rows[0]) : null;
