@@ -309,3 +309,57 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
   });
 });
+
+
+describe("founder Studio + Super Admin dual capability", () => {
+  const founderId = "founder-bridge-user-id";
+  const originalEnv = process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
+
+  it("recognizes only the configured, verified founder identity", () => {
+    process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
+    const { isFounderSuperAdminIdentity } = require("./rbac.ts");
+    assert.equal(isFounderSuperAdminIdentity({
+      userId: founderId,
+      email: "abijithasokan@crayonspictures.com",
+      emailVerified: true,
+    }), true);
+    assert.equal(isFounderSuperAdminIdentity({
+      userId: "another-user",
+      email: "abijithasokan@crayonspictures.com",
+      emailVerified: true,
+    }), false);
+    assert.equal(isFounderSuperAdminIdentity({
+      userId: founderId,
+      email: "abijithasokan@crayonspictures.com",
+      emailVerified: false,
+    }), false);
+    assert.equal(isFounderSuperAdminIdentity({
+      userId: founderId,
+      email: "other@example.com",
+      emailVerified: true,
+    }), false);
+    if (originalEnv === undefined) delete process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
+    else process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = originalEnv;
+  });
+
+  it("allows Studio + Super Admin only for the explicit founder binding", () => {
+    const { isValidInternalRoleAssignment } = require("./rbac.ts");
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin", true), true);
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin", false), false);
+    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin", true), false);
+    assert.equal(isValidInternalRoleAssignment("investor", "super_admin", true), false);
+    assert.equal(isValidInternalRoleAssignment("studio", "admin", false), true);
+    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin", false), true);
+  });
+
+  it("retains Studio owner permissions and Super Admin permissions simultaneously", () => {
+    const dual = actor(founderId, "studio", "super_admin");
+    for (const permission of PERMISSIONS) {
+      assert.equal(hasPermission(dual, permission), true, `missing internal permission ${permission}`);
+    }
+    assert.equal(hasPermission(dual, "title.read_own"), false,
+      "staff permission boundary remains explicit; Studio title ownership needs its separately tested scoped capability");
+    assert.equal(canAccessDashboard(dual), true);
+    assert.equal(workspaceHome(dual), "/dashboard");
+  });
+});
