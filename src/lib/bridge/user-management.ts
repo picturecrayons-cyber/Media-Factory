@@ -9,6 +9,7 @@ import { writeAudit } from "./audit";
 import { requireVerifiedActor } from "./session";
 import { isExistingSuperAdminIdentity, isFounderSuperAdminIdentity } from "./rbac";
 import { assertNotDevUser } from "./guards";
+import { assertInternalRoleChange, assertOrganizationMembershipChange } from "./user-management-policy";
 
 const roleSchema = z.enum(["admin", "qc_reviewer", "legal_reviewer", "finance", "viewer", "super_admin"]);
 const pageInput = z.object({
@@ -136,7 +137,6 @@ export const setBridgeInternalRole = createServerFn({ method: "POST" })
   .validator(roleInput)
   .handler(async ({ context, data }) => {
     const actor = await requireSuperAdmin(context.userId, context.bearerToken);
-    if (data.targetUserId === actor.userId) throw new Error("Self-demotion or self-role changes are not permitted");
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const rows = await tx<{
@@ -148,20 +148,21 @@ export const setBridgeInternalRole = createServerFn({ method: "POST" })
       `;
       const target = rows[0];
       if (!target) throw new Error("User not found");
-      if (data.role && !target.email_verified) throw new Error("Verify the user's email before granting an internal role");
-      if (data.role === "super_admin" && !isProtectedSuperAdmin(target)) {
-        throw new Error("Super Admin is restricted to the two explicitly configured, verified identities");
-      }
-      if (isProtectedSuperAdmin(target) && data.role !== "super_admin") {
-        throw new Error("The two protected Super Admin identities cannot be demoted through this panel");
-      }
-      if (target.internal_role === "super_admin" && data.role !== "super_admin") {
-        const count = await tx<{ total: number }>`
-          select count(*)::int as total from bridge_profiles
-          where internal_role = 'super_admin' and email_verified = true
-        `;
-        if ((count[0]?.total ?? 0) <= 1) throw new Error("The last verified Super Admin cannot be removed");
-      }
+      const count = target.internal_role === "super_admin" && data.role !== "super_admin"
+        ? await tx<{ total: number }>`
+            select count(*)::int as total from bridge_profiles
+            where internal_role = 'super_admin' and email_verified = true
+          `
+        : [{ total: 0 }];
+      assertInternalRoleChange({
+        actorUserId: actor.userId,
+        targetUserId: target.user_id,
+        targetEmailVerified: target.email_verified,
+        currentRole: target.internal_role,
+        nextRole: data.role,
+        protectedSuperAdmin: isProtectedSuperAdmin(target),
+        verifiedSuperAdminCount: count[0]?.total ?? 0,
+      });
       await tx`
         update bridge_profiles
         set internal_role = ${data.role}, updated_at = now()
@@ -199,9 +200,7 @@ export const setBridgeOrganizationMembership = createServerFn({ method: "POST" }
       `;
       const membership = rows[0];
       if (!membership) throw new Error("Organization membership not found");
-      if (membership.membership_role === "owner" && data.status !== "active") {
-        throw new Error("Transfer verified Studio ownership before changing the owner's membership");
-      }
+      assertOrganizationMembershipChange(membership.membership_role, data.status);
       await tx`
         update bridge_organization_memberships
         set status = ${data.status}, updated_at = now()
