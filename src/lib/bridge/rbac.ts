@@ -154,10 +154,21 @@ export function canReadQcReviewData(actor: Actor): boolean {
 }
 
 export function permissionsFor(actor: Actor): Set<Permission> {
-  // Internal staff identities are governed by their explicit staff role.
-  // Account-type powers must never silently widen a staff role (for example,
-  // a viewer profile whose account_type happens to be independent_creator).
+  // Ordinary internal staff identities are governed only by their explicit
+  // staff role. The explicitly bound founder dual-capability identity is the
+  // sole exception: retain Studio account permissions as well as Super Admin
+  // permissions so its existing Studio title workflow is not lost.
   const staff = actor.internalRole ? INTERNAL_PERMISSIONS[actor.internalRole] : undefined;
+  if (actor.internalRole === "super_admin" && isFounderSuperAdminIdentity({
+    userId: actor.userId,
+    email: (actor as Actor & { email?: string }).email ?? "",
+    emailVerified: actor.emailVerified,
+  })) {
+    return new Set<Permission>([
+      ...staff!,
+      ...ACCOUNT_PERMISSIONS.studio,
+    ]);
+  }
   if (staff) return new Set<Permission>(staff);
   return new Set<Permission>(ACCOUNT_PERMISSIONS[actor.accountType] ?? []);
 }
