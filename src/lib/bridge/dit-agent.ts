@@ -269,11 +269,13 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
     const { bridgeEnv, signUpload } = await loadDitOciStorage();
     const primaryBucket = bridgeEnv.ociBucket();
     const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-    if (!primaryBucket || !recoveryBucket) {
-      throw new Error("DIT media transfer is disabled until OCI Primary and Recovery buckets are configured");
+    const primaryPrefix = bridgeEnv.ociPrimaryPrefix();
+    const recoveryPrefix = bridgeEnv.ociRecoveryPrefix();
+    if (!primaryBucket || !recoveryBucket || !primaryPrefix || !recoveryPrefix) {
+      throw new Error("DIT media transfer is disabled until OCI Primary and Recovery prefixes are configured");
     }
-    if (primaryBucket === recoveryBucket) {
-      throw new Error("OCI Primary and Recovery Vault must use different buckets");
+    if (primaryPrefix === recoveryPrefix) {
+      throw new Error("OCI Primary and Recovery Vault must use different object-name prefixes");
     }
 
     const manifestFiles = await sql<{ byte_size: number | string; sha256: string }>`
@@ -296,7 +298,7 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
       return { alreadyUploaded: true as const, relativePath: data.relativePath };
     }
 
-    const objectKey = `bridge-dit/${actor.organizationId}/${data.sessionId}/PRIMARY/${data.relativePath}`;
+    const objectKey = `${primaryPrefix}${actor.organizationId}/${data.sessionId}/${data.relativePath}`;
     const signed = await signUpload({
       key: objectKey,
       contentType: "application/octet-stream",
@@ -340,8 +342,10 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
     const { bridgeEnv, verifyObject, verifyObjectSha256, sealVerifiedObject } = await loadDitOciStorage();
     const primaryBucket = bridgeEnv.ociBucket();
     const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-    if (!primaryBucket || !recoveryBucket || primaryBucket === recoveryBucket) {
-      throw new Error("Separate OCI Primary and Recovery buckets are required for DIT verification");
+    const primaryPrefix = bridgeEnv.ociPrimaryPrefix();
+    const recoveryPrefix = bridgeEnv.ociRecoveryPrefix();
+    if (!primaryBucket || !recoveryBucket || !primaryPrefix || !recoveryPrefix || primaryPrefix === recoveryPrefix) {
+      throw new Error("Distinct OCI Primary and Recovery prefixes are required for DIT verification");
     }
     const rows = await sql<{
       object_key: string; sha256: string; byte_size: number | string; status: string;
@@ -370,7 +374,7 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
       Number(primary.byte_size),
       primaryBucket,
     );
-    const recoveryKey = `bridge-dit/${actor.organizationId}/${data.sessionId}/RECOVERY/${data.relativePath}`;
+    const recoveryKey = `${recoveryPrefix}${actor.organizationId}/${data.sessionId}/${data.relativePath}`;
     await sealVerifiedObject(primary.object_key, recoveryKey, sourceMeta.etag, undefined, recoveryBucket);
     const recoveryMeta = await verifyObject(recoveryKey, "application/octet-stream", recoveryBucket);
     if (recoveryMeta.byteSize !== Number(primary.byte_size) || !recoveryMeta.etag) {
