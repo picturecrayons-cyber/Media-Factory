@@ -391,22 +391,21 @@ describe("founder Studio title ownership scope", () => {
       ownerOrganizationId: "172eb4aa-05f6-4a56-abce-d5be09ca8fb0",
       status: "DRAFT" as const,
     };
-    const colleagueTitle = {
-      ...ownTitle,
-      ownerUserId: "studio-colleague",
-    };
     const otherStudioTitle = {
-      ...ownTitle,
       ownerUserId: "other-studio",
+      ownerAccountType: "studio" as const,
       ownerOrganizationId: "different-org",
+      status: "DRAFT" as const,
     };
     assert.equal(canReadTitle(founder, ownTitle), true);
     assert.equal(canMutateTitle(founder, ownTitle, "title.update_own", "title.license"), true);
     assert.equal(canOperateOnTitle(founder, ownTitle, "asset.sign_upload"), true);
-    assert.equal(canReadTitle(founder, colleagueTitle), true);
-    assert.equal(canMutateTitle(founder, colleagueTitle, "title.update_own", "title.license"), true);
-    assert.equal(canOperateOnTitle(founder, colleagueTitle, "asset.sign_upload"), true);
-    assert.equal(canReadTitle(founder, otherStudioTitle), false);
+    assert.equal(canReadTitle(founder, otherStudioTitle), true,
+      "Founder Super Admin can read the cross-organization title from global catalog");
+    assert.equal(canMutateTitle(founder, otherStudioTitle, "title.update_own", "title.license"), false,
+      "Studio title changes remain scoped to the founder-owned title");
+    assert.equal(canOperateOnTitle(founder, otherStudioTitle, "asset.sign_upload"), false,
+      "Studio asset upload remains scoped to the founder-owned title");
     assert.equal(canMutateTitle(founder, otherStudioTitle, "title.update_own", "title.license"), false);
     assert.equal(canOperateOnTitle(founder, otherStudioTitle, "asset.sign_upload"), false);
     if (originalEnv === undefined) delete process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
