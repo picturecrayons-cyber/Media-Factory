@@ -300,12 +300,26 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
-    assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
+  it("allows the canonical Super Admin identity across account types without granting Studio membership", () => {
+    for (const accountType of ["independent_creator", "studio", "buyer", "investor"] as const) {
+      assert.equal(isValidInternalRoleAssignment(accountType, "super_admin", "picturecrayons@gmail.com"), true);
+      assert.equal(isValidInternalRoleAssignment(accountType, "super_admin", "PICTURECRAYONS@GMAIL.COM"), true);
+      assert.equal(isValidInternalRoleAssignment(accountType, "super_admin", "other@example.com"), false);
+      assert.equal(isValidInternalRoleAssignment(accountType, "super_admin"), false);
+    }
+    assert.equal(isValidInternalRoleAssignment("studio", "admin", "studio@example.com"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
+
+    const studioClassifiedSuperAdmin: Actor = {
+      ...actor("canonical-super-admin", "studio", "super_admin"),
+      organizationId: null,
+    };
+    assert.equal(canAccessDashboard(studioClassifiedSuperAdmin), true);
+    assert.equal(hasPermission(studioClassifiedSuperAdmin, "title.rights_review"), true);
+    assert.equal(hasPermission(studioClassifiedSuperAdmin, "title.qc_review"), true);
+    assert.equal(hasPermission(studioClassifiedSuperAdmin, "loop.publish"), true);
+    assert.equal(workspaceHome(studioClassifiedSuperAdmin), "/dashboard");
+    assert.equal(canReadLegalReviewData(studioClassifiedSuperAdmin), true);
+    assert.equal(canReadQcReviewData(studioClassifiedSuperAdmin), true);
   });
 });
