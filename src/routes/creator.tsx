@@ -15,7 +15,7 @@ function Creator() {
   return (
     <RequireBridge allow="creator">
       {(actor) => (
-        <BridgeShell actor={actor} title="Creator Desk">
+        <BridgeShell actor={actor} title="Creator Workspace">
           <CreatorDashboard actor={actor} />
         </BridgeShell>
       )}
@@ -37,9 +37,9 @@ function CreatorDashboard({ actor }: { actor: { userId: string; displayName: str
     <div className="mx-auto max-w-6xl space-y-8 pb-12">
       <header className="space-y-2">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Crayons Bridge · Creator Desk</p>
-        <h2 className="font-display text-3xl font-semibold">Welcome, {actor.displayName}</h2>
+        <h2 className="font-display text-3xl font-semibold">Your films, in one place</h2>
         <p className="max-w-2xl text-sm text-muted">
-          One workspace for your finished-film submissions, story concepts and authorized delivery updates.
+          Add a finished film, manage its files and follow Bridge review. Story / Concept submissions stay separate.
         </p>
       </header>
 
@@ -47,8 +47,8 @@ function CreatorDashboard({ actor }: { actor: { userId: string; displayName: str
 
       <section id="creator-add-title" aria-labelledby="creator-actions" className="space-y-3">
         <div>
-          <h3 id="creator-actions" className="font-display text-xl font-semibold">Start or continue</h3>
-          <p className="text-sm text-muted">Choose the correct submission path. Story concepts are kept separate from finished films.</p>
+          <h3 id="creator-actions" className="font-display text-xl font-semibold">Add New Title</h3>
+          <p className="text-sm text-muted">Finished films and Story / Concept submissions use separate workflows.</p>
         </div>
         <div className="grid gap-3 md:grid-cols-2">
           <ActionCard
@@ -105,19 +105,6 @@ function CreatorDashboard({ actor }: { actor: { userId: string; displayName: str
             )}
           </>
         )}
-      </section>
-
-      <section aria-labelledby="creator-workflow" className="space-y-3">
-        <div>
-          <h3 id="creator-workflow" className="font-display text-xl font-semibold">Your film workflow</h3>
-          <p className="text-sm text-muted">Open the relevant workspace for the next step. Uploading does not approve rights or authorize publication.</p>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Shortcut to="/workspace" number="01" title="My Titles" detail="Open your account-scoped film records" />
-          <Shortcut to="/workspace" number="02" title="Metadata & assets" detail="Manage fields and files where enabled" />
-          <Shortcut to="/deliveries" number="03" title="Review updates" detail="Follow available QC and rights feedback" />
-          <Shortcut to="/deliveries" number="04" title="Delivery status" detail="View authorized delivery records" />
-        </div>
       </section>
 
       <section id="creator-concepts" aria-labelledby="creator-concepts-heading" className="space-y-3">
