@@ -149,14 +149,17 @@ export function isExistingSuperAdminIdentity(input: {
 }
 
 export function isValidInternalRoleAssignment(
-  accountType: AccountType,
+  accountType: AccountType | "platform_admin",
   internalRole: InternalRole | null,
   privilegedIdentity = false,
 ): boolean {
   if (internalRole !== "super_admin") return true;
-  // Studio Super Admin is valid only for one of the two exact, verified,
-  // server-ID-bound identities: the existing admin or the founder.
-  return accountType === "studio" && privilegedIdentity;
+  // Production stores the existing Super Admin as "studio"; the isolated
+  // Testing project historically stores that same exact identity as
+  // "platform_admin". Permit either value only for the exact verified,
+  // server-ID-bound founder/existing-admin identities. Never infer privilege
+  // from account_type alone.
+  return (accountType === "studio" || accountType === "platform_admin") && privilegedIdentity;
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
