@@ -27,6 +27,7 @@ import {
   getOttIngestAccept,
   validateOttIngestFile,
 } from "@/lib/bridge/ott-ingest-spec";
+import { validateRightsEvidenceFile } from "@/lib/bridge/rights-evidence";
 import { asciiUploadName } from "@/lib/bridge/latin1";
 import {
   MULTIPART_MIN_FILE,
@@ -436,7 +437,7 @@ function ProductionAssetsPanel({
   );
 }
 
-type SimpleAssetKind = "master" | "poster_vertical" | "poster_horizontal" | "thumbnail" | "subtitle" | "screener" | "censor_certificate";
+type SimpleAssetKind = "master" | "poster_vertical" | "poster_horizontal" | "thumbnail" | "subtitle" | "screener" | "censor_certificate" | "ownership_evidence" | "distribution_agreement";
 type UploadProgress = {
   kind: SimpleAssetKind;
   phase: "preparing" | "transferring" | "verifying" | "refreshing";
@@ -500,7 +501,7 @@ function FilesPanel({
 
   useEffect(() => {
     if (uploading) return;
-    for (const kind of ["master", "screener", "poster", "poster_vertical", "poster_horizontal", "thumbnail", "subtitle", "censor_certificate"] as SimpleAssetKind[]) {
+    for (const kind of ["master", "screener", "poster", "poster_vertical", "poster_horizontal", "thumbnail", "subtitle", "censor_certificate", "ownership_evidence", "distribution_agreement"] as SimpleAssetKind[]) {
       const session = readUploadSession(titleId, kind);
       if (!session) continue;
       if (verifiedFor(assets, kind)) {
@@ -722,7 +723,9 @@ function FilesPanel({
     if (uploading) return;
     const filename = asciiUploadName(file.name);
     const contentType = file.type || "application/octet-stream";
-    const validation = validateOttIngestFile({ kind, filename, contentType });
+    const validation = kind === "ownership_evidence" || kind === "distribution_agreement"
+      ? validateRightsEvidenceFile({ filename, contentType, byteSize: file.size })
+      : validateOttIngestFile({ kind: kind as OttIngestKind, filename, contentType });
     if (!validation.ok) {
       announce(validation.message, "error");
       return;
@@ -836,6 +839,14 @@ function FilesPanel({
         ["censor_certificate", "Optional"],
       ],
     },
+    {
+      title: "4 · Rights & Ownership Evidence",
+      hint: "Upload private PDF or image evidence before submitting rights references for Legal review.",
+      items: [
+        ["ownership_evidence", "Required for rights review"],
+        ["distribution_agreement", "Required for rights review"],
+      ],
+    },
   ];
   const phaseSteps = [
     ["preparing", "Prepare"],
@@ -853,7 +864,7 @@ function FilesPanel({
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Upload</p>
           <h2 className="mt-1 font-display text-xl font-semibold">Package in three steps</h2>
-          <p className="mt-1 text-sm text-muted">{readyCount} of 7 files ready. A file is Ready only after storage verification.</p>
+          <p className="mt-1 text-sm text-muted">{readyCount} of {groups.reduce((total, group) => total + group.items.length, 0)} files ready. A file is Ready only after storage verification.</p>
         </div>
       </div>
 
@@ -1010,13 +1021,15 @@ function clearUploadSession(titleId: string, kind: string) {
 
 function displayKind(kind: string) {
   if (kind === "poster") return "Vertical poster";
-  if (kind === "master" || kind === "screener" || kind === "poster_vertical" || kind === "poster_horizontal" || kind === "thumbnail" || kind === "subtitle" || kind === "censor_certificate") {
+  if (kind === "master" || kind === "screener" || kind === "poster_vertical" || kind === "poster_horizontal" || kind === "thumbnail" || kind === "subtitle" || kind === "censor_certificate" || kind === "ownership_evidence" || kind === "distribution_agreement") {
     return kindLabel(kind);
   }
   return kind.replaceAll("_", " ");
 }
 
 function kindLabel(kind: SimpleAssetKind) {
+  if (kind === "ownership_evidence") return "Ownership evidence";
+  if (kind === "distribution_agreement") return "Distribution agreement";
   if (kind === "master") return "Main film";
   if (kind === "screener") return "Trailer";
   if (kind === "poster_vertical") return "Vertical poster";
@@ -1070,7 +1083,7 @@ function FileTypeCard({
             <input
               className="sr-only"
               type="file"
-              accept={getOttIngestAccept(kind)}
+              accept={kind === "ownership_evidence" || kind === "distribution_agreement" ? ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" : getOttIngestAccept(kind as OttIngestKind)}
               disabled={busy || locked || !canUpload}
               onChange={(e) => {
                 const file = e.currentTarget.files?.[0];
