@@ -8,7 +8,6 @@ import { writeAudit } from "./audit";
 import { requireVerifiedActor } from "./session";
 import { isExistingSuperAdminIdentity, isFounderSuperAdminIdentity } from "./rbac";
 import { assertNotDevUser } from "./guards";
-import type { InternalRole } from "./types";
 
 const roleSchema = z.enum(["admin", "qc_reviewer", "legal_reviewer", "finance", "viewer", "super_admin"]);
 const pageInput = z.object({
@@ -110,6 +109,7 @@ export const listBridgeUsers = createServerFn({ method: "GET" })
         accountType: r.account_type,
         emailVerified: r.email_verified,
         internalRole: r.internal_role,
+        canBeSuperAdmin: isProtectedSuperAdmin({ user_id: r.user_id, email: r.email, email_verified: r.email_verified }),
         organizationId: r.organization_id,
         organizationName: r.organization_name,
         membershipRole: r.membership_role,
