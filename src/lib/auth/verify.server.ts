@@ -77,7 +77,11 @@ export async function getSessionUser(bearerToken?: string): Promise<VerifiedUser
         session_id?: unknown;
         sub?: unknown;
       };
-      if (claims.sub !== user.id || typeof claims.session_id !== "string") {
+      if (
+        claims.sub !== user.id ||
+        typeof claims.session_id !== "string" ||
+        (claims.aal !== "aal1" && claims.aal !== "aal2")
+      ) {
         throw new Error("Missing or mismatched session claims");
       }
       sessionId = claims.session_id;
