@@ -231,7 +231,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
 
       <section className="space-y-3">
         <div className="flex items-end justify-between gap-3">
-          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify every original file in both OCI Primary and Recovery before handing the media to Crayons DIT Operations.</p></div>
+          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify every original file under both OCI Primary and Recovery prefixes before handing the media to Crayons DIT Operations.</p></div>
           <Button size="sm" variant="outline" onClick={() => void refresh()}>Refresh</Button>
         </div>
         {workspace.isPending ? <p className="rounded-xl border border-line p-4 text-sm text-muted">Loading DIT sessions…</p> : null}
@@ -277,14 +277,14 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                 })}
               </div>
               <p className="mt-4 rounded-lg border border-line px-3 py-2 text-sm text-muted">
-                Studio DIT can prepare manifests, upload original camera files and submit dual-copy Primary and Recovery verification evidence. Final ingest verification and sign-off are reserved for separately authorized Crayons DIT Operations.
+                Studio DIT can prepare manifests, upload original camera files and submit dual-prefix Primary and Recovery verification evidence. Final ingest verification and sign-off are reserved for separately authorized Crayons DIT Operations.
               </p>
             </article>
           );
         })}
       </section>
       <p className="rounded-xl border border-line p-4 text-xs leading-5 text-muted">
-        Studio handover boundary: the browser uploads original camera files to the OCI Primary Vault. Bridge independently reads each Primary object back, creates the Recovery copy, and verifies size and SHA-256 in both buckets against the source manifest. Both copies are required for handover. This remains preparation evidence only and does not constitute Crayons DIT final verification or sign-off.
+        Studio handover boundary: the browser uploads original camera files to the OCI Primary Vault. Bridge independently reads each Primary object back, creates the Recovery copy, and verifies size and SHA-256 under both approved object prefixes in the same OCI bucket against the source manifest. Both copies are required for handover. This remains preparation evidence only and does not constitute Crayons DIT final verification or sign-off.
       </p>
     </div>
   );
