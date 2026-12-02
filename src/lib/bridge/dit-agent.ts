@@ -4,6 +4,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
+import { hasDitMembershipRole } from "./rbac";
 import { assertNotDevUser } from "./guards";
 import { ditManifestDigest, ditManifestTotals, normalizeDitFiles } from "./dit-manifest";
 const loadDitOciStorage = createServerOnlyFn(async () => {
@@ -90,8 +91,8 @@ async function requireDitOperator(userId: string) {
       and status = 'active'
     limit 1
   `;
-  if (!roles[0] || !["owner", "admin", "producer", "dit"].includes(roles[0].membership_role)) {
-    throw new Error("An active Studio owner, admin, producer or DIT membership is required");
+  if (!roles[0] || !hasDitMembershipRole(roles[0].membership_role)) {
+    throw new Error("An active Studio DIT membership is required");
   }
   return actor;
 }
