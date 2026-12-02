@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission } from "./rbac";
+import { assertPermission, canAccessStudioWorkspace } from "./rbac";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import {
@@ -111,7 +111,12 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
     }
 
     const actor = await requireVerifiedActor(context.userId);
-    assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "title.create");
+    const canSubmitAsCreator = !actor.internalRole && actor.accountType === "independent_creator";
+    const canSubmitAsStudio = canAccessStudioWorkspace(actor);
+    if (!canSubmitAsCreator && !canSubmitAsStudio) {
+      throw new Error("Only verified Creator and Studio accounts can submit story concepts");
+    }
+    assertPermission(actor, "title.create");
 
     const titleId = randomBytes(16).toString("hex");
     const slug = slugify(data.titleName, titleId);
