@@ -31,9 +31,9 @@ function Studio() {
               <div className="grid gap-3 md:grid-cols-2">
                 <Link to="/submit-film" className="group rounded-2xl border border-line bg-surface p-5 transition hover:border-accent">
                   <p className="text-xs font-semibold uppercase tracking-wider text-accent">Finished Film · Rights intake</p>
-                  <h3 className="mt-2 text-xl font-semibold">Submit a title for buyer review</h3>
-                  <p className="mt-2 text-sm leading-6 text-muted">Enter title identity, rights scope, authorization and buyer access. The title starts in DRAFT; evidence review, QC and legal approval remain separate gates.</p>
-                  <p className="mt-4 text-sm font-semibold text-accent">Start title submission →</p>
+                  <h3 className="mt-2 text-xl font-semibold">Add a finished film</h3>
+                  <p className="mt-2 text-sm leading-6 text-muted">Create the title record and enter initial rights details. Upload the main film and artwork next; QC and legal approval remain separate gates.</p>
+                  <p className="mt-4 text-sm font-semibold text-accent">Create title record →</p>
                 </Link>
                 <Link to="/submit-concept" className="group rounded-2xl border border-line bg-surface p-5 transition hover:border-accent">
                   <p className="text-xs font-semibold uppercase tracking-wider text-accent">Paid curation service</p>
