@@ -257,7 +257,8 @@ describe("PRD authorization matrix", () => {
       assert.equal(canReadTitle(founder, sameOrgTitle), true);
       assert.equal(canMutateTitle(founder, sameOrgTitle, "title.update_own", "title.license"), true);
       assert.equal(canOperateOnTitle(founder, sameOrgTitle, "asset.sign_upload"), true);
-      assert.equal(canReadTitle(founder, otherOrgTitle), false);
+      // Super Admin can read the global catalog; Studio mutation scope remains organization-bound.
+      assert.equal(canReadTitle(founder, otherOrgTitle), true);
       assert.equal(canMutateTitle(founder, otherOrgTitle, "title.update_own", "title.license"), false);
       assert.equal(canOperateOnTitle(founder, otherOrgTitle, "asset.sign_upload"), false);
       assert.equal(workspaceHome(founder), "/dashboard");
