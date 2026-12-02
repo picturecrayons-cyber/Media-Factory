@@ -76,6 +76,9 @@ const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
   investor: [
     "entitlement.read_own",
   ],
+  // Legacy Testing-only Auth account type. It receives no account permissions;
+  // its access comes only from an explicitly verified internal role.
+  platform_admin: [],
 };
 
 export type Actor = {
