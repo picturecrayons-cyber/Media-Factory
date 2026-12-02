@@ -27,7 +27,7 @@ export function RequireBridge({
   allow,
 }: {
   children: (actor: BridgeActor) => ReactNode;
-  allow?: "creator" | "studio" | "buyer" | "investor" | "internal" | "super_admin" | "workspace";
+  allow?: "creator" | "studio" | "creator_or_studio" | "buyer" | "investor" | "internal" | "super_admin" | "workspace";
 }) {
   const qc = useQueryClient();
   const [retrying, setRetrying] = useState(false);
@@ -100,22 +100,22 @@ export function RequireBridge({
   const profile = sessionQ.data?.profile ?? null;
   if (!profile) return <Navigate to="/onboarding" />;
 
-  // The generic title workspace is not a public catalog. Only Creator/Studio
-  // accounts and internal roles with explicit catalog-read permission may enter.
   if (allow === "workspace" && !canAccessTitleWorkspace(profile)) {
     return <Navigate to={sessionQ.data?.home ?? "/"} />;
   }
-
-  // Role-specific workspaces use account-type checks. The shared title workspace
-  // has already applied its own explicit Creator/Studio and internal catalog-read
-  // permission gate above; do not reject authorised internal staff by account type.
-  // Internal surfaces remain protected by the explicit "internal"/"super_admin" checks.
   if (allow === "super_admin" && profile.internalRole !== "super_admin") return <Navigate to={sessionQ.data?.home ?? "/"} />;
   if (allow === "internal" && !profile.internalRole) return <Navigate to={sessionQ.data?.home ?? "/"} />;
   if (allow === "studio" && !canAccessStudioWorkspace(profile)) {
     return <Navigate to={sessionQ.data?.home ?? "/"} />;
   }
-  if (allow && allow !== "internal" && allow !== "super_admin" && allow !== "workspace" && allow !== "studio" && (profile.internalRole || profile.accountType !== (
+  if (allow === "creator_or_studio" && (
+    profile.internalRole
+      ? !canAccessStudioWorkspace(profile)
+      : profile.accountType !== "independent_creator" && !canAccessStudioWorkspace(profile)
+  )) {
+    return <Navigate to={sessionQ.data?.home ?? "/"} />;
+  }
+  if (allow && allow !== "internal" && allow !== "super_admin" && allow !== "workspace" && allow !== "studio" && allow !== "creator_or_studio" && (profile.internalRole || profile.accountType !== (
     allow === "creator" ? "independent_creator" : allow
   ))) {
     return <Navigate to={sessionQ.data?.home ?? "/"} />;
@@ -128,11 +128,7 @@ export function RequireBridge({
         <p className="text-sm leading-relaxed text-muted">
           Bridge operations require a verified mailbox. We will send the verification link to {profile.email}.
         </p>
-        <Button
-          type="button"
-          disabled={verifyMail.isPending}
-          onClick={() => verifyMail.mutate()}
-        >
+        <Button type="button" disabled={verifyMail.isPending} onClick={() => verifyMail.mutate()}>
           {verifyMail.isPending ? "Sending…" : "Send verification"}
         </Button>
         {verifyMail.isSuccess ? (
@@ -143,9 +139,7 @@ export function RequireBridge({
             {verifyMail.error instanceof Error ? verifyMail.error.message : "Could not send verification email."}
           </p>
         ) : null}
-        <Link to="/account" className="block text-sm text-accent underline-offset-4 hover:underline">
-          Account
-        </Link>
+        <Link to="/account" className="block text-sm text-accent underline-offset-4 hover:underline">Account</Link>
       </Frame>
     );
   }
