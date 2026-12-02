@@ -37,7 +37,7 @@ const payload=z.object({
 });
 const orderPayload = payload.extend({idempotencyKey:z.string().min(12).max(80)});
 const STORY_CONCEPT_FEE_PAISE = 149900;
-const STORY_CONCEPT_GST_BPS = 1800;
+
 
 async function createRazorpayOrder(amount:number,receipt:string,notes:Record<string,string>) {
   const keyId=bridgeEnv.razorpayKeyId(),keySecret=bridgeEnv.razorpayKeySecret();
@@ -66,7 +66,9 @@ export const createStoryConceptOrder=createServerFn({method:"POST"}).middleware(
       [actor.userId,"story_concept_curation",data.idempotencyKey]
     );
     const fee=STORY_CONCEPT_FEE_PAISE;
-    const tax=Math.round(fee*STORY_CONCEPT_GST_BPS/10000);
+    const gstRateBps=bridgeEnv.storyConceptGstRateBps();
+    if(gstRateBps===undefined) throw new Error("Story / Concept GST rate is not configured by Finance");
+    const tax=Math.round(fee*gstRateBps/10000);
     const total=fee+tax;
     if(existing[0]?.provider_order_id) return {orderId:existing[0].provider_order_id,amountPaise:existing[0].amount_paise,currency:"INR",keyId,submissionId};
     await sql.query(
