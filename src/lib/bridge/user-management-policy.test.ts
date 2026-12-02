@@ -37,3 +37,10 @@ test("prevents disabling Studio organization owners", () => {
   assert.throws(() => assertOrganizationMembershipChange("owner", "suspended"), /Transfer verified Studio ownership/);
   assert.doesNotThrow(() => assertOrganizationMembershipChange("member", "suspended"));
 });
+
+
+test("authenticated AAL2 is required for Super Admin", () => {
+  const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
+  assert.match(source, /actor\.internalRole === "super_admin" && aal !== "aal2"/);
+  assert.match(source, /AAL2 authentication required/);
+});
