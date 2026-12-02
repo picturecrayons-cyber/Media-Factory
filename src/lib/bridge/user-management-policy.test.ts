@@ -44,3 +44,12 @@ test("authenticated AAL2 is required for Super Admin", () => {
   assert.match(source, /actor\.internalRole === "super_admin" && aal !== "aal2"/);
   assert.match(source, /AAL2 authentication required/);
 });
+
+test("AAL1 is rejected and AAL2 is accepted for Super Admin", () => {
+  const source = readFileSync(new URL("../auth/verify.server.ts", import.meta.url), "utf8");
+  const session = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
+  const manager = readFileSync(new URL("./user-management.ts", import.meta.url), "utf8");
+  assert.match(source, /claims\.aal !== "aal1" && claims\.aal !== "aal2"/);
+  assert.match(session, /actor\.internalRole === "super_admin" && aal !== "aal2"/);
+  assert.match(manager, /requireSuperAdmin\(context\.userId, context\.aal\)/);
+});
