@@ -17,7 +17,10 @@ const { Pool } = pg;
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
-const EXPECTED_MIGRATIONS = 70;
+const HISTORICAL_MIGRATIONS = 70;
+const PR_ONLY_MIGRATIONS = new Set([
+  "20261202100000_bridge_founder_super_admin_identity_grant.sql",
+]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -54,10 +57,14 @@ const names = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
 
-if (names.length !== EXPECTED_MIGRATIONS) {
+const historicalNames = names.filter((name) => !PR_ONLY_MIGRATIONS.has(name));
+if (historicalNames.length !== HISTORICAL_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
+    `Expected ${HISTORICAL_MIGRATIONS} historical Production migrations; found ${historicalNames.length}`,
   );
+}
+for (const name of PR_ONLY_MIGRATIONS) {
+  if (!names.includes(name)) throw new Error(`Required PR-only migration missing: ${name}`);
 }
 if (new Set(names).size !== names.length) {
   throw new Error("Duplicate migration filenames detected");
@@ -86,16 +93,16 @@ for (const line of manifest.split(String.fromCharCode(10))) {
   }
   manifestRows.set(`${version}_${migrationName}.sql`, { bytes, sha256 });
 }
-if (manifestRows.size !== EXPECTED_MIGRATIONS) {
+if (manifestRows.size !== HISTORICAL_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} manifest rows; found ${manifestRows.size}`,
+    `Expected ${HISTORICAL_MIGRATIONS} historical manifest rows; found ${manifestRows.size}`,
   );
 }
 
-for (const name of names) {
+for (const name of historicalNames) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
-  if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
+  if (!expected) throw new Error(`Historical migration missing from manifest: ${name}`);
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
   if (actualBytes !== expected.bytes || actualSha256 !== expected.sha256) {
