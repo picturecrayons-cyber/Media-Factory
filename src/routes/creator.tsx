@@ -8,7 +8,7 @@ import { listTitles } from "@/lib/bridge/titles";
 export const Route = createFileRoute("/creator")({ component: Creator });
 
 const REVIEW_STATES = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"]);
-const COMMERCIAL_STATES = new Set(["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"]);
+const READY_STATES = new Set(["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"]);
 
 function Creator() {
   return (
@@ -30,88 +30,154 @@ function CreatorDashboard({ actor }: { actor: { userId: string; displayName: str
   });
   const titles = titlesQ.data?.titles ?? [];
   const reviewCount = titles.filter((title) => REVIEW_STATES.has(title.status)).length;
-  const commercialCount = titles.filter((title) => COMMERCIAL_STATES.has(title.status)).length;
+  const readyCount = titles.filter((title) => READY_STATES.has(title.status)).length;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 pb-12">
+    <div className="mx-auto max-w-6xl space-y-8 pb-12">
       <header className="space-y-2">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Crayons Bridge · Creator Desk</p>
-        <h2 className="font-display text-3xl font-semibold">Welcome back, {actor.displayName}</h2>
-        <p className="text-sm text-muted">Your workspace is ready. Start a submission or continue your existing work.</p>
+        <h2 className="font-display text-3xl font-semibold">Welcome, {actor.displayName}</h2>
+        <p className="max-w-2xl text-sm text-muted">
+          One workspace for your finished-film submissions, story concepts and authorized delivery updates.
+        </p>
       </header>
 
-      <section aria-labelledby="start-title" className="space-y-3">
-        <h3 id="start-title" className="font-display text-xl font-semibold">What would you like to do?</h3>
-        <div className="grid gap-3 md:grid-cols-2">
-          <Link to="/submit-film" className="rounded-2xl border border-line bg-surface p-5 transition hover:border-accent">
-            <p className="text-xs font-semibold uppercase tracking-wider text-accent">Finished Film</p>
-            <h4 className="mt-2 text-xl font-semibold">Submit a Finished Film</h4>
-            <p className="mt-2 text-sm text-muted">Submit your completed film, metadata and assets for Bridge review.</p>
-            <p className="mt-4 text-sm font-semibold text-accent">New Finished Film →</p>
-          </Link>
-          <Link to="/submit-concept" className="rounded-2xl border border-line bg-surface p-5 transition hover:border-accent">
-            <p className="text-xs font-semibold uppercase tracking-wider text-accent">Paid service</p>
-            <h4 className="mt-2 text-xl font-semibold">Submit a Story / Concept</h4>
-            <p className="mt-2 text-sm text-muted">Submit a story, screenplay or concept for professional curation.</p>
-            <p className="mt-4 text-sm font-semibold text-accent">₹1,499 + applicable GST · Submit Concept →</p>
-            <p className="mt-2 text-xs text-muted">Submission acceptance requires server-verified payment.</p>
-          </Link>
-        </div>
-      </section>
-
-      <section aria-label="Workspace status" className="grid gap-3 sm:grid-cols-3">
-        <Metric label="My Titles" value={titlesQ.isError ? "—" : titlesQ.isPending ? "…" : String(titles.length)} note="Your account-owned records" />
-        <Metric label="Review Status" value={titlesQ.isError ? "—" : titlesQ.isPending ? "…" : String(reviewCount)} note="Upload, QC or rights review" />
-        <Metric label="Commercial pipeline" value={titlesQ.isError ? "—" : titlesQ.isPending ? "…" : String(commercialCount)} note="Licensing-ready or later stages" />
-      </section>
-      {titlesQ.isError ? <p role="alert" className="text-sm text-accent">Your title status could not be loaded. Counts are not assumed. <button className="underline" onClick={() => void titlesQ.refetch()}>Retry</button></p> : null}
-
-      <section aria-labelledby="workspace-title" className="space-y-3">
-        <h3 id="workspace-title" className="font-display text-xl font-semibold">Your workspace</h3>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <Shortcut to="/workspace" title="My Titles" detail="Your submitted films" />
-          <Shortcut to="/deliveries" title="Review Status" detail="Review and delivery progress" />
-          <Shortcut to="/workspace" title="My Assets" detail="Title-scoped files and uploads" />
-          <Shortcut to="/deliveries" title="Deliveries" detail="Authorized handovers" />
-        </div>
-      </section>
-
-      <section aria-labelledby="business-title" className="space-y-3">
+      <section aria-labelledby="creator-actions" className="space-y-3">
         <div>
-          <h3 id="business-title" className="font-display text-xl font-semibold">Business & Earnings</h3>
-          <p className="text-sm text-muted">Only account-authorized, verified commercial records are displayed.</p>
+          <h3 id="creator-actions" className="font-display text-xl font-semibold">Start or continue</h3>
+          <p className="text-sm text-muted">Choose the correct submission path. Story concepts are kept separate from finished films.</p>
+        </div>
+        <div className="grid gap-3 md:grid-cols-2">
+          <ActionCard
+            to="/submit-film"
+            eyebrow="Finished film"
+            title="Submit a finished film"
+            detail="Create a film record, add metadata and provide assets for Bridge review."
+            action="New film submission"
+          />
+          <ActionCard
+            to="/submit-concept"
+            eyebrow="Story & concept · Paid service"
+            title="Submit a story or concept"
+            detail="Submit a story, screenplay or concept for professional curation."
+            action="₹1,499 + applicable GST · Submit concept"
+          />
+        </div>
+      </section>
+
+      <section aria-labelledby="creator-overview" className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h3 id="creator-overview" className="font-display text-xl font-semibold">Film overview</h3>
+            <p className="text-sm text-muted">Counts are based only on records returned for your authenticated Creator account.</p>
+          </div>
+          <Link to="/workspace" className="text-sm font-semibold text-accent hover:underline">Open My Titles →</Link>
+        </div>
+
+        {titlesQ.isPending ? (
+          <p role="status" className="rounded-xl border border-line p-4 text-sm text-muted">Loading your title records…</p>
+        ) : titlesQ.isError ? (
+          <div role="alert" className="rounded-xl border border-line p-4">
+            <p className="text-sm">Your title records could not be loaded. No counts or status are assumed.</p>
+            <button className="mt-2 text-sm font-semibold text-accent underline" onClick={() => void titlesQ.refetch()}>Retry</button>
+          </div>
+        ) : (
+          <>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Metric label="My titles" value={titles.length} note="Records in your account scope" />
+              <Metric label="In review" value={reviewCount} note="Upload, preparation, QC or rights review" />
+              <Metric label="Licensing / delivery stage" value={readyCount} note="Only records in the listed workflow stages" />
+            </div>
+            {titles.length === 0 ? (
+              <div className="rounded-xl border border-line bg-surface p-5">
+                <p className="font-semibold">No finished-film titles yet</p>
+                <p className="mt-1 text-sm text-muted">When you submit a film and it is associated with your Creator account, it will appear here.</p>
+                <Link to="/submit-film" className="mt-3 inline-flex text-sm font-semibold text-accent hover:underline">Create your first film record →</Link>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-line p-4">
+                <p className="text-sm text-muted">Your {titles.length} title record{titles.length === 1 ? "" : "s"} {titles.length === 1 ? "is" : "are"} available in My Titles.</p>
+                <Link to="/workspace" className="mt-2 inline-flex text-sm font-semibold text-accent hover:underline">Review title records →</Link>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
+      <section aria-labelledby="creator-workflow" className="space-y-3">
+        <div>
+          <h3 id="creator-workflow" className="font-display text-xl font-semibold">Your film workflow</h3>
+          <p className="text-sm text-muted">Open the relevant workspace for the next step. Uploading does not approve rights or authorize publication.</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <BusinessStatus title="Buyer Interest" detail="Buyer enquiry feed not connected" />
-          <BusinessStatus title="Investor Interest" detail="Investor interest feed not connected" />
-          <BusinessStatus title="Licensing" detail="Verified license-deal feed not connected" />
-          <BusinessStatus title="My Earnings" detail="Verified payable ledger not connected" />
-        </div>
-        <div className="rounded-xl border border-line p-4">
-          <p className="font-semibold">Payout Setup</p>
-          <p className="mt-1 text-sm text-muted">Beneficiary onboarding and payout history will appear only after verified payable reconciliation and an authorized payout integration are available.</p>
-          <p className="mt-2 text-xs font-semibold text-muted">NOT CONNECTED · No payout action is available</p>
+          <Shortcut to="/workspace" number="01" title="My Titles" detail="Open your account-scoped film records" />
+          <Shortcut to="/workspace" number="02" title="Metadata & assets" detail="Manage fields and files where enabled" />
+          <Shortcut to="/deliveries" number="03" title="Review updates" detail="Follow available QC and rights feedback" />
+          <Shortcut to="/deliveries" number="04" title="Delivery status" detail="View authorized delivery records" />
         </div>
       </section>
 
-      <section className="space-y-2">
-        <h3 className="font-display text-lg font-semibold">My Story / Concept submissions</h3>
+      <section aria-labelledby="creator-concepts" className="space-y-3">
+        <div>
+          <h3 id="creator-concepts" className="font-display text-xl font-semibold">Story & concept submissions</h3>
+          <p className="text-sm text-muted">This is a separate paid curation service, not a finished-film title or a Loop publication.</p>
+        </div>
         <MyStoryConcepts />
       </section>
 
+      <section aria-labelledby="creator-business" className="rounded-xl border border-line p-4">
+        <h3 id="creator-business" className="font-display text-lg font-semibold">Business & earnings visibility</h3>
+        <p className="mt-1 text-sm text-muted">
+          Buyer interest, investor interest, licensing statements and creator earnings will appear here only when verified, account-scoped backend feeds and reconciled payable records are available.
+        </p>
+        <p className="mt-2 text-xs font-semibold uppercase tracking-wider text-muted">No verified business or earnings feed connected</p>
+      </section>
+
       <footer className="border-t border-line pt-4 text-xs text-muted">
-        Your Creator Desk is scoped to your authenticated account. Rights evidence, internal review notes and approval controls remain restricted to authorized Bridge staff.
+        Your Creator Desk shows only records authorized for your account. Legal evidence, internal reviewer notes, QC approvals and publishing controls remain restricted to authorized Bridge staff. Bridge authorization is required before delivery to Crayons Loop.
       </footer>
     </div>
   );
 }
 
-function Metric({ label, value, note }: { label: string; value: string; note: string }) {
-  return <article className="rounded-xl border border-line bg-surface p-4"><p className="text-xs text-muted">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p><p className="mt-1 text-xs text-muted">{note}</p></article>;
+function ActionCard({ to, eyebrow, title, detail, action }: {
+  to: "/submit-film" | "/submit-concept";
+  eyebrow: string;
+  title: string;
+  detail: string;
+  action: string;
+}) {
+  return (
+    <Link to={to} className="group rounded-2xl border border-line bg-surface p-5 transition hover:border-accent">
+      <p className="text-xs font-semibold uppercase tracking-wider text-accent">{eyebrow}</p>
+      <h4 className="mt-2 text-xl font-semibold">{title}</h4>
+      <p className="mt-2 text-sm text-muted">{detail}</p>
+      <p className="mt-4 text-sm font-semibold text-accent group-hover:underline">{action} →</p>
+    </Link>
+  );
 }
-function Shortcut({ to, title, detail }: { to: "/workspace" | "/deliveries"; title: string; detail: string }) {
-  return <Link to={to} className="rounded-xl border border-line p-4 transition hover:border-accent"><p className="font-semibold">{title}</p><p className="mt-1 text-xs text-muted">{detail}</p></Link>;
+
+function Metric({ label, value, note }: { label: string; value: number; note: string }) {
+  return (
+    <article className="rounded-xl border border-line bg-surface p-4">
+      <p className="text-xs text-muted">{label}</p>
+      <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
+      <p className="mt-1 text-xs text-muted">{note}</p>
+    </article>
+  );
 }
-function BusinessStatus({ title, detail }: { title: string; detail: string }) {
-  return <article className="rounded-xl border border-line p-4"><p className="font-semibold">{title}</p><p className="mt-2 text-xs text-muted">{detail}</p><p className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-muted">NOT CONNECTED</p></article>;
+
+function Shortcut({ to, number, title, detail }: {
+  to: "/workspace" | "/deliveries";
+  number: string;
+  title: string;
+  detail: string;
+}) {
+  return (
+    <Link to={to} className="rounded-xl border border-line p-4 transition hover:border-accent">
+      <p className="text-xs font-semibold text-accent">{number}</p>
+      <p className="mt-2 font-semibold">{title}</p>
+      <p className="mt-1 text-xs text-muted">{detail}</p>
+    </Link>
+  );
 }
