@@ -96,7 +96,7 @@ function Login() {
         <form className="space-y-4" onSubmit={(e) => void onSubmit(e)}>
           <label className="block text-sm font-medium text-fg">
             Email
-            <input
+            <input id="bridge-email-1" name="email"
               required
               autoComplete="email"
               type="email"
@@ -118,7 +118,7 @@ function Login() {
               </Link>
             </span>
             <div className="relative mt-1.5">
-              <input
+              <input id="bridge-password-2" name="password"
                 required
                 autoComplete="current-password"
                 type={showPassword ? "text" : "password"}

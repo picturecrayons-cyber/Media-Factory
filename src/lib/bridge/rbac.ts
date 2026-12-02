@@ -144,6 +144,14 @@ export function canAccessAdminWorkstations(actor: Actor): boolean {
 }
 
 /** Title workspace is for Creator/Studio accounts and internal staff with catalog-read access. */
+/** Owner workspaces are limited to verified non-staff Creator and Studio profiles. */
+export function canReadOwnerWorkspace(actor: Actor): boolean {
+  return actor.emailVerified &&
+    !actor.internalRole &&
+    (actor.accountType === "independent_creator" || actor.accountType === "studio") &&
+    hasPermission(actor, "title.read_own");
+}
+
 export function canAccessTitleWorkspace(actor: Actor): boolean {
   if (!actor.emailVerified) return false;
   if (actor.internalRole) return hasPermission(actor, "title.read_catalog");
@@ -208,9 +216,10 @@ export function assertPermission(actor: Actor, permission: Permission): void {
 
 export function canReadTitle(
   actor: Actor,
-  title: { ownerUserId: string; status: TitleStatus; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
+  title: { ownerUserId: string; status: TitleStatus; ownerAccountType?: AccountType; ownerOrganizationId?: string | null; recordClassification?: string | null },
 ): boolean {
   if (!actor.emailVerified) return false;
+  if (!actor.internalRole && title.recordClassification !== "PRODUCTION") return false;
   if (
     (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
     !actor.internalRole
@@ -222,11 +231,12 @@ export function canReadTitle(
 
 export function canMutateTitle(
   actor: Actor,
-  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
+  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null; recordClassification?: string | null },
   ownerPermission: Permission,
   staffPermission: Permission,
 ): boolean {
   if (!actor.emailVerified) return false;
+  if (!actor.internalRole && title.recordClassification !== "PRODUCTION") return false;
   if (actor.internalRole) return hasPermission(actor, staffPermission);
   return (
     (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
@@ -236,11 +246,12 @@ export function canMutateTitle(
 
 export function canOperateOnTitle(
   actor: Actor,
-  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
+  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null; recordClassification?: string | null },
   ownerPermission: Permission,
   staffPermission: Permission | null = null,
 ): boolean {
   if (!actor.emailVerified) return false;
+  if (!actor.internalRole && title.recordClassification !== "PRODUCTION") return false;
   if (actor.internalRole) return staffPermission ? hasPermission(actor, staffPermission) : false;
   return (
     (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&

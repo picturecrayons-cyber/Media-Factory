@@ -17,9 +17,9 @@ function listLogline(value: string | null | undefined) {
   return text.length > 80 ? `${text.slice(0, 80)}…` : text;
 }
 
-export function MyStoryConcepts() {
+export function MyStoryConcepts({ cacheScope }: { cacheScope: string }) {
   const query = useQuery({
-    queryKey: ["my-story-concepts"],
+    queryKey: ["my-story-concepts", cacheScope],
     queryFn: () => listMyStoryConcepts(),
     enabled: STORY_CONCEPT_ENABLED,
   });
@@ -49,6 +49,9 @@ export function MyStoryConcepts() {
                   <p className="text-sm text-muted">
                     {STATUS_LABEL[c.curation_status] ?? c.curation_status}
                     {logline ? ` · ${logline}` : ""}
+                  </p>
+                  <p className="mt-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                    {c.ownerSubmissionStatus === "SUBMITTED" ? "Submitted" : "Draft"}
                   </p>
                 </div>
               </Link>

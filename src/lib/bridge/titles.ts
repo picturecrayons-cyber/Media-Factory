@@ -13,6 +13,7 @@ import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
+import { ownerWorkspaceCanSeeRecord } from "./record-classification";
 
 type TitleRow = {
   id: string;
@@ -37,6 +38,7 @@ type TitleRow = {
   credits: Array<{ role: string; name: string }>;
   created_at: string | Date;
   updated_at: string | Date;
+  record_classification?: "PRODUCTION" | "TEST" | "LEGACY" | "UNCLASSIFIED" | null;
 };
 
 function asIso(v: string | Date | null | undefined): string {
@@ -68,6 +70,7 @@ export function mapTitle(r: TitleRow): BridgeTitle {
     credits: r.credits,
     createdAt: asIso(r.created_at),
     updatedAt: asIso(r.updated_at),
+    recordClassification: r.record_classification ?? "UNCLASSIFIED",
   };
 }
 
@@ -91,48 +94,52 @@ async function listCatalog(sql: Sql): Promise<TitleRow[]> {
   return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
 }
 
-async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
+async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined, submissionType?: "finished_film" | "story_concept"): Promise<TitleRow[]> {
   const orgId = organizationId || null;
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
   if (!orgId) {
     return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null order by updated_at desc limit 200`
-      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
+      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and owner_account_type = 'independent_creator' and record_classification = 'PRODUCTION' and merged_into_title_id is null and (${submissionType ?? null}::text is null or coalesce(submission_type, 'finished_film') = ${submissionType ?? null}) order by updated_at desc limit 200`
+      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and owner_account_type = 'independent_creator' and record_classification = 'PRODUCTION' and (${submissionType ?? null}::text is null or coalesce(submission_type, 'finished_film') = ${submissionType ?? null}) order by updated_at desc limit 200`;
   }
-  return mergeColumnAvailable
-    ? sql<TitleRow>`
+
+  const studioRows = mergeColumnAvailable
+    ? await sql<TitleRow>`
         select t.* from bridge_titles t
-        where t.merged_into_title_id is null
-          and (
-            t.owner_user_id = ${userId}
-            or (
-              t.owner_account_type = 'studio'
-              and t.owner_organization_id = ${orgId}
-              and exists (
-                select 1 from bridge_organization_memberships m
-                where m.organization_id = ${orgId}
-                  and m.user_id = ${userId}
-                  and m.status = 'active'
-              )
-            )
+        where t.owner_account_type = 'studio'
+          and t.owner_organization_id = ${orgId}
+          and t.record_classification = 'PRODUCTION'
+          and t.merged_into_title_id is null
+          and (${submissionType ?? null}::text is null or coalesce(t.submission_type, 'finished_film') = ${submissionType ?? null})
+          and exists (
+            select 1
+            from bridge_organization_memberships m
+            join bridge_organizations o on o.id = m.organization_id
+            where m.organization_id = ${orgId}
+              and m.user_id = ${userId}
+              and m.status = 'active'
+              and o.status = 'active'
           )
         order by t.updated_at desc limit 200
       `
-    : sql<TitleRow>`
+    : await sql<TitleRow>`
         select t.* from bridge_titles t
-        where t.owner_user_id = ${userId}
-          or (
-            t.owner_account_type = 'studio'
-            and t.owner_organization_id = ${orgId}
-            and exists (
-              select 1 from bridge_organization_memberships m
-              where m.organization_id = ${orgId}
-                and m.user_id = ${userId}
-                and m.status = 'active'
-            )
+        where t.owner_account_type = 'studio'
+          and t.owner_organization_id = ${orgId}
+          and t.record_classification = 'PRODUCTION'
+          and (${submissionType ?? null}::text is null or coalesce(t.submission_type, 'finished_film') = ${submissionType ?? null})
+          and exists (
+            select 1
+            from bridge_organization_memberships m
+            join bridge_organizations o on o.id = m.organization_id
+            where m.organization_id = ${orgId}
+              and m.user_id = ${userId}
+              and m.status = 'active'
+              and o.status = 'active'
           )
         order by t.updated_at desc limit 200
       `;
+  return studioRows;
 }
 
 function slugify(name: string, id: string): string {
@@ -334,7 +341,8 @@ export const createTitle = createServerFn({ method: "POST" })
 
 export const listTitles = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }) => {
+  .validator(z.object({ submissionType: z.enum(["finished_film", "story_concept"]).optional() }).optional())
+  .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
@@ -347,6 +355,7 @@ export const listTitles = createServerFn({ method: "GET" })
         rows = await sql<TitleRow>`
           select t.* from bridge_titles t
           where t.merged_into_title_id is null
+            and t.record_classification = 'PRODUCTION'
             and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
             and public.bridge_title_buyer_visibility(t.id)
           order by t.updated_at desc limit 200
@@ -354,14 +363,15 @@ export const listTitles = createServerFn({ method: "GET" })
       } else {
         rows = await sql<TitleRow>`
           select t.* from bridge_titles t
-          where t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+          where t.record_classification = 'PRODUCTION'
+            and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
             and public.bridge_title_buyer_visibility(t.id)
           order by t.updated_at desc limit 200
         `;
       }
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      rows = (await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null, data?.submissionType)).filter((row) => ownerWorkspaceCanSeeRecord(row.record_classification));
     }
     return { titles: rows.flatMap((row) => {
       try {
@@ -383,6 +393,7 @@ export const getTitle = createServerFn({ method: "GET" })
     if (!title) throw new Error("Not found");
     const sql = await getSql();
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
+    if (!actor.internalRole && title.recordClassification !== "PRODUCTION") throw new Error("Not found");
     if (buyerView) {
       // A published status alone is not enough: re-check every publication gate
       // on direct listing access, not only when the catalogue is queried.

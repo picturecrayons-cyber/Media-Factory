@@ -116,6 +116,7 @@ async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, title
       )
       and submission_type = 'finished_film'
       and merged_into_title_id is null
+      and record_classification = 'PRODUCTION'
     limit 1
   `;
   if (!rows[0]) throw new Error("Finished film was not found in the active Studio organization");
@@ -124,11 +125,16 @@ async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, title
 
 async function requireSession(sql: Awaited<ReturnType<typeof getSql>>, sessionId: string, organizationId: string) {
   const rows = await sql<SessionRow>`
-    select id, title_id, organization_id, camera_unit, camera_label, card_label, shoot_date,
-      source_volume, source_root, source_manifest_sha256, source_file_count, source_total_bytes,
-      status, signoff_note, created_at, signed_off_at
-    from bridge_dit_ingest_sessions
-    where id = ${sessionId}::uuid and organization_id = ${organizationId}
+    select s.id, s.title_id, s.organization_id, s.camera_unit, s.camera_label, s.card_label, s.shoot_date,
+      s.source_volume, s.source_root, s.source_manifest_sha256, s.source_file_count, s.source_total_bytes,
+      s.status, s.signoff_note, s.created_at, s.signed_off_at
+    from bridge_dit_ingest_sessions s
+    join bridge_titles t on t.id = s.title_id
+    where s.id = ${sessionId}::uuid
+      and s.organization_id = ${organizationId}
+      and t.record_classification = 'PRODUCTION'
+      and t.submission_type = 'finished_film'
+      and t.merged_into_title_id is null
     limit 1
   `;
   if (!rows[0]) throw new Error("DIT ingest session was not found");
@@ -166,6 +172,7 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
       )
         and submission_type = 'finished_film'
         and merged_into_title_id is null
+        and record_classification = 'PRODUCTION'
       order by updated_at desc
       limit 200
     `;
@@ -175,7 +182,11 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
         s.source_manifest_sha256, s.source_file_count, s.source_total_bytes, s.status,
         s.signoff_note, s.created_at, s.signed_off_at
       from bridge_dit_ingest_sessions s
+      join bridge_titles t on t.id = s.title_id
       where s.organization_id = ${actor.organizationId}
+        and t.record_classification = 'PRODUCTION'
+        and t.submission_type = 'finished_film'
+        and t.merged_into_title_id is null
       order by s.created_at desc
       limit 50
     `;

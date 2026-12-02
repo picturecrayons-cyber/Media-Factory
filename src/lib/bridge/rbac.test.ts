@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadOwnerWorkspace, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -31,10 +31,10 @@ describe("PRD authorization matrix", () => {
     for (const owner of [creator(), studio()]) {
       assert.equal(hasPermission(owner, "title.create"), true);
       assert.equal(hasPermission(owner, "asset.sign_upload"), true);
-      assert.equal(canReadTitle(owner, { ownerUserId: owner.userId, status: "DRAFT" }), true);
-      assert.equal(canReadTitle(owner, { ownerUserId: "other-org-user", status: "DRAFT" }), false);
+      assert.equal(canReadTitle(owner, { ownerUserId: owner.userId, status: "DRAFT", recordClassification: "PRODUCTION" }), true);
+      assert.equal(canReadTitle(owner, { ownerUserId: "other-org-user", status: "DRAFT", recordClassification: "PRODUCTION" }), false);
       assert.equal(
-        canReadTitle(owner, { ownerUserId: "other-org-user", status: "LIVE_FOR_BUYERS" }),
+        canReadTitle(owner, { ownerUserId: "other-org-user", status: "LIVE_FOR_BUYERS", recordClassification: "PRODUCTION" }),
         false,
       );
       assert.equal(hasPermission(owner, "title.qc_review"), false);
@@ -45,7 +45,7 @@ describe("PRD authorization matrix", () => {
   it("buyer sees buyer-visible catalog but cannot create, upload, QC, license, or administer", () => {
     const b = buyer();
     assert.equal(canReadTitle(b, { ownerUserId: "creator-a", status: "DRAFT" }), false);
-    assert.equal(canReadTitle(b, { ownerUserId: "creator-a", status: "LIVE_FOR_BUYERS" }), true);
+    assert.equal(canReadTitle(b, { ownerUserId: "creator-a", status: "LIVE_FOR_BUYERS", recordClassification: "PRODUCTION" }), true);
     for (const permission of [
       "title.create",
       "asset.sign_upload",
@@ -187,6 +187,40 @@ describe("PRD authorization matrix", () => {
     );
   });
 
+  it("restricts owner-facing concept workspace access to verified Creator and Studio accounts", () => {
+    assert.equal(canReadOwnerWorkspace(creator()), true);
+    assert.equal(canReadOwnerWorkspace(studio()), true);
+    assert.equal(canReadOwnerWorkspace(buyer()), false);
+    assert.equal(canReadOwnerWorkspace(investor()), false);
+    assert.equal(canReadOwnerWorkspace(admin()), false);
+    assert.equal(canReadOwnerWorkspace(viewer()), false);
+    assert.equal(canReadOwnerWorkspace(actor("unverified-creator", "independent_creator", null, false)), false);
+  });
+
+  it("fails closed for TEST, LEGACY and UNCLASSIFIED owner title access and mutations", () => {
+    for (const classification of ["TEST", "LEGACY", "UNCLASSIFIED", null, undefined]) {
+      const title = { ownerUserId: "creator-a", ownerAccountType: "independent_creator" as const, status: "DRAFT" as const, recordClassification: classification };
+      assert.equal(canReadTitle(creator(), title), false);
+      assert.equal(canMutateTitle(creator(), title, "title.update_own", "title.license"), false);
+      assert.equal(canOperateOnTitle(creator(), title, "asset.sign_upload"), false);
+    }
+  });
+
+  it("hides TEST-classified titles from owners but preserves internal reviewer access", () => {
+    const testTitle = {
+      ownerUserId: "creator-a",
+      ownerAccountType: "independent_creator" as const,
+      status: "DRAFT" as const,
+      recordClassification: "TEST",
+    };
+    assert.equal(canReadTitle(creator(), testTitle), false);
+    assert.equal(canOperateOnTitle(creator(), testTitle, "asset.sign_upload"), false);
+    assert.equal(canMutateTitle(creator(), testTitle, "title.update_own", "title.license"), false);
+    assert.equal(canReadTitle(studio(), { ...testTitle, ownerUserId: "studio-a", ownerAccountType: "studio" }), false);
+    assert.equal(canReadTitle(superAdmin(), testTitle), true);
+    assert.equal(canReadTitle(admin(), testTitle), true);
+  });
+
   it("restricts the shared title workspace to creators, studios, and catalog-authorized staff", () => {
     assert.equal(canAccessTitleWorkspace(creator()), true);
     assert.equal(canAccessTitleWorkspace(studio()), true);
@@ -206,6 +240,7 @@ describe("PRD authorization matrix", () => {
       ownerAccountType: "studio" as const,
       ownerOrganizationId: "11111111-1111-4111-8111-111111111111",
       status: "DRAFT" as const,
+      recordClassification: "PRODUCTION" as const,
     };
     const otherOrgTitle = {
       ...sameOrgTitle,

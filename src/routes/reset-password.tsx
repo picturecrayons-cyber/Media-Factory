@@ -97,7 +97,7 @@ function Reset() {
 
             <label className="block text-sm font-medium text-fg">
               New password
-              <input
+              <input id="bridge-password-1" name="password"
                 required
                 autoComplete="new-password"
                 type={showPassword ? "text" : "password"}
@@ -111,7 +111,7 @@ function Reset() {
 
             <label className="block text-sm font-medium text-fg">
               Confirm password
-              <input
+              <input id="bridge-confirmpassword-2" name="confirmPassword"
                 required
                 autoComplete="new-password"
                 type={showPassword ? "text" : "password"}
@@ -124,7 +124,7 @@ function Reset() {
             </label>
 
             <label className="flex cursor-pointer items-center gap-2 text-xs text-muted">
-              <input
+              <input id="bridge-showpassword-3" name="showPassword"
                 type="checkbox"
                 checked={showPassword}
                 onChange={(e) => setShowPassword(e.target.checked)}

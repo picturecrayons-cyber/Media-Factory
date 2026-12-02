@@ -56,7 +56,7 @@ function Forgot() {
           <form className="space-y-4" onSubmit={(e) => void onSubmit(e)}>
             <label className="block text-sm font-medium text-fg">
               Email address
-              <input
+              <input id="bridge-email-1" name="email"
                 required
                 type="email"
                 value={email}
