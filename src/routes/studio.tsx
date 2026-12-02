@@ -70,7 +70,7 @@ function Studio() {
             <section id="studio-dit" className="space-y-3">
               <div>
                 <h3 className="font-display text-xl font-semibold">My DIT Workspace · Media Handover</h3>
-                <p className="mt-1 text-sm text-muted">Prepare source-card manifests, upload original camera media and track Primary / Recovery checksum evidence. Active Studio DIT membership is required. Final verification and sign-off remain with Crayons-authorized DIT Operations.</p>
+                <p className="mt-1 text-sm text-muted">Prepare source-card manifests, upload original camera media and track OCI Primary read-back and SHA-256 verification. Active Studio DIT membership is required. Final verification and sign-off remain with Crayons-authorized DIT Operations.</p>
               </div>
               <DitAgentDesk actor={actor} />
             </section>
