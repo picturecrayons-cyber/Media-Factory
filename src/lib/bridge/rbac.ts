@@ -138,7 +138,10 @@ export function isValidInternalRoleAssignment(
   founderIdentity = false,
 ): boolean {
   if (internalRole !== "super_admin") return true;
-  return (accountType === "studio" && founderIdentity);
+  // Preserve the already-provisioned legacy Super Admin account type while
+  // allowing Studio only for the separately identity-bound founder.
+  return accountType === "independent_creator" ||
+    (accountType === "studio" && founderIdentity);
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
