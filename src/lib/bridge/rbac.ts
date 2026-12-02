@@ -207,7 +207,7 @@ function sharesStudioOrganization(
   const ownerOrg = title.ownerOrganizationId;
   const founderDualCapability = isFounderDualCapabilityActor(actor);
   return Boolean(
-    (!actor.internalRole || founderDualCapability) &&
+    !actor.internalRole && // Internal roles do not inherit Studio organization membership.
     actor.accountType === "studio" &&
     title.ownerAccountType === "studio" &&
     actorOrg &&
