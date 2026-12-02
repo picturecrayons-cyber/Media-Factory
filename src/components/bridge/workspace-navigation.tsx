@@ -6,11 +6,11 @@ const ITEMS = [
   { label: "Add New Title", creator: "/submit-film", studio: "/submit-film" },
   { label: "Metadata & Credits", creator: "/workspace", studio: "#studio-titles" },
   { label: "Rights & Ownership", creator: "/workspace", studio: "#studio-titles" },
-  { label: "My Assets & Uploads", creator: "/workspace", studio: "#studio-workflow" },
+  { label: "My Assets", creator: "/workspace", studio: "#studio-workflow" },
   { label: "Review & Corrections", creator: "/deliveries", studio: "/deliveries" },
   { label: "Delivery Status", creator: "/deliveries", studio: "/deliveries" },
   { label: "Statements", creator: "#creator-business", studio: "#studio-business" },
-  { label: "My Story / Concept Submissions", creator: "#creator-concepts", studio: "#studio-concepts" },
+  { label: "Story / Concept", creator: "#creator-concepts", studio: "#studio-concepts" },
 ] as const;
 
 export function WorkspaceNavigation({ mode }: { mode: WorkspaceMode }) {
