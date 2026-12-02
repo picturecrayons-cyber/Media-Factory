@@ -31,7 +31,7 @@ export type StudioMember = {
 };
 
 export const listStudioMembers = createServerFn({ method: "GET" }).middleware([authMiddleware])
-  .handler(async ({ context }): Promise<{ members: StudioMember[] }> => {
+  .handler(async ({ context }): Promise<{ members: StudioMember[]; actorRole: "owner" | "admin" }> => {
     assertNotDevUser(context.userId);
     const { actor, sql } = await manager(context.userId);
     const rows = await sql<{
@@ -44,7 +44,7 @@ export const listStudioMembers = createServerFn({ method: "GET" }).middleware([a
       where m.organization_id=${actor.organizationId}::uuid and m.status in ('active','suspended') and o.status='active'
       order by case m.membership_role when 'owner' then 0 when 'admin' then 1 when 'producer' then 2 when 'dit' then 3 else 4 end,p.display_name,p.email
     `;
-    return { members: rows.map(r => ({
+    return { actorRole: (await manager(context.userId)).role, members: rows.map(r => ({
       userId:r.user_id,displayName:r.display_name,email:r.email,accountType:r.account_type,
       membershipRole:r.membership_role,status:r.status,
       createdAt:r.created_at instanceof Date?r.created_at.toISOString():String(r.created_at),
