@@ -75,6 +75,8 @@ export const ASSET_KINDS = [
   "subtitle",
   "technical",
   "censor_certificate",
+  "ownership_evidence",
+  "distribution_agreement",
 ] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 
