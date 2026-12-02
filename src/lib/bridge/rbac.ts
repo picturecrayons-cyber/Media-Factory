@@ -85,6 +85,23 @@ export type Actor = {
   organizationId?: string | null;
 };
 
+// These exact, verified identities remain protected from accidental Super Admin
+// demotion. They do not grant Creator/Studio workspace access or owner permissions.
+export const FOUNDER_SUPER_ADMIN_EMAIL = "abijithasokan@crayonspictures.com";
+export const EXISTING_SUPER_ADMIN_EMAIL = "picturecrayons@gmail.com";
+
+export function isFounderSuperAdminIdentity(input: { userId: string; email: string; emailVerified: boolean }): boolean {
+  const configuredId = typeof process === "undefined" ? undefined : process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID?.trim();
+  return Boolean(configuredId && input.userId === configuredId && input.emailVerified &&
+    input.email.trim().toLowerCase() === FOUNDER_SUPER_ADMIN_EMAIL);
+}
+
+export function isExistingSuperAdminIdentity(input: { userId: string; email: string; emailVerified: boolean }): boolean {
+  const configuredId = typeof process === "undefined" ? undefined : process.env.BRIDGE_EXISTING_SUPER_ADMIN_USER_ID?.trim();
+  return Boolean(configuredId && input.userId === configuredId && input.emailVerified &&
+    input.email.trim().toLowerCase() === EXISTING_SUPER_ADMIN_EMAIL);
+}
+
 const TRANSITION_PERMISSION: Record<string, Permission> = {
   "DRAFT->UPLOADING": "title.advance_upload",
   "UPLOADING->PREPARING": "title.advance_upload",
