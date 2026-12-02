@@ -417,10 +417,16 @@ describe("founder Studio title ownership scope", () => {
     process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
     const unrelatedStudio = actor("another-studio", "studio", "super_admin");
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin", false), false);
-    assert.equal(hasPermission(unrelatedStudio, "title.create"), false);
-    assert.equal(canAccessDashboard(unrelatedStudio), true,
-      "any persisted Super Admin is a privileged staff identity, but must not get founder Studio title scope");
     assert.equal(permissionsFor(unrelatedStudio).has("title.read_own"), false);
+    assert.equal(canReadTitle(unrelatedStudio, {
+      ownerUserId: "another-studio",
+      status: "DRAFT",
+      ownerAccountType: "studio",
+      ownerOrganizationId: "other-org",
+    }), true, "generic super admin can read catalog via staff access, but must not gain Studio-only owner mutation powers");
+    assert.equal(hasPermission(unrelatedStudio, "title.create"), true,
+      "generic Super Admin still has its explicit internal permission set");
+    assert.equal(canAccessDashboard(unrelatedStudio), true);
     if (originalEnv === undefined) delete process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
     else process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = originalEnv;
   });
