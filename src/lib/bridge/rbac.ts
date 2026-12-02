@@ -80,6 +80,7 @@ const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
 
 export type Actor = {
   userId: string;
+  email?: string;
   emailVerified: boolean;
   accountType: AccountType;
   internalRole: InternalRole | null;
@@ -201,8 +202,15 @@ function sharesStudioOrganization(
 ): boolean {
   const actorOrg = actor.organizationId;
   const ownerOrg = title.ownerOrganizationId;
+  const founderDualCapability = actor.internalRole === "super_admin" &&
+    actor.accountType === "studio" &&
+    isFounderSuperAdminIdentity({
+      userId: actor.userId,
+      email: actor.email ?? "",
+      emailVerified: actor.emailVerified,
+    });
   return Boolean(
-    !actor.internalRole &&
+    (!actor.internalRole || founderDualCapability) &&
     actor.accountType === "studio" &&
     title.ownerAccountType === "studio" &&
     actorOrg &&
@@ -236,9 +244,7 @@ export function hasStaffPermission(actor: Actor, permission: Permission): boolea
 
 export function hasPermission(actor: Actor, permission: Permission): boolean {
   if (!actor.emailVerified) return false;
-  return actor.internalRole
-    ? hasStaffPermission(actor, permission)
-    : hasAccountPermission(actor, permission);
+  return permissionsFor(actor).has(permission);
 }
 
 export function assertPermission(actor: Actor, permission: Permission): void {
@@ -253,9 +259,16 @@ export function canReadTitle(
   title: { ownerUserId: string; status: TitleStatus; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
 ): boolean {
   if (!actor.emailVerified) return false;
+  const founderDualCapability = actor.internalRole === "super_admin" &&
+    actor.accountType === "studio" &&
+    isFounderSuperAdminIdentity({
+      userId: actor.userId,
+      email: actor.email ?? "",
+      emailVerified: actor.emailVerified,
+    });
   if (
     (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
-    !actor.internalRole
+    (!actor.internalRole || founderDualCapability)
   ) return hasPermission(actor, "title.read_own");
   if (actor.internalRole) return hasPermission(actor, "title.read_catalog");
   if (actor.accountType === "buyer") return ["LIVE_FOR_BUYERS","IN_NEGOTIATION","LICENSED","DELIVERED"].includes(title.status) && hasPermission(actor, "title.read_catalog");
@@ -269,7 +282,14 @@ export function canMutateTitle(
   staffPermission: Permission,
 ): boolean {
   if (!actor.emailVerified) return false;
-  if (actor.internalRole) return hasPermission(actor, staffPermission);
+  const founderDualCapability = actor.internalRole === "super_admin" &&
+    actor.accountType === "studio" &&
+    isFounderSuperAdminIdentity({
+      userId: actor.userId,
+      email: actor.email ?? "",
+      emailVerified: actor.emailVerified,
+    });
+  if (actor.internalRole && !founderDualCapability) return hasPermission(actor, staffPermission);
   return (
     (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
     hasPermission(actor, ownerPermission)
@@ -283,7 +303,14 @@ export function canOperateOnTitle(
   staffPermission: Permission | null = null,
 ): boolean {
   if (!actor.emailVerified) return false;
-  if (actor.internalRole) return staffPermission ? hasPermission(actor, staffPermission) : false;
+  const founderDualCapability = actor.internalRole === "super_admin" &&
+    actor.accountType === "studio" &&
+    isFounderSuperAdminIdentity({
+      userId: actor.userId,
+      email: actor.email ?? "",
+      emailVerified: actor.emailVerified,
+    });
+  if (actor.internalRole && !founderDualCapability) return staffPermission ? hasPermission(actor, staffPermission) : false;
   return (
     (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
     hasPermission(actor, ownerPermission)
