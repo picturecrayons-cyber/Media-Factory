@@ -86,7 +86,7 @@ function Studio() {
               </div>
             </section>
 
-            <section aria-labelledby="studio-business-heading" className="space-y-3">
+            <section id="studio-business" aria-labelledby="studio-business-heading" className="space-y-3">
               <div>
                 <h2 id="studio-business-heading" className="font-display text-xl font-semibold">Business & earnings</h2>
                 <p className="mt-1 text-sm text-muted">Commercial information is shown only when verified, organization-scoped backend records and reconciliation data are available.</p>
