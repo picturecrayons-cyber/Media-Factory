@@ -514,6 +514,16 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
         orderId: payment.order_id,
         paymentId: payment.id,
       });
+    } else if (eventName === "payment.failed" && payment?.id && payment.order_id) {
+      await sql`
+        update bridge_payments set status='failed'
+        where provider_order_id=${payment.order_id} and purpose='story_concept_curation'
+          and status<>'captured'
+      `;
+      await sql`
+        update bridge_concept_submissions set payment_status='FAILED',updated_at=now()
+        where payment_order_id=${payment.order_id} and payment_status='PENDING'
+      `;
     }
     const completed = await sql<{ event_id: string }>`
       update bridge_webhook_events
