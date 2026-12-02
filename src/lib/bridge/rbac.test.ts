@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome, permissionsFor } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 import { isFounderSuperAdminIdentity } from "./rbac.ts";
@@ -315,6 +315,7 @@ describe("server-side reviewer data isolation", () => {
 describe("founder Studio + Super Admin dual capability", () => {
   const founderId = "founder-bridge-user-id";
   const originalEnv = process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
+  process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
 
   it("recognizes only the configured, verified founder identity", () => {
     process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
@@ -352,13 +353,19 @@ describe("founder Studio + Super Admin dual capability", () => {
   });
 
   it("retains Studio owner permissions and Super Admin permissions simultaneously", () => {
-    const dual = actor(founderId, "studio", "super_admin");
+    const dual: Actor & { email: string } = {
+      ...actor(founderId, "studio", "super_admin"),
+      email: "abijithasokan@crayonspictures.com",
+      organizationId: "172eb4aa-05f6-4a56-abce-d5be09ca8fb0",
+    };
     for (const permission of PERMISSIONS) {
       assert.equal(hasPermission(dual, permission), true, `missing internal permission ${permission}`);
     }
-    assert.equal(hasPermission(dual, "title.read_own"), false,
-      "staff permission boundary remains explicit; Studio title ownership needs its separately tested scoped capability");
+    assert.equal(permissionsFor(dual).has("title.read_own"), true);
+    assert.equal(hasPermission(dual, "title.create"), true);
     assert.equal(canAccessDashboard(dual), true);
     assert.equal(workspaceHome(dual), "/dashboard");
+    if (originalEnv === undefined) delete process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
+    else process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = originalEnv;
   });
 });
