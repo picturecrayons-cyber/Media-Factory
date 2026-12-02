@@ -6,6 +6,7 @@ import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
+import { bridgeEnv } from "./env";
 
 const ROLES = ["admin", "producer", "dit", "member"] as const;
 type ManagerRole = "owner" | "admin";
@@ -50,7 +51,7 @@ export const listStudioMembers = createServerFn({ method: "GET" }).middleware([a
     })) };
   });
 
-/** Creates a single-use, email-bound invitation. Token is returned once; delivery is deliberately external to this API. */
+/** Creates a single-use, email-bound invitation and delivers the token only by transactional email. */
 export const inviteStudioMember = createServerFn({ method: "POST" }).middleware([authMiddleware])
   .validator(z.object({ email:z.string().email().max(320), role:z.enum(ROLES) }))
   .handler(async ({ context,data }) => {
@@ -81,9 +82,22 @@ export const inviteStudioMember = createServerFn({ method: "POST" }).middleware(
     `;
     const id=rows[0]?.id;
     if(!id) throw new Error("Invitation could not be created");
+    const inviteUrl=new URL("/studio/accept-invite",bridgeEnv.appUrl());
+    inviteUrl.searchParams.set("token",token);
+    try {
+      const {formatBrandedEmailHtml,sendTransactionalEmail}=await import("./mail.server");
+      const subject="Invitation to join a Crayons Bridge Studio";
+      await sendTransactionalEmail({to:email,subject,
+        text:`You have been invited to join a Crayons Bridge Studio as ${data.role}. This single-use invitation expires in 7 days. Open: ${inviteUrl.toString()}`,
+        html:formatBrandedEmailHtml(subject,`<p>You have been invited to join a Crayons Bridge Studio as <strong>${data.role}</strong>.</p><p>This single-use invitation expires in 7 days and can only be accepted by the invited email address.</p>`,{label:"Accept Studio invitation",url:inviteUrl.toString()}),
+        category:"studio_member_invitation"});
+    } catch(error) {
+      await sql`update bridge_organization_invites set revoked_at=now() where id=${id}::uuid and accepted_at is null`;
+      throw new Error("Invitation email could not be delivered. No active invitation was left behind.");
+    }
     await writeAudit({actorUserId:actor.userId,action:"studio.member_invited",entityType:"bridge_organization_invite",entityId:id,
-      metadata:{email,role:data.role,expiresAt:expires.toISOString()}},sql);
-    return {inviteId:id,token,expiresAt:expires.toISOString()};
+      metadata:{email,role:data.role,expiresAt:expires.toISOString(),delivery:"sent"}},sql);
+    return {inviteId:id,expiresAt:expires.toISOString(),delivered:true};
   });
 
 export const acceptStudioInvitation = createServerFn({ method: "POST" }).middleware([authMiddleware])
