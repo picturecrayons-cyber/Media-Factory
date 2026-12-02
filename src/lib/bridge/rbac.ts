@@ -106,8 +106,38 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
  * known invalid Studio/Buyer/Investor combinations while preserving the
  * explicitly assigned independent-creator founder dual-capability account.
  */
-export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
-  return !(internalRole === "super_admin" && accountType !== "independent_creator");
+/**
+ * Founder dual-capability is an explicit, identity-bound exception. Account
+ * type remains "studio"; no other Studio/Buyer/Investor identity inherits
+ * Super Admin from its account type or organization membership.
+ *
+ * The canonical Bridge user ID must be supplied from trusted server config.
+ * The email match is an additional verified-profile binding, not an authority
+ * source on its own.
+ */
+export const FOUNDER_SUPER_ADMIN_EMAIL = "abijithasokan@crayonspictures.com";
+
+export function isFounderSuperAdminIdentity(input: {
+  userId: string;
+  email: string;
+  emailVerified: boolean;
+}): boolean {
+  const configuredFounderUserId = process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID?.trim();
+  return Boolean(
+    configuredFounderUserId &&
+    input.userId === configuredFounderUserId &&
+    input.emailVerified &&
+    input.email.trim().toLowerCase() === FOUNDER_SUPER_ADMIN_EMAIL
+  );
+}
+
+export function isValidInternalRoleAssignment(
+  accountType: AccountType,
+  internalRole: InternalRole | null,
+  founderIdentity = false,
+): boolean {
+  if (internalRole !== "super_admin") return true;
+  return accountType === "independent_creator" || (accountType === "studio" && founderIdentity);
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
