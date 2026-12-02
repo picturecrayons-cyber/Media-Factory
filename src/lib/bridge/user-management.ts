@@ -70,6 +70,7 @@ export const listBridgeUsers = createServerFn({ method: "GET" })
       internal_role: string | null;
       organization_id: string | null;
       organization_name: string | null;
+      profile_organization_name: string | null;
       membership_role: string | null;
       membership_status: string | null;
       auth_user_id: string | null;
@@ -79,7 +80,9 @@ export const listBridgeUsers = createServerFn({ method: "GET" })
     }>`
       select bp.user_id, bp.email, bp.display_name, bp.account_type,
              bp.email_verified, bp.internal_role,
-             o.id::text as organization_id, o.legal_name as organization_name,
+             coalesce(o.id, bp.organization_id)::text as organization_id,
+             coalesce(o.legal_name, bp.organization_name) as organization_name,
+             bp.organization_name as profile_organization_name,
              m.membership_role, m.status as membership_status,
              l.auth_user_id::text as auth_user_id, au.banned_until,
              bp.created_at, bp.updated_at
@@ -192,8 +195,8 @@ export const setBridgeOrganizationMembership = createServerFn({ method: "POST" }
     const actor = await requireSuperAdmin(context.userId, context.bearerToken);
     const sql = await getSql();
     return sql.transaction(async (tx) => {
-      const rows = await tx<{ membership_role: string; status: string }>`
-        select membership_role, status
+      const rows = await tx<{ membership_role: string; status: string; membership_id: string | null }>`
+        select membership_role, status, null::text as membership_id
         from bridge_organization_memberships
         where user_id = ${data.targetUserId} and organization_id = ${data.organizationId}::uuid
         for update
