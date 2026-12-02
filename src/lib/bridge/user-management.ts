@@ -1,4 +1,3 @@
-import { Buffer } from "node:buffer";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
@@ -18,23 +17,10 @@ const pageInput = z.object({
   offset: z.number().int().min(0).max(10000).default(0),
 });
 
-function assertAal2(token?: string) {
-  if (!token) throw new Error("MFA_REQUIRED");
-  try {
-    const payload = token.split(".")[1];
-    if (!payload) throw new Error("MFA_REQUIRED");
-    const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { aal?: string };
-    if (claims.aal !== "aal2") throw new Error("MFA_REQUIRED");
-  } catch {
-    throw new Error("MFA_REQUIRED");
-  }
-}
-
-async function requireSuperAdmin(userId: string, bearerToken?: string) {
+async function requireSuperAdmin(userId: string, aal?: "aal1" | "aal2") {
   assertNotDevUser(userId);
-  const actor = await requireVerifiedActor(userId);
+  const actor = await requireVerifiedActor(userId, aal);
   if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
-  assertAal2(bearerToken);
   return actor;
 }
 
@@ -58,7 +44,7 @@ export const listBridgeUsers = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(pageInput)
   .handler(async ({ context, data }) => {
-    await requireSuperAdmin(context.userId, context.bearerToken);
+    await requireSuperAdmin(context.userId, context.aal);
     const sql = await getSql();
     const term = data.query ? `%${data.query.toLowerCase()}%` : null;
     const rows = await sql<{
@@ -139,7 +125,7 @@ export const setBridgeInternalRole = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(roleInput)
   .handler(async ({ context, data }) => {
-    const actor = await requireSuperAdmin(context.userId, context.bearerToken);
+    const actor = await requireSuperAdmin(context.userId, context.aal);
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const rows = await tx<{
@@ -192,7 +178,7 @@ export const setBridgeOrganizationMembership = createServerFn({ method: "POST" }
   .middleware([authMiddleware])
   .validator(membershipInput)
   .handler(async ({ context, data }) => {
-    const actor = await requireSuperAdmin(context.userId, context.bearerToken);
+    const actor = await requireSuperAdmin(context.userId, context.aal);
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const rows = await tx<{ membership_role: string; status: string; membership_id: string | null }>`
@@ -230,7 +216,7 @@ export const setBridgeAccountSuspension = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(suspensionInput)
   .handler(async ({ context, data }) => {
-    const actor = await requireSuperAdmin(context.userId, context.bearerToken);
+    const actor = await requireSuperAdmin(context.userId, context.aal);
     if (data.targetUserId === actor.userId) throw new Error("You cannot suspend your own account");
     const sql = await getSql();
     const rows = await sql<{ email: string; internal_role: string | null; auth_user_id: string | null }>`
