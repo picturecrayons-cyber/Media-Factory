@@ -256,13 +256,7 @@ export function canReadTitle(
   title: { ownerUserId: string; status: TitleStatus; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
 ): boolean {
   if (!actor.emailVerified) return false;
-  const founderDualCapability = actor.internalRole === "super_admin" &&
-    actor.accountType === "studio" &&
-    isFounderSuperAdminIdentity({
-      userId: actor.userId,
-      email: actor.email ?? "",
-      emailVerified: actor.emailVerified,
-    });
+  const founderDualCapability = isFounderDualCapabilityActor(actor);
   if (
     (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
     (!actor.internalRole || founderDualCapability)
@@ -279,13 +273,7 @@ export function canMutateTitle(
   staffPermission: Permission,
 ): boolean {
   if (!actor.emailVerified) return false;
-  const founderDualCapability = actor.internalRole === "super_admin" &&
-    actor.accountType === "studio" &&
-    isFounderSuperAdminIdentity({
-      userId: actor.userId,
-      email: actor.email ?? "",
-      emailVerified: actor.emailVerified,
-    });
+  const founderDualCapability = isFounderDualCapabilityActor(actor);
   if (actor.internalRole && !founderDualCapability) return hasPermission(actor, staffPermission);
   return (
     (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
@@ -300,13 +288,7 @@ export function canOperateOnTitle(
   staffPermission: Permission | null = null,
 ): boolean {
   if (!actor.emailVerified) return false;
-  const founderDualCapability = actor.internalRole === "super_admin" &&
-    actor.accountType === "studio" &&
-    isFounderSuperAdminIdentity({
-      userId: actor.userId,
-      email: actor.email ?? "",
-      emailVerified: actor.emailVerified,
-    });
+  const founderDualCapability = isFounderDualCapabilityActor(actor);
   if (actor.internalRole && !founderDualCapability) return staffPermission ? hasPermission(actor, staffPermission) : false;
   return (
     (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
