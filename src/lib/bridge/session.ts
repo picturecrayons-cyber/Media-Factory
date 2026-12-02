@@ -3,7 +3,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import type { AccountType, InternalRole, Permission } from "./types";
 import type { Actor } from "./rbac";
-import { assertPermission, canAccessDashboard, isExistingSuperAdminIdentity, isFounderSuperAdminIdentity, isValidInternalRoleAssignment, workspaceHome } from "./rbac";
+import { assertPermission, canAccessDashboard, isValidInternalRoleAssignment, workspaceHome } from "./rbac";
 import { PRODUCT_NAME, LEGAL_OWNER, PRODUCTION_DOMAIN } from "./canonical";
 import { integrationStatus } from "./env";
 import { assertNotDevUser } from "./guards";
@@ -27,20 +27,8 @@ type BridgeProfileRow = {
 };
 
 function mapRow(r: BridgeProfileRow): BridgeActor {
-  const storedInternalRole = (r.internal_role as InternalRole | null) ?? null;
-  const founderIdentity = isFounderSuperAdminIdentity({
-    userId: r.user_id,
-    email: r.email,
-    emailVerified: !!r.email_verified,
-  });
-  const existingSuperAdminIdentity = isExistingSuperAdminIdentity({
-    userId: r.user_id,
-    email: r.email,
-    emailVerified: !!r.email_verified,
-  });
-  const privilegedIdentity = founderIdentity || existingSuperAdminIdentity;
-  let internalRole = storedInternalRole;
-  if (!isValidInternalRoleAssignment(r.account_type as AccountType, internalRole, privilegedIdentity)) {
+  let internalRole = (r.internal_role as InternalRole | null) ?? null;
+  if (!isValidInternalRoleAssignment(r.account_type as AccountType, internalRole)) {
     // Preserve the valid account workspace, but never inherit a conflicting
     // Super Admin grant. This is an in-memory fail-closed resolution only;
     // the stored profile is not changed by session loading.
@@ -66,7 +54,7 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   const sql = await getSql();
 
   // Profile resolution must not depend on optional Studio organization schema.
-  // Keep the base profile query independent of optional organization schema.
+  // Internal role is independent of account type; preserve explicit Super Admin grants for Studio accounts.
   const rows = await sql<BridgeProfileRow>`
     select bp.user_id, bp.email, bp.display_name, bp.account_type, bp.organization_name,
       null::text as organization_id, bp.internal_role, bp.email_verified
@@ -75,30 +63,33 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   if (!rows[0]) return null;
 
   const actor = mapRow(rows[0]);
+  if (actor.accountType !== "studio" || !actor.emailVerified) return actor;
 
-  // Organization scope is optional and resolved only through an active Studio
-  // membership. The base profile query never references organization schema.
-  if (actor.accountType === "studio" && actor.emailVerified) {
-    try {
-      const memberships = await sql<{ organization_id: string }>`
-        select m.organization_id::text as organization_id
-        from bridge_organization_memberships m
-        join bridge_organizations o
-          on o.id = m.organization_id
-         and o.status = 'active'
-        where m.user_id = ${userId}
-          and m.status = 'active'
-        order by case when m.membership_role = 'owner' then 0 else 1 end, m.created_at asc
-        limit 1
-      `;
-      actor.organizationId = memberships[0]?.organization_id ?? null;
-    } catch (error) {
-      if (!isMissingOrganizationSchemaError(error)) throw error;
-      actor.organizationId = null;
-      console.warn("[bridge-session] optional organization schema unavailable; profile loaded without organization scope", {
-        code: workspaceFailureCode(error),
-      });
-    }
+  // Organization scope is an optional, server-resolved capability. If its
+  // schema is absent, keep the profile available but do not grant organization
+  // scope. Never infer an ID from organization_name or use another environment's ID.
+  try {
+    const memberships = await sql<{ organization_id: string }>`
+      select bp.organization_id
+      from bridge_profiles bp
+      join bridge_organization_memberships m
+        on m.organization_id = bp.organization_id
+       and m.user_id = bp.user_id
+       and m.status = 'active'
+      join bridge_organizations o
+        on o.id = m.organization_id
+       and o.status = 'active'
+      where bp.user_id = ${userId}
+        and bp.organization_id is not null
+      limit 1
+    `;
+    actor.organizationId = memberships[0]?.organization_id ?? null;
+  } catch (error) {
+    if (!isMissingOrganizationSchemaError(error)) throw error;
+    actor.organizationId = null;
+    console.warn("[bridge-session] optional organization schema unavailable; profile loaded without organization scope", {
+      code: workspaceFailureCode(error),
+    });
   }
   return actor;
 }
@@ -144,15 +135,9 @@ export async function requireActor(userId: string): Promise<BridgeActor> {
   return actor;
 }
 
-export async function requireVerifiedActor(
-  userId: string,
-  aal?: "aal1" | "aal2",
-): Promise<BridgeActor> {
+export async function requireVerifiedActor(userId: string): Promise<BridgeActor> {
   const actor = await requireActor(userId);
   if (!actor.emailVerified) throw new Error("Email verification required");
-  if (actor.internalRole === "super_admin" && aal !== "aal2") {
-    throw new Error("AAL2 authentication required for Super Admin actions");
-  }
   return actor;
 }
 
@@ -193,7 +178,7 @@ export const getDashboardSession = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId, context.aal);
+    const actor = await requireVerifiedActor(context.userId);
     if (!canAccessDashboard(actor)) throw new Error("Super admin access required");
     return { profile: actor };
   });
