@@ -63,8 +63,8 @@ test("Creator and Studio authenticated database roles cannot read rights grants 
     ] as const;
     for (const [userId, role, expected] of cases) {
       await db.query("select set_config('request.jwt.claim.sub', $1, false)", [userId]);
-      const grants = await db.query("select count(*)::int as n from public.bridge_rights_grants");
-      const legal = await db.query("select count(*)::int as n from public.bridge_legal_cases");
+      const grants = await db.query<{ n: number }>("select count(*)::int as n from public.bridge_rights_grants");
+      const legal = await db.query<{ n: number }>("select count(*)::int as n from public.bridge_legal_cases");
       assert.equal(grants.rows[0]?.n, expected, role + " rights grant read scope");
       assert.equal(legal.rows[0]?.n, expected, role + " legal case read scope");
     }
