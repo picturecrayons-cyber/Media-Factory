@@ -315,7 +315,10 @@ describe("server-side reviewer data isolation", () => {
 describe("founder Studio + Super Admin dual capability", () => {
   const founderId = "founder-bridge-user-id";
   const originalEnv = process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
-  process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
+  const restoreFounderEnv = () => {
+    if (originalEnv === undefined) delete process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
+    else process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = originalEnv;
+  };
 
   it("recognizes only the configured, verified founder identity", () => {
     process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
@@ -339,20 +342,22 @@ describe("founder Studio + Super Admin dual capability", () => {
       email: "other@example.com",
       emailVerified: true,
     }), false);
-    if (originalEnv === undefined) delete process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
-    else process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = originalEnv;
+    restoreFounderEnv();
   });
 
   it("allows Studio + Super Admin only for the explicit founder binding", () => {
+    process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin", true), true);
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin", false), false);
     assert.equal(isValidInternalRoleAssignment("buyer", "super_admin", true), false);
     assert.equal(isValidInternalRoleAssignment("investor", "super_admin", true), false);
     assert.equal(isValidInternalRoleAssignment("studio", "admin", false), true);
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin", false), true);
+    restoreFounderEnv();
   });
 
   it("retains Studio owner permissions and Super Admin permissions simultaneously", () => {
+    process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
     const dual: Actor & { email: string } = {
       ...actor(founderId, "studio", "super_admin"),
       email: "abijithasokan@crayonspictures.com",
@@ -365,8 +370,7 @@ describe("founder Studio + Super Admin dual capability", () => {
     assert.equal(hasPermission(dual, "title.create"), true);
     assert.equal(canAccessDashboard(dual), true);
     assert.equal(workspaceHome(dual), "/dashboard");
-    if (originalEnv === undefined) delete process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
-    else process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = originalEnv;
+    restoreFounderEnv();
   });
 });
 
@@ -410,11 +414,14 @@ describe("founder Studio title ownership scope", () => {
   });
 
   it("does not widen Studio permissions to a different Studio account", () => {
+    process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
     const unrelatedStudio = actor("another-studio", "studio", "super_admin");
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin", false), false);
     assert.equal(hasPermission(unrelatedStudio, "title.create"), false);
     assert.equal(canAccessDashboard(unrelatedStudio), true,
       "any persisted Super Admin is a privileged staff identity, but must not get founder Studio title scope");
     assert.equal(permissionsFor(unrelatedStudio).has("title.read_own"), false);
+    if (originalEnv === undefined) delete process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
+    else process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = originalEnv;
   });
 });
