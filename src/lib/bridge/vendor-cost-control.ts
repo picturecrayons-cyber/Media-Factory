@@ -141,23 +141,25 @@ export const decideVendorExpense = createServerFn({ method: "POST" })
       if (data.decision === "APPROVED") {
         const month = String(expense.period_start).slice(0,7) + "-01";
         const budgets = await tx.query(
-          "select id,service_code,budget_limit_minor from public.bridge_vendor_budgets where currency=$1 and period_month=$2::date and (service_code=$3 or service_code is null) order by (service_code is null) asc limit 1 for update",
+          "select id,service_code,budget_limit_minor from public.bridge_vendor_budgets where currency=$1 and period_month=$2::date and (service_code=$3 or service_code is null) order by service_code nulls first for update",
           [expense.currency,month,expense.service_code],
         );
-        if (!budgets[0]) throw new Error("No monthly budget configured; expense approval is blocked");
-        const spent = await tx.query(
-          "select coalesce(sum(total_minor),0)::bigint as committed_minor from public.bridge_vendor_expenses where currency=$1 and period_start >= $2::date and period_start < ($2::date + interval '1 month') and status in ('APPROVED','PAID') and id<>$3 and ($4::text is null or service_code=$4)",
-          [expense.currency,month,expense.id,budgets[0].service_code],
-        );
-        const pending = await tx.query(
-          "select coalesce(sum(total_minor),0)::bigint as pending_minor from public.bridge_vendor_expenses where currency=$1 and period_start >= $2::date and period_start < ($2::date + interval '1 month') and status='PENDING_APPROVAL' and id<>$3 and ($4::text is null or service_code=$4)",
-          [expense.currency,month,expense.id,budgets[0].service_code],
-        );
-        const limit = Number(budgets[0].budget_limit_minor);
-        const alreadyCommitted = Number(spent[0]?.committed_minor ?? 0);
-        const pendingOther = Number(pending[0]?.pending_minor ?? 0);
-        if (alreadyCommitted + pendingOther + Number(expense.total_minor) > limit) {
-          throw new Error("Monthly vendor budget exceeded; approval denied");
+        if (!budgets.length) throw new Error("No monthly budget configured; expense approval is blocked");
+        // Enforce both the global cap and the vendor-specific cap when both exist.
+        for (const budget of budgets) {
+          const spent = await tx.query(
+            "select coalesce(sum(total_minor),0)::bigint as committed_minor from public.bridge_vendor_expenses where currency=$1 and period_start >= $2::date and period_start < ($2::date + interval '1 month') and status in ('APPROVED','PAID') and id<>$3 and ($4::text is null or service_code=$4)",
+            [expense.currency,month,expense.id,budget.service_code],
+          );
+          const pending = await tx.query(
+            "select coalesce(sum(total_minor),0)::bigint as pending_minor from public.bridge_vendor_expenses where currency=$1 and period_start >= $2::date and period_start < ($2::date + interval '1 month') and status='PENDING_APPROVAL' and id<>$3 and ($4::text is null or service_code=$4)",
+            [expense.currency,month,expense.id,budget.service_code],
+          );
+          const committed = Number(spent[0]?.committed_minor ?? 0);
+          const awaiting = Number(pending[0]?.pending_minor ?? 0);
+          if (committed + awaiting + Number(expense.total_minor) > Number(budget.budget_limit_minor)) {
+            throw new Error("Monthly vendor budget exceeded; approval denied");
+          }
         }
       }
       const updated = await tx.query(
