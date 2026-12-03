@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { listDistributionRevenue, saveDistributionChannelSchedule } from "@/lib/bridge/revenue-schedule";
@@ -113,6 +113,6 @@ export function DistributionRevenueDesk({ actor }: { actor: BridgeActor }) {
 function Metric({label,value,note}:{label:string;value:string;note:string}) {
   return <div className="rounded-xl border border-line bg-elevated/40 p-4"><p className="text-xs text-muted">{label}</p><p className="mt-2 text-2xl font-semibold tabular-nums">{value}</p><p className="mt-1 text-xs text-muted">{note}</p></div>;
 }
-function Field({label,children}:{label:string;children:React.ReactNode}) {
+function Field({label,children}:{label:string;children:ReactNode}) {
   return <label className="grid gap-1 text-sm"><span className="text-muted">{label}</span>{children}</label>;
 }
