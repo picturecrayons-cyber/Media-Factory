@@ -21,8 +21,8 @@ test("Creator title list and direct detail endpoints are owner-scoped, not catal
   assert.match(creatorSection, /listCreatorOwnedTitles/);
   assert.match(creatorHome, /listCreatorOwnedTitles/);
   assert.match(titleRoute, /creatorView \? getCreatorOwnedTitle/);
-  assert.match(titleRoute, /if \(creatorView\) return <CreatorTitleSummary/);
-  assert.match(titleRoute, /enabled: !buyerView && !creatorView/);
+  assert.match(titleRoute, /if \(creatorView\) return \(/);
+  assert.match(titleRoute, /enabled: !buyerView/);
 });
 
 test("Creator and Studio workspace navigation has an explicit workspace context", () => {
@@ -74,4 +74,20 @@ test("Studio Titles and DIT APIs expose only explicitly production-classified fi
   assert.match(dit, /record_classification = 'PRODUCTION'/);
   assert.match(dit, /async function requireStudioTitle[\s\S]*?record_classification = 'PRODUCTION'/);
   assert.match(dit, /export const getDitWorkspace[\s\S]*?record_classification = 'PRODUCTION'/);
+});
+
+test("Creator metadata mutations and asset reads are strictly owner-scoped", () => {
+  const workspace = read("./creator-workspace.ts");
+  assert.match(workspace, /actor\.accountType !== "independent_creator"/);
+  assert.match(workspace, /owner_user_id=\$\{actor\.userId\}/);
+  assert.match(workspace, /owner_account_type='independent_creator'/);
+  assert.match(workspace, /Title metadata is locked after preparation/);
+  assert.match(workspace, /creator\.title_metadata\.update/);
+  assert.match(workspace, /select id,kind,content_type,byte_size,created_at/);
+  assert.match(workspace, /requestCreatorAssetDownload/);
+  assert.match(workspace, /actorIsInternal: false/);
+  const route = read("../../routes/title.$id.tsx");
+  assert.match(route, /updateCreatorOwnedTitle/);
+  assert.match(route, /creatorOwned onAssetsChanged/);
+  assert.match(route, /!actor\.internalRole/);
 });
