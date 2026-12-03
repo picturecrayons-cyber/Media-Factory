@@ -451,6 +451,34 @@ try {
   // ledger, without altering the historical manifest or remote schema_migrations.
   for (const name of FEATURE_MIGRATIONS) {
     if (!discoveredNames.includes(name)) throw new Error(`Feature migration missing: ${name}`);
+    // These personal Loop views exist in Testing as an untracked baseline but
+    // are absent from Production's recovered schema. Recreate that Testing-only
+    // baseline locally so the conditional invoker migration is exercised.
+    if (name === "20261203140000_loop_personal_views_invoker_rls.sql") {
+      await client.query(`
+        create view public.loop_my_billing with (security_barrier = true) as
+        select
+          p.id,
+          coalesce(t.title, 'Film rental'::text) as title,
+          case when p.status = 'refunded'::text then 'refunded'::text else 'paid'::text end as status,
+          nullif(p.payload ->> 'purchased_at'::text, ''::text)::timestamptz as purchased_at,
+          p.received_at
+        from public.loop_payment_events p
+        left join public.loop_titles t on t.id = (p.payload ->> 'title_id'::text)
+        where auth.uid() is not null
+          and p.user_id = auth.uid()
+          and p.event_name = 'tvod_fulfilled'::text
+          and p.status = any(array['processed'::text, 'refunded'::text]);
+
+        create view public.loop_my_rentals with (security_barrier = true) as
+        select e.id, t.title, e.access_type, e.purchased_at, e.expires_at, e.status
+        from public.loop_user_tvod_entitlements e
+        join public.loop_titles t on t.id = e.title_id
+        where auth.uid() is not null and e.user_id = auth.uid();
+
+        grant select on table public.loop_my_billing, public.loop_my_rentals to authenticated;
+      `);
+    }
     const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
     await client.query("BEGIN");
     try {
