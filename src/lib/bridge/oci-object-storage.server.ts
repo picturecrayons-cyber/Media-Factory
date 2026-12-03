@@ -57,12 +57,13 @@ function derivedFingerprint(privateKey: string) {
     .join(":");
 }
 
-function config(): OciConfig {
-  const tenancy = bridgeEnv.ociTenancyOcid();
-  const user = bridgeEnv.ociUserOcid();
-  const privateKey = bridgeEnv.ociPrivateKey();
-  const region = bridgeEnv.ociRegion();
-  const bucket = bridgeEnv.ociBucket();
+function config(vault: "PRIMARY" | "RECOVERY" = "PRIMARY"): OciConfig {
+  const recovery = vault === "RECOVERY";
+  const tenancy = recovery ? bridgeEnv.ociRecoveryTenancyOcid() : bridgeEnv.ociTenancyOcid();
+  const user = recovery ? bridgeEnv.ociRecoveryUserOcid() : bridgeEnv.ociUserOcid();
+  const privateKey = recovery ? bridgeEnv.ociRecoveryPrivateKey() : bridgeEnv.ociPrivateKey();
+  const region = recovery ? bridgeEnv.ociRecoveryRegion() : bridgeEnv.ociRegion();
+  const bucket = recovery ? bridgeEnv.ociRecoveryBucket() : bridgeEnv.ociBucket();
   if (!tenancy || !user || !privateKey || !region || !bucket) {
     throw new Error("OCI Object Storage is not fully configured");
   }
@@ -70,10 +71,10 @@ function config(): OciConfig {
     tenancy,
     user,
     privateKey: normalizePrivateKey(privateKey),
-    fingerprint: bridgeEnv.ociFingerprint() || derivedFingerprint(privateKey),
+    fingerprint: (recovery ? bridgeEnv.ociRecoveryFingerprint() : bridgeEnv.ociFingerprint()) || derivedFingerprint(privateKey),
     region,
     bucket,
-    namespace: bridgeEnv.ociNamespace(),
+    namespace: recovery ? bridgeEnv.ociRecoveryNamespace() : bridgeEnv.ociNamespace(),
   };
 }
 
@@ -172,8 +173,9 @@ async function createPar(opts: {
   accessType: "ObjectWrite" | "ObjectRead";
   expiresIn: number;
   bucket?: string;
+  vault?: "PRIMARY" | "RECOVERY";
 }) {
-  const cfg = config();
+  const cfg = config(opts.vault ?? "PRIMARY");
   const targetBucket = opts.bucket?.trim() || cfg.bucket;
   const namespace = await resolveNamespace(cfg);
   const timeExpires = new Date(Date.now() + opts.expiresIn * 1000).toISOString();
@@ -256,8 +258,8 @@ export async function signDownload(opts: { key: string; expiresIn?: number; buck
   return { url: signed.url, key: opts.key, bucket: signed.bucket, method: "GET" as const };
 }
 
-export async function verifyObject(key: string, expectedContentType?: string | null, bucket?: string) {
-  const cfg = config();
+export async function verifyObject(key: string, expectedContentType?: string | null, bucket?: string, vault: "PRIMARY" | "RECOVERY" = "PRIMARY") {
+  const cfg = config(vault);
   const targetBucket = bucket?.trim() || cfg.bucket;
   const namespace = await resolveNamespace(cfg);
   const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}/o/${encodedObjectName(key)}`;
@@ -339,36 +341,42 @@ export async function sealVerifiedObject(
   expectedEtag: string,
   pollOpts?: { propagationGracePeriodMs?: number; pollIntervalMs?: number },
   destinationBucket?: string,
+  destinationVault: "PRIMARY" | "RECOVERY" = "PRIMARY",
 ) {
-  const cfg = config();
-  const targetBucket = destinationBucket?.trim() || cfg.bucket;
-  const namespace = await resolveNamespace(cfg);
-  const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(cfg.bucket)}/actions/copyObject`;
+  const sourceCfg = config("PRIMARY");
+  const destinationCfg = config(destinationVault);
+  const targetBucket = destinationBucket?.trim() || destinationCfg.bucket;
+  // Recovery identity initiates the copy and must have read access to Primary
+  // plus write access to its own destination vault.
+  const signerCfg = { ...destinationCfg, region: sourceCfg.region };
+  const sourceNamespace = await resolveNamespace(sourceCfg);
+  const destinationNamespace = await resolveNamespace(destinationCfg);
+  const path = `/n/${encodeURIComponent(sourceNamespace)}/b/${encodeURIComponent(sourceCfg.bucket)}/actions/copyObject`;
   const res = await signedFetch({
-    cfg,
+    cfg: signerCfg,
     method: "POST",
     path,
     body: {
       sourceObjectName: sourceKey,
       sourceObjectIfMatch: expectedEtag,
-      destinationRegion: cfg.region,
-      destinationNamespace: namespace,
+      destinationRegion: destinationCfg.region,
+      destinationNamespace,
       destinationBucket: targetBucket,
       destinationObjectName: destinationKey,
     },
   });
   if (res.status !== 202 && !res.ok) throw new Error(`OCI object copy failed (${res.status})`);
   const workRequestId = res.headers.get("opc-work-request-id");
-  if (workRequestId) await pollWorkRequest(cfg, workRequestId, pollOpts);
-  return verifyObject(destinationKey, undefined, targetBucket);
+  if (workRequestId) await pollWorkRequest(signerCfg, workRequestId, pollOpts);
+  return verifyObject(destinationKey, undefined, targetBucket, destinationVault);
 }
-
 /** Stream an OCI object and verify its exact byte length and SHA-256 digest. */
 export async function verifyObjectSha256(
   key: string,
   expectedSha256: string,
   expectedByteSize: number,
   bucket?: string,
+  vault: "PRIMARY" | "RECOVERY" = "PRIMARY",
 ) {
   if (!/^[a-f0-9]{64}$/i.test(expectedSha256)) {
     throw new Error("Expected SHA-256 must be a 64-character hexadecimal digest");
