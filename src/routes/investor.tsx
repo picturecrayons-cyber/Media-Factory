@@ -24,7 +24,11 @@ function InvestorBody({ userId }: { userId: string }) {
     queryFn: () => listInvestorInvestments(),
   });
   const rows = investmentsQ.data?.investments ?? [];
-  const totalCapital = rows.reduce((sum, row) => {\n    const amount = Number(row.investedAmountPaise ?? 0);\n    return sum + (Number.isFinite(amount) && amount >= 0 ? amount : 0);\n  }, 0);\n  const assignedTitleCount = new Set(rows.map((row) => row.titleId)).size;
+  const totalCapital = rows.reduce((sum, row) => {
+    const amount = Number(row.investedAmountPaise ?? 0);
+    return sum + (Number.isFinite(amount) && amount >= 0 ? amount : 0);
+  }, 0);
+  const assignedTitleCount = new Set(rows.map((row) => row.titleId)).size;
 
   return (
     <div className="space-y-6">
