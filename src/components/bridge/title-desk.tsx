@@ -66,9 +66,9 @@ function TitleGalleryCard({ title, userId }: { title: BridgeTitle; userId: strin
       aria-label={`Open ${title.name}`}
     >
       {assetsQ.isPending ? (
-        <div className="grid aspect-[2/3] place-items-center bg-elevated text-xs text-muted">Loading poster…</div>
+        <div className="grid aspect-[2/3] place-items-center bg-elevated text-xs text-muted">Loading artwork…</div>
       ) : assetsQ.isError ? (
-        <div className="grid aspect-[2/3] place-items-center bg-elevated px-3 text-center text-xs text-muted">Poster unavailable</div>
+        <div className="grid aspect-[2/3] place-items-center bg-elevated px-3 text-center text-xs text-muted">Artwork unavailable</div>
       ) : (
         <AssetPosterSlot assets={assetsQ.data?.assets ?? []} />
       )}
