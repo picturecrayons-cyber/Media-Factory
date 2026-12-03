@@ -85,10 +85,37 @@ async function hasTitleMergeColumn(sql: Sql): Promise<boolean> {
 }
 
 async function listCatalog(sql: Sql): Promise<TitleRow[]> {
-  if (!(await hasTitleMergeColumn(sql))) {
-    return sql<TitleRow>`select * from bridge_titles order by updated_at desc limit 200`;
+  const hasClassification = await sql<{ exists: boolean }>`
+    select exists (
+      select 1
+      from information_schema.columns
+      where table_schema = 'public'
+        and table_name = 'bridge_titles'
+        and column_name = 'record_classification'
+    ) as exists
+  `;
+  const classificationAvailable = Boolean(hasClassification[0]?.exists);
+  const mergeColumnAvailable = await hasTitleMergeColumn(sql);
+  // Internal operational catalogue is for production titles only. Test records
+  // remain stored for QA/reconciliation but must never mix into production work.
+  if (classificationAvailable && mergeColumnAvailable) {
+    return sql<TitleRow>`
+      select * from bridge_titles
+      where record_classification = 'PRODUCTION'
+        and merged_into_title_id is null
+      order by updated_at desc limit 200
+    `;
   }
-  return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
+  if (classificationAvailable) {
+    return sql<TitleRow>`
+      select * from bridge_titles
+      where record_classification = 'PRODUCTION'
+      order by updated_at desc limit 200
+    `;
+  }
+  // Older databases without classification must not silently mix unclassified
+  // records into the production catalogue.
+  throw new Error("Production title classification is unavailable; internal catalogue is withheld.");
 }
 
 async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined, submissionType?: "finished_film"): Promise<TitleRow[]> {
