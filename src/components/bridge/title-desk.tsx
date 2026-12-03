@@ -7,7 +7,8 @@ import { AssetPosterSlot } from "@/components/bridge/asset-preview-gallery";
 import { createTitle, listTitles } from "@/lib/bridge/titles";
 import { listTitleAssets } from "@/lib/bridge/assets";
 import type { BridgeTitle } from "@/lib/bridge/types";
-import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";\nimport { useCurrentUserState } from "@/lib/auth/use-current-user";
+import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
+import { useCurrentUserState } from "@/lib/auth/use-current-user";
 
 export function TitleList({ empty, query = "" }: { empty: string; query?: string }) {
   const titlesQ = useQuery({
