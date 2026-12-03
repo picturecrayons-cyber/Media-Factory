@@ -408,12 +408,21 @@ export const listTitles = createServerFn({ method: "GET" })
       throw new Error("Use the Buyer catalogue endpoint for redacted listing data");
     }
     const sql = await getSql();
-    const rows = actor.internalRole && hasPermission(actor, "title.read_catalog")
-      ? await listCatalog(sql)
-      : await (async () => {
+    // Creator and Studio dashboards are always owner-scoped, even when the
+    // authenticated account also carries an internal role. Internal catalogue
+    // access belongs in the dedicated internal workspace, not the Studio portal.
+    const ownerWorkspace = actor.accountType === "studio" || actor.accountType === "independent_creator";
+    const rows = ownerWorkspace
+      ? await (async () => {
           assertPermission(actor, "title.read_own");
           return listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
-        })();
+        })()
+      : actor.internalRole && hasPermission(actor, "title.read_catalog")
+        ? await listCatalog(sql)
+        : await (async () => {
+            assertPermission(actor, "title.read_own");
+            return listOwned(sql, actor.userId, null);
+          })();
     return { titles: rows.flatMap((row) => {
       try {
         return [mapTitle(row)];
