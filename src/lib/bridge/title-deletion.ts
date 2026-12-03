@@ -53,7 +53,7 @@ export const restoreDraftTitle = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "super_admin" || !hasPermission(actor, "title.archive_draft")) throw new Error("Forbidden");
     if (!(await hasArchiveColumns())) throw new Error("Draft archive migration is not installed in this environment.");
-    const title = await loadTitle(data.id);
+    const title = await loadTitle(data.id, true);
     if (!title || title.status !== "DRAFT" || !title.archivedAt) throw new Error("Archived draft not found");
     const sql = await getSql();
     await sql.transaction(async (tx) => {
