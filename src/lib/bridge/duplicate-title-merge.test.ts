@@ -98,3 +98,12 @@ test("safe when only one side has a non-conflicting reference", () => {
   input.retiringAssets = [];
   assert.equal(evaluateDuplicateTitleMerge(input).decision, "SAFE");
 });
+
+test("holds when canonical and retiring titles have different owners", () => {
+  const input = base();
+  input.retiring = { ...input.retiring, owner_user_id: "different-owner" };
+  const result = evaluateDuplicateTitleMerge(input);
+  assert.equal(result.decision, "HOLD");
+  assert.ok(result.reasons.includes("OWNER_SCOPE_CONFLICT"));
+  assert.equal(result.collisions.owner, true);
+});
