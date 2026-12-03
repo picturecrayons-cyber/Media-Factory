@@ -20,9 +20,11 @@ function FilmDetail() {
   const [message,setMessage]=useState("Please share licensing availability and next steps for this title.");
   const [status,setStatus]=useState("");
   const [screener,setScreener]=useState<{url:string;expiresIn:number}|null>(null);
+  const [submitting,setSubmitting]=useState(false);
 
   async function submitEnquiry(event:React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setSubmitting(true);
     setStatus("Submitting enquiry…");
     try {
       const result=await submitCatalogueBuyerEnquiry({data:{
@@ -31,6 +33,8 @@ function FilmDetail() {
       setStatus(result.accepted?"Enquiry submitted to the Bridge buyer desk.":"Unable to submit enquiry.");
     } catch {
       setStatus("Sign in with a verified Buyer account to submit this enquiry.");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -81,7 +85,7 @@ function FilmDetail() {
             <input required minLength={2} maxLength={80} value={country} onChange={e=>setCountry(e.target.value)} placeholder="Country" className="h-11 w-full rounded-xl border border-line bg-white px-3 text-sm"/>
             <input maxLength={40} value={phone} onChange={e=>setPhone(e.target.value)} placeholder="Phone (optional)" className="h-11 w-full rounded-xl border border-line bg-white px-3 text-sm"/>
             <textarea required minLength={10} maxLength={3000} rows={5} value={message} onChange={e=>setMessage(e.target.value)} className="w-full rounded-xl border border-line bg-white p-3 text-sm"/>
-            <button type="submit" className="w-full rounded-full bg-fg px-5 py-3 text-sm font-semibold text-white">Submit buyer enquiry</button>
+            <button type="submit" disabled={submitting} className="w-full rounded-full bg-fg px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{submitting ? "Submitting…" : "Submit buyer enquiry"}</button>
           </form>
           {status?<p role="status" className="mt-4 text-sm text-muted">{status}</p>:null}
         </aside>
