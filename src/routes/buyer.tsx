@@ -319,6 +319,7 @@ function BuyerEmptyState() {
   const [name, setName] = useState("");
   const [company, setCompany] = useState("");
   const [email, setEmail] = useState("");
+  const [country, setCountry] = useState("");
   const [interest, setInterest] = useState("Private screener");
   const [message, setMessage] = useState("");
   const [submitted, setSubmitted] = useState(false);
@@ -336,7 +337,7 @@ function BuyerEmptyState() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ name, company, email, interest, message }),
+        body: JSON.stringify({ name, company, email, country, interest, message }),
       });
       const payload = await response.json().catch(() => ({})) as { error?: string };
       if (!response.ok) throw new Error(payload.error || "Inquiry could not be submitted. Please try again.");
@@ -370,6 +371,7 @@ function BuyerEmptyState() {
               <label className="grid gap-1 text-sm">Your name<input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" className="rounded-sm border border-line bg-transparent px-3 py-2" /></label>
               <label className="grid gap-1 text-sm">Company / platform<input required maxLength={160} value={company} onChange={(event) => setCompany(event.target.value)} autoComplete="organization" className="rounded-sm border border-line bg-transparent px-3 py-2" /></label>
               <label className="grid gap-1 text-sm">Business email<input required type="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" className="rounded-sm border border-line bg-transparent px-3 py-2" /></label>
+              <label className="grid gap-1 text-sm">Country<input required maxLength={80} value={country} onChange={(event) => setCountry(event.target.value)} autoComplete="country-name" className="rounded-sm border border-line bg-transparent px-3 py-2" /></label>
               <label className="grid gap-1 text-sm">Request type<select value={interest} onChange={(event) => setInterest(event.target.value)} className="rounded-sm border border-line bg-transparent px-3 py-2"><option>Private screener</option><option>Territory catalogue</option><option>Licensing discussion</option><option>Airline / broadcaster catalogue</option></select></label>
               <label className="grid gap-1 text-sm">Territory, language or programming requirements<textarea maxLength={2000} rows={3} value={message} onChange={(event) => setMessage(event.target.value)} className="rounded-sm border border-line bg-transparent px-3 py-2" /></label>
               <div className="flex flex-wrap items-center gap-3"><Button type="submit" disabled={submitting || !name.trim() || !company.trim() || !email.trim()}>{submitting ? "Sending…" : "Submit inquiry"}</Button><span className="text-xs text-muted">No title access or licence is granted by submitting an inquiry.</span></div>
