@@ -332,6 +332,29 @@ export const createTitle = createServerFn({ method: "POST" })
     return { title, submission: isPublicSubmission };
   });
 
+/** Creator workspace listing deliberately bypasses the internal catalogue branch.
+ * Even a dual-role Super Admin + Creator receives only titles owned by this user.
+ */
+export const listCreatorOwnedTitles = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "independent_creator") {
+      throw new Error("Creator account required");
+    }
+    const sql = await getSql();
+    const rows = await listOwned(sql, actor.userId, null);
+    return { titles: rows.flatMap((row) => {
+      try {
+        return [mapTitle(row)];
+      } catch (error) {
+        console.error("[bridge] skipped unreadable creator title", row?.id, error);
+        return [];
+      }
+    }) };
+  });
+
 export const listTitles = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
