@@ -18,6 +18,7 @@ import { Route as BuyerRouteImport } from './routes/buyer'
 import { Route as CmsRouteImport } from './routes/cms'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as CopyrightTakedownRouteImport } from './routes/copyright-takedown'
+import { Route as CookiesRouteImport } from './routes/cookies'
 import { Route as AcceptableUseRouteImport } from './routes/acceptable-use'
 import { Route as GrievanceRouteImport } from './routes/grievance'
 import { Route as SecurityRouteImport } from './routes/security'
@@ -105,6 +106,11 @@ const GrievanceRoute = GrievanceRouteImport.update({
 const SecurityRoute = SecurityRouteImport.update({
   id: '/security',
   path: '/security',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CookiesRoute = CookiesRouteImport.update({
+  id: '/cookies',
+  path: '/cookies',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CreatorRoute = CreatorRouteImport.update({
@@ -243,6 +249,9 @@ export interface FileRoutesByFullPath {
   '/cms': typeof CmsRoute
   '/contact': typeof ContactRoute
   '/copyright-takedown': typeof CopyrightTakedownRoute
+  '/cookies': typeof CookiesRoute
+  '/cookies': typeof CookiesRoute
+  '/cookies': typeof CookiesRoute
   '/security': typeof SecurityRoute
   '/grievance': typeof GrievanceRoute
   '/acceptable-use': typeof AcceptableUseRoute
@@ -356,6 +365,9 @@ export interface FileRouteTypes {
     | '/buyer'
     | '/cms'
     | '/contact'
+    | '/cookies'
+    | '/cookies'
+    | '/cookies'
     | '/security'
     | '/grievance'
     | '/acceptable-use'
@@ -466,6 +478,7 @@ export interface RootRouteChildren {
   CmsRoute: typeof CmsRoute
   ContactRoute: typeof ContactRoute
   CopyrightTakedownRoute: typeof CopyrightTakedownRoute
+  CookiesRoute: typeof CookiesRoute
   AcceptableUseRoute: typeof AcceptableUseRoute
   GrievanceRoute: typeof GrievanceRoute
   SecurityRoute: typeof SecurityRoute
@@ -558,6 +571,13 @@ declare module '@tanstack/react-router' {
       path: '/copyright-takedown'
       fullPath: '/copyright-takedown'
       preLoaderRoute: typeof CopyrightTakedownRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cookies': {
+      id: '/cookies'
+      path: '/cookies'
+      fullPath: '/cookies'
+      preLoaderRoute: typeof CookiesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/acceptable-use': {
@@ -779,6 +799,7 @@ const rootRouteChildren: RootRouteChildren = {
   CmsRoute: CmsRoute,
   ContactRoute: ContactRoute,
   CopyrightTakedownRoute: CopyrightTakedownRoute,
+  CookiesRoute: CookiesRoute,
   AcceptableUseRoute: AcceptableUseRoute,
   GrievanceRoute: GrievanceRoute,
   SecurityRoute: SecurityRoute,
