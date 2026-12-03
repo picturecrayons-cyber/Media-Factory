@@ -29,6 +29,10 @@ export const bridgeEnv = {
   ociRecoveryNamespace: () => read("OCI_RECOVERY_NAMESPACE"),
   ociRecoveryPrefix: () => read("OCI_RECOVERY_PREFIX") || "bridge-dit-recovery/",
   ociPrimaryPrefix: () => read("OCI_PRIMARY_PREFIX") || "bridge-dit-primary/",
+  ociPrimaryPolicyVerified: () => read("OCI_PRIMARY_POLICY_VERIFIED") === "true",
+  ociPrimaryPolicyScope: () => read("OCI_PRIMARY_POLICY_SCOPE"),
+  ociRecoveryPolicyVerified: () => read("OCI_RECOVERY_POLICY_VERIFIED") === "true",
+  ociRecoveryPolicyScope: () => read("OCI_RECOVERY_POLICY_SCOPE"),
   // Legacy AWS/S3 compatibility adapter only; never used by production readiness.
   awsRegion: () => read("AWS_REGION"),
   awsBucket: () => read("AWS_S3_MEDIA_BUCKET") || read("S3_MEDIA_BUCKET") || read("AWS_S3_BUCKET"),
@@ -70,7 +74,11 @@ export function integrationStatus() {
         bridgeEnv.ociBucket() !== bridgeEnv.ociRecoveryBucket() &&
         (bridgeEnv.ociRecoveryTenancyOcid() !== bridgeEnv.ociTenancyOcid() ||
           bridgeEnv.ociRecoveryUserOcid() !== bridgeEnv.ociUserOcid()) &&
-        bridgeEnv.ociRecoveryPrefix() !== bridgeEnv.ociPrimaryPrefix(),
+        bridgeEnv.ociRecoveryPrefix() !== bridgeEnv.ociPrimaryPrefix() &&
+        bridgeEnv.ociPrimaryPolicyVerified() &&
+        bridgeEnv.ociRecoveryPolicyVerified() &&
+        bridgeEnv.ociPrimaryPolicyScope() === `${bridgeEnv.ociBucket()}/${bridgeEnv.ociPrimaryPrefix()}` &&
+        bridgeEnv.ociRecoveryPolicyScope() === `${bridgeEnv.ociRecoveryBucket()}/${bridgeEnv.ociRecoveryPrefix()}`,
     ),
     mail: Boolean(bridgeEnv.smtpHost() && bridgeEnv.smtpUser() && bridgeEnv.smtpPass()),
     hostingerIncomingWebhook: Boolean(bridgeEnv.hostingerIncomingWebhookSecret()),
