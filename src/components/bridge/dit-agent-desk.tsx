@@ -11,7 +11,6 @@ import {
 
 type StudioActor = {
   userId: string;
-  displayName: string;
   organizationName?: string | null;
   organizationId?: string | null;
 };
