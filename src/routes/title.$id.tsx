@@ -98,6 +98,7 @@ function TitlePage() {
 
 function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const [chosenTab, setChosenTab] = useState<WorkspaceTab | null>(null);
   const buyerView = actor.accountType === "buyer" && !actor.internalRole;
 
@@ -134,7 +135,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       await qc.invalidateQueries({ queryKey: ["bridge-title"] });
       await qc.invalidateQueries({ queryKey: ["bridge-audit"] });
       toast("Draft archived. Title history and stored files are preserved.");
-      await navigate({ to: "/workspace" });
+      if (actor.internalRole === "super_admin") await titleQ.refetch();
+      else await navigate({ to: "/workspace" });
     },
     onError: (error) => toast(error instanceof Error ? error.message : "Could not archive draft"),
   });
