@@ -13,6 +13,7 @@ import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
+import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 
 type TitleRow = {
   id: string;
@@ -614,6 +615,18 @@ export const advanceTitle = createServerFn({ method: "POST" })
     const expected = nextStatus(title.status);
     if (expected !== data.to) throw new Error("Illegal title transition");
     const sql = await getSql();
+    if (title.status === "UPLOADING" && data.to === "PREPARING") {
+      const verifiedAssets = await sql<{ id: string; kind: string; s3_key: string }>`
+        select id, kind, s3_key
+        from bridge_assets
+        where title_id = ${title.id} and coalesce(byte_size, 0) > 0
+      `;
+      if (!hasVerifiedMasterAndArtwork(verifiedAssets, title.masterKey, title.posterKey)) {
+        throw new Error(
+          "Main film and current vertical poster must both be uploaded and storage-verified before package preparation",
+        );
+      }
+    }
     if (data.to === "QC_REVIEW") {
       return submitTitleForQc(sql, title, actor.userId, data.note);
     }
