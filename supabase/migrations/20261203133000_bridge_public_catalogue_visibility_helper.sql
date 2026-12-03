@@ -30,7 +30,7 @@ as $function$
         select 1 from public.bridge_rights_grants rg
         join public.bridge_legal_cases lc
           on lc.title_id=rg.title_id
-         and lc.rights_grant_id=rg.id
+         and lc.evidence->0->>'grantId'=rg.id::text
          and lc.status='APPROVED'
         where rg.title_id=t.id
           and rg.status='VALID'
