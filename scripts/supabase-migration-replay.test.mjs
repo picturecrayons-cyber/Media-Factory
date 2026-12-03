@@ -16,6 +16,14 @@ test("local replay restores Production Bridge RLS on every public Bridge table",
   assert.match(replaySource, /rls_disabled_tables !== 0/);
 });
 
+test("catalogue enquiry inbox is extended in place and remains server-write-only", () => {
+  assert.match(replaySource, /20261203140000_bridge_catalogue_enquiry_intake\.sql/);
+  assert.match(replaySource, /bridge_enquiries/);
+  assert.match(replaySource, /authenticated_insert/);
+  assert.match(replaySource, /service_insert/);
+  assert.match(replaySource, /canonical Bridge enquiry inbox is RLS-protected and server-write-only/);
+});
+
 test("core Bridge client policies are authenticated-only and identity/owner scoped", () => {
   for (const policy of [
     "bridge_profiles_self_select",
