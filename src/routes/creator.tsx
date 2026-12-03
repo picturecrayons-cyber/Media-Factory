@@ -130,7 +130,7 @@ function CreatorDashboard({ actor }: {
           </div>
           {titlesQ.isPending ? <p role="status" className="rounded-xl border border-line p-4 text-sm text-muted">Loading your titles…</p> :
             titlesQ.isError ? <div role="alert" className="rounded-xl border border-line p-4 text-sm"><p>Your title list is unavailable. No records are assumed.</p><button type="button" className="mt-2 text-accent underline" onClick={() => void titlesQ.refetch()}>Retry</button></div> :
-            <div className="rounded-2xl border border-line bg-surface p-5"><TitleList empty="No titles are available for this Creator account yet." /></div>}
+            <div className="rounded-2xl border border-line bg-surface p-5"><TitleList empty="No titles are available for this Creator account yet." cacheScope={"creator:" + actor.userId} /></div>}
           {active === "metadata" || active === "rights" ? <p className="text-xs text-muted">Title actions obey their status and owner checks. Rights declarations remain drafts until verified evidence is reviewed by Legal.</p> : null}
           {active === "assets" ? <p className="text-xs text-muted">Secure files and upload controls stay inside each title workspace. Storage keys are not displayed here.</p> : null}
           {active === "review" ? <p className="text-xs text-muted">Only Creator-visible lifecycle status is shown. Internal QC findings, Legal evidence and reviewer notes remain restricted.</p> : null}
