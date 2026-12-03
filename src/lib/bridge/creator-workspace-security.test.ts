@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+test("dual-role Creator gate is explicit and does not admit other internal roles", () => {
+  const gate = read("../../components/bridge/gate.tsx");
+  assert.match(gate, /profile\.accountType === "independent_creator"/);
+  assert.match(gate, /!profile\.internalRole \|\| profile\.internalRole === "super_admin"/);
+});
+
+test("Creator title list and direct detail endpoints are owner-scoped, not catalog-scoped", () => {
+  const titles = read("./titles.ts");
+  assert.match(titles, /export const listCreatorOwnedTitles[\s\S]*?actor\.accountType !== "independent_creator"/);
+  assert.match(titles, /listOwned\(sql, actor\.userId, null\)/);
+  assert.match(titles, /export const getCreatorOwnedTitle[\s\S]*?t\.owner_user_id = \$\{actor\.userId\}[\s\S]*?t\.owner_account_type = 'independent_creator'/);
+  const creatorSection = read("../../routes/creator.$section.tsx");
+  const creatorHome = read("../../routes/creator.tsx");
+  const titleRoute = read("../../routes/title.$id.tsx");
+  assert.match(creatorSection, /listCreatorOwnedTitles/);
+  assert.match(creatorHome, /listCreatorOwnedTitles/);
+  assert.match(titleRoute, /creatorView \? getCreatorOwnedTitle/);
+  assert.match(titleRoute, /if \(creatorView\) return <CreatorTitleSummary/);
+  assert.match(titleRoute, /enabled: !buyerView && !creatorView/);
+});
+
+test("Creator and Studio workspace navigation has an explicit workspace context", () => {
+  const shell = read("../../components/bridge/shell.tsx");
+  const creator = read("../../routes/creator.tsx");
+  const studio = read("../../routes/studio.tsx");
+  assert.match(shell, /workspace === "creator"/);
+  assert.match(creator, /workspace="creator"/);
+  assert.match(studio, /workspace="studio"/);
+});
+
+test("Buyer catalogue endpoint rejects staff profiles and only returns buyer-visible titles", () => {
+  const titles = read("./titles.ts");
+  const buyer = read("../../routes/buyer.tsx");
+  assert.match(titles, /export const listBuyerVisibleTitles[\s\S]*?actor\.accountType !== "buyer" \|\| actor\.internalRole/);
+  assert.match(titles, /public\.bridge_title_buyer_visibility\(t\.id\)/);
+  assert.match(buyer, /listBuyerVisibleTitles/);
+});
+
+test("Investor portfolio query is tied to the authenticated investor identity", () => {
+  const investor = read("./investor.ts");
+  assert.match(investor, /actor\.internalRole \|\| actor\.accountType !== "investor"/);
+  assert.match(investor, /where i\.investor_user_id = \$\{actor\.userId\}/);
+});
+
+test("Studio DIT final sign-off is separated from Studio membership", () => {
+  const dit = read("./dit-agent.ts");
+  const signoff = dit.slice(dit.indexOf("export const signOffDitIngestSession"));
+  assert.match(dit, /async function requireCrayonsDitOperations/);
+  assert.match(dit, /allowedUsers\.includes\(actor\.userId\)/);
+  assert.match(signoff, /requireCrayonsDitOperations\(context\.userId\)/);
+  assert.doesNotMatch(signoff, /requireDitOperator\(context\.userId\)/);
+  const desk = read("../../components/bridge/dit-agent-desk.tsx");
+  assert.match(desk, /Final ingest sign-off is reserved for separately authorized Crayons DIT Operations/);
+  assert.match(desk, /<Button size="sm" disabled/);
+});
+
+test("Studio DIT upload controls fail closed until server membership is verified", () => {
+  const desk = read("../../components/bridge/dit-agent-desk.tsx");
+  assert.match(desk, /if \(workspace\.isPending\)[\s\S]*?ingest controls remain unavailable/);
+  assert.match(desk, /if \(workspace\.isError\)[\s\S]*?Upload, ingest and sign-off controls are hidden/);
+});
