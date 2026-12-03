@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assertInternalRoleChange, assertOrganizationMembershipChange } from "./user-management-policy.ts";
+import { assertFounderSuperAdminClaim, assertInternalRoleChange, assertOrganizationMembershipChange } from "./user-management-policy.ts";
 
 const base = {
   actorUserId: "admin-1",
@@ -36,4 +36,22 @@ test("prevents disabling Studio organization owners", () => {
   assert.doesNotThrow(() => assertOrganizationMembershipChange("owner", "active"));
   assert.throws(() => assertOrganizationMembershipChange("owner", "suspended"), /Transfer verified Studio ownership/);
   assert.doesNotThrow(() => assertOrganizationMembershipChange("member", "suspended"));
+});
+
+
+test("founder Super Admin self-claim requires exact verified Studio identity and AAL2", () => {
+  const eligible = {
+    founderIdentity: true,
+    accountType: "studio",
+    emailVerified: true,
+    currentRole: null,
+    aal2Verified: true,
+  };
+  assert.doesNotThrow(() => assertFounderSuperAdminClaim(eligible));
+  assert.throws(() => assertFounderSuperAdminClaim({ ...eligible, aal2Verified: false }), /MFA_REQUIRED/);
+  assert.throws(() => assertFounderSuperAdminClaim({ ...eligible, founderIdentity: false }), /exact verified Studio identity/);
+  assert.throws(() => assertFounderSuperAdminClaim({ ...eligible, accountType: "independent_creator" }), /exact verified Studio identity/);
+  assert.throws(() => assertFounderSuperAdminClaim({ ...eligible, emailVerified: false }), /exact verified Studio identity/);
+  assert.throws(() => assertFounderSuperAdminClaim({ ...eligible, currentRole: "admin" }), /conflicting internal role/);
+  assert.doesNotThrow(() => assertFounderSuperAdminClaim({ ...eligible, currentRole: "super_admin" }));
 });

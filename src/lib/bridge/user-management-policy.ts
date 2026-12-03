@@ -38,3 +38,24 @@ export function assertOrganizationMembershipChange(
     throw new Error("Transfer verified Studio ownership before changing the owner's membership");
   }
 }
+
+
+/**
+ * The founder's separate internal role is self-claimed only after a verified
+ * AAL2 session. Studio account type and ownership remain unchanged.
+ */
+export function assertFounderSuperAdminClaim(input: {
+  founderIdentity: boolean;
+  accountType: string;
+  emailVerified: boolean;
+  currentRole: string | null;
+  aal2Verified: boolean;
+}): void {
+  if (!input.aal2Verified) throw new Error("MFA_REQUIRED");
+  if (!input.founderIdentity || !input.emailVerified || input.accountType !== "studio") {
+    throw new Error("Founder Super Admin claim is restricted to the exact verified Studio identity");
+  }
+  if (input.currentRole !== null && input.currentRole !== "super_admin") {
+    throw new Error("Founder profile has a conflicting internal role");
+  }
+}
