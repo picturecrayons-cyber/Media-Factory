@@ -53,6 +53,7 @@ test("buyer catalogue enquiry migration extends the existing inbox, not a parall
 
 test("catalogue enquiry inbox is extended in place and remains server-write-only", () => {
   assert.match(replaySource, /20261203140000_bridge_catalogue_enquiry_intake\.sql/);
+  assert.match(replaySource, /create table public\.bridge_enquiries/);
   assert.match(replaySource, /bridge_enquiries/);
   assert.match(replaySource, /authenticated_insert/);
   assert.match(replaySource, /service_insert/);
