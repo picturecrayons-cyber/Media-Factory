@@ -541,6 +541,7 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
         and o.status = 'VERIFIED'
         and o.sha256 = f.sha256
         and o.byte_size = f.byte_size
+        and o.namespace_name is not null and o.region_name is not null
     `;
     const verified = digest === session.source_manifest_sha256
       && totals.fileCount === Number(session.source_file_count)
