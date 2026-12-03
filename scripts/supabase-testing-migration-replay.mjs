@@ -54,8 +54,12 @@ try {
       to_regclass('supabase_migrations.schema_migrations') is not null as migration_ledger
   `);
   const state = baseline.rows[0];
-  if (!state.titles || !state.profiles || !state.grants || !state.asset_versions || !state.publications || !state.migration_ledger) {
-    throw new Error("Verified Production baseline is incomplete for legal-evidence candidate replay");
+  console.log("[candidate-replay] verified baseline", JSON.stringify(state));
+  const missingBaselineObjects = Object.entries(state)
+    .filter(([, ready]) => ready !== true)
+    .map(([name]) => name);
+  if (missingBaselineObjects.length > 0) {
+    throw new Error(`Verified Production baseline is incomplete for legal-evidence candidate replay. Missing: ${missingBaselineObjects.join(", ")}`);
   }
 
   for (const name of files) {
