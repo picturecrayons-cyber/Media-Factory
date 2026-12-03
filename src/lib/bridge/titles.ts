@@ -384,19 +384,48 @@ export const listStudioFinishedFilms = createServerFn({ method: "GET" })
       throw new Error("Studio account required");
     }
     assertPermission(actor, "title.read_own");
+    if (!actor.organizationId) {
+      return { titles: [] };
+    }
     const sql = await getSql();
-    const rows = await listOwned(sql, actor.userId, actor.organizationId);
+    const rows = await sql<TitleRow>`
+      select t.*
+      from bridge_titles t
+      where t.owner_account_type = 'studio'
+        and t.submission_type = 'finished_film'
+        and t.merged_into_title_id is null
+        and (
+          t.owner_organization_id = ${actor.organizationId}
+          or (
+            t.owner_organization_id is null
+            and exists (
+              select 1
+              from bridge_profiles owner_profile
+              where owner_profile.user_id = t.owner_user_id
+                and owner_profile.account_type = 'studio'
+                and owner_profile.organization_id = ${actor.organizationId}
+            )
+          )
+        )
+        and exists (
+          select 1
+          from bridge_organization_memberships membership
+          where membership.organization_id = ${actor.organizationId}
+            and membership.user_id = ${actor.userId}
+            and membership.status = 'active'
+        )
+      order by t.updated_at desc
+      limit 200
+    `;
     return {
-      titles: rows
-        .filter((row) => row.submission_type === "finished_film")
-        .flatMap((row) => {
-          try {
-            return [mapTitle(row)];
-          } catch (error) {
-            console.error("[bridge] skipped unreadable studio title", row?.id, error);
-            return [];
-          }
-        }),
+      titles: rows.flatMap((row) => {
+        try {
+          return [mapTitle(row)];
+        } catch (error) {
+          console.error("[bridge] skipped unreadable studio title", row?.id, error);
+          return [];
+        }
+      }),
     };
   });
 
