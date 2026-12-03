@@ -41,8 +41,8 @@ export const listDistributionRevenue = createServerFn({ method: "GET" })
         order by channel_name asc, effective_from desc nulls last`,
       sql<{ verified_settlements: string; unverified_settlements: string; statement_count: number; paid_periods_12m: number }>`
         select
-          coalesce(sum(amount_minor) filter (where verification_status='VERIFIED'),0)::text as verified_settlements,
-          coalesce(sum(amount_minor) filter (where verification_status<>'VERIFIED'),0)::text as unverified_settlements,
+          coalesce(sum(amount_minor) filter (where verification_status='VERIFIED' and currency='INR'),0)::text as verified_settlements,
+          coalesce(sum(amount_minor) filter (where verification_status<>'VERIFIED' and currency='INR'),0)::text as unverified_settlements,
           (select count(*)::int from bridge_channel_statements) as statement_count,
           (select count(distinct (channel_key, settlement_period_start, settlement_period_end))::int
             from bridge_channel_settlements where verification_status='VERIFIED'
