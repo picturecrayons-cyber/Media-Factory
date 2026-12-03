@@ -7,7 +7,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
 import { Button } from "@/components/ui/button";
 import { getBearerToken } from "@/lib/auth/client";
-import { listTitles } from "@/lib/bridge/titles";
+import { listBuyerVisibleTitles } from "@/lib/bridge/titles";
 import {
   createLicenseOrder,
   listOwnEntitlements,
@@ -161,7 +161,7 @@ function BuyerBody({ userId }: { userId: string }) {
   const entitlementsKey = ["bridge-buyer-entitlements", userId] as const;
   const titlesQ = useQuery({
     queryKey: titlesKey,
-    queryFn: () => withTimeout(listTitles(), "Buyer catalogue"),
+    queryFn: () => withTimeout(listBuyerVisibleTitles(), "Buyer catalogue"),
     retry: 1,
   });
   const titles = titlesQ.data?.titles ?? [];
