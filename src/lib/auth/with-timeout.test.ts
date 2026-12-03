@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { RequestTimeoutError, withTimeout } from "./with-timeout.ts";
 
 test("returns a request that completes before the deadline", async () => {
@@ -28,4 +29,14 @@ test("does not cancel or mutate the underlying request after timeout", async () 
   await assert.rejects(withTimeout(request, 2, "Timed out."), RequestTimeoutError);
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(completed, true);
+});
+
+test("login bounds both Supabase sign-in and Bridge session resolution", () => {
+  const source = readFileSync(new URL("../../routes/login.tsx", import.meta.url), "utf8");
+  assert.match(source, /withTimeout\(\s*signInWithEmail\(/);
+  assert.match(source, /withTimeout\(\s*getBridgeSession\(\)/);
+  assert.match(source, /SIGN_IN_TIMEOUT_MS = 15_000/);
+  assert.match(source, /BRIDGE_SESSION_TIMEOUT_MS = 12_000/);
+  assert.match(source, /suppressAutomaticRedirect\.current = true/);
+  assert.match(source, /RequestTimeoutError/);
 });
