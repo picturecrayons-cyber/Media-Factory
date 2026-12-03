@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
 import { assertSameSiteRequest, CrossSiteRequestError } from "@/lib/auth/isolation.server";
 import { requireUser, UnauthorizedError } from "@/lib/auth/verify.server";
@@ -82,9 +81,6 @@ export const Route = createFileRoute("/api/buyer/catalogue-inquiry")({
             return Response.json({ error: "Catalogue inquiry is not yet available. Please contact the Crayons licensing team." }, { status: 503 });
           }
 
-          const duplicateKey = createHash("sha256")
-            .update([actor.userId, email, requestType, requirements].join("\\u0000"))
-            .digest("hex");
           const prior = await sql<{ id: string }>`
             select id from public.bridge_buyer_catalogue_enquiries
             where buyer_user_id = ${actor.userId}
