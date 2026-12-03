@@ -30,21 +30,21 @@ test("local replay restores Production Bridge RLS on every public Bridge table",
 });
 
 test("public catalogue calls the authoritative boolean gate without interpolating SQL fragments", () => {
-  assert.match(catalogueSource, /public\\.bridge_public_catalogue_visibility\\(t\\.id\\) is true/);
+  assert.match(catalogueSource, /public[.]bridge_public_catalogue_visibility[(]t[.]id[)] is true/);
   assert.doesNotMatch(catalogueSource, /PUBLIC_VISIBILITY_SQL/);
   assert.doesNotMatch(catalogueSource, /bridge_business_enquiries/);
-  assert.doesNotMatch(catalogueSource, /lc\\.rights_grant_id/);
+  assert.doesNotMatch(catalogueSource, /lc[.]rights_grant_id/);
 });
 
 test("public visibility binds approved legal evidence to the exact active rights grant", () => {
   assert.match(visibilityMigration, /record_classification = 'PRODUCTION'/);
-  assert.match(visibilityMigration, /lc\\.evidence @> jsonb_build_array\\(jsonb_build_object\\('grantId', rg\\.id::text\\)\\)/);
+  assert.match(visibilityMigration, /lc[.]evidence @> jsonb_build_array[(]jsonb_build_object[(]'grantId', rg[.]id::text[)][)]/);
   assert.match(visibilityMigration, /bridge_title_controls/);
   assert.match(visibilityMigration, /bridge_destination_packages/);
 });
 
 test("buyer catalogue enquiry migration extends the existing inbox, not a parallel table", () => {
-  assert.match(enquiryMigration, /alter table public\\.bridge_enquiries/);
+  assert.match(enquiryMigration, /alter table public[.]bridge_enquiries/);
   assert.match(enquiryMigration, /submitter_user_id/);
   assert.match(enquiryMigration, /title_id/);
   assert.doesNotMatch(enquiryMigration, /create table/i);
