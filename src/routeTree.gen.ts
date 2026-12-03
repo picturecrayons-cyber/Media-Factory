@@ -17,6 +17,11 @@ import { Route as AppRouteImport } from './routes/app'
 import { Route as BuyerRouteImport } from './routes/buyer'
 import { Route as CmsRouteImport } from './routes/cms'
 import { Route as ContactRouteImport } from './routes/contact'
+import { Route as CopyrightTakedownRouteImport } from './routes/copyright-takedown'
+import { Route as CookiesRouteImport } from './routes/cookies'
+import { Route as AcceptableUseRouteImport } from './routes/acceptable-use'
+import { Route as GrievanceRouteImport } from './routes/grievance'
+import { Route as SecurityRouteImport } from './routes/security'
 import { Route as CreatorRouteImport } from './routes/creator'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as DeliveriesRouteImport } from './routes/deliveries'
@@ -42,6 +47,7 @@ import { Route as ApiA2aIndexRouteImport } from './routes/api/a2a/index'
 import { Route as ApiA2aAgentCardRouteImport } from './routes/api/a2a/agent-card'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiRazorpayWebhookRouteImport } from './routes/api/razorpay/webhook'
+import { Route as ApiBuyerCatalogueInquiryRouteImport } from './routes/api/buyer/catalogue-inquiry'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -81,6 +87,31 @@ const CmsRoute = CmsRouteImport.update({
 const ContactRoute = ContactRouteImport.update({
   id: '/contact',
   path: '/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CopyrightTakedownRoute = CopyrightTakedownRouteImport.update({
+  id: '/copyright-takedown',
+  path: '/copyright-takedown',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AcceptableUseRoute = AcceptableUseRouteImport.update({
+  id: '/acceptable-use',
+  path: '/acceptable-use',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GrievanceRoute = GrievanceRouteImport.update({
+  id: '/grievance',
+  path: '/grievance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SecurityRoute = SecurityRouteImport.update({
+  id: '/security',
+  path: '/security',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CookiesRoute = CookiesRouteImport.update({
+  id: '/cookies',
+  path: '/cookies',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CreatorRoute = CreatorRouteImport.update({
@@ -209,6 +240,12 @@ const ApiRazorpayWebhookRoute = ApiRazorpayWebhookRouteImport.update({
   getParentRoute: () => rootRouteImport,
 } as any)
 
+const ApiBuyerCatalogueInquiryRoute = ApiBuyerCatalogueInquiryRouteImport.update({
+  id: '/api/buyer/catalogue-inquiry',
+  path: '/api/buyer/catalogue-inquiry',
+  getParentRoute: () => rootRouteImport,
+} as any)
+
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
@@ -218,6 +255,13 @@ export interface FileRoutesByFullPath {
   '/buyer': typeof BuyerRoute
   '/cms': typeof CmsRoute
   '/contact': typeof ContactRoute
+  '/copyright-takedown': typeof CopyrightTakedownRoute
+  '/cookies': typeof CookiesRoute
+  '/cookies': typeof CookiesRoute
+  '/cookies': typeof CookiesRoute
+  '/security': typeof SecurityRoute
+  '/grievance': typeof GrievanceRoute
+  '/acceptable-use': typeof AcceptableUseRoute
   '/creator': typeof CreatorRoute
   '/dashboard': typeof DashboardRoute
   '/deliveries': typeof DeliveriesRoute
@@ -242,6 +286,7 @@ export interface FileRoutesByFullPath {
   '/api/a2a/agent-card': typeof ApiA2aAgentCardRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
+  '/api/buyer/catalogue-inquiry': typeof ApiBuyerCatalogueInquiryRoute
   '/api/a2a/': typeof ApiA2aIndexRoute
 }
 export interface FileRoutesByTo {
@@ -253,6 +298,7 @@ export interface FileRoutesByTo {
   '/buyer': typeof BuyerRoute
   '/cms': typeof CmsRoute
   '/contact': typeof ContactRoute
+  '/copyright-takedown': typeof CopyrightTakedownRoute
   '/creator': typeof CreatorRoute
   '/dashboard': typeof DashboardRoute
   '/deliveries': typeof DeliveriesRoute
@@ -277,6 +323,7 @@ export interface FileRoutesByTo {
   '/api/a2a/agent-card': typeof ApiA2aAgentCardRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
+  '/api/buyer/catalogue-inquiry': typeof ApiBuyerCatalogueInquiryRoute
   '/api/a2a': typeof ApiA2aIndexRoute
 }
 export interface FileRoutesById {
@@ -289,6 +336,7 @@ export interface FileRoutesById {
   '/buyer': typeof BuyerRoute
   '/cms': typeof CmsRoute
   '/contact': typeof ContactRoute
+  '/copyright-takedown': typeof CopyrightTakedownRoute
   '/creator': typeof CreatorRoute
   '/dashboard': typeof DashboardRoute
   '/deliveries': typeof DeliveriesRoute
@@ -313,6 +361,7 @@ export interface FileRoutesById {
   '/api/a2a/agent-card': typeof ApiA2aAgentCardRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
+  '/api/buyer/catalogue-inquiry': typeof ApiBuyerCatalogueInquiryRoute
   '/api/a2a/': typeof ApiA2aIndexRoute
 }
 export interface FileRouteTypes {
@@ -326,6 +375,12 @@ export interface FileRouteTypes {
     | '/buyer'
     | '/cms'
     | '/contact'
+    | '/cookies'
+    | '/cookies'
+    | '/cookies'
+    | '/security'
+    | '/grievance'
+    | '/acceptable-use'
     | '/creator'
     | '/dashboard'
     | '/deliveries'
@@ -350,6 +405,7 @@ export interface FileRouteTypes {
     | '/api/a2a/agent-card'
     | '/api/auth/$'
     | '/api/razorpay/webhook'
+    | '/api/buyer/catalogue-inquiry'
     | '/api/a2a/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -385,6 +441,7 @@ export interface FileRouteTypes {
     | '/api/a2a/agent-card'
     | '/api/auth/$'
     | '/api/razorpay/webhook'
+    | '/api/buyer/catalogue-inquiry'
     | '/api/a2a'
   id:
     | '__root__'
@@ -420,6 +477,7 @@ export interface FileRouteTypes {
     | '/api/a2a/agent-card'
     | '/api/auth/$'
     | '/api/razorpay/webhook'
+    | '/api/buyer/catalogue-inquiry'
     | '/api/a2a/'
   fileRoutesById: FileRoutesById
 }
@@ -432,6 +490,11 @@ export interface RootRouteChildren {
   BuyerRoute: typeof BuyerRoute
   CmsRoute: typeof CmsRoute
   ContactRoute: typeof ContactRoute
+  CopyrightTakedownRoute: typeof CopyrightTakedownRoute
+  CookiesRoute: typeof CookiesRoute
+  AcceptableUseRoute: typeof AcceptableUseRoute
+  GrievanceRoute: typeof GrievanceRoute
+  SecurityRoute: typeof SecurityRoute
   CreatorRoute: typeof CreatorRoute
   DashboardRoute: typeof DashboardRoute
   DeliveriesRoute: typeof DeliveriesRoute
@@ -514,6 +577,41 @@ declare module '@tanstack/react-router' {
       path: '/contact'
       fullPath: '/contact'
       preLoaderRoute: typeof ContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/copyright-takedown': {
+      id: '/copyright-takedown'
+      path: '/copyright-takedown'
+      fullPath: '/copyright-takedown'
+      preLoaderRoute: typeof CopyrightTakedownRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cookies': {
+      id: '/cookies'
+      path: '/cookies'
+      fullPath: '/cookies'
+      preLoaderRoute: typeof CookiesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/acceptable-use': {
+      id: '/acceptable-use'
+      path: '/acceptable-use'
+      fullPath: '/acceptable-use'
+      preLoaderRoute: typeof AcceptableUseRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/grievance': {
+      id: '/grievance'
+      path: '/grievance'
+      fullPath: '/grievance'
+      preLoaderRoute: typeof GrievanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/security': {
+      id: '/security'
+      path: '/security'
+      fullPath: '/security'
+      preLoaderRoute: typeof SecurityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/creator': {
@@ -713,6 +811,11 @@ const rootRouteChildren: RootRouteChildren = {
   BuyerRoute: BuyerRoute,
   CmsRoute: CmsRoute,
   ContactRoute: ContactRoute,
+  CopyrightTakedownRoute: CopyrightTakedownRoute,
+  CookiesRoute: CookiesRoute,
+  AcceptableUseRoute: AcceptableUseRoute,
+  GrievanceRoute: GrievanceRoute,
+  SecurityRoute: SecurityRoute,
   CreatorRoute: CreatorRoute,
   DashboardRoute: DashboardRoute,
   DeliveriesRoute: DeliveriesRoute,

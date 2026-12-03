@@ -85,24 +85,55 @@ async function hasTitleMergeColumn(sql: Sql): Promise<boolean> {
 }
 
 async function listCatalog(sql: Sql): Promise<TitleRow[]> {
-  if (!(await hasTitleMergeColumn(sql))) {
-    return sql<TitleRow>`select * from bridge_titles order by updated_at desc limit 200`;
+  const hasClassification = await sql<{ exists: boolean }>`
+    select exists (
+      select 1
+      from information_schema.columns
+      where table_schema = 'public'
+        and table_name = 'bridge_titles'
+        and column_name = 'record_classification'
+    ) as exists
+  `;
+  const classificationAvailable = Boolean(hasClassification[0]?.exists);
+  const mergeColumnAvailable = await hasTitleMergeColumn(sql);
+  // Internal operational catalogue is for production titles only. Test records
+  // remain stored for QA/reconciliation but must never mix into production work.
+  if (classificationAvailable && mergeColumnAvailable) {
+    return sql<TitleRow>`
+      select * from bridge_titles
+      where record_classification = 'PRODUCTION'
+        and merged_into_title_id is null
+      order by updated_at desc limit 200
+    `;
   }
-  return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
+  if (classificationAvailable) {
+    return sql<TitleRow>`
+      select * from bridge_titles
+      where record_classification = 'PRODUCTION'
+      order by updated_at desc limit 200
+    `;
+  }
+  // Older databases without classification must not silently mix unclassified
+  // records into the production catalogue.
+  throw new Error("Production title classification is unavailable; internal catalogue is withheld.");
 }
 
-async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
+async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined, submissionType?: "finished_film"): Promise<TitleRow[]> {
   const orgId = organizationId || null;
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
   if (!orgId) {
     return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null order by updated_at desc limit 200`
-      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
+      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null and (${submissionType ?? null}::text is null or submission_type = ${submissionType ?? null})
+          and (${submissionType ?? null}::text is distinct from 'finished_film' or record_classification = 'PRODUCTION') order by updated_at desc limit 200`
+      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and (${submissionType ?? null}::text is null or submission_type = ${submissionType ?? null})
+          and (${submissionType ?? null}::text is distinct from 'finished_film' or record_classification = 'PRODUCTION') order by updated_at desc limit 200`;
   }
   return mergeColumnAvailable
     ? sql<TitleRow>`
         select t.* from bridge_titles t
         where t.merged_into_title_id is null
+          and (${submissionType ?? null}::text is null or t.submission_type = ${submissionType ?? null})
+          and (${submissionType ?? null}::text is distinct from 'finished_film' or t.record_classification = 'PRODUCTION')
           and (
             t.owner_user_id = ${userId}
             or (
@@ -120,15 +151,18 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
       `
     : sql<TitleRow>`
         select t.* from bridge_titles t
-        where t.owner_user_id = ${userId}
-          or (
-            t.owner_account_type = 'studio'
-            and t.owner_organization_id = ${orgId}
-            and exists (
-              select 1 from bridge_organization_memberships m
-              where m.organization_id = ${orgId}
-                and m.user_id = ${userId}
-                and m.status = 'active'
+        where (${submissionType ?? null}::text is null or t.submission_type = ${submissionType ?? null})
+          and (
+            t.owner_user_id = ${userId}
+            or (
+              t.owner_account_type = 'studio'
+              and t.owner_organization_id = ${orgId}
+              and exists (
+                select 1 from bridge_organization_memberships m
+                where m.organization_id = ${orgId}
+                  and m.user_id = ${userId}
+                  and m.status = 'active'
+              )
             )
           )
         order by t.updated_at desc limit 200
@@ -332,37 +366,110 @@ export const createTitle = createServerFn({ method: "POST" })
     return { title, submission: isPublicSubmission };
   });
 
+/** Creator workspace listing deliberately bypasses the internal catalogue branch.
+ * Even a dual-role Super Admin + Creator receives only titles owned by this user.
+ */
+export const listCreatorOwnedTitles = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "independent_creator") {
+      throw new Error("Creator account required");
+    }
+    const sql = await getSql();
+    const rows = await listOwned(sql, actor.userId, null);
+    return { titles: rows.map((row) => {
+      const title = mapTitle(row);
+      return {
+        ...title,
+        ownerUserId: "",
+        ownerOrganizationId: null,
+        posterKey: null,
+        masterKey: null,
+      };
+    }) };
+  });
+
+/** Buyer catalogue endpoint: never falls through to an internal staff catalogue. */
+export const listBuyerVisibleTitles = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "buyer" || actor.internalRole) {
+      throw new Error("Buyer account required");
+    }
+    assertPermission(actor, "title.read_catalog");
+    const sql = await getSql();
+    const hasClassificationColumn = await sql<{ exists: boolean }>`
+      select exists (
+        select 1 from information_schema.columns
+        where table_schema = 'public'
+          and table_name = 'bridge_titles'
+          and column_name = 'record_classification'
+      ) as exists
+    `;
+    if (!hasClassificationColumn[0]?.exists) {
+      throw new Error("Buyer catalogue is temporarily unavailable while title environment classification is verified.");
+    }
+    const hasMergeColumn = await hasTitleMergeColumn(sql);
+    const rows = hasMergeColumn
+      ? await sql<TitleRow>`
+          select t.* from bridge_titles t
+          where t.merged_into_title_id is null
+            and t.record_classification = 'PRODUCTION'
+            and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+            and public.bridge_title_buyer_visibility(t.id)
+          order by t.updated_at desc limit 200
+        `
+      : await sql<TitleRow>`
+          select t.* from bridge_titles t
+          where t.record_classification = 'PRODUCTION'
+            and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+            and public.bridge_title_buyer_visibility(t.id)
+          order by t.updated_at desc limit 200
+        `;
+    // Return only fields required by the public Buyer gallery. Never expose
+    // owner identifiers, internal object keys, or production master references.
+    return {
+      titles: rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        synopsis: row.synopsis,
+        language: row.language,
+        year: row.year,
+        runtimeMinutes: row.runtime_minutes,
+        licensingFeePaise: Number(row.licensing_fee_paise ?? 0),
+        status: row.status,
+      })),
+    };
+  });
+
 export const listTitles = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    const sql = await getSql();
-    let rows: TitleRow[] = [];
-    if (actor.internalRole && hasPermission(actor, "title.read_catalog")) {
-      rows = await listCatalog(sql);
-    } else if (actor.accountType === "buyer") {
-      assertPermission(actor, "title.read_catalog");
-      if (await hasTitleMergeColumn(sql)) {
-        rows = await sql<TitleRow>`
-          select t.* from bridge_titles t
-          where t.merged_into_title_id is null
-            and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
-            and public.bridge_title_buyer_visibility(t.id)
-          order by t.updated_at desc limit 200
-        `;
-      } else {
-        rows = await sql<TitleRow>`
-          select t.* from bridge_titles t
-          where t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
-            and public.bridge_title_buyer_visibility(t.id)
-          order by t.updated_at desc limit 200
-        `;
-      }
-    } else {
-      assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+    if (actor.accountType === "buyer") {
+      throw new Error("Use the Buyer catalogue endpoint for redacted listing data");
     }
+    const sql = await getSql();
+    // Creator and Studio dashboards are always owner-scoped, even when the
+    // authenticated account also carries an internal role. Internal catalogue
+    // access belongs in the dedicated internal workspace, not the Studio portal.
+    const ownerWorkspace = actor.accountType === "studio" || actor.accountType === "independent_creator";
+    const rows = ownerWorkspace
+      ? await (async () => {
+          assertPermission(actor, "title.read_own");
+          return listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null, actor.accountType === "studio" ? "finished_film" : undefined);
+        })()
+      : actor.internalRole && hasPermission(actor, "title.read_catalog")
+        ? await listCatalog(sql)
+        : await (async () => {
+            assertPermission(actor, "title.read_own");
+            return listOwned(sql, actor.userId, null);
+          })();
     return { titles: rows.flatMap((row) => {
       try {
         return [mapTitle(row)];
@@ -371,6 +478,32 @@ export const listTitles = createServerFn({ method: "GET" })
         return [];
       }
     }) };
+  });
+
+/** Read-only Creator detail endpoint. It never consults internal-role catalogue permissions. */
+export const getCreatorOwnedTitle = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ id: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "independent_creator") {
+      throw new Error("Creator account required");
+    }
+    const sql = await getSql();
+    const rows = await sql<TitleRow>`
+      select t.* from bridge_titles t
+      where t.id = ${data.id}
+        and t.owner_user_id = ${actor.userId}
+        and t.owner_account_type = 'independent_creator'
+      limit 1
+    `;
+    if (!rows[0]) throw new Error("Not found");
+    const title = mapTitle(rows[0]);
+    return {
+      title: { ...title, ownerUserId: "", ownerOrganizationId: null, posterKey: null, masterKey: null },
+      events: [],
+    };
   });
 
 export const getTitle = createServerFn({ method: "GET" })

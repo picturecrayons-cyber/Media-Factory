@@ -38,7 +38,7 @@ function Deliveries() {
   );
 }
 
-function VendorJobs({ actor }: { actor: Actor }) {
+export function VendorJobs({ actor }: { actor: Actor }) {
   const queryClient = useQueryClient();
   const canRequest = hasPermission(actor, "title.deliver") || hasPermission(actor, "title.create");
   const canManage = hasPermission(actor, "title.deliver");
@@ -202,7 +202,7 @@ function DeliveryJobActions({
   );
 }
 
-function DeliveryList() {
+export function DeliveryList() {
   const q = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const titles = q.data?.titles ?? [];
   if (q.isError) return <p role="alert">Delivery data is unavailable. Refresh to retry.</p>;

@@ -112,9 +112,17 @@ export function RequireBridge({
   // Internal surfaces remain protected by the explicit "internal"/"super_admin" checks.
   if (allow === "super_admin" && profile.internalRole !== "super_admin") return <Navigate to={sessionQ.data?.home ?? "/"} />;
   if (allow === "internal" && !profile.internalRole) return <Navigate to={sessionQ.data?.home ?? "/"} />;
-  if (allow && allow !== "internal" && allow !== "super_admin" && allow !== "workspace" && (profile.internalRole || profile.accountType !== (
-    allow === "creator" ? "independent_creator" : allow
-  ))) {
+  if (allow === "creator") {
+    // A dual-role Super Admin may explicitly enter the Creator workspace, but
+    // the Creator data API must still return owner-scoped records only.
+    const creatorWorkspaceAllowed =
+      profile.accountType === "independent_creator" &&
+      (!profile.internalRole || profile.internalRole === "super_admin");
+    if (!creatorWorkspaceAllowed) return <Navigate to={sessionQ.data?.home ?? "/"} />;
+  } else if (
+    allow && allow !== "internal" && allow !== "super_admin" && allow !== "workspace" &&
+    (profile.internalRole || profile.accountType !== allow)
+  ) {
     return <Navigate to={sessionQ.data?.home ?? "/"} />;
   }
 
