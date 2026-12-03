@@ -142,6 +142,7 @@ async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, title
         )
       )
       and submission_type = 'finished_film'
+      and coalesce(record_classification, 'UNCLASSIFIED') <> 'TEST'
       and merged_into_title_id is null
     limit 1
   `;
