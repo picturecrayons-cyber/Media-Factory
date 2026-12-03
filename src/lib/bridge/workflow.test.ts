@@ -43,6 +43,7 @@ async function testDatabase(): Promise<{ db: TestDb; schema: string }> {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        await client.query(`SET LOCAL search_path TO ${schema}, public`);
         const tx: TestDb = {
           ...db,
           exec: async (text) => client.query(text),
@@ -85,7 +86,24 @@ async function fixture() {
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
-    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);
+    create table bridge_audit_logs(
+      id serial primary key,
+      actor_user_id text not null,
+      action text not null,
+      entity_type text not null,
+      entity_id text,
+      metadata text not null,
+      created_at timestamptz not null default now()
+    );
+    create table bridge_legal_review_events(
+      id uuid primary key default gen_random_uuid(),
+      title_id text not null,
+      grant_id uuid not null,
+      reviewer_user_id text not null,
+      decision text not null,
+      reviewer_note text not null,
+      created_at timestamptz not null default now()
+    );
     create table bridge_legal_evidence_documents(
       id uuid primary key,
       title_id text not null,
@@ -177,6 +195,7 @@ const owner = {
   internalRole: null,
 };
 const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
+const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
 const qc = { ...owner, userId: "qc", internalRole: "qc_reviewer" as const };
 const legal = { ...owner, userId: "legal", internalRole: "legal_reviewer" as const };
 const license = {
@@ -195,7 +214,7 @@ const license = {
 test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
   const f = await fixture();
   try {
-    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
       grantId: string;
     };
     const evidenceTypes = [
@@ -351,7 +370,6 @@ test("concurrent reviewer calls cannot approve the same lifecycle twice", async 
 test("verified Super Admin cannot self-approve their own rights grant; independent Legal review is required", async () => {
   const f = await fixture();
   try {
-    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
     const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
       grantId: string;
     };
@@ -389,7 +407,7 @@ test("license author cannot approve their own agreement", async () => {
     await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
     await assert.rejects(
       f.sql.transaction((tx) =>
-        f.review(tx, legalReviewer, {
+        f.review(tx, legalAuthor, {
           titleId: "title-123",
           stage: "LEGAL",
           decision: "APPROVE",
