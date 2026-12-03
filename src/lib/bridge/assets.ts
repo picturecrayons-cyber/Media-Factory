@@ -67,9 +67,17 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
     });
     const id = randomBytes(16).toString("hex");
     const sql = await getSql();
+    const sessions = await sql<{ id: string }>`
+      select id from bridge_title_ingest_sessions
+      where title_id = ${title.id} and status = 'ACTIVE'
+      order by started_at desc limit 1
+    `;
+    if (!sessions[0] && !actor.internalRole) {
+      throw new Error("Start or resume the title ingest session before uploading files");
+    }
     await sql`
-      insert into bridge_assets (id, title_id, kind, s3_key, content_type, created_by)
-      values (${id}, ${title.id}, ${data.kind}, ${key}, ${data.contentType}, ${actor.userId})
+      insert into bridge_assets (id, title_id, kind, s3_key, content_type, created_by, ingest_session_id)
+      values (${id}, ${title.id}, ${data.kind}, ${key}, ${data.contentType}, ${actor.userId}, ${sessions[0]?.id ?? null})
     `;
     await writeAudit({
       actorUserId: actor.userId,
