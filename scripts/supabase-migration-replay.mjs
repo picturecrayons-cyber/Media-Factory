@@ -27,7 +27,8 @@ const FIXTURE_EMAIL = "bridge-migration-replay@example.invalid";
 const FEATURE_MIGRATIONS = [
   "20261203070000_bridge_title_record_classification_parity.sql",
   "20261203132000_bridge_title_control_state_baseline.sql",
-  "20261203133000_bridge_public_catalogue_visibility_helper.sql"
+  "20261203133000_bridge_public_catalogue_visibility_helper.sql",
+  "20261203140000_bridge_catalogue_enquiry_intake.sql"
 ];
 
 if (!DATABASE_URL) {
