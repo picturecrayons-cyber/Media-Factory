@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessStudioWorkspace, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome, permissionsFor } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessStudioWorkspace, isFounderDualCapabilityActor, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome, permissionsFor } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 import { isExistingSuperAdminIdentity, isFounderSuperAdminIdentity } from "./rbac.ts";
@@ -234,11 +234,8 @@ describe("PRD authorization matrix", () => {
     assert.equal(canReadTitle(member, creatorOwnedSameName), false);
   });
 
-  it("preserves the founder's Studio organization workspace alongside Super Admin access", () => {
-    const founderId = "founder-bridge-user-id";
-    const original = process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
-    process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
-    try {
+  it("preserves the founder's Studio organization workspace using the server-derived identity marker", () => {
+      const founderId = "founder-bridge-user-id";
       const founder: Actor & { email: string } = {
         userId: founderId,
         email: "abijithasokan@crayonspictures.com",
@@ -246,6 +243,7 @@ describe("PRD authorization matrix", () => {
         accountType: "studio",
         internalRole: "super_admin",
         organizationId: "11111111-1111-4111-8111-111111111111",
+        founderIdentityBound: true,
       };
       const sameOrgTitle = {
         ownerUserId: "studio-member",
@@ -268,33 +266,25 @@ describe("PRD authorization matrix", () => {
       assert.equal(canMutateTitle(founder, otherOrgTitle, "title.update_own", "title.license"), false);
       assert.equal(canOperateOnTitle(founder, otherOrgTitle, "asset.sign_upload"), false);
       assert.equal(workspaceHome(founder), "/dashboard");
-    } finally {
-      if (original === undefined) delete process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
-      else process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = original;
-    }
   });
 
-  it("allows only the exact founder dual-capability identity into the Studio workspace", () => {
-    const founderId = "founder-bridge-user-id";
-    const original = process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
-    process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = founderId;
-    try {
-      const founder: Actor & { email: string } = {
-        userId: founderId,
-        email: "abijithasokan@crayonspictures.com",
-        emailVerified: true,
-        accountType: "studio",
-        internalRole: "super_admin",
-      };
-      assert.equal(canAccessStudioWorkspace(founder), true);
-      assert.equal(canAccessStudioWorkspace({ ...founder, userId: "different-user" }), false);
-      assert.equal(canAccessStudioWorkspace({ ...founder, emailVerified: false }), false);
-      assert.equal(canAccessStudioWorkspace({ ...founder, internalRole: "admin" }), false);
-      assert.equal(canAccessStudioWorkspace(studio()), true);
-    } finally {
-      if (original === undefined) delete process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID;
-      else process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID = original;
-    }
+  it("allows only a server-bound founder marker into the Studio workspace without a browser env lookup", () => {
+    const founder: Actor & { email: string } = {
+      userId: "founder-bridge-user-id",
+      email: "abijithasokan@crayonspictures.com",
+      emailVerified: true,
+      accountType: "studio",
+      internalRole: "super_admin",
+      founderIdentityBound: true,
+    };
+    assert.equal(isFounderDualCapabilityActor(founder), true);
+    assert.equal(canAccessStudioWorkspace(founder), true);
+    assert.equal(canAccessStudioWorkspace({ ...founder, founderIdentityBound: false }), false);
+    assert.equal(canAccessStudioWorkspace({ ...founder, founderIdentityBound: undefined }), false);
+    assert.equal(canAccessStudioWorkspace({ ...founder, accountType: "buyer" }), false);
+    assert.equal(canAccessStudioWorkspace({ ...founder, emailVerified: false }), false);
+    assert.equal(canAccessStudioWorkspace({ ...founder, internalRole: "admin" }), false);
+    assert.equal(canAccessStudioWorkspace(studio()), true);
   });
 
   it("routes operators away from the super-admin dashboard", () => {
