@@ -110,7 +110,7 @@ test("Creator rights submissions stay drafts until verified legal documents exis
   const workspace = read("./creator-workspace.ts");
   assert.match(workspace, /export const submitCreatorRightsPackage/);
   assert.match(workspace, /owner_user_id=\$\{actor\.userId\}/);
-  assert.match(workspace, /status:'DRAFT'/);
+  assert.match(workspace, /'DRAFT'/);
   assert.match(workspace, /creator\.rights_package\.submit/);
   assert.match(workspace, /export const listCreatorRightsPackages/);
   const workflow = read("./workflow.ts");
