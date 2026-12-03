@@ -6,6 +6,7 @@ const primary: DitVaultPolicyConfig = {
   tenancy: "ocid1.tenancy.primary",
   user: "ocid1.user.primary",
   region: "ap-mumbai-1",
+  privateKeyConfigured: true,
   bucket: "bridge-primary",
   prefix: "bridge-dit-primary/",
   policyVerified: true,
@@ -15,6 +16,7 @@ const recovery: DitVaultPolicyConfig = {
   tenancy: "ocid1.tenancy.primary",
   user: "ocid1.user.recovery",
   region: "ap-hyderabad-1",
+  privateKeyConfigured: true,
   bucket: "bridge-recovery",
   prefix: "bridge-dit-recovery/",
   policyVerified: true,
@@ -26,7 +28,7 @@ test("requires two independently configured and policy-attested vault identities
 });
 
 test("fails closed when either vault is not configured", () => {
-  assert.equal(ditVaultPolicyReady({ primary, recovery: { ...recovery, privateKeyMissing: true } as unknown as DitVaultPolicyConfig }), false);
+  assert.equal(ditVaultPolicyReady({ primary, recovery: { ...recovery, privateKeyConfigured: false } }), false);
 });
 
 test("rejects a shared OCI principal", () => {
