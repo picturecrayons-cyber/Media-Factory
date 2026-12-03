@@ -17,7 +17,6 @@ const PAGES: Record<string, { title: string; description: string }> = {
   "my-assets": { title: "My Assets", description: "Open a title-scoped secure workspace to manage uploads, file versions and verified asset details." },
   "review-corrections": { title: "Review & Corrections", description: "Track available review status and creator-visible correction feedback. Creator accounts cannot approve QC or Legal decisions." },
   "delivery-status": { title: "Delivery Status", description: "Delivery appears only after the required Bridge authorization. Upload or submission alone never publishes to Loop." },
-  "statements": { title: "Statements", description: "Creator earnings and downloadable statements require verified creator-payable ledger and reconciliation data." },
 };
 
 function CreatorSectionRoute() {
@@ -52,12 +51,6 @@ function CreatorSection({ section, actor }: { section: string; actor: { userId: 
       </div> : null}
 
       {section === "story-concept" ? <MyStoryConcepts /> : null}
-
-      {section === "statements" ? <div className="rounded-xl border border-line bg-surface p-5">
-        <p className="font-semibold">Creator statements are not connected</p>
-        <p className="mt-1 text-sm text-muted">No earnings, commissions or deductions are estimated. Statements will appear only when verified creator-payable ledger and reconciliation data are available.</p>
-        <p className="mt-3 text-xs font-semibold uppercase tracking-wider text-muted">NOT VERIFIED · No statement feed connected</p>
-      </div> : null}
 
       {section === "account-access" ? <ActionLink href="/account" title="Open Account & Access" detail="Profile, organization and account security settings." /> : null}
 
