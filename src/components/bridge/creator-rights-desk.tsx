@@ -59,7 +59,7 @@ export function CreatorRightsDesk({ titles }: { titles: OwnedTitle[] }) {
       <section className="space-y-4 rounded-xl border border-line bg-surface p-5">
         <div>
           <h2 className="font-semibold">Submit ownership and rights details</h2>
-          <p className="mt-1 text-sm text-muted">This creates a DRAFT package for independent Legal review. It does not approve rights, change title status, authorize publication or grant buyer access.</p>
+          <p className="mt-1 text-sm text-muted">This records a DRAFT rights package. Legal review can begin only after the title enters RIGHTS_REVIEW and verified ownership/agreement documents are attached. This does not approve rights, authorize publication or grant buyer access.</p>
         </div>
         <label className="block text-sm">Title
           <select className="mt-1 w-full rounded-lg border border-line bg-elevated px-3 py-2" value={titleId} onChange={(e) => setTitleId(e.target.value)}>
@@ -83,9 +83,9 @@ export function CreatorRightsDesk({ titles }: { titles: OwnedTitle[] }) {
           <input className="mt-1 w-full rounded-lg border border-line bg-elevated px-3 py-2" value={agreementReference} onChange={(e) => setAgreementReference(e.target.value)} placeholder="Reference to executed distribution agreement"/>
         </label>
         <p className="text-xs text-muted">These are document references, not file uploads. Attachments and secure legal-evidence storage remain a separate implementation requirement. Revenue shares must total 100%.</p>
-        <button type="button" disabled={submit.isPending || !titleId} onClick={() => submit.mutate()} className="rounded-full bg-fg px-5 py-2.5 text-sm font-semibold text-bg disabled:opacity-50">{submit.isPending ? "Submitting…" : "Submit rights package for review"}</button>
+        <button type="button" disabled={submit.isPending || !titleId} onClick={() => submit.mutate()} className="rounded-full bg-fg px-5 py-2.5 text-sm font-semibold text-bg disabled:opacity-50">{submit.isPending ? "Submitting…" : "Save rights package draft"}</button>
         {submit.isError ? <p role="alert" className="text-sm text-red-600">{submit.error.message}</p> : null}
-        {submit.isSuccess ? <p role="status" className="text-sm text-muted">Rights package recorded as DRAFT. Internal Legal review is still required.</p> : null}
+        {submit.isSuccess ? <p role="status" className="text-sm text-muted">Rights package saved as DRAFT. Legal review remains pending.</p> : null}
       </section>
 
       <section className="space-y-3">
