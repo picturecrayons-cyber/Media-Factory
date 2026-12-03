@@ -5,66 +5,121 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { WorkspaceNavigation } from "@/components/bridge/workspace-navigation";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { listCreatorOwnedTitles } from "@/lib/bridge/titles";
+import type { BridgeTitle } from "@/lib/bridge/types";
 
 export const Route = createFileRoute("/creator/$section")({ component: CreatorSectionRoute });
 
-const PAGES: Record<string, { title: string; description: string }> = {
-  "my-titles": { title: "My Titles", description: "Only finished-film records returned for your authenticated Creator account are shown here." },
-  "add-title": { title: "Add New Title", description: "Finished-film submissions and Story & Concept submissions are separate workflows." },
-  "story-concept": { title: "Story & Concept", description: "Track your separate story and concept curation submissions. These are not finished-film title records." },
-  "metadata-credits": { title: "Metadata & Credits", description: "Open one of your own title workspaces to review the metadata and credits currently enabled for your account." },
-  "rights-ownership": { title: "Rights & Ownership", description: "Provide ownership and authorization evidence through your title workspace. Internal Legal notes and decisions are not exposed here." },
-  "my-assets": { title: "My Assets", description: "Open a title-scoped secure workspace to manage uploads, file versions and verified asset details." },
-  "review-corrections": { title: "Review & Corrections", description: "Track available review status and creator-visible correction feedback. Creator accounts cannot approve QC or Legal decisions." },
-  "delivery-status": { title: "Delivery Status", description: "Delivery appears only after the required Bridge authorization. Upload or submission alone never publishes to Loop." },
+const TITLE_SECTIONS = new Set([
+  "my-titles", "metadata-credits", "rights-ownership", "my-assets",
+  "review-corrections", "delivery-status",
+]);
+
+const PAGE_COPY: Record<string, { title: string; description: string }> = {
+  "my-titles": { title: "My Titles", description: "Finished-film records owned by your authenticated Creator account." },
+  "add-title": { title: "Add New Title", description: "Finished-film intake and Story / Concept curation are separate submission paths." },
+  "story-concept": { title: "Story & Concept", description: "Your concept submissions remain separate from finished-film title records." },
+  "metadata-credits": { title: "Metadata & Credits", description: "Review the descriptive metadata and credits recorded for each of your titles." },
+  "rights-ownership": { title: "Rights & Ownership", description: "Track the title-level rights workflow without exposing internal legal evidence or reviewer notes." },
+  "my-assets": { title: "My Assets", description: "Check whether title artwork and master-file references have been recorded. Secure object paths are never shown." },
+  "review-corrections": { title: "Review & Corrections", description: "See creator-visible lifecycle status. Internal QC notes, legal findings and approval controls remain restricted." },
+  "delivery-status": { title: "Delivery Status", description: "Follow authorized delivery milestones. Submission or upload alone never authorizes publication to Crayons Loop." },
+  "account-access": { title: "Account & Access", description: "Manage your profile, login and account security." },
 };
 
 function CreatorSectionRoute() {
   const { section } = Route.useParams();
-  return <RequireBridge allow="creator">{(actor) => <BridgeShell actor={actor} title="Creator Workspace" workspace="creator">
-    <CreatorSection section={section} actor={actor} />
-  </BridgeShell>}</RequireBridge>;
+  return <RequireBridge allow="creator">{(actor) => (
+    <BridgeShell actor={actor} title="Creator Workspace" workspace="creator">
+      <CreatorSection section={section} actor={actor} />
+    </BridgeShell>
+  )}</RequireBridge>;
 }
 
-function CreatorSection({ section, actor }: { section: string; actor: { userId: string; organizationId?: string | null } }) {
-  const page = PAGES[section];
+function CreatorSection({ section, actor }: {
+  section: string;
+  actor: { userId: string; organizationId?: string | null };
+}) {
+  const page = PAGE_COPY[section];
   const titlesQ = useQuery({
     queryKey: ["bridge-creator-owned-titles", actor.userId],
     queryFn: () => listCreatorOwnedTitles(),
+    enabled: TITLE_SECTIONS.has(section),
     retry: 1,
   });
   const titles = titlesQ.data?.titles ?? [];
-  if (!page && section !== "account-access") return <p role="alert">Creator page not found.</p>;
+
+  if (!page) return <p role="alert">Creator page not found.</p>;
 
   return <div className="mx-auto grid max-w-7xl gap-5 pb-12 lg:grid-cols-[230px_minmax(0,1fr)]">
     <WorkspaceNavigation mode="creator" active={section} />
     <main className="min-w-0 space-y-5">
       <header className="space-y-2">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Crayons Bridge · Creator Desk</p>
-        <h1 className="font-display text-3xl font-semibold">{section === "account-access" ? "Account & Access" : page?.title}</h1>
-        <p className="text-sm text-muted">{section === "account-access" ? "Manage your profile, login and account security." : page?.description}</p>
+        <h1 className="font-display text-3xl font-semibold">{page.title}</h1>
+        <p className="text-sm text-muted">{page.description}</p>
       </header>
 
       {section === "add-title" ? <div className="grid gap-3 sm:grid-cols-2">
-        <ActionLink href="/submit-film" title="Submit a finished film" detail="Create your film title record and provide metadata and assets for Bridge review." />
-        <ActionLink href="/submit-concept" title="Submit a Story or Concept" detail="Separate paid curation workflow · ₹1,499 + applicable GST." />
+        <ActionLink href="/submit-film" title="Submit a finished film" detail="Create a film record and provide its metadata and assets for Bridge review." />
+        <ActionLink href="/submit-concept" title="Submit a Story or Concept" detail="Separate curation intake · ₹1,499 plus applicable GST." />
       </div> : null}
 
       {section === "story-concept" ? <MyStoryConcepts /> : null}
-
       {section === "account-access" ? <ActionLink href="/account" title="Open Account & Access" detail="Profile, organization and account security settings." /> : null}
 
-      {["my-titles", "metadata-credits", "rights-ownership", "my-assets", "review-corrections", "delivery-status"].includes(section) ? (
+      {TITLE_SECTIONS.has(section) ? (
         titlesQ.isPending ? <p role="status" className="rounded-xl border border-line p-4 text-sm text-muted">Loading your authorized title records…</p> :
-        titlesQ.isError ? <p role="alert" className="rounded-xl border border-line p-4 text-sm">Your title records could not be loaded. No records are assumed.</p> :
-        titles.length ? <div className="divide-y divide-line rounded-xl border border-line bg-surface">
-          {titles.map((title) => <a key={title.id} href={`/title/${title.id}`} className="flex flex-wrap items-center justify-between gap-3 p-4 hover:bg-elevated">
-            <span><span className="block font-semibold">{title.name}</span><span className="mt-1 block text-xs text-muted">{title.language} · {title.year ?? "Year not supplied"}</span></span>
-            <span className="text-right text-xs font-semibold text-muted">{title.status.replaceAll("_", " ")}<span className="mt-1 block text-accent">Open title workspace →</span></span>
-          </a>)}
-        </div> : <div className="rounded-xl border border-line bg-surface p-5"><p className="font-semibold">No title records available</p><p className="mt-1 text-sm text-muted">Only records authorized for this Creator account can appear here.</p></div>
+        titlesQ.isError ? <div role="alert" className="rounded-xl border border-line p-4 text-sm"><p>Your title records could not be loaded. No records are assumed.</p><button className="mt-2 font-semibold text-accent underline" onClick={() => void titlesQ.refetch()}>Retry</button></div> :
+        <CreatorWorkflow section={section} titles={titles} />
       ) : null}
     </main>
+  </div>;
+}
+
+function CreatorWorkflow({ section, titles }: { section: string; titles: BridgeTitle[] }) {
+  if (!titles.length) return <div className="rounded-xl border border-line bg-surface p-5"><p className="font-semibold">No title records available</p><p className="mt-1 text-sm text-muted">Only records authorized for this Creator account can appear here.</p></div>;
+
+  if (section === "metadata-credits") return <div className="space-y-3">
+    {titles.map((title) => <article key={title.id} className="rounded-xl border border-line bg-surface p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold">{title.name}</h2><p className="mt-1 text-xs text-muted">{title.language} · {title.year ?? "Year not supplied"} · {title.runtimeMinutes ? `${title.runtimeMinutes} min` : "Runtime not supplied"}</p></div><a className="text-sm font-semibold text-accent" href={`/title/${title.id}`}>Edit in title workspace →</a></div>
+      <p className="mt-3 text-sm text-muted">{title.synopsis || "Synopsis not supplied."}</p>
+      <div className="mt-3 border-t border-line pt-3"><p className="text-xs font-semibold uppercase tracking-wide text-muted">Credits</p>{title.credits.length ? <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">{title.credits.map((credit, index) => <li key={`${credit.role}-${credit.name}-${index}`}>{credit.role}: {credit.name}</li>)}</ul> : <p className="mt-1 text-sm text-muted">No credits recorded yet.</p>}</div>
+    </article>)}
+  </div>;
+
+  if (section === "rights-ownership") return <div className="space-y-3">
+    {titles.map((title) => <article key={title.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface p-5">
+      <div><h2 className="font-semibold">{title.name}</h2><p className="mt-1 text-xs text-muted">Current title lifecycle: {title.status.replaceAll("_", " ")}</p><p className="mt-2 max-w-2xl text-sm text-muted">Submit or update owner-facing information in the title workspace. Internal agreements, legal evidence, reviewer findings and approval controls are not available in this Creator view.</p></div>
+      <a className="text-sm font-semibold text-accent" href={`/title/${title.id}`}>Open rights workspace →</a>
+    </article>)}
+  </div>;
+
+  if (section === "my-assets") return <div className="grid gap-3 sm:grid-cols-2">
+    {titles.map((title) => <article key={title.id} className="rounded-xl border border-line bg-surface p-5">
+      <h2 className="font-semibold">{title.name}</h2>
+      <dl className="mt-3 space-y-2 text-sm"><div className="flex justify-between gap-3"><dt className="text-muted">Poster reference</dt><dd>{title.posterKey ? "Recorded" : "Not recorded"}</dd></div><div className="flex justify-between gap-3"><dt className="text-muted">Master reference</dt><dd>{title.masterKey ? "Recorded" : "Not recorded"}</dd></div></dl>
+      <p className="mt-3 text-xs text-muted">Storage paths and internal verification evidence are not exposed in this summary.</p>
+      <a className="mt-3 inline-block text-sm font-semibold text-accent" href={`/title/${title.id}`}>Open secure asset workspace →</a>
+    </article>)}
+  </div>;
+
+  if (section === "review-corrections") return <div className="space-y-3">
+    {titles.map((title) => <article key={title.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface p-5">
+      <div><h2 className="font-semibold">{title.name}</h2><p className="mt-1 text-sm text-muted">Creator-visible status: {title.status.replaceAll("_", " ")}</p><p className="mt-1 text-xs text-muted">Internal QC notes, legal findings and approval controls are restricted to authorized reviewers.</p></div>
+      <a className="text-sm font-semibold text-accent" href={`/title/${title.id}`}>View available feedback →</a>
+    </article>)}
+  </div>;
+
+  if (section === "delivery-status") return <div className="space-y-3">
+    <div className="rounded-xl border border-line bg-surface p-5"><h2 className="font-semibold">Authorized deliveries</h2><p className="mt-1 text-sm text-muted">Delivery records are available only when Bridge has authorized the relevant handover. This title summary does not infer delivery completion from upload or review status.</p><a className="mt-3 inline-block text-sm font-semibold text-accent" href="/deliveries">Open delivery records →</a></div>
+    {titles.map((title) => <article key={title.id} className="flex items-center justify-between gap-3 rounded-xl border border-line p-4"><div><h3 className="font-semibold">{title.name}</h3><p className="mt-1 text-xs text-muted">Title status: {title.status.replaceAll("_", " ")}</p></div><a className="text-sm font-semibold text-accent" href={`/title/${title.id}`}>Open title →</a></article>)}
+  </div>;
+
+  return <div className="divide-y divide-line rounded-xl border border-line bg-surface">
+    {titles.map((title) => <a key={title.id} href={`/title/${title.id}`} className="flex flex-wrap items-center justify-between gap-3 p-4 hover:bg-elevated">
+      <span><span className="block font-semibold">{title.name}</span><span className="mt-1 block text-xs text-muted">{title.language} · {title.year ?? "Year not supplied"}</span></span>
+      <span className="text-right text-xs font-semibold text-muted">{title.status.replaceAll("_", " ")}<span className="mt-1 block text-accent">Open title workspace →</span></span>
+    </a>)}
   </div>;
 }
 
