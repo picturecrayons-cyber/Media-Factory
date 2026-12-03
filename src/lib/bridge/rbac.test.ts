@@ -470,6 +470,7 @@ describe("founder Studio title ownership scope", () => {
       ...actor(founderId, "studio", "super_admin"),
       email: "abijithasokan@crayonspictures.com",
       organizationId: "172eb4aa-05f6-4a56-abce-d5be09ca8fb0",
+      founderIdentityBound: true,
     };
     const ownTitle = {
       ownerUserId: founderId,
