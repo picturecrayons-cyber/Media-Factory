@@ -457,6 +457,29 @@ try {
     console.log(`[migration-replay] applied ${name}`);
   }
 
+  // Production's existing general enquiry inbox predates the recovered migration
+  // manifest. Recreate only its verified empty schema baseline in this disposable
+  // local replay database; the Production migration below only adds catalogue fields.
+  const enquiryBaseline = await client.query(
+    "select to_regclass('public.bridge_enquiries') is not null as table_exists",
+  );
+  if (!enquiryBaseline.rows[0].table_exists) {
+    await client.query(`
+      create table public.bridge_enquiries (
+        id text primary key,
+        name text not null,
+        email text not null,
+        organization text,
+        message text not null,
+        created_at timestamptz not null default now()
+      );
+      alter table public.bridge_enquiries enable row level security;
+      revoke all privileges on table public.bridge_enquiries from public, anon, authenticated;
+      grant all privileges on table public.bridge_enquiries to service_role;
+    `);
+    console.log("[migration-replay] recreated verified empty bridge_enquiries baseline locally");
+  }
+
   // Apply additive branch feature migrations after the exact historical
   // Production ledger. These are not part of the recovered remote ledger.
   for (const name of FEATURE_MIGRATIONS) {
