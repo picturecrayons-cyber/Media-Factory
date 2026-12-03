@@ -4,6 +4,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { WorkspaceNavigation } from "@/components/bridge/workspace-navigation";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
+import { CreatorRightsDesk } from "@/components/bridge/creator-rights-desk";
 import { listCreatorOwnedTitles } from "@/lib/bridge/titles";
 import { listCreatorOwnedAssets } from "@/lib/bridge/creator-workspace";
 import { getTitleRevenue } from "@/lib/bridge/workflow";
@@ -90,12 +91,7 @@ function CreatorWorkflow({ section, titles }: { section: string; titles: BridgeT
     </article>)}
   </div>;
 
-  if (section === "rights-ownership") return <div className="space-y-3">
-    {titles.map((title) => <article key={title.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface p-5">
-      <div><h2 className="font-semibold">{title.name}</h2><p className="mt-1 text-xs text-muted">Current title lifecycle: {title.status.replaceAll("_", " ")}</p><p className="mt-2 max-w-2xl text-sm text-muted">Submit or update owner-facing information in the title workspace. Internal agreements, legal evidence, reviewer findings and approval controls are not available in this Creator view.</p></div>
-      <a className="text-sm font-semibold text-accent" href={`/title/${title.id}`}>Open rights workspace →</a>
-    </article>)}
-  </div>;
+  if (section === "rights-ownership") return <CreatorRightsDesk titles={titles.map((title) => ({ id: title.id, name: title.name }))} />;
 
   if (section === "my-assets") return <div className="space-y-3">
     {titles.map((title) => <CreatorAssetCard key={title.id} title={title} />)}
