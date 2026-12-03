@@ -40,11 +40,13 @@ export function TitleList({ empty, query = "" }: { empty: string; query?: string
   );
 }
 
-export function TitlePosterGallery({ titles, userId }: { titles: BridgeTitle[]; userId: string }) {
+export function TitlePosterGallery({ titles, userId }: { titles: BridgeTitle[]; userId?: string }) {
+  const { user } = useCurrentUserState();
+  const cacheUserId = userId ?? user?.id ?? "signed-out";
   if (!titles.length) return null;
   return (
     <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-      {titles.map((title) => <TitleGalleryCard key={title.id} title={title} userId={userId} />)}
+      {titles.map((title) => <TitleGalleryCard key={title.id} title={title} userId={cacheUserId} />)}
     </div>
   );
 }
