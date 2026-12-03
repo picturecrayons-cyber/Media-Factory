@@ -22,6 +22,7 @@ type TitleRow = {
   owner_user_id: string;
   owner_account_type: string;
   owner_organization_id?: string | null;
+  submission_type?: string | null;
   status: string;
   synopsis: string;
   language: string;
@@ -371,6 +372,32 @@ export const listTitles = createServerFn({ method: "GET" })
         return [];
       }
     }) };
+  });
+
+/** Studio-only finished-film list. Story / Concept submissions are queried separately. */
+export const listStudioFinishedFilms = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "studio" || actor.internalRole) {
+      throw new Error("Studio account required");
+    }
+    assertPermission(actor, "title.read_own");
+    const sql = await getSql();
+    const rows = await listOwned(sql, actor.userId, actor.organizationId);
+    return {
+      titles: rows
+        .filter((row) => row.submission_type === "finished_film")
+        .flatMap((row) => {
+          try {
+            return [mapTitle(row)];
+          } catch (error) {
+            console.error("[bridge] skipped unreadable studio title", row?.id, error);
+            return [];
+          }
+        }),
+    };
   });
 
 export const getTitle = createServerFn({ method: "GET" })
