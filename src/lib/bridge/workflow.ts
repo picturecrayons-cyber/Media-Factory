@@ -23,7 +23,8 @@ export async function saveLoopLicense(
   data = loopLicenseInput.parse(data);
   // TVOD evidence drafting requires licensing authority; legal approval is checked separately.
   // Draft creation is a licensing operation, not a legal approval action.
-  // Admin/Super Admin may prepare evidence; only Legal Reviewer/Super Admin may approve it.
+  // Only Super Admin may create a TVOD grant draft. Legal approval remains a separate, independent reviewer action.
+  if (actor.internalRole !== "super_admin") throw new Error("Only the verified Super Admin may draft a TVOD license.");
   assertPermission(actor, "title.license");
   const [title] = await tx<{
     owner_user_id: string;
