@@ -28,8 +28,63 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
       sql`select id, title_id, destination, package_version, rights_grant_id, qc_case_id, legal_case_id, readiness_state, authorized_by, authorized_at, created_at, commercial_model, distributor_exclusivity, revenue_share_percent from bridge_destination_packages order by created_at desc limit 200`,
       sql`select id, bridge_title_id, loop_title_id, authorization_status, territories, languages, exploitation_models, window_start, window_end, approved_by, approved_at, revoked_at, updated_at from bridge_loop_publications order by updated_at desc limit 200`,
       sql`select id, actor_user_id, action, entity_type, entity_id, metadata, created_at from bridge_audit_logs order by created_at desc limit 200`,
+      sql`select e.id,e.name,e.email,e.organization,e.message,e.phone,e.country,e.title_id,t.name as title_name,e.status,e.created_at
+          from public.bridge_enquiries e
+          left join public.bridge_titles t on t.id=e.title_id
+          where e.source='PUBLIC_FILM_CATALOGUE' and e.enquiry_type='BUYER_TITLE'
+          order by e.created_at desc limit 100`,
     ]);
-    return JSON.parse(JSON.stringify({ titles, assets, assetVersions, qc, legal, rights, packages, publications, audit }, (_, value) => typeof value === "bigint" ? value.toString() : value));
+    return JSON.parse(JSON.stringify({ titles, assets, assetVersions, qc, legal, rights, packages, publications, audit, enquiries }, (_, value) => typeof value === "bigint" ? value.toString() : value));
+  });
+
+const catalogueEnquiryStatusInput = z.object({
+  id: z.string().min(1).max(160),
+  status: z.enum(["IN_REVIEW", "RESPONDED", "CLOSED"]),
+});
+
+export const updateCatalogueBuyerEnquiryStatus = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(catalogueEnquiryStatusInput)
+  .handler(async ({ context, data }) => {
+    const actor = await actorFor(context.userId);
+    if (!canAccessAdminWorkstations(actor) || !["admin", "super_admin"].includes(actor.internalRole ?? "")) {
+      throw new Error("Admin access required");
+    }
+    const sql = await getSql();
+    const rows = await sql<{ id: string; status: string }>` 
+      select id,status from public.bridge_enquiries
+      where id=${data.id}
+        and source='PUBLIC_FILM_CATALOGUE'
+        and enquiry_type='BUYER_TITLE'
+      limit 1
+    `;
+    const enquiry = rows[0];
+    if (!enquiry) throw new Error("Buyer enquiry not found");
+    if (enquiry.status === "CLOSED") throw new Error("Closed enquiries cannot be reopened");
+    if (enquiry.status === data.status) return { ok: true as const, status: enquiry.status };
+    const allowed: Record<string, string[]> = {
+      NEW: ["IN_REVIEW", "RESPONDED", "CLOSED"],
+      IN_REVIEW: ["RESPONDED", "CLOSED"],
+      RESPONDED: ["CLOSED"],
+    };
+    if (!allowed[enquiry.status]?.includes(data.status)) {
+      throw new Error("Invalid buyer enquiry status transition");
+    }
+    await sql`
+      update public.bridge_enquiries
+      set status=${data.status}
+      where id=${data.id}
+        and source='PUBLIC_FILM_CATALOGUE'
+        and enquiry_type='BUYER_TITLE'
+    `;
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "buyer.enquiry.status_updated",
+      entityType: "bridge_enquiry",
+      entityId: data.id,
+      metadata: { from: enquiry.status, to: data.status },
+    });
+    return { ok: true as const, status: data.status };
   });
 
 const reviewInput = z.object({
