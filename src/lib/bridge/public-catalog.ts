@@ -105,6 +105,17 @@ export const submitCatalogueBuyerEnquiry = createServerFn({ method: "POST" })
     `;
     const title = rows[0];
     if (!title) throw new Error("Title is not currently eligible for buyer enquiry");
+    const duplicate = await sql<{ id: string }>`
+      select id
+      from public.bridge_business_enquiries
+      where submitter_user_id = ${actor.userId}
+        and source = 'PUBLIC_FILM_CATALOGUE'
+        and message like ${'Title: ' + title.name + ' [' + title.id + ']%'}
+        and created_at > now() - interval '10 minutes'
+      order by created_at desc
+      limit 1
+    `;
+    if (duplicate[0]) return { accepted: true as const, enquiryId: duplicate[0].id, duplicate: true as const };
     const id = `film-enquiry-${crypto.randomUUID()}`;
     const message = `Title: ${title.name} [${title.id}]\nBuyer: ${actor.displayName} <${actor.email}>\n\n${data.message}`;
     await sql`
@@ -117,7 +128,7 @@ export const submitCatalogueBuyerEnquiry = createServerFn({ method: "POST" })
         'PUBLIC_FILM_CATALOGUE','NEW',${actor.userId},now(),now()
       )
     `;
-    return { accepted:true as const,enquiryId:id };
+    return { accepted:true as const,enquiryId:id,duplicate:false as const };
   });
 
 /** Existing expiring buyer/title grants gate screeners; this function never creates or extends grants. */
