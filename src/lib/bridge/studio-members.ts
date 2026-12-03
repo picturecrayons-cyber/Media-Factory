@@ -70,3 +70,59 @@ export const listStudioMembers = createServerFn({ method: "GET" })
       })),
     };
   });
+
+
+/** Existing Studio members can be assigned only non-privileged operational roles. */
+export const updateStudioMemberAccess = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    userId: z.string().min(8),
+    membershipRole: z.enum(["producer", "dit"]),
+    status: z.enum(["active", "suspended"]),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || actor.accountType !== "studio" || !actor.organizationId) {
+      throw new Error("Studio account required");
+    }
+    if (data.userId === actor.userId) throw new Error("You cannot change your own Studio membership here");
+    const sql = await getSql();
+    await sql.transaction(async (tx) => {
+      const managers = await tx<{ membership_role: string }>`select membership_role
+        from bridge_organization_memberships
+        where organization_id=${actor.organizationId}::uuid
+          and user_id=${actor.userId}
+          and status='active'
+        limit 1`;
+      if (!["owner", "admin"].includes(managers[0]?.membership_role ?? "")) {
+        throw new Error("Studio owner or admin permission required");
+      }
+      const target = await tx<{ membership_role: string }>`select membership_role
+        from bridge_organization_memberships
+        where organization_id=${actor.organizationId}::uuid
+          and user_id=${data.userId}
+          and status in ('active','suspended')
+        for update`;
+      if (!target[0]) throw new Error("Studio member not found");
+      if (["owner", "admin"].includes(target[0].membership_role)) {
+        throw new Error("Owner and admin access cannot be changed through this member control");
+      }
+      await tx`update bridge_organization_memberships
+        set membership_role=${data.membershipRole}, status=${data.status}
+        where organization_id=${actor.organizationId}::uuid
+          and user_id=${data.userId}`;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "studio.member_access.update",
+        entityType: "bridge_organization_membership",
+        entityId: data.userId,
+        metadata: {
+          organizationId: actor.organizationId,
+          membershipRole: data.membershipRole,
+          status: data.status,
+        },
+      }, tx);
+    });
+    return { updated: true };
+  });
