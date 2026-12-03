@@ -209,7 +209,7 @@ async function loadMergeState(sql: any, titleId: string) {
 
 export const previewDuplicateTitleMerge = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(z.object({ canonicalTitleId: z.string().min(8), retiringTitleId: z.string().min(8) }))
+  .validator(z.object({ canonicalTitleId: z.string().min(8), retiringTitleId: z.string().min(8), identityConfirmed: z.boolean() }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
@@ -220,7 +220,7 @@ export const previewDuplicateTitleMerge = createServerFn({ method: "POST" })
     const retiring = await loadMergeState(sql, data.retiringTitleId);
     if (!canonical.title || !retiring.title) throw new Error("Both title records must exist.");
     const result = evaluateDuplicateTitleMerge({
-      identityCertain: true,
+      identityCertain: data.identityConfirmed,
       canonical: canonical.title,
       retiring: retiring.title,
       canonicalRights: canonical.rights,
@@ -250,6 +250,7 @@ export const mergeDuplicateTitle = createServerFn({ method: "POST" })
     canonicalTitleId: z.string().min(8),
     retiringTitleId: z.string().min(8),
     expectedDecision: z.literal("SAFE"),
+    identityConfirmed: z.literal(true),
   }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
@@ -264,7 +265,7 @@ export const mergeDuplicateTitle = createServerFn({ method: "POST" })
       if (!canonical.title || !retiring.title) throw new Error("Both title records must exist.");
 
       const decision = evaluateDuplicateTitleMerge({
-        identityCertain: true,
+        identityCertain: data.identityConfirmed,
         canonical: canonical.title,
         retiring: retiring.title,
         canonicalRights: canonical.rights,
