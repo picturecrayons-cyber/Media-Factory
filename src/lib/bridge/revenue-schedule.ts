@@ -84,5 +84,6 @@ export const saveDistributionChannelSchedule = createServerFn({ method: "POST" }
         source_reference=excluded.source_reference,effective_to=excluded.effective_to,updated_at=now()
       returning id,channel_key,schedule_status
     `;
-    return saved;
+    if (!saved) throw new Error("Channel schedule save failed");
+    return { id: String(saved.id), channelKey: String(saved.channel_key), scheduleStatus: String(saved.schedule_status) };
   });
