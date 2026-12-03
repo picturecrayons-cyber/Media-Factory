@@ -59,6 +59,30 @@ try {
   }
 
   for (const name of files) {
+    if (name === "20261203090300_bridge_loop_publication_status_normalization.sql") {
+      const titleId = "candidate-status-migration-title";
+      const loopTitleId = "7a4b5b67-8f8a-4bb5-98bd-79c8a8d1b003";
+      await client.query(
+        `insert into public.bridge_titles
+          (id,slug,name,owner_user_id,owner_account_type,status,synopsis,language,licensing_fee_paise,content_type,
+           genres,credits,keywords,external_ids,created_at,updated_at)
+         values ($1,'candidate-status-migration-title','Migration Test','candidate-owner','independent_creator',
+           'DRAFT','','Malayalam',0,'Film','[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'{}'::jsonb,now(),now())`,
+        [titleId],
+      );
+      await client.query(
+        `insert into public.loop_titles (id,bridge_title_id,slug,title,content_type,metadata)
+         values ($1,$2,'candidate-status-migration-title','Migration Test','Film','{}'::jsonb)`,
+        [loopTitleId,titleId],
+      );
+      await client.query(
+        `insert into public.bridge_loop_publications
+          (bridge_title_id,loop_title_id,authorization_status,territories,languages,exploitation_models,metadata)
+         values ($1,$2,'revoked',array['WORLDWIDE'],array['Malayalam'],array['SVOD'],'{}'::jsonb)`,
+        [titleId,loopTitleId],
+      );
+      console.log("[production-candidate-replay] seeded one disposable lowercase revoked publication for conversion coverage");
+    }
     const sql = await readFile(join(dir, name), "utf8");
     await client.query("begin");
     try {
@@ -120,7 +144,9 @@ try {
           and conname='bridge_loop_publications_authorization_status_check'
           and pg_get_constraintdef(oid) like '%AUTHORIZED%'
           and pg_get_constraintdef(oid) like '%REVOKED%'
-      ) as uppercase_publication_contract
+      ) as uppercase_publication_contract,
+      (select authorization_status from public.bridge_loop_publications
+       where bridge_title_id='candidate-status-migration-title') = 'REVOKED' as lowercase_status_converted
   `);
   const v = verification.rows[0];
   const expectedTrue = [
@@ -128,7 +154,7 @@ try {
     "documents_grant_bound", "evidence_document_bound", "publications_grant_bound",
     "rights_evidence_forced_rls", "evidence_service_select", "documents_service_select",
     "documents_service_insert", "review_events_service_select",
-    "grant_binding_trigger", "evidence_immutability_trigger", "uppercase_publication_contract",
+    "grant_binding_trigger", "evidence_immutability_trigger", "uppercase_publication_contract", "lowercase_status_converted",
   ];
   const expectedFalse = [
     "anon_evidence_select", "auth_evidence_select",
