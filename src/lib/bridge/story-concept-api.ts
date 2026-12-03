@@ -226,7 +226,7 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
 
     const sql = await getSql();
     try {
-      const rows = await sql<ConceptRow & { title_name: string; owner_user_id: string }>`
+      const rows = await sql<ConceptRow & { title_name: string; owner_user_id: string; owner_account_type: string; organization_name: string | null }>`
         select c.*, t.name as title_name, t.owner_user_id, t.owner_account_type, o.legal_name as organization_name
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
