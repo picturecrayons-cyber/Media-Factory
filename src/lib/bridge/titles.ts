@@ -37,6 +37,8 @@ type TitleRow = {
   credits: Array<{ role: string; name: string }>;
   created_at: string | Date;
   updated_at: string | Date;
+  archived_at?: string | Date | null;
+  archived_by?: string | null;
 };
 
 function asIso(v: string | Date | null | undefined): string {
@@ -68,6 +70,8 @@ export function mapTitle(r: TitleRow): BridgeTitle {
     credits: r.credits,
     createdAt: asIso(r.created_at),
     updatedAt: asIso(r.updated_at),
+    archivedAt: r.archived_at ? asIso(r.archived_at) : null,
+    archivedBy: r.archived_by ?? null,
   };
 }
 
@@ -86,9 +90,9 @@ async function hasTitleMergeColumn(sql: Sql): Promise<boolean> {
 
 async function listCatalog(sql: Sql): Promise<TitleRow[]> {
   if (!(await hasTitleMergeColumn(sql))) {
-    return sql<TitleRow>`select * from bridge_titles order by updated_at desc limit 200`;
+    return sql<TitleRow>`select t.* from bridge_titles t where coalesce(to_jsonb(t)->>'archived_at', '') = '' order by t.updated_at desc limit 200`;
   }
-  return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
+  return sql<TitleRow>`select t.* from bridge_titles t where t.merged_into_title_id is null and coalesce(to_jsonb(t)->>'archived_at', '') = '' order by t.updated_at desc limit 200`;
 }
 
 async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
@@ -96,13 +100,14 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
   if (!orgId) {
     return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null order by updated_at desc limit 200`
-      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
+      ? sql<TitleRow>`select t.* from bridge_titles t where t.owner_user_id = ${userId} and t.merged_into_title_id is null and coalesce(to_jsonb(t)->>'archived_at', '') = '' order by t.updated_at desc limit 200`
+      : sql<TitleRow>`select t.* from bridge_titles t where t.owner_user_id = ${userId} and coalesce(to_jsonb(t)->>'archived_at', '') = '' order by t.updated_at desc limit 200`;
   }
   return mergeColumnAvailable
     ? sql<TitleRow>`
         select t.* from bridge_titles t
         where t.merged_into_title_id is null
+          and coalesce(to_jsonb(t)->>'archived_at', '') = ''
           and (
             t.owner_user_id = ${userId}
             or (
@@ -120,7 +125,8 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
       `
     : sql<TitleRow>`
         select t.* from bridge_titles t
-        where t.owner_user_id = ${userId}
+        where coalesce(to_jsonb(t)->>'archived_at', '') = ''
+          and (t.owner_user_id = ${userId}
           or (
             t.owner_account_type = 'studio'
             and t.owner_organization_id = ${orgId}
@@ -130,7 +136,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
                 and m.user_id = ${userId}
                 and m.status = 'active'
             )
-          )
+          ))
         order by t.updated_at desc limit 200
       `;
 }
@@ -144,11 +150,12 @@ function slugify(name: string, id: string): string {
   return `${base || "title"}-${id.slice(0, 6)}`;
 }
 
-export async function loadTitle(id: string): Promise<BridgeTitle | null> {
+export async function loadTitle(id: string, includeArchived = false): Promise<BridgeTitle | null> {
   const sql = await getSql();
   const rows = await sql<TitleRow>`
     select t.* from bridge_titles t
     where t.id = ${id}
+      and (${includeArchived} or coalesce(to_jsonb(t)->>'archived_at', '') = '')
     limit 1
   `;
   return rows[0] ? mapTitle(rows[0]) : null;
@@ -379,8 +386,8 @@ export const getTitle = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    const title = await loadTitle(data.id);
-    if (!title) throw new Error("Not found");
+    const title = await loadTitle(data.id, actor.internalRole === "super_admin");
+    if (!title || (title.archivedAt && actor.internalRole !== "super_admin")) throw new Error("Not found");
     const sql = await getSql();
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
     if (buyerView) {

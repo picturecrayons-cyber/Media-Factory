@@ -7,6 +7,7 @@ import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { listTitles } from "@/lib/bridge/titles";
+import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
@@ -40,7 +41,7 @@ function Creator() {
 function CreatorDashboard({
   actor,
 }: {
-  actor: { userId: string; organizationId?: string | null };
+  actor: BridgeActor;
 }) {
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", actor.userId, actor.organizationId],
@@ -159,7 +160,7 @@ function CreatorDashboard({
           </a>
         </div>
         <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-          <TitleList empty="No titles are available for this account yet. Start a submission to add your first title." />
+          <TitleList empty="No titles are available for this account yet. Start a submission to add your first title." actor={actor} />
         </div>
       </section>
 

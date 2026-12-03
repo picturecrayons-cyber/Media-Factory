@@ -73,7 +73,7 @@ function AdminBody({ actor }: { actor: any }) {
           </div>
           {titlesQ.isPending ? <p className="text-sm text-muted">Loading production titles…</p> : null}
           {!titlesQ.isPending && !titlesQ.isError && !titles.length ? <p className="text-sm text-muted">No production title records returned. Database contents are not inferred.</p> : null}
-          <TitlePosterGallery titles={titles} />
+          <TitlePosterGallery titles={titles} actor={actor} />
         </section>
       </div>
     </BridgeShell>

@@ -41,10 +41,12 @@ function Internal() {
 }
 
 function InternalBody({
+  actor,
   canInvite,
   canPublish,
   canRevoke,
 }: {
+  actor: import('@/lib/bridge/session').BridgeActor;
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
@@ -75,7 +77,7 @@ function InternalBody({
           </span>
         </div>
 
-        <TitlePosterGallery titles={titles} />
+        <TitlePosterGallery titles={titles} actor={actor} />
       </section>
 
       {/* 4. Immutable Audit Trail */}

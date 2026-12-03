@@ -1,13 +1,15 @@
-import { canOperateOnTitle } from "@/lib/bridge/rbac";
+import { canMutateTitle, canOperateOnTitle } from "@/lib/bridge/rbac";
 import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { getTitle, updateTitle } from "@/lib/bridge/titles";
+import { deleteTitle, restoreDraftTitle } from "@/lib/bridge/title-deletion";
 import { BRIDGE_LOOP_LANES, loopStageType } from "@/lib/bridge/loop-lanes";
 import {
   abortAssetMultipart,
@@ -95,6 +97,8 @@ function TitlePage() {
 }
 
 function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
   const [chosenTab, setChosenTab] = useState<WorkspaceTab | null>(null);
   const buyerView = actor.accountType === "buyer" && !actor.internalRole;
 
@@ -123,6 +127,29 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     queryKey: ["title-workflow", id, actor.userId, actor.internalRole ?? actor.accountType],
     queryFn: () => getTitleWorkflow({ data: { titleId: id } }),
     enabled: !buyerView,
+  });
+  const archiveDraft = useMutation({
+    mutationFn: (confirmation: string) => deleteTitle({ data: { id, confirmation } }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["bridge-titles"] });
+      await qc.invalidateQueries({ queryKey: ["bridge-title"] });
+      await qc.invalidateQueries({ queryKey: ["bridge-audit"] });
+      toast("Draft archived. Title history and stored files are preserved.");
+      if (actor.internalRole === "super_admin") await titleQ.refetch();
+      else await navigate({ to: "/workspace" });
+    },
+    onError: (error) => toast(error instanceof Error ? error.message : "Could not archive draft"),
+  });
+  const restoreDraft = useMutation({
+    mutationFn: () => restoreDraftTitle({ data: { id } }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["bridge-titles"] });
+      await qc.invalidateQueries({ queryKey: ["bridge-title"] });
+      await qc.invalidateQueries({ queryKey: ["bridge-audit"] });
+      toast("Draft restored to the active title library.");
+      await titleQ.refetch();
+    },
+    onError: (error) => toast(error instanceof Error ? error.message : "Could not restore draft"),
   });
   const title = titleQ.data?.title;
   const assets = assetsQ.data?.assets ?? [];
@@ -214,6 +241,29 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 >
                   Upload Files
                 </button>
+                {title.status === "DRAFT" && !title.archivedAt && canMutateTitle(actor, title, "title.archive_own_draft", "title.archive_draft") ? (
+                  <button
+                    type="button"
+                    disabled={archiveDraft.isPending}
+                    onClick={() => {
+                      const confirmation = window.prompt(`Type the exact title name to delete this draft: ${title.name}`);
+                      if (confirmation !== null) archiveDraft.mutate(confirmation);
+                    }}
+                    className="rounded-full border border-red-500/40 px-5 py-2.5 text-sm font-semibold text-red-400 disabled:opacity-50"
+                  >
+                    {archiveDraft.isPending ? "Archiving…" : "Delete draft"}
+                  </button>
+                ) : null}
+                {title.status === "DRAFT" && title.archivedAt && actor.internalRole === "super_admin" ? (
+                  <button
+                    type="button"
+                    disabled={restoreDraft.isPending}
+                    onClick={() => restoreDraft.mutate()}
+                    className="rounded-full border border-line px-5 py-2.5 text-sm font-semibold disabled:opacity-50"
+                  >
+                    {restoreDraft.isPending ? "Restoring…" : "Restore draft"}
+                  </button>
+                ) : null}
                 
               </div>
             ) : null}
