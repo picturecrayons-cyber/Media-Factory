@@ -12,6 +12,7 @@ import { assertNotDevUser } from "./guards";
 import { persistVerifiedAsset } from "./asset-confirmation";
 import { downloadDecision } from "./delivery-policy";
 import { uploadUrlLifetimeSeconds } from "./upload-url-lifetime";
+import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { validateOttIngestFile, type OttIngestKind } from "./ott-ingest-spec";
 
 const UPLOADABLE: ReadonlySet<string> = new Set(["DRAFT", "UPLOADING", "PREPARING"]);
@@ -325,21 +326,41 @@ export const listTitleAssets = createServerFn({ method: "GET" })
       created_at: string | Date;
     }>`
       select id, kind, s3_key, content_type, byte_size, created_at
-      from bridge_assets where title_id = ${title.id} and byte_size > 0 order by created_at desc
+      from bridge_assets where title_id = ${title.id} order by created_at desc
     `;
+    const visibleRows = rows.filter(
+      (r) => !buyer || !["master", "technical", "censor_certificate"].includes(r.kind),
+    );
+    const verifiedAssets = rows
+      .filter((r) => Number(r.byte_size ?? 0) > 0)
+      .map((r) => ({ id: r.id, kind: r.kind, s3_key: r.s3_key }));
     return {
-      assets: rows
-        .filter((r) => !buyer || !["master", "technical", "censor_certificate"].includes(r.kind))
-        .map((r) => ({
-          id: r.id,
-          kind: r.kind,
-          key: buyer ? null : r.s3_key,
-          contentType: r.content_type,
-          byteSize: r.byte_size,
-          verified: Number(r.byte_size) > 0,
-          createdAt:
-            r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
-        })),
+      assets: visibleRows.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        key: buyer ? null : r.s3_key,
+        contentType: r.content_type,
+        byteSize: r.byte_size,
+        verified: Number(r.byte_size ?? 0) > 0,
+        createdAt:
+          r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+      })),
+      readiness: {
+        mainFilmVerified: verifiedAssets.some(
+          (asset) => asset.kind === "master" && asset.s3_key === title.masterKey,
+        ) || verifiedAssets.some(
+          (asset) =>
+            asset.kind === "master" &&
+            Boolean(title.masterKey) &&
+            title.masterKey!.startsWith(asset.s3_key + ".verified/") &&
+            title.masterKey!.endsWith("/" + asset.id),
+        ),
+        artworkVerified: hasVerifiedMasterAndArtwork(
+          verifiedAssets,
+          title.masterKey,
+          title.posterKey,
+        ),
+      },
     };
   });
 
