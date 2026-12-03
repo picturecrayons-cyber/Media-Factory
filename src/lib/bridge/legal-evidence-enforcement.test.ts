@@ -25,6 +25,83 @@ const legalDocumentPrivilegeMigration = readFileSync(
   "utf8",
 );
 
+function splitSqlStatements(sql: string): string[] {
+  const statements: string[] = [];
+  let start = 0;
+  let index = 0;
+  let singleQuoted = false;
+  let doubleQuoted = false;
+  let lineComment = false;
+  let blockDepth = 0;
+  let dollarTag: string | null = null;
+
+  while (index < sql.length) {
+    const current = sql[index]!;
+    const next = sql[index + 1];
+
+    if (lineComment) {
+      if (current === "\\n") lineComment = false;
+      index += 1;
+      continue;
+    }
+    if (blockDepth > 0) {
+      if (current === "/" && next === "*") { blockDepth += 1; index += 2; continue; }
+      if (current === "*" && next === "/") { blockDepth -= 1; index += 2; continue; }
+      index += 1;
+      continue;
+    }
+    if (dollarTag) {
+      if (sql.startsWith(dollarTag, index)) {
+        index += dollarTag.length;
+        dollarTag = null;
+      } else {
+        index += 1;
+      }
+      continue;
+    }
+    if (singleQuoted) {
+      if (current === "'" && next === "'") { index += 2; continue; }
+      if (current === "'") singleQuoted = false;
+      index += 1;
+      continue;
+    }
+    if (doubleQuoted) {
+      if (current === '"' && next === '"') { index += 2; continue; }
+      if (current === '"') doubleQuoted = false;
+      index += 1;
+      continue;
+    }
+    if (current === "-" && next === "-") { lineComment = true; index += 2; continue; }
+    if (current === "/" && next === "*") { blockDepth = 1; index += 2; continue; }
+    if (current === "'") { singleQuoted = true; index += 1; continue; }
+    if (current === '"') { doubleQuoted = true; index += 1; continue; }
+    if (current === "$") {
+      const match = sql.slice(index).match(/^\\$[A-Za-z_][A-Za-z0-9_]*\\$|^\\$\\$/);
+      if (match) {
+        dollarTag = match[0];
+        index += dollarTag.length;
+        continue;
+      }
+    }
+    if (current === ";") {
+      const statement = sql.slice(start, index).trim();
+      if (statement) statements.push(statement);
+      start = index + 1;
+    }
+    index += 1;
+  }
+
+  const tail = sql.slice(start).trim();
+  if (tail) statements.push(tail);
+  return statements;
+}
+
+async function execSqlScript(db: PGlite, sql: string) {
+  for (const statement of splitSqlStatements(sql)) {
+    await db.exec(statement);
+  }
+}
+
 async function fixture() {
   const db = new PGlite();
   await db.exec(`
@@ -101,11 +178,11 @@ async function fixture() {
       created_at timestamptz not null default now()
     );
   `);
-  await db.exec(vaultMigration);
-  await db.exec(migration);
-  await db.exec(publicationStatusMigration);
-  await db.exec(rightsEvidencePrivilegeMigration);
-  await db.exec(legalDocumentPrivilegeMigration);
+  await execSqlScript(db, vaultMigration);
+  await execSqlScript(db, migration);
+  await execSqlScript(db, publicationStatusMigration);
+  await execSqlScript(db, rightsEvidencePrivilegeMigration);
+  await execSqlScript(db, legalDocumentPrivilegeMigration);
   await db.query("insert into public.bridge_profiles(user_id,email_verified,internal_role) values ('legal-reviewer',true,'legal_reviewer'),('unverified-reviewer',false,'legal_reviewer'),('ordinary-admin',true,'admin'),('grant-owner',true,'studio'),('title-owner',true,null),('same-user',true,'legal_reviewer'),('upload-service',true,'super_admin')");
   const titleId = "title-test-001";
   const grantId = randomUUID();
