@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { sealVerifiedObject, verifyObject } from "./oci-object-storage.server.ts";
+import { bridgeEnv, integrationStatus } from "./env.ts";
 
 test("OCI private key normalization accepts escaped and quoted PEM secrets", async () => {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -427,6 +428,42 @@ test("OCI SHA-256 read-back rejects a byte-for-byte mismatch", async () => {
     await assert.rejects(verifyObjectSha256("object-key", sha256, 9), /SHA-256 mismatch/);
   } finally {
     globalThis.fetch = originalFetch;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("OCI Testing DIT and title assets use isolated prefixes in one bucket", () => {
+  const values = {
+    OCI_TENANCY_OCID: "testing-tenancy",
+    OCI_USER_OCID: "testing-dit-user",
+    OCI_PRIVATE_KEY: "testing-private-key",
+    OCI_FINGERPRINT: "testing-fingerprint",
+    OCI_REGION: "ap-mumbai-1",
+    OCI_BUCKET_NAME: "bucket-20260526-1544",
+    OCI_RECOVERY_BUCKET_NAME: "bucket-20260526-1544",
+    OCI_ASSET_PREFIX: "bridge-testing/",
+    OCI_PRIMARY_PREFIX: "bridge-testing/",
+    OCI_RECOVERY_PREFIX: "bridge-testing-recovery/",
+  };
+  const saved = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  try {
+    Object.assign(process.env, values);
+    assert.equal(bridgeEnv.ociBucket(), "bucket-20260526-1544");
+    assert.equal(bridgeEnv.ociRecoveryBucket(), "bucket-20260526-1544");
+    assert.equal(bridgeEnv.ociAssetPrefix(), "bridge-testing/");
+    assert.equal(bridgeEnv.ociPrimaryPrefix(), "bridge-testing/");
+    assert.equal(bridgeEnv.ociRecoveryPrefix(), "bridge-testing-recovery/");
+    assert.equal(integrationStatus().oci, true);
+    assert.equal(integrationStatus().ociRecovery, true);
+
+    process.env.OCI_RECOVERY_PREFIX = "bridge-testing/";
+    assert.equal(integrationStatus().ociRecovery, false);
+    process.env.OCI_RECOVERY_PREFIX = "../bridge-testing/";
+    assert.equal(bridgeEnv.ociRecoveryPrefix(), undefined);
+  } finally {
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;

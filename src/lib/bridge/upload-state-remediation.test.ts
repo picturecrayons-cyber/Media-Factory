@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { ASSET_KINDS, type AssetKind } from "./types.ts";
 import { persistVerifiedAsset } from "./asset-confirmation.ts";
-import { validateOttIngestFile } from "./ott-ingest-spec.ts";
+import { validateOttIngestFile, type OttIngestKind } from "./ott-ingest-spec.ts";
 
 test("all 9 supported asset types are valid in OTT ingest specification", () => {
   const expectedKinds: AssetKind[] = [
@@ -25,7 +25,7 @@ test("all 9 supported asset types are valid in OTT ingest specification", () => 
   }
 
   // Verify valid filenames for each asset type pass ingest validation
-  const testFiles: Record<AssetKind, { filename: string; contentType: string }> = {
+  const testFiles: Record<OttIngestKind, { filename: string; contentType: string }> = {
     master: { filename: "film_master.mp4", contentType: "video/mp4" },
     screener: { filename: "trailer.mp4", contentType: "video/mp4" },
     poster_vertical: { filename: "poster_v.jpg", contentType: "image/jpeg" },
@@ -37,7 +37,7 @@ test("all 9 supported asset types are valid in OTT ingest specification", () => 
     poster: { filename: "artwork.jpeg", contentType: "image/jpeg" },
   };
 
-  for (const [kind, file] of Object.entries(testFiles) as Array<[AssetKind, { filename: string; contentType: string }]>) {
+  for (const [kind, file] of Object.entries(testFiles) as Array<[OttIngestKind, { filename: string; contentType: string }]>) {
     const res = validateOttIngestFile({ kind, filename: file.filename, contentType: file.contentType });
     assert.equal(res.ok, true, `Expected ${kind} with ${file.filename} to be valid: ${!res.ok ? res.message : ""}`);
   }

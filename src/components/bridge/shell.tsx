@@ -41,7 +41,8 @@ function navigationFor(actor: BridgeActor): NavItem[] {
     ],
     buyer: [{ to: "/buyer", label: "Buyer Desk" }],
     investor: [{ to: "/investor", label: "Portfolio" }],
-  };
+    platform_admin: [{ to: "/dashboard", label: "Admin Dashboard" }],
+};
 
   return [...accountNavigation[actor.accountType], { to: "/account", label: "Account" }];
 }
@@ -63,12 +64,15 @@ export function BrandMark({ className }: { className?: string }) {
     <Link
       to="/"
       className={cn("inline-flex items-center shrink-0", className)}
-      aria-label="Crayons Bridge"
+      aria-label="StreamVista"
     >
-      <svg viewBox="0 0 168 48" role="img" aria-label="Crayons Bridge" className="bridge-logo block h-[42px] w-auto sm:h-[46px] lg:h-[48px]">
-        <text x="0" y="16" fill="#6f6f6f" fontFamily="ui-sans-serif, system-ui, sans-serif" fontSize="13" fontWeight="600" letterSpacing="0.5">crayons</text>
-        <text x="0" y="40" fill="#007291" fontFamily="ui-sans-serif, system-ui, sans-serif" fontSize="26" fontWeight="700" letterSpacing="-0.5">bridge</text>
-      </svg>
+      <img
+        src="/streamvista-main-logo.png"
+        alt="StreamVista"
+        className="bridge-logo block h-[42px] w-[42px] rounded-md object-contain sm:h-[46px] sm:w-[46px] lg:h-[48px] lg:w-[48px]"
+        width={48}
+        height={48}
+      />
     </Link>
   );
 }

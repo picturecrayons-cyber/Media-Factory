@@ -1,5 +1,5 @@
 export const ACCOUNT_TYPES = ["independent_creator", "studio", "buyer", "investor"] as const;
-export type AccountType = (typeof ACCOUNT_TYPES)[number];
+export type AccountType = (typeof ACCOUNT_TYPES)[number] | "platform_admin";
 
 export const INTERNAL_ROLES = [
   "admin",
@@ -75,6 +75,8 @@ export const ASSET_KINDS = [
   "subtitle",
   "technical",
   "censor_certificate",
+  "ownership_evidence",
+  "distribution_agreement",
 ] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 

@@ -26,7 +26,9 @@ import {
   OTT_INGEST_SPEC,
   getOttIngestAccept,
   validateOttIngestFile,
+  type OttIngestKind,
 } from "@/lib/bridge/ott-ingest-spec";
+import { validateRightsEvidenceFile } from "@/lib/bridge/rights-evidence";
 import { asciiUploadName } from "@/lib/bridge/latin1";
 import {
   MULTIPART_MIN_FILE,
@@ -40,6 +42,7 @@ import {
   sessionStorageKey,
 } from "@/lib/bridge/multipart-upload";
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
+import { TitleMetadataEditor } from "@/components/bridge/title-metadata-editor";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -158,7 +161,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
 
   return (
     <div className="space-y-5">
-      <WorkflowDesk title={title} actor={actor} />
+      <WorkflowDesk title={title} actor={actor} assets={assets} />
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <div className="grid gap-5 md:grid-cols-[180px_1fr]">
@@ -260,6 +263,14 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           {!buyerView ? (
             <>
               <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
+              <TitleMetadataEditor
+                key={title.updatedAt}
+                title={title}
+                locked={
+                  !canOperateOnTitle(actor, title, "title.update_own", "title.license") ||
+                  (!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status))
+                }
+              />
               {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
@@ -427,7 +438,7 @@ function ProductionAssetsPanel({
   );
 }
 
-type SimpleAssetKind = "master" | "poster_vertical" | "poster_horizontal" | "thumbnail" | "subtitle" | "screener" | "censor_certificate";
+type SimpleAssetKind = "master" | "poster_vertical" | "poster_horizontal" | "thumbnail" | "subtitle" | "screener" | "censor_certificate" | "ownership_evidence" | "distribution_agreement";
 type UploadProgress = {
   kind: SimpleAssetKind;
   phase: "preparing" | "transferring" | "verifying" | "refreshing";
@@ -491,7 +502,7 @@ function FilesPanel({
 
   useEffect(() => {
     if (uploading) return;
-    for (const kind of ["master", "screener", "poster", "poster_vertical", "poster_horizontal", "thumbnail", "subtitle", "censor_certificate"] as SimpleAssetKind[]) {
+    for (const kind of ["master", "screener", "poster", "poster_vertical", "poster_horizontal", "thumbnail", "subtitle", "censor_certificate", "ownership_evidence", "distribution_agreement"] as SimpleAssetKind[]) {
       const session = readUploadSession(titleId, kind);
       if (!session) continue;
       if (verifiedFor(assets, kind)) {
@@ -713,7 +724,9 @@ function FilesPanel({
     if (uploading) return;
     const filename = asciiUploadName(file.name);
     const contentType = file.type || "application/octet-stream";
-    const validation = validateOttIngestFile({ kind, filename, contentType });
+    const validation = kind === "ownership_evidence" || kind === "distribution_agreement"
+      ? validateRightsEvidenceFile({ filename, contentType, byteSize: file.size })
+      : validateOttIngestFile({ kind: kind as OttIngestKind, filename, contentType });
     if (!validation.ok) {
       announce(validation.message, "error");
       return;
@@ -827,6 +840,14 @@ function FilesPanel({
         ["censor_certificate", "Optional"],
       ],
     },
+    {
+      title: "4 · Rights & Ownership Evidence",
+      hint: "Upload private PDF or image evidence before submitting rights references for Legal review.",
+      items: [
+        ["ownership_evidence", "Required for rights review"],
+        ["distribution_agreement", "Required for rights review"],
+      ],
+    },
   ];
   const phaseSteps = [
     ["preparing", "Prepare"],
@@ -844,7 +865,7 @@ function FilesPanel({
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Upload</p>
           <h2 className="mt-1 font-display text-xl font-semibold">Package in three steps</h2>
-          <p className="mt-1 text-sm text-muted">{readyCount} of 7 files ready. A file is Ready only after storage verification.</p>
+          <p className="mt-1 text-sm text-muted">{readyCount} of {groups.reduce((total, group) => total + group.items.length, 0)} files ready. A file is Ready only after storage verification.</p>
         </div>
       </div>
 
@@ -1001,13 +1022,15 @@ function clearUploadSession(titleId: string, kind: string) {
 
 function displayKind(kind: string) {
   if (kind === "poster") return "Vertical poster";
-  if (kind === "master" || kind === "screener" || kind === "poster_vertical" || kind === "poster_horizontal" || kind === "thumbnail" || kind === "subtitle" || kind === "censor_certificate") {
+  if (kind === "master" || kind === "screener" || kind === "poster_vertical" || kind === "poster_horizontal" || kind === "thumbnail" || kind === "subtitle" || kind === "censor_certificate" || kind === "ownership_evidence" || kind === "distribution_agreement") {
     return kindLabel(kind);
   }
   return kind.replaceAll("_", " ");
 }
 
 function kindLabel(kind: SimpleAssetKind) {
+  if (kind === "ownership_evidence") return "Ownership evidence";
+  if (kind === "distribution_agreement") return "Distribution agreement";
   if (kind === "master") return "Main film";
   if (kind === "screener") return "Trailer";
   if (kind === "poster_vertical") return "Vertical poster";
@@ -1043,7 +1066,9 @@ function FileTypeCard({
   onFile: (file: File) => void;
   onDownload?: () => void;
 }) {
-  const spec = OTT_INGEST_SPEC[kind];
+  const spec = kind === "ownership_evidence" || kind === "distribution_agreement"
+    ? { extensions: [".pdf", ".png", ".jpg", ".jpeg"] as const }
+    : OTT_INGEST_SPEC[kind as OttIngestKind];
   const ready = status === "Ready";
   return (
     <div className={`rounded-xl border p-4 ${ready ? "border-green-200 bg-green-50/60" : status === "Required" ? "border-line-strong bg-elevated/50" : "border-line"}`}>
@@ -1061,7 +1086,7 @@ function FileTypeCard({
             <input
               className="sr-only"
               type="file"
-              accept={getOttIngestAccept(kind)}
+              accept={kind === "ownership_evidence" || kind === "distribution_agreement" ? ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" : getOttIngestAccept(kind as OttIngestKind)}
               disabled={busy || locked || !canUpload}
               onChange={(e) => {
                 const file = e.currentTarget.files?.[0];

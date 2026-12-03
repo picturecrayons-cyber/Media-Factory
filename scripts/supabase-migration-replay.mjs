@@ -17,11 +17,18 @@ const { Pool } = pg;
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
-const EXPECTED_MIGRATIONS = 70;
+const HISTORICAL_MIGRATIONS = 70;
+const PR_ONLY_MIGRATIONS = new Set([
+  "20261202100000_bridge_founder_super_admin_identity_grant.sql",
+]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
 const FIXTURE_EMAIL = "bridge-migration-replay@example.invalid";
+const FOUNDER_REPLAY_FIXTURE_ID = "bridge-founder-replay-fixture";
+const FOUNDER_REPLAY_FIXTURE_EMAIL = "abijithasokan@crayonspictures.com";
+const ADMIN_REPLAY_FIXTURE_ID = "bridge-existing-admin-replay-fixture";
+const ADMIN_REPLAY_FIXTURE_EMAIL = "picturecrayons@gmail.com";
 
 if (!DATABASE_URL) {
   throw new Error("SUPABASE_REPLAY_DATABASE_URL is required");
@@ -54,10 +61,14 @@ const names = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
 
-if (names.length !== EXPECTED_MIGRATIONS) {
+const historicalNames = names.filter((name) => !PR_ONLY_MIGRATIONS.has(name));
+if (historicalNames.length !== HISTORICAL_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
+    `Expected ${HISTORICAL_MIGRATIONS} historical Production migrations; found ${historicalNames.length}`,
   );
+}
+for (const name of PR_ONLY_MIGRATIONS) {
+  if (!names.includes(name)) throw new Error(`Required PR-only migration missing: ${name}`);
 }
 if (new Set(names).size !== names.length) {
   throw new Error("Duplicate migration filenames detected");
@@ -86,16 +97,16 @@ for (const line of manifest.split(String.fromCharCode(10))) {
   }
   manifestRows.set(`${version}_${migrationName}.sql`, { bytes, sha256 });
 }
-if (manifestRows.size !== EXPECTED_MIGRATIONS) {
+if (manifestRows.size !== HISTORICAL_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} manifest rows; found ${manifestRows.size}`,
+    `Expected ${HISTORICAL_MIGRATIONS} historical manifest rows; found ${manifestRows.size}`,
   );
 }
 
-for (const name of names) {
+for (const name of historicalNames) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
-  if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
+  if (!expected) throw new Error(`Historical migration missing from manifest: ${name}`);
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
   if (actualBytes !== expected.bytes || actualSha256 !== expected.sha256) {
@@ -411,6 +422,36 @@ try {
             with check ((select private.bridge_is_internal()));
         `);
         console.log("[migration-replay] restored empty Delivery Desk pre-ledger schema and internal-only RLS baseline locally; no Production rows copied");
+      }
+
+      // The new founder-grant migration is identity-specific by design.
+      // Seed synthetic matching identities only in this disposable replay DB,
+      // immediately before replaying that PR-only migration. They are removed
+      // after verification below; no real identity or Production row is copied.
+      if (name === "20261202100000_bridge_founder_super_admin_identity_grant.sql") {
+        const existingReplayFixture = await client.query(`
+          select
+            (select count(*)::int from public.bridge_profiles
+             where lower(trim(email)) = $1) as founder_count,
+            (select count(*)::int from public.bridge_profiles
+             where lower(trim(email)) = $2) as admin_count
+        `, [FOUNDER_REPLAY_FIXTURE_EMAIL, ADMIN_REPLAY_FIXTURE_EMAIL]);
+        if (existingReplayFixture.rows[0].founder_count !== 0 ||
+            existingReplayFixture.rows[0].admin_count !== 0) {
+          throw new Error("Unexpected founder/admin identity exists before synthetic grant fixture");
+        }
+        await client.query(`
+          insert into public.bridge_profiles
+            (user_id, email, display_name, account_type, email_verified, internal_role)
+          values
+            ($1, $2, 'Synthetic Founder Replay Fixture', 'studio', true, null),
+            ($3, $4, 'Synthetic Existing Admin Replay Fixture', 'studio', true, 'super_admin')
+        `, [
+          FOUNDER_REPLAY_FIXTURE_ID,
+          FOUNDER_REPLAY_FIXTURE_EMAIL,
+          ADMIN_REPLAY_FIXTURE_ID,
+          ADMIN_REPLAY_FIXTURE_EMAIL,
+        ]);
       }
 
       if (name === FIXTURE_MIGRATION) {
@@ -731,8 +772,50 @@ try {
     throw new Error("The one-time Studio owner mapping did not complete in replay");
   }
 
+  const founderGrantCheck = await client.query(`
+    select
+      (select count(*)::int from public.bridge_profiles
+       where user_id = $1
+         and lower(trim(email)) = $2
+         and account_type = 'studio'
+         and email_verified = true
+         and internal_role = 'super_admin') as founder_granted,
+      (select count(*)::int from public.bridge_profiles
+       where user_id = $3
+         and lower(trim(email)) = $4
+         and email_verified = true
+         and internal_role = 'super_admin') as existing_admin_preserved,
+      (select count(*)::int from public.bridge_audit_logs
+       where actor_user_id = 'system:migration'
+         and entity_id = $1
+         and action = 'user.internal_role.granted') as audit_events
+  `, [
+    FOUNDER_REPLAY_FIXTURE_ID,
+    FOUNDER_REPLAY_FIXTURE_EMAIL,
+    ADMIN_REPLAY_FIXTURE_ID,
+    ADMIN_REPLAY_FIXTURE_EMAIL,
+  ]);
+  const grantState = founderGrantCheck.rows[0];
+  if (grantState.founder_granted !== 1 ||
+      grantState.existing_admin_preserved !== 1 ||
+      grantState.audit_events !== 1) {
+    throw new Error("Synthetic founder grant verification failed: " + JSON.stringify(grantState));
+  }
+  await client.query(
+    "delete from public.bridge_profiles where user_id = any($1::text[])",
+    [[FOUNDER_REPLAY_FIXTURE_ID, ADMIN_REPLAY_FIXTURE_ID]],
+  );
+  const cleanupCheck = await client.query(
+    "select count(*)::int as count from public.bridge_profiles where user_id = any($1::text[])",
+    [[FOUNDER_REPLAY_FIXTURE_ID, ADMIN_REPLAY_FIXTURE_ID]],
+  );
+  if (cleanupCheck.rows[0].count !== 0) {
+    throw new Error("Synthetic founder/admin replay identities were not fully removed");
+  }
+  console.log("[migration-replay] verified synthetic founder Super Admin grant, existing-admin preservation, audit event and fixture cleanup");
+
   console.log(
-    `[migration-replay] PASS: all ${names.length} Production-ledger migrations replayed in a fresh local Supabase stack.`,
+    `[migration-replay] PASS: all ${names.length} migrations (historical ledger + PR-only grant) replayed in a fresh local Supabase stack.`,
   );
 } finally {
   client.release();

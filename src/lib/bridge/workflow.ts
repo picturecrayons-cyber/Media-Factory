@@ -41,6 +41,29 @@ export async function saveLoopLicense(
     )
   )
     throw new Error("Forbidden");
+  const [verifiedEvidence] = await tx<{
+    ownership_ok: boolean;
+    agreement_ok: boolean;
+  }>`
+    select
+      exists (
+        select 1 from bridge_assets
+        where id = ${data.ownershipReference}
+          and title_id = ${data.titleId}
+          and kind = 'ownership_evidence'
+          and coalesce(byte_size, 0) > 0
+      ) as ownership_ok,
+      exists (
+        select 1 from bridge_assets
+        where id = ${data.agreementReference}
+          and title_id = ${data.titleId}
+          and kind = 'distribution_agreement'
+          and coalesce(byte_size, 0) > 0
+      ) as agreement_ok
+  `;
+  if (!verifiedEvidence?.ownership_ok || !verifiedEvidence?.agreement_ok) {
+    throw new Error("Upload and verify both ownership evidence and the executed distribution agreement before submitting rights for Legal review");
+  }
   if (new Date(data.windowEnd) <= new Date()) throw new Error("License window has expired");
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
@@ -64,7 +87,7 @@ export const submitLoopLicense = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(loopLicenseInput)
   .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     return (await getSql()).transaction((tx) => saveLoopLicense(tx, actor, data));
   });
 
@@ -140,7 +163,7 @@ export const reviewTitleWorkflow = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(reviewInput)
   .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     return (await getSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
   });
 
@@ -154,7 +177,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     const title = await loadTitle(data.titleId);
     if (
       !title ||
@@ -223,9 +246,10 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
+    assertPermission(actor, "finance.read");
     const title = await loadTitle(data.titleId);
-    if (!title || !canOperateOnTitle(actor, title, "title.read_own", "finance.read"))
+    if (!title || !actor.internalRole || !canReadTitle(actor, title))
       throw new Error("Forbidden");
     const sql = await getSql();
     const rows = await sql<{
@@ -377,7 +401,7 @@ export const recordSettlementEvidence = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, "finance.record_settlement");
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
