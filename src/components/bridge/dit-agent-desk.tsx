@@ -10,6 +10,20 @@ import {
   verifyDitFileUpload,
 } from "@/lib/bridge/dit-agent";
 
+async function withTimeout<T>(operation: Promise<T>, timeoutMs = 20_000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Request timed out. Retry to check again.")), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 type StudioActor = {
   userId: string;
   displayName: string;
@@ -37,7 +51,14 @@ function formatBytes(bytes: number) {
 export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   const queryClient = useQueryClient();
   const queryKey = ["bridge-dit-workspace", actor.userId, actor.organizationId];
-  const workspace = useQuery({ queryKey, queryFn: () => getDitWorkspace() });
+  const workspace = useQuery({
+    queryKey,
+    queryFn: () => withTimeout(getDitWorkspace()),
+    staleTime: 30_000,
+    gcTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
   const [titleId, setTitleId] = useState("");
   const [cameraUnit, setCameraUnit] = useState<"A" | "B" | "C">("A");
   const [cameraLabel, setCameraLabel] = useState("Main Camera");
@@ -247,8 +268,8 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
           <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify the Primary Vault and Recovery Vault independently before DIT sign-off.</p></div>
           <Button size="sm" variant="outline" onClick={() => void refresh()}>Refresh</Button>
         </div>
-        {workspace.isPending ? <p className="rounded-xl border border-line p-4 text-sm text-muted">Loading DIT sessions…</p> : null}
-        {workspace.isError ? <p role="alert" className="rounded-xl border border-line p-4 text-sm text-red-600">Could not load DIT records. Confirm this account has an active Studio DIT role and refresh.</p> : null}
+        {workspace.isPending ? <p className="rounded-xl border border-line p-4 text-sm text-muted">Checking your DIT workspace…</p> : null}
+        {workspace.isError ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-line p-4 text-sm text-red-600"><p>DIT information is temporarily unavailable. Confirm your Studio DIT access and retry.</p><Button size="sm" variant="outline" onClick={() => void workspace.refetch()}>Retry</Button></div> : null}
         {!workspace.isPending && !workspace.isError && !sessions.length ? <p className="rounded-xl border border-line p-4 text-sm text-muted">No DIT ingest sessions registered yet.</p> : null}
         {sessions.map((session) => {
           const primary = session.copies.find((copy) => copy.copyType === "PRIMARY");
