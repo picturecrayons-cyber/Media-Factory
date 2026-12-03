@@ -50,16 +50,10 @@ if (
   );
 }
 
-const names = (await readdir(MIGRATIONS_DIR))
-  .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
+const discoveredNames = (await readdir(MIGRATIONS_DIR))
+  .filter((name) => /^\\d{14}_[a-z0-9_]+\\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
-
-if (names.length !== EXPECTED_MIGRATIONS) {
-  throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
-  );
-}
-if (new Set(names).size !== names.length) {
+if (new Set(discoveredNames).size !== discoveredNames.length) {
   throw new Error("Duplicate migration filenames detected");
 }
 
@@ -88,14 +82,22 @@ for (const line of manifest.split(String.fromCharCode(10))) {
 }
 if (manifestRows.size !== EXPECTED_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} manifest rows; found ${manifestRows.size}`,
+    `Expected ${EXPECTED_MIGRATIONS} Production-ledger manifest rows; found ${manifestRows.size}`,
   );
+}
+
+// Replay only the exact historical Production-ledger source set. New feature
+// migrations remain in the repository folder but are validated separately
+// against the disposable local database after the recovered ledger replay.
+const names = [...manifestRows.keys()].sort((a, b) => a.localeCompare(b));
+const missingSources = names.filter((name) => !discoveredNames.includes(name));
+if (missingSources.length) {
+  throw new Error("Recovered Production-ledger migration source missing: " + missingSources.join(", "));
 }
 
 for (const name of names) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
-  if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
   if (actualBytes !== expected.bytes || actualSha256 !== expected.sha256) {
