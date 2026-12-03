@@ -117,7 +117,6 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
               )
             )
           )
-          )
         order by t.updated_at desc limit 200
       `
     : sql<TitleRow>`
@@ -133,6 +132,7 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
                 and m.user_id = ${userId}
                 and m.status = 'active'
             )
+          )
           )
         order by t.updated_at desc limit 200
       `;
