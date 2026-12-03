@@ -7,7 +7,7 @@ import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { getTitle, updateTitle } from "@/lib/bridge/titles";
+import { getCreatorOwnedTitle, getTitle, updateTitle } from "@/lib/bridge/titles";
 import { BRIDGE_LOOP_LANES, loopStageType } from "@/lib/bridge/loop-lanes";
 import {
   abortAssetMultipart,
@@ -86,7 +86,7 @@ function TitlePage() {
   return (
     <RequireBridge>
       {(actor) => (
-        <BridgeShell actor={actor} title={actor.accountType === "buyer" && !actor.internalRole ? "Buyer listing" : "Title Workspace"}>
+        <BridgeShell actor={actor} title={actor.accountType === "buyer" && !actor.internalRole ? "Buyer listing" : "Title Workspace"} workspace={actor.accountType === "independent_creator" ? "creator" : undefined}>
           <TitleBody id={id} actor={actor} />
         </BridgeShell>
       )}
@@ -96,33 +96,33 @@ function TitlePage() {
 
 function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const [chosenTab, setChosenTab] = useState<WorkspaceTab | null>(null);
-  const buyerView = actor.accountType === "buyer" && !actor.internalRole;
+  const buyerView = actor.accountType === "buyer" && !actor.internalRole;\n  const creatorView = actor.accountType === "independent_creator";
 
   const titleQ = useQuery({
     // The same title has a redacted Buyer DTO and a full internal DTO.
     queryKey: ["bridge-title", id, actor.userId, actor.internalRole ?? actor.accountType],
-    queryFn: () => getTitle({ data: { id } }),
+    queryFn: () => creatorView ? getCreatorOwnedTitle({ data: { id } }) : getTitle({ data: { id } }),
   });
   const assetsQ = useQuery({
     queryKey: ["bridge-assets", id, actor.userId],
     queryFn: () => listTitleAssets({ data: { titleId: id } }),
-    enabled: !buyerView,
+    enabled: !buyerView && !creatorView,
   });
   const productionAssetsQ = useQuery({
     queryKey: ["bridge-production-assets", id, actor.userId, actor.internalRole ?? actor.accountType],
     queryFn: () => listProductionAssets({ data: { titleId: id } }),
-    enabled: !buyerView,
+    enabled: !buyerView && !creatorView,
   });
   const pubQ = useQuery({
     queryKey: ["loop-pub", id, actor.userId],
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: id } }),
-    enabled: !buyerView,
+    enabled: !buyerView && !creatorView,
   });
 
   const reviewQ = useQuery({
     queryKey: ["title-workflow", id, actor.userId, actor.internalRole ?? actor.accountType],
     queryFn: () => getTitleWorkflow({ data: { titleId: id } }),
-    enabled: !buyerView,
+    enabled: !buyerView && !creatorView,
   });
   const title = titleQ.data?.title;
   const assets = assetsQ.data?.assets ?? [];
@@ -137,6 +137,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   if (titleQ.isError)
     return <p role="alert">Title workspace unavailable: {titleQ.error.message}</p>;
   if (!title) return <p className="text-sm text-muted">Title not found.</p>;
+  if (creatorView) return <CreatorTitleSummary title={title} />;
 
   const qcReady =
     reviewQ.data?.qc?.status === "PASSED" &&
@@ -293,6 +294,30 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     </div>
   );
 }
+function CreatorTitleSummary({ title }: { title: { id: string; name: string; language: string; year: number | null; runtimeMinutes: number | null; synopsis: string; credits: Array<{ role: string; name: string }> } }) {
+  return (
+    <section className="mx-auto max-w-4xl space-y-5 rounded-2xl border border-line bg-surface p-5 sm:p-6">
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Creator-owned title</p>
+        <h2 className="mt-2 font-display text-2xl font-semibold">{title.name}</h2>
+        <p className="mt-1 text-sm text-muted">{title.language}{title.year ? ` · ${title.year}` : ""}{title.runtimeMinutes ? ` · ${title.runtimeMinutes} min` : ""}</p>
+      </div>
+      {title.synopsis ? <p className="text-sm leading-6 text-muted">{title.synopsis}</p> : null}
+      <div className="border-t border-line pt-4">
+        <h3 className="text-sm font-semibold">Credits</h3>
+        {title.credits.length ? <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm">{title.credits.map((credit, index) => <li key={`${credit.role}-${credit.name}-${index}`}>{credit.role}: {credit.name}</li>)}</ul> : <p className="mt-2 text-sm text-muted">No credits recorded.</p>}
+      </div>
+      <p className="rounded-xl border border-line p-4 text-sm text-muted">This Creator view is owner-scoped. Internal QC findings, Legal evidence, reviewer notes, approval controls, operational delivery records and internal catalogue data are not exposed here.</p>
+      <div className="flex flex-wrap gap-2">
+        <a className="rounded-full border border-line px-4 py-2 text-sm font-semibold" href="/creator/metadata-credits">Metadata & Credits</a>
+        <a className="rounded-full border border-line px-4 py-2 text-sm font-semibold" href="/creator/rights-ownership">Rights & Ownership</a>
+        <a className="rounded-full border border-line px-4 py-2 text-sm font-semibold" href="/creator/my-assets">My Assets</a>
+        <a className="rounded-full border border-line px-4 py-2 text-sm font-semibold" href="/creator/review-corrections">Review & Corrections</a>
+      </div>
+    </section>
+  );
+}
+
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-line bg-elevated/40 p-4">
