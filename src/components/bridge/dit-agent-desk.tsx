@@ -251,7 +251,6 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         {sessions.map((session) => {
           const primary = session.copies.find((copy) => copy.copyType === "PRIMARY");
           const recovery = session.copies.find((copy) => copy.copyType === "RECOVERY");
-          const att = attestations[session.id] ?? { folders: false, names: false, card: false };
           const signedOff = session.status === "SIGNED_OFF";
           return (
             <article key={session.id} className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
