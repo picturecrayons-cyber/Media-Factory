@@ -60,6 +60,7 @@ function harness(
     },
     zod: { z },
     "@/lib/auth/middleware": { authMiddleware: {} },
+    "@/lib/auth/assurance": { assertInternalAal2: () => {} },
     "@/lib/db": { getSql: async () => sql },
     "./rbac": { assertPermission: () => { if (!allowed) throw new Error("Forbidden"); } },
     "./session": { requireVerifiedActor: async () => ({ userId: "operator", emailVerified: true }) },
