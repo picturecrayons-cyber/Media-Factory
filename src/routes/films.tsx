@@ -145,6 +145,7 @@ function PublicFilms() {
               <article key={film.id} className="flex min-h-64 flex-col rounded-2xl border border-line bg-white p-6 shadow-sm">
                 <div className="flex items-center justify-between gap-3">
                   <span className="rounded-full bg-surface px-3 py-1 text-xs font-medium text-muted">{film.language}</span>
+                  <span className="rounded-full border border-line px-3 py-1 text-xs font-medium text-muted">{film.availability_status.replaceAll("_", " ")}</span>
                   {film.year ? <span className="text-xs text-muted">{film.year}</span> : null}
                 </div>
                 <h2 className="mt-5 font-display text-2xl font-semibold tracking-tight"><Link to="/films/$slug" params={{ slug: film.slug }} className="hover:text-accent">{film.name}</Link></h2>
