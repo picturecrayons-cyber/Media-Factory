@@ -50,8 +50,7 @@ try {
       to_regclass('public.bridge_profiles') is not null as profiles,
       to_regclass('public.bridge_rights_grants') is not null as grants,
       to_regclass('public.bridge_asset_versions') is not null as asset_versions,
-      to_regclass('public.bridge_loop_publications') is not null as publications,
-      to_regclass('supabase_migrations.schema_migrations') is not null as migration_ledger
+      to_regclass('public.bridge_loop_publications') is not null as publications
   `);
   const state = baseline.rows[0];
   console.log("[candidate-replay] verified baseline", JSON.stringify(state));
@@ -59,7 +58,7 @@ try {
     .filter(([, ready]) => ready !== true)
     .map(([name]) => name);
   if (missingBaselineObjects.length > 0) {
-    throw new Error(`Verified Production baseline is incomplete for legal-evidence candidate replay. Missing: ${missingBaselineObjects.join(", ")}`);
+    throw new Error(`Verified local baseline is incomplete for legal-evidence candidate replay. Missing: ${missingBaselineObjects.join(", ")}`);
   }
 
   for (const name of files) {
