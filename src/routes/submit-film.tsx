@@ -12,7 +12,7 @@ export const Route = createFileRoute("/submit-film")({ component: RightsReadySub
 const LANGUAGES = ["Malayalam", "Tamil", "Telugu", "Kannada", "Hindi", "English"];
 const TERRITORIES = ["IN", "GCC", "US", "CA", "GB", "AU", "Worldwide"];
 const EXPLOITATION = ["OTT / Streaming", "SVOD", "TVOD", "AVOD", "FAST", "Broadcast / TV", "Theatrical", "Educational", "Airline / Ancillary", "Festival / Screening"];
-const BUYERS = ["OTT platform", "Broadcaster", "Distributor", "Aggregator", "International buyer", "Educational buyer", "Festival / screening", "Crayons Loop", "Open to qualified buyers"];
+const BUYERS = ["Bridge Marketplace", "Crayons Loop", "Investor Network", "Buyer / Distributor Network", "OTT platform", "Broadcaster", "Distributor", "Aggregator", "International buyer", "Educational buyer", "Festival / screening", "Open to qualified buyers"];
 
 function RightsReadySubmission() {
   const { user, isPending } = useCurrentUserState();
@@ -138,7 +138,7 @@ function RightsReadySubmission() {
 
         <section className="space-y-4">
           <h2 className="font-display text-xl">04 · Buyer access</h2>
-          <div><p className="text-sm font-medium">Buyer channels</p><div className="mt-2 flex flex-wrap gap-2">{BUYERS.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={buyers.includes(x)} onChange={() => toggle(x, buyers, setBuyers)} />{x}</label>)}</div></div>
+          <div><p className="text-sm font-medium">Requested destinations and buyer channels</p><p className="mt-1 text-xs text-muted">Select where this title may be considered. These are requests only; they do not publish the film or grant buyer, investor or screener access.</p><div className="mt-2 flex flex-wrap gap-2">{BUYERS.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={buyers.includes(x)} onChange={() => toggle(x, buyers, setBuyers)} />{x}</label>)}</div></div>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm">Screener<select value={screenerMode} onChange={(e) => setScreenerMode(e.target.value as typeof screenerMode)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"><option value="PRIVATE_BRIDGE">Private Bridge screener</option><option value="SECURE_EXTERNAL">Secure external screener</option><option value="NONE">No screener yet</option></select></label>
             {screenerMode === "SECURE_EXTERNAL" ? <label className="text-sm">Secure screener URL<input required type="url" value={screenerUrl} onChange={(e) => setScreenerUrl(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label> : null}
