@@ -1,0 +1,15 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+export const Route = createFileRoute("/acceptable-use")({ component: AcceptableUse });
+function AcceptableUse() {
+  return <main className="min-h-screen bg-white px-5 py-12 text-fg sm:px-6"><article className="mx-auto max-w-3xl space-y-6 rounded-3xl border border-line bg-surface p-7 sm:p-10">
+    <Link to="/" className="text-sm font-semibold text-accent">← Crayons Bridge</Link>
+    <p className="text-xs font-semibold uppercase tracking-wider text-muted">StreamVista OPC Pvt Ltd. · Crayons Bridge</p>
+    <h1 className="font-display text-4xl font-semibold">Acceptable Use Policy</h1>
+    <div className="rounded-xl border border-amber-500/40 bg-amber-50 p-4 text-sm text-amber-900"><strong>Publication gate — legal review pending.</strong><p className="mt-1">Operational draft only. Qualified Indian legal counsel must review this policy against actual platform operations before final publication.</p></div>
+    <section className="space-y-3 text-sm leading-7 text-muted"><h2 className="font-semibold text-fg">Permitted use</h2><p>Use Crayons Bridge only for lawful media-business workflows and only within the permissions of your account, workspace and written agreements.</p>
+    <h2 className="font-semibold text-fg">Prohibited conduct</h2><ul className="list-disc space-y-2 pl-5"><li>Submitting, storing, screening, licensing or delivering content without the necessary rights or authority.</li><li>Misrepresenting ownership, territory, language, exclusivity, chain of title or authority to act.</li><li>Accessing another user's workspace, title, asset, legal evidence, payment record or confidential information without authorization.</li><li>Bypassing authentication, role controls, QC, rights, payment, publication, delivery or playback gates.</li><li>Uploading malware, abusing APIs, scraping confidential data, interfering with service availability or attempting unauthorized access.</li><li>Using the platform for fraud, impersonation, harassment, unlawful discrimination or infringement.</li></ul>
+    <h2 className="font-semibold text-fg">Enforcement</h2><p>We may investigate credible reports and proportionately restrict access, preserve relevant records or suspend an account where reasonably necessary for security, rights compliance, contractual enforcement or legal obligations. Where appropriate and lawful, affected users may be given an opportunity to respond.</p>
+    <h2 className="font-semibold text-fg">Report misuse</h2><p>Use the Crayons Bridge Contact page to report suspected misuse. Do not email film masters, screeners, passwords, payment credentials or unnecessary personal information.</p></section>
+    <p className="border-t border-line pt-5 text-xs text-muted">Last updated: 3 December 2026 · This draft does not replace role-specific agreements.</p>
+  </article></main>;
+}
