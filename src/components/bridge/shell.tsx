@@ -30,7 +30,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
       items.splice(1, 0, { to: "/studio", label: "Studio Home" });
     }
 
-    return [...items, { to: "/account", label: "Account" }];
+    return [...items, { to: "/account", label: "Account" }, { to: "/security", label: "Security" }];
   }
 
   const accountNavigation: Record<BridgeActor["accountType"], NavItem[]> = {
@@ -49,7 +49,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
     platform_admin: [{ to: "/dashboard", label: "Admin Dashboard" }],
 };
 
-  return [...accountNavigation[actor.accountType], { to: "/account", label: "Account" }];
+  return [...accountNavigation[actor.accountType], { to: "/account", label: "Account" }, { to: "/security", label: "Security" }];
 }
 
 function NavLink({ item }: { item: NavItem }) {

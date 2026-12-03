@@ -39,6 +39,16 @@ export function RequireBridge({
     enabled: !isPending && Boolean(user),
     retry: false,
   });
+  const assuranceQ = useQuery({
+    queryKey: ["bridge-super-admin-aal", user?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (error) throw error;
+      return data;
+    },
+    enabled: !isPending && Boolean(user) && (allow === "super_admin" || allow === "internal"),
+    retry: false,
+  });
   const verifyMail = useMutation({
     mutationFn: () => requestEmailVerification(),
     onSuccess: () => {
@@ -148,6 +158,29 @@ export function RequireBridge({
         </Link>
       </Frame>
     );
+  }
+
+  if (
+    profile.internalRole === "super_admin" &&
+    (allow === "super_admin" || allow === "internal")
+  ) {
+    if (assuranceQ.isPending) {
+      return <Frame><p className="text-sm text-muted">Checking administrator security…</p></Frame>;
+    }
+    if (assuranceQ.isError || assuranceQ.data?.currentLevel !== "aal2") {
+      return (
+        <Frame>
+          <h1 className="font-display text-2xl">Administrator verification required</h1>
+          <p className="text-sm leading-relaxed text-muted">
+            Super Admin workspaces require a verified authenticator challenge for this session.
+            Set up or verify your authenticator before opening administrative controls.
+          </p>
+          <Link to="/security" className="text-sm font-semibold text-accent underline-offset-4 hover:underline">
+            Open account security
+          </Link>
+        </Frame>
+      );
+    }
   }
 
   return <>{children(profile)}</>;
