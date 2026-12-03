@@ -4,7 +4,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { WorkspaceNavigation } from "@/components/bridge/workspace-navigation";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
-import { listTitles } from "@/lib/bridge/titles";
+import { listCreatorOwnedTitles } from "@/lib/bridge/titles";
 
 export const Route = createFileRoute("/creator/$section")({ component: CreatorSectionRoute });
 
@@ -30,7 +30,7 @@ function CreatorSection({ section, actor }: { section: string; actor: { userId: 
   const page = PAGES[section];
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", actor.userId, actor.organizationId],
-    queryFn: () => listTitles(),
+    queryFn: () => listCreatorOwnedTitles(),
     retry: 1,
   });
   const titles = titlesQ.data?.titles ?? [];
