@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { isValidInternalRoleAssignment, permissionsFor } from "./rbac.ts";
 
 test("workspace profile query does not require organization tables or organization_id", () => {
   const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
@@ -10,23 +11,36 @@ test("workspace profile query does not require organization tables or organizati
   assert.doesNotMatch(profileQuery, /bridge_organization_memberships|bridge_organizations|bp\.organization_id/);
 });
 
-test("studio organization lookup is optional and fails closed when schema is missing", () => {
+test("Studio organization lookup is optional and missing schema grants no organization scope", () => {
   const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
-  assert.match(source, /if \(actor\.accountType === "studio" && actor\.emailVerified\)/);
+  assert.match(source, /if \(actor\.accountType !== "studio" \|\| !actor\.emailVerified\) return actor/);
   assert.match(source, /catch \(error\) \{\s*if \(!isMissingOrganizationSchemaError\(error\)\) throw error/);
   assert.match(source, /actor\.organizationId = null/);
   assert.match(source, /workspaceFailureCode/);
   assert.doesNotMatch(source, /organization_name.*(?:fallback|organization_id)/i);
 });
 
+test("internal Super Admin role remains independent of Creator, Studio, Buyer, and Investor account type", () => {
+  for (const accountType of ["independent_creator", "studio", "buyer", "investor"] as const) {
+    assert.equal(isValidInternalRoleAssignment(accountType, "super_admin"), true);
+    const permissions = permissionsFor({
+      userId: "verified-test-user",
+      emailVerified: true,
+      accountType,
+      internalRole: "super_admin",
+    });
+    assert.ok(permissions.has("users.invite_internal"));
+    assert.ok(permissions.has("title.read_catalog"));
+  }
+});
 
-test("conflicting Super Admin assignment is reduced to account-only permissions without a database write", () => {
-  const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
-  assert.match(source, /const privilegedIdentity = founderIdentity \|\| existingSuperAdminIdentity/);
-  assert.match(source, /isValidInternalRoleAssignment\(r\.account_type as AccountType, internalRole, privilegedIdentity\)/);
-  const rbacSource = readFileSync(new URL("./rbac.ts", import.meta.url), "utf8");
-  assert.match(rbacSource, /BRIDGE_EXISTING_SUPER_ADMIN_USER_ID/);
-  assert.match(source, /invalid Super Admin\/account-type combination; applying account-only permissions/);
-  assert.match(source, /internalRole = null/);
-  assert.doesNotMatch(source, /update bridge_profiles|delete from bridge_profiles/i);
+test("internal staff permissions do not silently inherit Creator account permissions", () => {
+  const permissions = permissionsFor({
+    userId: "verified-test-user",
+    emailVerified: true,
+    accountType: "independent_creator",
+    internalRole: "viewer",
+  });
+  assert.ok(permissions.has("title.read_catalog"));
+  assert.ok(!permissions.has("title.create"));
 });

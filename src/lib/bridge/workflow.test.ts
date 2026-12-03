@@ -97,7 +97,9 @@ async function fixture() {
     insert into bridge_assets values
       ('master','title-123','master','sealed/master',100),
       ('legacy-poster','title-123','poster','older/unreferenced-poster',100),
-      ('poster-vertical','title-123','poster_vertical','sealed/poster',100);`);
+      ('poster-vertical','title-123','poster_vertical','sealed/poster',100),
+      ('ownership-123','title-123','ownership_evidence','sealed/ownership-evidence',100),
+      ('agreement-123','title-123','distribution_agreement','sealed/distribution-agreement',100);`);
     function adapter(query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>) {
       const sql = (async (strings: TemplateStringsArray, ...params: unknown[]) => {
         let text = strings[0];
