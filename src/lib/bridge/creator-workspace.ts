@@ -138,15 +138,15 @@ export const requestCreatorAssetDownload = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.accountType !== "independent_creator") throw new Error("Creator account required");
     const sql = await getSql();
-    const rows = await sql<{ id: string; kind: string; s3_key: string; byte_size: number | null }>\`select a.id,a.kind,a.s3_key,a.byte_size
+    const rows = await sql<{ id: string; kind: string; s3_key: string; byte_size: number | null }>`select a.id,a.kind,a.s3_key,a.byte_size
       from bridge_assets a
       join bridge_titles t on t.id=a.title_id
-      where a.id=\${data.assetId}
-        and a.title_id=\${data.titleId}
-        and t.owner_user_id=\${actor.userId}
+      where a.id=${data.assetId}
+        and a.title_id=${data.titleId}
+        and t.owner_user_id=${actor.userId}
         and t.owner_account_type='independent_creator'
         and a.byte_size>0
-      limit 1\`;
+      limit 1`;
     const asset = rows[0];
     if (!asset) throw new Error("Not found");
     const { downloadDecision } = await import("@/lib/bridge/delivery-policy");
