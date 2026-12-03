@@ -27,7 +27,7 @@ export function RequireBridge({
   allow,
 }: {
   children: (actor: BridgeActor) => ReactNode;
-  allow?: "creator" | "studio" | "buyer" | "investor" | "internal" | "super_admin" | "workspace";
+  allow?: "creator" | "studio" | "creator_or_studio" | "buyer" | "investor" | "internal" | "super_admin" | "workspace";
 }) {
   const qc = useQueryClient();
   const [retrying, setRetrying] = useState(false);
@@ -103,6 +103,11 @@ export function RequireBridge({
   // The generic title workspace is not a public catalog. Only Creator/Studio
   // accounts and internal roles with explicit catalog-read permission may enter.
   if (allow === "workspace" && !canAccessTitleWorkspace(profile)) {
+    return <Navigate to={sessionQ.data?.home ?? "/"} />;
+  }
+
+  // Shared owner submission surfaces are available to Creator and Studio accounts only.
+  if (allow === "creator_or_studio" && (profile.internalRole || !["independent_creator", "studio"].includes(profile.accountType))) {
     return <Navigate to={sessionQ.data?.home ?? "/"} />;
   }
 

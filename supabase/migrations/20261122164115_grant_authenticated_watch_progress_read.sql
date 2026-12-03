@@ -1,0 +1,1 @@
+GRANT SELECT ON TABLE public.loop_watch_progress TO authenticated;

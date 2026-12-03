@@ -58,3 +58,10 @@ describe("resolvePostLoginDestination", () => {
     assert.equal(resolvePostLoginDestination({ next: "/account", sessionHome: "/creator" }), "/account");
   });
 });
+
+
+it("always routes a server-authorized Super Admin to the control centre despite a stale workspace next parameter", async () => {
+  const { resolvePostLoginDestination } = await import("./sign-in-gate.ts");
+  assert.equal(resolvePostLoginDestination({ next: "/studio", sessionHome: "/dashboard" }), "/dashboard");
+  assert.equal(resolvePostLoginDestination({ next: "/creator", sessionHome: "/dashboard" }), "/dashboard");
+});

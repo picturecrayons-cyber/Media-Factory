@@ -1,6 +1,6 @@
-import { describe, it } from "node:test";
+import { describe, it, test } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, hasDitMembershipRole, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -39,6 +39,8 @@ describe("PRD authorization matrix", () => {
       );
       assert.equal(hasPermission(owner, "title.qc_review"), false);
       assert.equal(hasPermission(owner, "title.license"), false);
+      assert.equal(hasPermission(owner, "finance.read"), false);
+      assert.equal(hasPermission(owner, "delivery.read_finance"), false);
     }
   });
 
@@ -165,6 +167,15 @@ describe("PRD authorization matrix", () => {
     assert.equal(canAccessAdminWorkstations(viewer()), false);
     assert.equal(canAccessAdminWorkstations(buyer()), false);
     assert.equal(canAccessAdminWorkstations(actor("unverified-admin", "independent_creator", "admin", false)), false);
+  });
+
+  it("preserves Super Admin governance for a Studio account without changing its account type", () => {
+    const studioSuperAdmin = actor("studio-super", "studio", "super_admin");
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
+    assert.equal(canAccessDashboard(studioSuperAdmin), true);
+    assert.equal(workspaceHome(studioSuperAdmin), "/dashboard");
+    assert.equal(hasPermission(studioSuperAdmin, "users.invite_internal"), true);
+    assert.equal(hasPermission(actor("studio-ordinary", "studio"), "users.invite_internal"), false);
   });
 
   it("reserves dashboard and super-admin grants for verified super admins", () => {
@@ -300,12 +311,31 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
+  it("keeps explicit Super Admin role independent from Studio, Buyer and Investor account types", () => {
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
+    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), true);
+    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
   });
+  
+  it("routes a verified Studio account with an explicit Super Admin role to the Super Admin control centre", () => {
+    const studioSuperAdmin = actor("studio-super-admin", "studio", "super_admin");
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
+    assert.equal(canAccessDashboard(studioSuperAdmin), true);
+    assert.equal(workspaceHome(studioSuperAdmin), "/dashboard");
+    assert.equal(hasPermission(studioSuperAdmin, "title.approve"), true);
+    assert.equal(hasPermission(studioSuperAdmin, "loop.publish"), true);
+    const unverifiedStudioSuperAdmin = actor("studio-super-admin-unverified", "studio", "super_admin", false);
+    assert.equal(canAccessDashboard(unverifiedStudioSuperAdmin), false);
+    assert.equal(workspaceHome(unverifiedStudioSuperAdmin), "/internal");
+  });
+
+});
+
+
+it("DIT ingest requires the explicit DIT organization membership role", () => {
+  assert.equal(hasDitMembershipRole("dit"), true);
+  for (const role of ["owner", "admin", "producer", "member", ""]) assert.equal(hasDitMembershipRole(role), false);
 });
