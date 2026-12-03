@@ -75,7 +75,7 @@ describe("PRD authorization matrix", () => {
   it("mixed account/staff roles never regain owner mutations through ownership alone", () => {
     const owned = { ownerUserId: "admin-a" };
     assert.equal(canOperateOnTitle(admin(), owned, "asset.sign_upload"), false);
-    assert.equal(canMutateTitle(admin(), owned, "title.update_own", "title.license"), true);
+    assert.equal(canMutateTitle(admin(), owned, "title.update_own", "title.license"), false);
     assert.equal(
       canOperateOnTitle(viewer(), { ownerUserId: "viewer-a" }, "title.advance_upload"),
       false,
@@ -110,7 +110,7 @@ describe("PRD authorization matrix", () => {
     assert.equal(hasPermission(a, "title.create"), true);
     assert.equal(hasPermission(a, "asset.sign_upload"), true);
     assert.equal(hasPermission(a, "users.invite_internal"), true);
-    assert.equal(hasPermission(a, "title.license"), true);
+    assert.equal(hasPermission(a, "title.license"), false);
   });
 
   it("viewer, reviewer and finance roles cannot inherit creator mutation powers from account type", () => {
@@ -262,7 +262,7 @@ it("reserves final approval, duplicate merge, and Loop publication to Super Admi
   assert.equal(hasPermission(privileged, "loop.certify_playback"), true);
   assert.equal(hasPermission(qc, "title.qc_review"), true);
   assert.equal(hasPermission(legal, "title.rights_review"), true);
-  assert.equal(hasPermission(admin(), "title.license"), true);
+  assert.equal(hasPermission(admin(), "title.license"), false);
   assert.equal(hasPermission(admin(), "title.qc_review"), false);
   assert.equal(hasPermission(admin(), "title.rights_review"), false);
   assert.equal(hasPermission(qc, "title.rights_review"), false);
