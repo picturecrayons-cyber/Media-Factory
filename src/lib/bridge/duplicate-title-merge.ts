@@ -147,11 +147,15 @@ export function evaluateDuplicateTitleMerge(input: MergeEvaluationInput): {
     return { decision: "BLOCK", reasons: ["TITLE_IDENTITY_UNCERTAIN"], collisions: {} };
   }
 
+  const ownerScopeConflict = input.canonical.owner_user_id !== input.retiring.owner_user_id;
+  if (ownerScopeConflict) reasons.push("OWNER_SCOPE_CONFLICT");
+
   const titleLanguageConflict =
     Boolean(input.canonical.language && input.retiring.language) &&
     input.canonical.language!.trim().toUpperCase() !== input.retiring.language!.trim().toUpperCase();
 
   const collisions = hasRightsCollision(input.canonicalRights, input.retiringRights);
+  collisions.owner = ownerScopeConflict;
   collisions.language ||= titleLanguageConflict;
   if (collisions.language) reasons.push("LANGUAGE_CONFLICT");
   if (collisions.territory) reasons.push("TERRITORY_CONFLICT");
