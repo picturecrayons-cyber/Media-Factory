@@ -36,6 +36,8 @@ export type Actor = {
   accountType: AccountType;
   internalRole: InternalRole | null;
   organizationId?: string | null;
+  /** Server-derived marker for the exact, verified founder identity. */
+  founderIdentityBound?: boolean;
 };
 
 const TRANSITION_PERMISSION: Record<string, Permission> = {
@@ -84,10 +86,12 @@ export function isValidInternalRoleAssignment(
 export type FounderAwareActor = Actor & { email?: string };
 
 export function isFounderDualCapabilityActor(actor: FounderAwareActor): boolean {
-  return actor.internalRole === "super_admin" && actor.accountType === "studio" &&
-    isFounderSuperAdminIdentity({
-      userId: actor.userId, email: actor.email ?? "", emailVerified: actor.emailVerified,
-    });
+  // This predicate is also used by client-side navigation. Never read process.env
+  // here; the marker is computed server-side from the exact configured user ID,
+  // verified email and stored Super Admin grant when the Bridge session is loaded.
+  return actor.internalRole === "super_admin" &&
+    actor.accountType === "studio" &&
+    actor.founderIdentityBound === true;
 }
 
 export function canAccessStudioWorkspace(actor: FounderAwareActor): boolean {
