@@ -66,6 +66,7 @@ describe("PRD authorization matrix", () => {
     assert.equal(hasPermission(a, "users.invite_internal"), true);
     assert.equal(hasPermission(a, "title.create"), false);
     assert.equal(hasPermission(a, "title.license"), false);
+    assert.equal(hasPermission(a, "title.archive_draft"), false);
     assert.equal(hasPermission(a, "title.update_own"), false);
     assert.equal(hasPermission(a, "title.advance_upload"), false);
     assert.equal(hasPermission(a, "asset.sign_upload"), false);
@@ -112,6 +113,7 @@ describe("PRD authorization matrix", () => {
     assert.equal(hasPermission(a, "asset.sign_upload"), true);
     assert.equal(hasPermission(a, "users.invite_internal"), true);
     assert.equal(hasPermission(a, "title.license"), true);
+    assert.equal(hasPermission(a, "title.archive_draft"), true);
   });
 
   it("viewer, reviewer and finance roles cannot inherit creator mutation powers from account type", () => {
