@@ -168,7 +168,7 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
                 </Button>
                 {result?.eligible && result.request && !result.authorized ? (
                   <Button type="button" size="sm" disabled={runningId !== null} onClick={() => void authorize(title.id)}>
-                    {runningId === title.id ? "Authorizing…" : "Authorize Loop"}
+                    {runningId === title.id ? "Publishing…" : "Authorize and Publish to Loop"}
                   </Button>
                 ) : null}
               </div>
