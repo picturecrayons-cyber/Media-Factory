@@ -314,14 +314,68 @@ type BuyerTitleCard = {
 };
 
 function BuyerEmptyState() {
+  const [requesting, setRequesting] = useState(false);
+  const [name, setName] = useState("");
+  const [company, setCompany] = useState("");
+  const [email, setEmail] = useState("");
+  const [interest, setInterest] = useState("Private screener");
+  const [message, setMessage] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+
+  async function submitInquiry(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setRequesting(true);
+    try {
+      const token = await getBearerToken();
+      if (!token) throw new Error("Your session has expired. Sign in again to send an inquiry.");
+      const response = await fetch("/api/buyer/catalogue-inquiry", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ name, company, email, interest, message }),
+      });
+      const payload = await response.json().catch(() => ({})) as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Inquiry could not be submitted. Please try again.");
+      setSubmitted(true);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Inquiry could not be submitted.");
+    } finally {
+      setRequesting(false);
+    }
+  }
+
   return (
     <section className="rounded-sm border border-dashed border-line bg-surface px-6 py-12 text-center sm:px-10">
       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Buyer catalogue</p>
-      <h2 className="mt-3 font-display text-2xl font-semibold">No titles are live for licensing yet.</h2>
+      <h2 className="mt-3 font-display text-2xl font-semibold">The licensing catalogue is being prepared.</h2>
       <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-muted">
-        The gallery is ready. Titles and approved poster artwork appear here only after the required
-        QC, Legal, rights, packaging, curation and delivery checks pass and Bridge authorizes publication.
+        No films are currently available for buyer licensing. Ask our team for a private screener or a
+        catalogue tailored to your territory and programming requirements.
       </p>
+      {submitted ? (
+        <p role="status" className="mx-auto mt-6 max-w-xl rounded-sm border border-line px-4 py-3 text-sm">
+          Your inquiry has been received. Our licensing team will review it and contact you using the details provided.
+        </p>
+      ) : (
+        <div className="mt-6">
+          <Button type="button" onClick={() => setRequesting((value) => !value)}>
+            {requesting ? "Close inquiry form" : "Request a private screener / catalogue"}
+          </Button>
+          {requesting ? (
+            <form onSubmit={submitInquiry} className="mx-auto mt-6 grid max-w-xl gap-3 text-left">
+              <label className="grid gap-1 text-sm">Your name<input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" className="rounded-sm border border-line bg-transparent px-3 py-2" /></label>
+              <label className="grid gap-1 text-sm">Company / platform<input required maxLength={160} value={company} onChange={(event) => setCompany(event.target.value)} autoComplete="organization" className="rounded-sm border border-line bg-transparent px-3 py-2" /></label>
+              <label className="grid gap-1 text-sm">Business email<input required type="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" className="rounded-sm border border-line bg-transparent px-3 py-2" /></label>
+              <label className="grid gap-1 text-sm">Request type<select value={interest} onChange={(event) => setInterest(event.target.value)} className="rounded-sm border border-line bg-transparent px-3 py-2"><option>Private screener</option><option>Territory catalogue</option><option>Licensing discussion</option><option>Airline / broadcaster catalogue</option></select></label>
+              <label className="grid gap-1 text-sm">Territory, language or programming requirements<textarea maxLength={2000} rows={3} value={message} onChange={(event) => setMessage(event.target.value)} className="rounded-sm border border-line bg-transparent px-3 py-2" /></label>
+              <div className="flex flex-wrap items-center gap-3"><Button type="submit" disabled={requesting && !name.trim() || !name.trim() || !company.trim() || !email.trim()}>Submit inquiry</Button><span className="text-xs text-muted">No title access or licence is granted by submitting an inquiry.</span></div>
+            </form>
+          ) : null}
+        </div>
+      )}
     </section>
   );
 }
