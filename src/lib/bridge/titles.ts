@@ -626,6 +626,13 @@ export const advanceTitle = createServerFn({ method: "POST" })
       }>`select status, master_key, poster_key from bridge_titles where id=${title.id} for update`;
       if (!locked || locked.status !== title.status)
         throw new Error("Title changed; refresh before retrying");
+      if (title.status === "DRAFT" && data.to === "UPLOADING") {
+        const sessions = await tx<{ id: string }>`select id from bridge_title_ingest_sessions
+          where title_id = ${title.id} and status = 'ACTIVE' limit 1`;
+        if (!sessions[0]) {
+          throw new Error("Start or resume the title ingest session before opening the upload stage");
+        }
+      }
       if (title.status === "UPLOADING" && data.to === "PREPARING") {
         const verifiedAssets = await tx<{ id: string; kind: string; s3_key: string }>`
           select id, kind, s3_key
