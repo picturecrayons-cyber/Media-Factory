@@ -33,6 +33,7 @@ function Internal() {
             canInvite={hasPermission(actor, "users.invite_internal")}
             canPublish={hasPermission(actor, "loop.publish")}
             canRevoke={hasPermission(actor, "loop.revoke")}
+            userId={actor.userId}
           />
         </BridgeShell>
       )}
@@ -44,12 +45,14 @@ function InternalBody({
   canInvite,
   canPublish,
   canRevoke,
+  userId,
 }: {
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
+  userId: string;
 }) {
-  const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
+  const titlesQ = useQuery({ queryKey: ["bridge-titles", "internal", userId], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
   const titles = titlesQ.data?.titles ?? [];
   if (titlesQ.isError || logsQ.isError)
@@ -75,7 +78,7 @@ function InternalBody({
           </span>
         </div>
 
-        <TitlePosterGallery titles={titles} />
+        <TitlePosterGallery titles={titles} cacheScope={"internal:" + userId} />
       </section>
 
       {/* 4. Immutable Audit Trail */}
