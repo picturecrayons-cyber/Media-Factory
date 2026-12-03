@@ -381,14 +381,20 @@ export const listBuyerVisibleTitles = createServerFn({ method: "GET" })
             and public.bridge_title_buyer_visibility(t.id)
           order by t.updated_at desc limit 200
         `;
-    return { titles: rows.flatMap((row) => {
-      try {
-        return [mapTitle(row)];
-      } catch (error) {
-        console.error("[bridge] skipped unreadable buyer title", row?.id, error);
-        return [];
-      }
-    }) };
+    // Return only fields required by the public Buyer gallery. Never expose
+    // owner identifiers, internal object keys, or production master references.
+    return {
+      titles: rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        synopsis: row.synopsis,
+        language: row.language,
+        year: row.year,
+        runtimeMinutes: row.runtime_minutes,
+        licensingFeePaise: Number(row.licensing_fee_paise ?? 0),
+        status: row.status,
+      })),
+    };
   });
 
 export const listTitles = createServerFn({ method: "GET" })
@@ -398,19 +404,11 @@ export const listTitles = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
     let rows: TitleRow[] = [];
-    if (actor.internalRole && hasPermission(actor, "title.read_catalog")) {
+    if (actor.accountType === "buyer") {
+      throw new Error("Use the Buyer catalogue endpoint for redacted listing data");
+    } else if (actor.internalRole && hasPermission(actor, "title.read_catalog")) {
       rows = await listCatalog(sql);
-    } else if (actor.accountType === "buyer") {
-      assertPermission(actor, "title.read_catalog");
-      if (await hasTitleMergeColumn(sql)) {
-        rows = await sql<TitleRow>`
-          select t.* from bridge_titles t
-          where t.merged_into_title_id is null
-            and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
-            and public.bridge_title_buyer_visibility(t.id)
-          order by t.updated_at desc limit 200
-        `;
-      } else {
+    } else {
         rows = await sql<TitleRow>`
           select t.* from bridge_titles t
           where t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
