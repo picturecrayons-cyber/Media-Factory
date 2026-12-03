@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { WorkspaceNavigation } from "@/components/bridge/workspace-navigation";
-import { listTitles } from "@/lib/bridge/titles";
+import { listCreatorOwnedTitles } from "@/lib/bridge/titles";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
@@ -26,7 +26,7 @@ function Creator() {
 function CreatorDashboard({ actor }: { actor: { userId: string; displayName: string; organizationId?: string | null } }) {
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", actor.userId, actor.organizationId],
-    queryFn: () => listTitles(),
+    queryFn: () => listCreatorOwnedTitles(),
     retry: 1,
   });
   const titles = titlesQ.data?.titles ?? [];
