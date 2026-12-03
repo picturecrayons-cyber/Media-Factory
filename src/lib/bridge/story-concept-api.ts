@@ -241,8 +241,8 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
           ...mapConcept(r),
           titleName: r.title_name,
           ownerUserId: r.owner_user_id,
-          ownerAccountType: r.owner_account_type,
-          organizationName: r.organization_name,
+          owner_account_type: r.owner_account_type,
+          organization_name: r.organization_name,
         })),
       };
     } catch (err) {
