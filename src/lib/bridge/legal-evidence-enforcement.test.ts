@@ -100,8 +100,18 @@ function splitSqlStatements(sql: string): string[] {
 }
 
 async function execSqlScript(db: PGlite, sql: string) {
-  for (const statement of splitSqlStatements(sql)) {
-    await db.exec(statement);
+  const statements = splitSqlStatements(sql);
+  for (const [index, statement] of statements.entries()) {
+    try {
+      // query() sends one complete statement; exec() reparses script text and
+      // can split PL/pgSQL dollar-quoted bodies at their internal semicolons.
+      await db.query(statement);
+    } catch (error) {
+      const summary = statement.replace(/\\s+/g, " ").slice(0, 180);
+      throw new Error(
+        `PGlite migration statement ${index + 1}/${statements.length} failed (${summary}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 }
 
