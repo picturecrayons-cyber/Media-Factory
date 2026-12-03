@@ -78,7 +78,7 @@ export function isValidInternalRoleAssignment(
   privilegedIdentity = false,
 ): boolean {
   if (internalRole !== "super_admin") return true;
-  return (accountType === "studio" || accountType === "platform_admin") && privilegedIdentity;
+  return (accountType === "studio" || accountType === "independent_creator" || accountType === "platform_admin") && privilegedIdentity;
 }
 
 export type FounderAwareActor = Actor & { email?: string };
