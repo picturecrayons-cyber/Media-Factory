@@ -150,11 +150,12 @@ function slugify(name: string, id: string): string {
   return `${base || "title"}-${id.slice(0, 6)}`;
 }
 
-export async function loadTitle(id: string): Promise<BridgeTitle | null> {
+export async function loadTitle(id: string, includeArchived = false): Promise<BridgeTitle | null> {
   const sql = await getSql();
   const rows = await sql<TitleRow>`
     select t.* from bridge_titles t
     where t.id = ${id}
+      and (${includeArchived} or coalesce(to_jsonb(t)->>'archived_at', '') = '')
     limit 1
   `;
   return rows[0] ? mapTitle(rows[0]) : null;
@@ -385,7 +386,7 @@ export const getTitle = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    const title = await loadTitle(data.id);
+    const title = await loadTitle(data.id, actor.internalRole === "super_admin");
     if (!title || (title.archivedAt && actor.internalRole !== "super_admin")) throw new Error("Not found");
     const sql = await getSql();
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
