@@ -8,8 +8,11 @@ import { createTitle, listTitles } from "@/lib/bridge/titles";
 import { listTitleAssets } from "@/lib/bridge/assets";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
+import { deleteTitle } from "@/lib/bridge/title-deletion";
+import { canMutateTitle } from "@/lib/bridge/rbac";
+import type { BridgeActor } from "@/lib/bridge/session";
 
-export function TitleList({ empty, query = "" }: { empty: string; query?: string }) {
+export function TitleList({ empty, query = "", actor }: { empty: string; query?: string; actor: BridgeActor }) {
   const titlesQ = useQuery({
     queryKey: ["bridge-titles"],
     queryFn: () => listTitles(),
@@ -32,46 +35,78 @@ export function TitleList({ empty, query = "" }: { empty: string; query?: string
   }
   if (!titles.length) return <p className="text-sm text-muted">{empty}</p>;
   return (
-    <TitlePosterGallery titles={titles} />
+    <TitlePosterGallery titles={titles} actor={actor} />
   );
 }
 
-export function TitlePosterGallery({ titles }: { titles: BridgeTitle[] }) {
+export function TitlePosterGallery({ titles, actor }: { titles: BridgeTitle[]; actor: BridgeActor }) {
   if (!titles.length) return null;
   return (
     <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-      {titles.map((title) => <TitleGalleryCard key={title.id} title={title} />)}
+      {titles.map((title) => <TitleGalleryCard key={title.id} title={title} actor={actor} />)}
     </div>
   );
 }
 
-function TitleGalleryCard({ title }: { title: BridgeTitle }) {
+function TitleGalleryCard({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
+  const qc = useQueryClient();
   const assetsQ = useQuery({
     queryKey: ["bridge-title-gallery-assets", title.id],
     queryFn: () => listTitleAssets({ data: { titleId: title.id } }),
     staleTime: 60_000,
     retry: 1,
   });
+  const archive = useMutation({
+    mutationFn: (confirmation: string) => deleteTitle({ data: { id: title.id, confirmation } }),
+    onSuccess: async () => {
+      toast("Draft archived. Title history and stored files are preserved.");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["bridge-titles"] }),
+        qc.invalidateQueries({ queryKey: ["bridge-title"] }),
+        qc.invalidateQueries({ queryKey: ["bridge-audit"] }),
+      ]);
+    },
+    onError: (error) => toast(error instanceof Error ? error.message : "Could not archive draft"),
+  });
+  const canArchive = title.status === "DRAFT" && canMutateTitle(actor, title, "title.archive_own_draft", "title.archive_draft");
   return (
-    <Link
-      to="/title/$id"
-      params={{ id: title.id }}
-      className="group min-w-0 overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-accent"
-      aria-label={`Open ${title.name}`}
-    >
-      {assetsQ.isPending ? (
-        <div className="grid aspect-[2/3] place-items-center bg-elevated text-xs text-muted">Loading poster…</div>
-      ) : assetsQ.isError ? (
-        <div className="grid aspect-[2/3] place-items-center bg-elevated px-3 text-center text-xs text-muted">Poster unavailable</div>
-      ) : (
-        <AssetPosterSlot assets={assetsQ.data?.assets ?? []} />
-      )}
-      <div className="space-y-1 p-3">
-        <p className="line-clamp-2 min-h-10 text-sm font-semibold group-hover:text-accent">{title.name}</p>
-        <p className="truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</p>
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</p>
-      </div>
-    </Link>
+    <article className="min-w-0 overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-accent">
+      <Link
+        to="/title/$id"
+        params={{ id: title.id }}
+        className="group block"
+        aria-label={`Open ${title.name}`}
+      >
+        {assetsQ.isPending ? (
+          <div className="grid aspect-[2/3] place-items-center bg-elevated text-xs text-muted">Loading poster…</div>
+        ) : assetsQ.isError ? (
+          <div className="grid aspect-[2/3] place-items-center bg-elevated px-3 text-center text-xs text-muted">Poster unavailable</div>
+        ) : (
+          <AssetPosterSlot assets={assetsQ.data?.assets ?? []} />
+        )}
+        <div className="space-y-1 p-3">
+          <p className="line-clamp-2 min-h-10 text-sm font-semibold group-hover:text-accent">{title.name}</p>
+          <p className="truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</p>
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</p>
+        </div>
+      </Link>
+      {canArchive ? (
+        <div className="border-t border-line px-3 py-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={archive.isPending}
+            onClick={() => {
+              const confirmation = window.prompt(`Type the exact title name to delete this draft: ${title.name}`);
+              if (confirmation !== null) archive.mutate(confirmation);
+            }}
+          >
+            {archive.isPending ? "Archiving…" : "Delete draft"}
+          </Button>
+        </div>
+      ) : null}
+    </article>
   );
 }
 
