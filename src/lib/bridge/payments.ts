@@ -2,6 +2,7 @@ import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { createHash, randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertInternalAal2 } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
 import { bridgeEnv } from "./env";
 import { paymentVerifyBody, verifyRazorpaySignature } from "./razorpay-crypto";
@@ -257,7 +258,8 @@ export const getCheckoutConfig = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     const { keyId } = requireRazorpayKeys();
     return { keyId };
   });
@@ -274,6 +276,7 @@ export const createLicenseOrder = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "payment.create_order");
     const title = await loadTitle(data.titleId);
     if (!title || (!canReadTitle(actor, title) && actor.accountType !== "buyer")) throw new Error("Not found");
@@ -405,6 +408,7 @@ export const verifyLicensePayment = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     const { keySecret } = requireRazorpayKeys();
     const ok = verifyRazorpaySignature({
       secret: keySecret,
@@ -423,6 +427,7 @@ export const listOwnEntitlements = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "entitlement.read_own");
     const sql = await getSql();
     const rows = await sql<{
