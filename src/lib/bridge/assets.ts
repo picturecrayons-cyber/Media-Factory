@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertInternalAal2 } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
 import { ASSET_KINDS } from "./types";
 import { assertPermission, canOperateOnTitle, canReadTitle, hasStaffPermission } from "./rbac";
@@ -39,6 +40,7 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "asset.sign_upload");
     const title = await loadTitle(data.titleId);
     if (!title) throw new Error("Not found");
@@ -80,9 +82,10 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
     return { assetId: id, ...signed };
   });
 
-async function openUploadAsset(userId: string, assetId: string) {
+async function openUploadAsset(userId: string, assetId: string, bearerToken?: string) {
   assertNotDevUser(userId);
   const actor = await requireVerifiedActor(userId);
+  assertInternalAal2(actor, bearerToken);
   assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "asset.sign_upload");
   const sql = await getSql();
   const rows = await sql<{
@@ -111,7 +114,7 @@ export const beginAssetMultipart = createServerFn({ method: "POST" })
     byteSize: z.number().int().positive().max(200 * 1024 * 1024 * 1024),
   }))
   .handler(async ({ context, data }) => {
-    const asset = await openUploadAsset(context.userId, data.assetId);
+    const asset = await openUploadAsset(context.userId, data.assetId, context.bearerToken);
     if (asset.byte_size != null) return { assetId: asset.id, alreadyVerified: true as const };
     const { beginMultipartUpload } = await import("./oci-object-storage.server");
     const expiresIn = uploadUrlLifetimeSeconds(data.byteSize);
@@ -133,7 +136,7 @@ export const commitAssetMultipart = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ assetId: z.string().min(8), partBaseUrl: z.string().url().max(2000) }))
   .handler(async ({ context, data }) => {
-    const asset = await openUploadAsset(context.userId, data.assetId);
+    const asset = await openUploadAsset(context.userId, data.assetId, context.bearerToken);
     if (asset.byte_size != null) return { committed: true };
     const { commitMultipartUpload } = await import("./oci-object-storage.server");
     await commitMultipartUpload(data.partBaseUrl, asset.s3_key);
@@ -144,7 +147,7 @@ export const abortAssetMultipart = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ assetId: z.string().min(8), partBaseUrl: z.string().url().max(2000) }))
   .handler(async ({ context, data }) => {
-    const asset = await openUploadAsset(context.userId, data.assetId);
+    const asset = await openUploadAsset(context.userId, data.assetId, context.bearerToken);
     const { abortMultipartUpload } = await import("./oci-object-storage.server");
     await abortMultipartUpload(data.partBaseUrl, asset.s3_key);
     return { aborted: true };
@@ -161,6 +164,7 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "asset.sign_upload");
     const sql = await getSql();
     const rows = await sql<{
@@ -263,6 +267,7 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "asset.sign_download");
     const sql = await getSql();
     const rows = await sql<{
@@ -312,6 +317,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
     const sql = await getSql();
@@ -355,6 +361,7 @@ export const listProductionAssets = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     if (actor.accountType === "buyer" && !actor.internalRole) throw new Error("Not found");
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");

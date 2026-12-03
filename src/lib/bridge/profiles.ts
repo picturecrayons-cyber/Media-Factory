@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertInternalAal2 } from "@/lib/auth/assurance";
 import { getSql, type Sql } from "@/lib/db";
 import { ACCOUNT_TYPES, INTERNAL_ROLES } from "./types";
 import { writeAudit } from "./audit";
@@ -447,6 +448,7 @@ export const listAdminProfiles = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     if (actor.internalRole !== "admin" && actor.internalRole !== "super_admin") {
       throw new Error("Admin access required");
     }
@@ -486,6 +488,7 @@ export const inviteInternalRole = createServerFn({ method: "POST" })
   .validator(z.object({ email: z.string().email(), role: z.enum(INTERNAL_ROLES) }))
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "users.invite_internal");
     if (!canGrantInternalRole(actor, data.role)) {
       throw new Error("Role grant is not permitted");

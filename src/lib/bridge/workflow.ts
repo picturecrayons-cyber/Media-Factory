@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertInternalAal2 } from "@/lib/auth/assurance";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
@@ -65,6 +66,7 @@ export const submitLoopLicense = createServerFn({ method: "POST" })
   .validator(loopLicenseInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     return (await getSql()).transaction((tx) => saveLoopLicense(tx, actor, data));
   });
 
@@ -141,6 +143,7 @@ export const reviewTitleWorkflow = createServerFn({ method: "POST" })
   .validator(reviewInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     return (await getSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
   });
 
@@ -155,6 +158,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     const title = await loadTitle(data.titleId);
     if (
       !title ||
@@ -224,6 +228,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     const title = await loadTitle(data.titleId);
     if (!title || !canOperateOnTitle(actor, title, "title.read_own", "finance.read"))
       throw new Error("Forbidden");
@@ -378,6 +383,7 @@ export const recordSettlementEvidence = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "finance.record_settlement");
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
