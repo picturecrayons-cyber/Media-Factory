@@ -226,6 +226,7 @@ export interface FileRoutesByFullPath {
   '/contact': typeof ContactRoute
   '/copyright-takedown': typeof CopyrightTakedownRoute
   '/copyright-takedown': typeof CopyrightTakedownRoute
+  '/copyright-takedown': typeof CopyrightTakedownRoute
   '/creator': typeof CreatorRoute
   '/dashboard': typeof DashboardRoute
   '/deliveries': typeof DeliveriesRoute
@@ -523,6 +524,13 @@ declare module '@tanstack/react-router' {
       path: '/contact'
       fullPath: '/contact'
       preLoaderRoute: typeof ContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/copyright-takedown': {
+      id: '/copyright-takedown'
+      path: '/copyright-takedown'
+      fullPath: '/copyright-takedown'
+      preLoaderRoute: typeof CopyrightTakedownRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/creator': {
