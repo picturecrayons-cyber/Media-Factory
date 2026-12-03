@@ -27,6 +27,20 @@ function prettySize(bytes: number | null) {
 }
 
 
+async function withTimeout<T>(operation: Promise<T>, timeoutMs = 15_000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Request timed out. Retry to check again.")), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
   const poster = assets.find((asset) =>
     asset.verified && ["poster_vertical", "poster"].includes(asset.kind) && isImage(asset)
@@ -39,7 +53,7 @@ export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
     setUrl(null);
     setFailed(false);
     if (!poster) return () => { active = false; };
-    void requestAssetDownload({ data: { assetId: poster.id } })
+    void withTimeout(requestAssetDownload({ data: { assetId: poster.id } }))
       .then((signed) => {
         if (active && signed?.url) setUrl(previewUrlFor(signed.url, poster.kind, poster.contentType));
         else if (active) setFailed(true);
