@@ -23,6 +23,15 @@ export type DitPrimaryStorageReadiness = {
 export function getDitPrimaryStorageReadiness(
   input: DitPrimaryStorageInput,
 ): DitPrimaryStorageReadiness {
+  // Primary-only synthetic verification is Preview/Testing-only. Production ingest
+  // remains blocked until Recovery replication and independent sign-off are restored.
+  if (input.vercelEnv !== "preview") {
+    return {
+      ready: false,
+      message: "DIT Primary-only ingest is restricted to isolated Testing Preview deployments. Production remains blocked until Recovery-copy verification and final sign-off are implemented and certified.",
+    };
+  }
+
   if (
     !input.tenancy?.trim() ||
     !input.user?.trim() ||
