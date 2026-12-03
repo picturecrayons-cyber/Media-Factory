@@ -23,6 +23,12 @@ const legal = actor("legal1", "independent_creator", "legal_reviewer");
 const finance = actor("finance1", "independent_creator", "finance");
 
 describe("PRD authorization matrix", () => {
+  it("preserves the existing independent_creator Super Admin only when the exact identity is bound", () => {
+    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin", true), true);
+    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin", false), false);
+    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin", true), false);
+  });
+
   it("fails closed until email is verified", () => {
     assert.equal(hasPermission(creator(false), "title.create"), false);
     assert.throws(() => assertPermission(creator(false), "title.create"), /Email verification/);
