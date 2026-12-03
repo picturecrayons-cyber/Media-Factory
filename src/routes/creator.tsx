@@ -15,7 +15,7 @@ function Creator() {
   return (
     <RequireBridge allow="creator">
       {(actor) => (
-        <BridgeShell actor={actor} title="Creator Workspace">
+        <BridgeShell actor={actor} title="Creator Workspace" workspace="creator">
           <CreatorDashboard actor={actor} />
         </BridgeShell>
       )}
@@ -25,7 +25,7 @@ function Creator() {
 
 function CreatorDashboard({ actor }: { actor: { userId: string; displayName: string; organizationId?: string | null } }) {
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles", actor.userId, actor.organizationId],
+    queryKey: ["bridge-creator-owned-titles", actor.userId],
     queryFn: () => listCreatorOwnedTitles(),
     retry: 1,
   });
