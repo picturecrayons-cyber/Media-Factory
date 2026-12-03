@@ -1,7 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { assertInternalAal2 } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertPermission } from "./rbac";
@@ -25,7 +24,6 @@ export const configureServiceRate = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "finance.configure");
 
     const sql = await getSql();
@@ -95,7 +93,6 @@ export const configureTaxRate = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "finance.configure");
 
     const sql = await getSql();
@@ -139,7 +136,6 @@ export const configureSettlementRule = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "finance.configure");
 
     if (data.percentageBps == null && data.fixedAmountPaise == null) {

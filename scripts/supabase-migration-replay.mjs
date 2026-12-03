@@ -773,75 +773,59 @@ try {
     throw new Error("The one-time Studio owner mapping did not complete in replay");
   }
 
-  const founderGrantCheck = await client.query(`
+  const founderPreflightCheck = await client.query(`
     select
       (select count(*)::int from public.bridge_profiles
        where user_id = $1
          and lower(trim(email)) = $2
          and account_type = 'studio'
          and email_verified = true
-         and internal_role = 'super_admin') as founder_granted,
+         and internal_role is null) as founder_role_unchanged,
       (select count(*)::int from public.bridge_profiles
        where user_id = $3
          and lower(trim(email)) = $4
+         and account_type = 'studio'
          and email_verified = true
          and internal_role = 'super_admin') as existing_admin_preserved,
       (select count(*)::int from public.bridge_audit_logs
-       where actor_user_id = 'system:migration'
-         and entity_id = $1
-         and action = 'user.internal_role.granted'
-         and metadata like '%approved_founder_super_admin_identity_grant%'
-         and metadata like '%SYSTEM_MIGRATION%'
-         and metadata like '%20261202100000_bridge_founder_super_admin_identity_grant.sql%') as system_audit_events,
-      (select count(*)::int from public.bridge_audit_logs
-       where actor_user_id = $3
-         and entity_id = $1
-         and action = 'user.internal_role.granted') as incorrectly_attributed_admin_events
+       where entity_id in ($1, $3)
+         and action = 'user.internal_role.granted') as unexpected_role_grants
   `, [
     FOUNDER_REPLAY_FIXTURE_ID,
     FOUNDER_REPLAY_FIXTURE_EMAIL,
     ADMIN_REPLAY_FIXTURE_ID,
     ADMIN_REPLAY_FIXTURE_EMAIL,
   ]);
-  const grantState = founderGrantCheck.rows[0];
-  if (grantState.founder_granted !== 1 ||
-      grantState.existing_admin_preserved !== 1 ||
-      grantState.system_audit_events !== 1 ||
-      grantState.incorrectly_attributed_admin_events !== 0) {
-    throw new Error("Synthetic founder grant verification failed: " + JSON.stringify(grantState));
+  const preflightState = founderPreflightCheck.rows[0];
+  if (preflightState.founder_role_unchanged !== 1 ||
+      preflightState.existing_admin_preserved !== 1 ||
+      preflightState.unexpected_role_grants !== 0) {
+    throw new Error("Founder identity preflight changed a role or failed to preserve the existing admin: " + JSON.stringify(preflightState));
   }
 
-  // A second replay must be a no-op: preserve the founder and existing admin,
-  // and never add a second grant/audit event.
-  const founderGrantSql = await readFile(
+  // Re-run the preflight-only migration. It must remain idempotent and must
+  // never grant a founder role or write a role-grant audit event.
+  const founderPreflightSql = await readFile(
     join(MIGRATIONS_DIR, "20261202100000_bridge_founder_super_admin_identity_grant.sql"),
     "utf8",
   );
-  await client.query(founderGrantSql);
-  const idempotentAudit = await client.query(`
-    select count(*)::int as count
-    from public.bridge_audit_logs
-    where actor_user_id = 'system:migration'
-      and entity_id = $1
-      and action = 'user.internal_role.granted'
-      and metadata like '%approved_founder_super_admin_identity_grant%'
-  `, [FOUNDER_REPLAY_FIXTURE_ID]);
-  if (idempotentAudit.rows[0]?.count !== 1) {
-    throw new Error("Founder Super Admin grant migration replay is not idempotent");
+  await client.query(founderPreflightSql);
+  const idempotentPreflight = await client.query(`
+    select
+      (select count(*)::int from public.bridge_profiles
+       where user_id = $1 and internal_role is null) as founder_still_ungranted,
+      (select count(*)::int from public.bridge_profiles
+       where user_id = $2 and internal_role = 'super_admin') as existing_admin_still_granted,
+      (select count(*)::int from public.bridge_audit_logs
+       where entity_id in ($1, $2)
+         and action = 'user.internal_role.granted') as role_grant_events
+  `, [FOUNDER_REPLAY_FIXTURE_ID, ADMIN_REPLAY_FIXTURE_ID]);
+  if (idempotentPreflight.rows[0]?.founder_still_ungranted !== 1 ||
+      idempotentPreflight.rows[0]?.existing_admin_still_granted !== 1 ||
+      idempotentPreflight.rows[0]?.role_grant_events !== 0) {
+    throw new Error("Founder preflight replay was not a no-op: " + JSON.stringify(idempotentPreflight.rows[0]));
   }
-  console.log("[migration-replay] verified system-attributed founder grant, existing-admin preservation, exact audit metadata, idempotent rerun and fixture cleanup");
-  await client.query(
-    "delete from public.bridge_profiles where user_id = any($1::text[])",
-    [[FOUNDER_REPLAY_FIXTURE_ID, ADMIN_REPLAY_FIXTURE_ID]],
-  );
-  const cleanupCheck = await client.query(
-    "select count(*)::int as count from public.bridge_profiles where user_id = any($1::text[])",
-    [[FOUNDER_REPLAY_FIXTURE_ID, ADMIN_REPLAY_FIXTURE_ID]],
-  );
-  if (cleanupCheck.rows[0].count !== 0) {
-    throw new Error("Synthetic founder/admin replay identities were not fully removed");
-  }
-  console.log("[migration-replay] verified synthetic founder Super Admin grant, existing-admin preservation, audit event and fixture cleanup");
+  console.log("[migration-replay] verified non-mutating founder identity preflight, existing-admin preservation, zero role grants and idempotent rerun");
 
   const classificationColumn = await client.query(`
     select is_nullable, column_default

@@ -1,6 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { assertInternalAal2 } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
@@ -22,7 +21,6 @@ export const listStudioMembers = createServerFn({ method: "GET" })
   .handler(async ({ context }): Promise<{ members: StudioMember[] }> => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    assertInternalAal2(actor, context.bearerToken);
     if ((actor.internalRole && !isFounderDualCapabilityActor(actor)) || actor.accountType !== "studio") {
       throw new Error("Studio account required");
     }

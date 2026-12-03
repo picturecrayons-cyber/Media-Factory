@@ -403,12 +403,6 @@ export const getTitle = createServerFn({ method: "GET" })
     const title = await loadTitle(data.id);
     if (!title) throw new Error("Not found");
     const sql = await getSql();
-    if (actor.accountType === "studio" && !actor.internalRole) {
-      const classification = await sql<{ record_classification: string }>`
-        select record_classification from bridge_titles where id = ${title.id} limit 1
-      `;
-      if (classification[0]?.record_classification === "TEST") throw new Error("Not found");
-    }
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
     if (buyerView) {
       // A published status alone is not enough: re-check every publication gate

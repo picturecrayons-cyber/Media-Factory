@@ -9,7 +9,7 @@ import { writeAudit } from "./audit";
 import { requireVerifiedActor } from "./session";
 import { isExistingSuperAdminIdentity, isFounderSuperAdminIdentity } from "./rbac";
 import { assertNotDevUser } from "./guards";
-import { assertFounderSuperAdminClaim, assertInternalRoleChange, assertOrganizationMembershipChange } from "./user-management-policy";
+import { assertInternalRoleChange, assertOrganizationMembershipChange } from "./user-management-policy";
 
 const roleSchema = z.enum(["admin", "qc_reviewer", "legal_reviewer", "finance", "viewer", "super_admin"]);
 const pageInput = z.object({
@@ -42,152 +42,6 @@ function isProtectedSuperAdmin(target: {
     emailVerified: target.email_verified,
   });
 }
-
-
-/**
- * The founder's Super Admin capability is not granted by a database migration.
- * This one-time self-claim requires the exact verified founder Studio profile
- * and a server-verified AAL2 bearer token. It never changes account_type,
- * Studio membership, organization ownership, or title ownership.
- */
-export const claimFounderSuperAdmin = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator(z.object({}))
-  .handler(async ({ context }) => {
-    assertNotDevUser(context.userId);
-    assertAal2BearerToken(context.bearerToken);
-
-    const actor = await requireVerifiedActor(context.userId);
-    const founderIdentity = isFounderSuperAdminIdentity({
-      userId: actor.userId,
-      email: actor.email,
-      emailVerified: actor.emailVerified,
-    });
-    assertFounderSuperAdminClaim({
-      founderIdentity,
-      accountType: actor.accountType,
-      emailVerified: actor.emailVerified,
-      currentRole: actor.internalRole,
-      aal2Verified: true,
-    });
-
-    const sql = await getSql();
-    return sql.transaction(async (tx) => {
-      const founderRows = await tx<{
-        user_id: string;
-        email: string;
-        account_type: string;
-        email_verified: boolean;
-        internal_role: string | null;
-      }>`
-        select user_id, email, account_type, email_verified, internal_role
-        from bridge_profiles
-        where user_id = ${actor.userId}
-          and lower(trim(email)) = 'abijithasokan@crayonspictures.com'
-          and account_type = 'studio'
-          and email_verified = true
-        for update
-      `;
-      if (founderRows.length !== 1) {
-        throw new Error("The configured verified founder Studio profile could not be uniquely confirmed");
-      }
-
-      const founder = founderRows[0];
-      const founderIsConfiguredIdentity = isFounderSuperAdminIdentity({
-        userId: founder.user_id,
-        email: founder.email,
-        emailVerified: founder.email_verified,
-      });
-      assertFounderSuperAdminClaim({
-        founderIdentity: founderIsConfiguredIdentity,
-        accountType: founder.account_type,
-        emailVerified: founder.email_verified,
-        currentRole: founder.internal_role,
-        aal2Verified: true,
-      });
-
-      const existingAdmins = await tx<{
-        user_id: string;
-        email: string;
-        email_verified: boolean;
-        internal_role: string | null;
-      }>`
-        select user_id, email, email_verified, internal_role
-        from bridge_profiles
-        where lower(trim(email)) = 'picturecrayons@gmail.com'
-          and internal_role = 'super_admin'
-          and email_verified = true
-        for update
-      `;
-      if (
-        existingAdmins.length !== 1 ||
-        !isExistingSuperAdminIdentity({
-          userId: existingAdmins[0]?.user_id ?? "",
-          email: existingAdmins[0]?.email ?? "",
-          emailVerified: existingAdmins[0]?.email_verified ?? false,
-        })
-      ) {
-        throw new Error("The existing verified Super Admin identity could not be uniquely confirmed");
-      }
-
-      if (founder.internal_role === "super_admin") {
-        return { ok: true, alreadyActive: true, accountType: "studio" as const };
-      }
-
-      const updated = await tx<{ user_id: string }>`
-        update bridge_profiles
-        set internal_role = 'super_admin', updated_at = now()
-        where user_id = ${founder.user_id}
-          and lower(trim(email)) = 'abijithasokan@crayonspictures.com'
-          and account_type = 'studio'
-          and email_verified = true
-          and internal_role is null
-        returning user_id
-      `;
-      if (updated.length !== 1 || updated[0]?.user_id !== founder.user_id) {
-        throw new Error("Founder Super Admin claim was not applied to the exact verified Studio profile");
-      }
-
-      await writeAudit({
-        actorUserId: founder.user_id,
-        action: "user.internal_role.granted",
-        entityType: "bridge_profile",
-        entityId: founder.user_id,
-        metadata: {
-          previousRole: null,
-          nextRole: "super_admin",
-          targetEmail: "abijithasokan@crayonspictures.com",
-          source: "founder_aal2_self_claim",
-          actorType: "FOUNDER_AAL2_SELF_CLAIM",
-          accountTypePreserved: "studio",
-          organizationAndTitleOwnershipPreserved: true,
-          existingSuperAdminPreserved: "picturecrayons@gmail.com",
-        },
-      }, tx);
-
-      const preservedAdmin = await tx<{ user_id: string; email: string; email_verified: boolean; internal_role: string | null }>`
-        select user_id, email, email_verified, internal_role
-        from bridge_profiles
-        where user_id = ${existingAdmins[0].user_id}
-          and lower(trim(email)) = 'picturecrayons@gmail.com'
-          and email_verified = true
-          and internal_role = 'super_admin'
-        limit 1
-      `;
-      if (
-        preservedAdmin.length !== 1 ||
-        !isExistingSuperAdminIdentity({
-          userId: preservedAdmin[0]?.user_id ?? "",
-          email: preservedAdmin[0]?.email ?? "",
-          emailVerified: preservedAdmin[0]?.email_verified ?? false,
-        })
-      ) {
-        throw new Error("Existing Super Admin preservation verification failed");
-      }
-
-      return { ok: true, alreadyActive: false, accountType: "studio" as const };
-    });
-  });
 
 export const listBridgeUsers = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
@@ -222,17 +76,8 @@ export const listBridgeUsers = createServerFn({ method: "GET" })
              l.auth_user_id::text as auth_user_id, au.banned_until,
              bp.created_at, bp.updated_at
       from bridge_profiles bp
-      left join lateral (
-        select membership_role, status, organization_id
-        from bridge_organization_memberships
-        where user_id = bp.user_id
-          and status in ('active','suspended','invited')
-        order by
-          case when status = 'active' then 0 when status = 'invited' then 1 else 2 end,
-          case when membership_role = 'owner' then 0 else 1 end,
-          created_at asc
-        limit 1
-      ) m on true
+      left join bridge_organization_memberships m
+        on m.user_id = bp.user_id and m.status in ('active','suspended','invited')
       left join bridge_organizations o on o.id = m.organization_id
       left join bridge_loop_identity_links l on l.bridge_user_id = bp.user_id
       left join auth.users au on au.id = l.auth_user_id

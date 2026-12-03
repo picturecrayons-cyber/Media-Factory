@@ -1,7 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { assertInternalAal2 } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
@@ -61,7 +60,6 @@ export const updateHomepageContent = createServerFn({ method: "POST" })
   .validator(contentSchema)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    assertInternalAal2(actor, context.bearerToken);
     if (actor.internalRole !== "admin" && actor.internalRole !== "super_admin") {
       throw new Error("Admin access required");
     }

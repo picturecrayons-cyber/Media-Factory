@@ -3,8 +3,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
-import { claimFounderSuperAdmin } from "@/lib/bridge/user-management";
-import type { BridgeActor } from "@/lib/bridge/session";
 import { supabase } from "@/lib/supabase";
 
 export const Route = createFileRoute("/security")({
@@ -23,14 +21,14 @@ function Security() {
     <RequireBridge>
       {(actor) => (
         <BridgeShell actor={actor} title="Account security">
-          <SecurityBody actor={actor} />
+          <SecurityBody />
         </BridgeShell>
       )}
     </RequireBridge>
   );
 }
 
-function SecurityBody({ actor }: { actor: BridgeActor }) {
+function SecurityBody() {
   const [factors, setFactors] = useState<TotpFactor[]>([]);
   const [currentLevel, setCurrentLevel] = useState("unknown");
   const [nextLevel, setNextLevel] = useState("unknown");
@@ -43,7 +41,6 @@ function SecurityBody({ actor }: { actor: BridgeActor }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [claimMessage, setClaimMessage] = useState<string | null>(null);
 
   const refreshStatus = useCallback(async () => {
     const [factorResult, assuranceResult] = await Promise.all([
@@ -88,7 +85,7 @@ function SecurityBody({ actor }: { actor: BridgeActor }) {
   async function beginEnrollment() {
     const enrollment = await supabase.auth.mfa.enroll({
       factorType: "totp",
-      friendlyName: `Crayons Bridge authenticator ${crypto.randomUUID().slice(0, 8)}`,
+      friendlyName: "Crayons Bridge authenticator",
     });
     if (enrollment.error) throw enrollment.error;
     if (!enrollment.data.id || !enrollment.data.totp?.qr_code || !enrollment.data.totp?.secret) {
@@ -133,8 +130,6 @@ function SecurityBody({ actor }: { actor: BridgeActor }) {
     setSecret(null);
     setChallengeId(null);
     setChallengeFactorId(null);
-    const refreshed = await supabase.auth.refreshSession();
-    if (refreshed.error) throw refreshed.error;
     await refreshStatus();
   }
 
@@ -214,40 +209,10 @@ function SecurityBody({ actor }: { actor: BridgeActor }) {
             AAL2 verified for this session. Administrative controls can now check this signed-in session.
           </p>
         ) : null}
-        {aal2Verified && actor.founderIdentity === true && actor.accountType === "studio" && actor.internalRole === null ? (
-          <div className="mt-5 space-y-3 border border-line p-4">
-            <p className="text-sm font-semibold">Founder access activation</p>
-            <p className="text-sm leading-relaxed text-muted">
-              Your Studio profile and organization ownership will remain unchanged. This explicit action
-              adds the separate Super Admin capability and records the claim in the Bridge audit log.
-            </p>
-            <Button
-              type="button"
-              disabled={busy}
-              onClick={() => void run(async () => {
-                const result = await claimFounderSuperAdmin({ data: {} });
-                if (!result.ok) throw new Error("Founder Super Admin claim was not confirmed.");
-                setClaimMessage(result.alreadyActive
-                  ? "Super Admin access is already active."
-                  : "Super Admin access activated. Opening the administrative desk…");
-                window.location.assign("/dashboard");
-              })}
-            >
-              {busy ? "Activating…" : "Activate Super Admin access"}
-            </Button>
-            {claimMessage ? <p role="status" className="text-sm text-muted">{claimMessage}</p> : null}
-          </div>
-        ) : null}
-        {actor.founderIdentity === true && actor.internalRole === "super_admin" ? (
-          <p role="status" className="mt-5 border border-line p-3 text-sm font-semibold">
-            Founder Super Admin capability is active. Your Studio account type is preserved.
-          </p>
-        ) : null}
       </section>
       <p className="text-xs leading-relaxed text-muted">
-        Authenticator enrollment alone does not grant a role. Only the exact verified founder Studio identity,
-        after a successful AAL2 challenge, can explicitly activate the separate Super Admin capability.
-        Studio organization and title ownership remain unchanged; this action does not approve title rights or publication.
+        This page manages only the signed-in user’s Supabase Auth factor. It does not grant an internal role,
+        change Studio ownership, or approve title rights or publication.
       </p>
     </div>
   );

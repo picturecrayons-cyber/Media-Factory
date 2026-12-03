@@ -416,8 +416,6 @@ describe("founder Studio + Super Admin dual capability", () => {
       "Testing compatibility is allowed only for an exact privileged identity");
     assert.equal(isValidInternalRoleAssignment("platform_admin", "super_admin", false), false,
       "platform_admin account_type alone must never grant Super Admin");
-    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin", true), true,
-      "the existing verified Super Admin keeps its explicitly ID-bound role");
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin", false), false);
     assert.equal(isValidInternalRoleAssignment("buyer", "super_admin", true), false);
     assert.equal(isValidInternalRoleAssignment("investor", "super_admin", true), false);

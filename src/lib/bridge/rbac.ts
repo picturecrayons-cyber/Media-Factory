@@ -36,8 +36,6 @@ export type Actor = {
   accountType: AccountType;
   internalRole: InternalRole | null;
   organizationId?: string | null;
-  /** Server-derived identity marker serialized with the authenticated Bridge session. */
-  founderIdentity?: boolean;
 };
 
 const TRANSITION_PERMISSION: Record<string, Permission> = {
@@ -63,17 +61,13 @@ export const FOUNDER_SUPER_ADMIN_EMAIL = "abijithasokan@crayonspictures.com";
 export const EXISTING_SUPER_ADMIN_EMAIL = "picturecrayons@gmail.com";
 
 export function isFounderSuperAdminIdentity(input: { userId: string; email: string; emailVerified: boolean }): boolean {
-  const configuredId = typeof process !== "undefined"
-    ? process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID?.trim()
-    : undefined;
+  const configuredId = process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID?.trim();
   return Boolean(configuredId && input.userId === configuredId && input.emailVerified &&
     input.email.trim().toLowerCase() === FOUNDER_SUPER_ADMIN_EMAIL);
 }
 
 export function isExistingSuperAdminIdentity(input: { userId: string; email: string; emailVerified: boolean }): boolean {
-  const configuredId = typeof process !== "undefined"
-    ? process.env.BRIDGE_EXISTING_SUPER_ADMIN_USER_ID?.trim()
-    : undefined;
+  const configuredId = process.env.BRIDGE_EXISTING_SUPER_ADMIN_USER_ID?.trim();
   return Boolean(configuredId && input.userId === configuredId && input.emailVerified &&
     input.email.trim().toLowerCase() === EXISTING_SUPER_ADMIN_EMAIL);
 }
@@ -84,19 +78,16 @@ export function isValidInternalRoleAssignment(
   privilegedIdentity = false,
 ): boolean {
   if (internalRole !== "super_admin") return true;
-  // Preserve the pre-existing, explicitly ID-bound Super Admin profile even
-  // when its historical account_type is independent_creator.
-  return (accountType === "studio" || accountType === "platform_admin" ||
-    accountType === "independent_creator") && privilegedIdentity;
+  return (accountType === "studio" || accountType === "platform_admin") && privilegedIdentity;
 }
 
 export type FounderAwareActor = Actor & { email?: string };
 
 export function isFounderDualCapabilityActor(actor: FounderAwareActor): boolean {
   return actor.internalRole === "super_admin" && actor.accountType === "studio" &&
-    (actor.founderIdentity === true || isFounderSuperAdminIdentity({
+    isFounderSuperAdminIdentity({
       userId: actor.userId, email: actor.email ?? "", emailVerified: actor.emailVerified,
-    }));
+    });
 }
 
 export function canAccessStudioWorkspace(actor: FounderAwareActor): boolean {

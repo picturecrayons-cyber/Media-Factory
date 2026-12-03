@@ -60,7 +60,6 @@ function mapRow(r: BridgeProfileRow): BridgeActor {
     organizationId: r.organization_id,
     internalRole,
     emailVerified: !!r.email_verified,
-    founderIdentity,
   };
 }
 
