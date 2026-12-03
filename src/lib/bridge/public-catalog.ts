@@ -22,7 +22,7 @@ export type PublicBridgeFilm = {
 const PUBLIC_VISIBILITY_SQL = `
   t.status in ('LIVE_FOR_BUYERS', 'IN_NEGOTIATION', 'LICENSED', 'DELIVERED')
   and t.merged_into_title_id is null
-  and public.bridge_title_buyer_visibility(t.id) is true
+  and public.bridge_public_catalogue_visibility(t.id) is true
   and exists (
     select 1 from bridge_qc_cases q
     where q.title_id=t.id and q.status='PASSED'
