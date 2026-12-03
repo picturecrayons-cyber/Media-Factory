@@ -402,18 +402,31 @@ export const listBuyerVisibleTitles = createServerFn({ method: "GET" })
     }
     assertPermission(actor, "title.read_catalog");
     const sql = await getSql();
+    const hasClassificationColumn = await sql<{ exists: boolean }>`
+      select exists (
+        select 1 from information_schema.columns
+        where table_schema = 'public'
+          and table_name = 'bridge_titles'
+          and column_name = 'record_classification'
+      ) as exists
+    `;
+    if (!hasClassificationColumn[0]?.exists) {
+      throw new Error("Buyer catalogue is temporarily unavailable while title environment classification is verified.");
+    }
     const hasMergeColumn = await hasTitleMergeColumn(sql);
     const rows = hasMergeColumn
       ? await sql<TitleRow>`
           select t.* from bridge_titles t
           where t.merged_into_title_id is null
+            and t.record_classification = 'PRODUCTION'
             and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
             and public.bridge_title_buyer_visibility(t.id)
           order by t.updated_at desc limit 200
         `
       : await sql<TitleRow>`
           select t.* from bridge_titles t
-          where t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+          where t.record_classification = 'PRODUCTION'
+            and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
             and public.bridge_title_buyer_visibility(t.id)
           order by t.updated_at desc limit 200
         `;
