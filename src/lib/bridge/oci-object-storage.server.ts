@@ -416,7 +416,7 @@ export async function verifyObjectSha256(
   if (byteSize !== expectedByteSize || sha256.toLowerCase() !== expectedSha256.toLowerCase()) {
     throw new Error(`OCI object SHA-256 mismatch for ${key}`);
   }
-  return { key, bucket: targetBucket, byteSize, sha256, etag: res.headers.get("etag")?.replaceAll('"', "") ?? null, verified: true as const };
+  return { key, bucket: targetBucket, namespace, region: cfg.region, byteSize, sha256, etag: res.headers.get("etag")?.replaceAll('"', "") ?? null, verified: true as const };
 }
 
 export async function deleteObject(key: string, bucket?: string) {
