@@ -21,3 +21,9 @@ create index if not exists bridge_title_ingest_org_recent_idx
   on public.bridge_title_ingest_sessions(owner_organization_id, started_at desc);
 alter table public.bridge_title_ingest_sessions enable row level security;
 revoke all privileges on table public.bridge_title_ingest_sessions from public, anon, authenticated;
+
+alter table public.bridge_assets
+  add column if not exists ingest_session_id uuid
+  references public.bridge_title_ingest_sessions(id) on delete set null;
+create index if not exists bridge_assets_ingest_session_idx
+  on public.bridge_assets(ingest_session_id) where ingest_session_id is not null;
