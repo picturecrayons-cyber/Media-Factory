@@ -21,41 +21,7 @@ export const Route=createFileRoute("/api/catalogue/poster")({
           and a.storage_business_state='ACTIVE' and a.restore_state='READY'
           and not a.legal_hold and not a.commercial_hold
         where t.id=${titleId}
-          and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
-          and t.merged_into_title_id is null
           and public.bridge_public_catalogue_visibility(t.id) is true
-          and exists(select 1 from bridge_qc_cases q where q.title_id=t.id and q.status='PASSED'
-            and q.reviewer_findings->0->>'masterKey'=t.master_key
-            and q.reviewer_findings->0->>'posterKey'=t.poster_key)
-          and exists (
-            select 1 from bridge_rights_grants rg
-            join bridge_legal_cases lc
-              on lc.title_id=rg.title_id
-             and lc.rights_grant_id=rg.id
-             and lc.status='APPROVED'
-            where rg.title_id=t.id and rg.status='VALID'
-              and rg.window_start is not null and rg.window_end is not null
-              and rg.window_start<=now() and rg.window_end>=now()
-              and jsonb_typeof(rg.territories)='array'
-              and jsonb_array_length(rg.territories)>0
-              and jsonb_typeof(rg.languages)='array'
-              and rg.languages @> jsonb_build_array(t.language)
-              and jsonb_typeof(rg.media)='array'
-              and jsonb_array_length(rg.media)>0
-          )
-          and exists (
-            select 1 from bridge_title_gate_certifications g
-            where g.title_id=t.id
-              and g.ott_preparation_status='READY'
-              and g.packaging_status='COMPLETE'
-              and g.curation_status='APPROVED'
-              and g.delivery_status='READY'
-          )
-          and exists (
-            select 1 from bridge_destination_packages dp
-            where dp.title_id=t.id
-              and dp.readiness_state in ('READY','AUTHORIZED','DELIVERED')
-          )
         limit 1
       `;
       const asset=rows[0];
