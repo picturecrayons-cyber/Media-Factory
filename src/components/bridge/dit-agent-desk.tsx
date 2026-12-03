@@ -6,7 +6,6 @@ import {
   getDitWorkspace,
   recordDitCopyVerification,
   requestDitFileUpload,
-  signOffDitIngestSession,
   verifyDitFileUpload,
 } from "@/lib/bridge/dit-agent";
 
@@ -20,7 +19,6 @@ type ManifestDraft = {
   root?: string;
   files: Array<{ relativePath: string; byteSize: number; sha256: string }>;
 };
-type Attestations = { folders: boolean; names: boolean; card: boolean };
 
 async function readManifest(file: File): Promise<ManifestDraft> {
   const value = JSON.parse(await file.text()) as Partial<ManifestDraft>;
@@ -50,8 +48,6 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   const [uploadProgress, setUploadProgress] = useState<{ completed: number; total: number } | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
-  const [attestations, setAttestations] = useState<Record<string, Attestations>>({});
-  const [signoffNotes, setSignoffNotes] = useState<Record<string, string>>({});
   const [fileError, setFileError] = useState("");
 
   const refresh = async () => queryClient.invalidateQueries({ queryKey });
@@ -140,17 +136,6 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
       await refresh();
     },
   });
-  const signoffMutation = useMutation({
-    mutationFn: (args: { sessionId: string; signoffNote: string }) =>
-      signOffDitIngestSession({ data: {
-        ...args,
-        folderStructurePreserved: true,
-        originalFilenamesPreserved: true,
-        cameraCardRetained: true,
-      } }),
-    onSuccess: refresh,
-  });
-
   const handleSourceFile = async (file?: File) => {
     if (!file) return;
     try {
@@ -305,23 +290,11 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                 })}
               </div>
               {!signedOff ? (
-                <div className="mt-4 rounded-xl border border-line p-3">
-                  <p className="font-semibold">DIT verification</p><p className="mt-1 text-sm text-muted">Studio members may register the source manifest and verify Primary / Recovery copies. Final ingest sign-off is reserved for separately authorized Crayons DIT Operations and cannot be performed from this Studio workspace.</p>
-                  <div className="mt-2 grid gap-2 text-sm sm:grid-cols-3">
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={att.folders} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, folders: event.target.checked } }))} /> Folder structure preserved</label>
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={att.names} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, names: event.target.checked } }))} /> Original filenames preserved</label>
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={att.card} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, card: event.target.checked } }))} /> Original camera card retained</label>
-                  </div>
-                  <textarea className="mt-3 min-h-20 w-full rounded-lg border border-line bg-bg p-3 text-sm" placeholder="DIT sign-off note (minimum 8 characters)" value={signoffNotes[session.id] ?? ""} onChange={(event) => setSignoffNotes((current) => ({ ...current, [session.id]: event.target.value }))} />
-                  <div className="mt-3 flex flex-wrap items-center gap-3">
-                    <Button size="sm" disabled
-                      onClick={() => signoffMutation.mutate({ sessionId: session.id, signoffNote: signoffNotes[session.id] ?? "" })}>Final sign-off restricted</Button>
-                    <span className="text-xs text-muted">Both checksum matches and all three operator attestations are required.</span>
-                  </div>
-                  {signoffMutation.error ? <p role="alert" className="mt-2 text-sm text-red-600">{signoffMutation.error.message}</p> : null}
-                </div>
+                <p className="mt-4 rounded-xl border border-line p-4 text-sm text-muted">
+                  Primary and Recovery evidence is available for review. Final ingest sign-off is pending a separately authorized Crayons DIT Operations operator; Studio members cannot perform this approval.
+                </p>
               ) : (
-                <p className="mt-4 rounded-lg border border-line px-3 py-2 text-sm">Signed off by the recorded DIT operator. {session.signoff_note}</p>
+                <p className="mt-4 rounded-lg border border-line px-3 py-2 text-sm">Signed off by the recorded DIT Operations operator. {session.signoff_note}</p>
               )}
             </article>
           );
