@@ -106,7 +106,7 @@ jobs:
         env:
           SUPABASE_REPLAY_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
 
-      - name: Replay PR Testing-only legal evidence migrations
+      - name: Replay Production-candidate legal evidence migrations
         run: node scripts/supabase-testing-migration-replay.mjs
         env:
           SUPABASE_REPLAY_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
