@@ -1,18 +1,19 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueries } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { WorkspaceNavigation } from "@/components/bridge/workspace-navigation";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { listCreatorOwnedTitles } from "@/lib/bridge/titles";
 import { listTitleAssets } from "@/lib/bridge/assets";
+import { getTitleRevenue } from "@/lib/bridge/workflow";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
 export const Route = createFileRoute("/creator/$section")({ component: CreatorSectionRoute });
 
 const TITLE_SECTIONS = new Set([
   "my-titles", "metadata-credits", "rights-ownership", "my-assets",
-  "review-corrections", "delivery-status",
+  "review-corrections", "delivery-status", "statements",
 ]);
 
 const PAGE_COPY: Record<string, { title: string; description: string }> = {
@@ -24,6 +25,7 @@ const PAGE_COPY: Record<string, { title: string; description: string }> = {
   "my-assets": { title: "My Assets", description: "Check whether title artwork and master-file references have been recorded. Secure object paths are never shown." },
   "review-corrections": { title: "Review & Corrections", description: "See creator-visible lifecycle status. Internal QC notes, legal findings and approval controls remain restricted." },
   "delivery-status": { title: "Delivery Status", description: "Follow authorized delivery milestones. Submission or upload alone never authorizes publication to Crayons Loop." },
+  "statements": { title: "Statements", description: "Review captured Loop rental receipts and verified settlement evidence for your own titles. Unreconciled amounts are never shown as payable earnings." },
   "account-access": { title: "Account & Access", description: "Manage your profile, login and account security." },
 };
 
@@ -111,12 +113,71 @@ function CreatorWorkflow({ section, titles }: { section: string; titles: BridgeT
     {titles.map((title) => <article key={title.id} className="flex items-center justify-between gap-3 rounded-xl border border-line p-4"><div><h3 className="font-semibold">{title.name}</h3><p className="mt-1 text-xs text-muted">Title status: {title.status.replaceAll("_", " ")}</p></div><a className="text-sm font-semibold text-accent" href={`/title/${title.id}`}>Open title →</a></article>)}
   </div>;
 
+  if (section === "statements") return <CreatorStatements titles={titles} />;
+
   return <div className="divide-y divide-line rounded-xl border border-line bg-surface">
     {titles.map((title) => <a key={title.id} href={`/title/${title.id}`} className="flex flex-wrap items-center justify-between gap-3 p-4 hover:bg-elevated">
       <span><span className="block font-semibold">{title.name}</span><span className="mt-1 block text-xs text-muted">{title.language} · {title.year ?? "Year not supplied"}</span></span>
       <span className="text-right text-xs font-semibold text-muted">{title.status.replaceAll("_", " ")}<span className="mt-1 block text-accent">Open title workspace →</span></span>
     </a>)}
   </div>;
+}
+
+function formatInrPaise(value: number): string {
+  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(value / 100);
+}
+
+function CreatorStatements({ titles }: { titles: BridgeTitle[] }) {
+  const results = useQueries({
+    queries: titles.map((title) => ({
+      queryKey: ["bridge-creator-title-revenue", title.id],
+      queryFn: () => getTitleRevenue({ data: { titleId: title.id } }),
+      retry: 1,
+    })),
+  });
+
+  return (
+    <section className="space-y-4">
+      <div className="rounded-xl border border-line bg-surface p-5">
+        <h2 className="font-semibold">Settlement status</h2>
+        <p className="mt-1 text-sm text-muted">Statements remain in reconciliation until captured payments, approved rights terms and external settlement evidence are matched. A title licensing fee is not treated as Creator earnings.</p>
+        <p className="mt-3 inline-flex rounded-full border border-line px-3 py-1 text-xs font-semibold">RECONCILIATION REQUIRED</p>
+      </div>
+      {titles.map((title, index) => {
+        const query = results[index];
+        const data = query?.data;
+        return (
+          <article key={title.id} className="space-y-3 rounded-xl border border-line bg-surface p-5">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div><h3 className="font-semibold">{title.name}</h3><p className="mt-1 text-xs text-muted">Title-scoped Loop rental receipts</p></div>
+              <a className="text-sm font-semibold text-accent" href={`/title/${title.id}`}>Open title →</a>
+            </div>
+            {query?.isPending ? <p role="status" className="text-sm text-muted">Loading verified payment records…</p> :
+              query?.isError ? <p role="alert" className="text-sm text-muted">Payment records could not be verified. No earnings or payout amount is assumed.</p> :
+              <>
+                {data?.receipts.length ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[560px] text-left text-sm">
+                      <thead><tr className="border-b border-line text-xs text-muted"><th className="py-2 pr-4">Purchase date</th><th className="py-2 pr-4">Captured rental</th><th className="py-2">Producer share</th></tr></thead>
+                      <tbody>{data.receipts.map((receipt) => (
+                        <tr key={receipt.paymentId} className="border-b border-line/70">
+                          <td className="py-3 pr-4">{new Date(receipt.purchasedAt).toLocaleDateString("en-IN")}</td>
+                          <td className="py-3 pr-4">{receipt.amountPaise !== null && receipt.currency === "INR" ? formatInrPaise(receipt.amountPaise) : "Amount awaiting provider verification"}</td>
+                          <td className="py-3">{receipt.grossProducerSharePaise !== null ? formatInrPaise(receipt.grossProducerSharePaise) + " · estimated" : "Awaiting one approved rights share for purchase date"}</td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                ) : <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">No captured Loop rental receipts are recorded for this title.</p>}
+                {data?.settlementEvidence.length ? <div className="border-t border-line pt-3"><p className="text-xs font-semibold uppercase tracking-wide text-muted">External settlement evidence</p><p className="mt-1 text-sm text-muted">{data.settlementEvidence.length} evidence record(s) awaiting independent reconciliation. These are not marked as paid or settled.</p></div> : null}
+                <p className="text-xs text-muted">Status: {data?.statementStatus ?? "RECONCILIATION_REQUIRED"}. No payout request or transfer is initiated from this page.</p>
+              </>
+            }
+          </article>
+        );
+      })}
+    </section>
+  );
 }
 
 function ActionLink({ href, title, detail }: { href: string; title: string; detail: string }) {
