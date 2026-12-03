@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS public.bridge_channel_schedules (
   source_reference text,
   effective_from date,
   effective_to date,
-  created_by uuid REFERENCES auth.users(id) ON DELETE RESTRICT,
+  created_by text REFERENCES public.bridge_profiles(user_id) ON DELETE RESTRICT,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT bridge_channel_schedule_effective_dates CHECK (effective_to IS NULL OR effective_from IS NULL OR effective_to >= effective_from)
@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS public.bridge_channel_statements (
   source_sha256 char(64) NOT NULL,
   import_status text NOT NULL DEFAULT 'IMPORTED'
     CHECK (import_status IN ('IMPORTED','MAPPING_REQUIRED','RECONCILIATION_REQUIRED','RECONCILED','DISPUTED')),
-  imported_by uuid REFERENCES auth.users(id) ON DELETE RESTRICT,
+  imported_by text REFERENCES public.bridge_profiles(user_id) ON DELETE RESTRICT,
   imported_at timestamptz NOT NULL DEFAULT now(),
   metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
   CONSTRAINT bridge_channel_statement_period CHECK (reporting_period_end >= reporting_period_start),
@@ -74,9 +74,9 @@ CREATE TABLE IF NOT EXISTS public.bridge_channel_settlements (
   evidence_object_key text,
   verification_status text NOT NULL DEFAULT 'EVIDENCE_UNVERIFIED'
     CHECK (verification_status IN ('EVIDENCE_UNVERIFIED','RECONCILIATION_REQUIRED','VERIFIED','DISPUTED')),
-  verified_by uuid REFERENCES auth.users(id) ON DELETE RESTRICT,
+  verified_by text REFERENCES public.bridge_profiles(user_id) ON DELETE RESTRICT,
   verified_at timestamptz,
-  created_by uuid REFERENCES auth.users(id) ON DELETE RESTRICT,
+  created_by text REFERENCES public.bridge_profiles(user_id) ON DELETE RESTRICT,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE(channel_key, settlement_reference),
   CHECK ((verification_status = 'VERIFIED' AND verified_by IS NOT NULL AND verified_at IS NOT NULL) OR verification_status <> 'VERIFIED')
