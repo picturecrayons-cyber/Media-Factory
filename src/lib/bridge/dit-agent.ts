@@ -165,6 +165,22 @@ function audit(tx: Parameters<Parameters<Awaited<ReturnType<typeof getSql>>["tra
   `;
 }
 
+async function recordDitAttempt(opts: {
+  sql: Awaited<ReturnType<typeof getSql>>;
+  userId: string;
+  sessionId: string;
+  relativePath?: string;
+  copyType?: "PRIMARY" | "RECOVERY";
+  operation: "PRIMARY_READBACK" | "RECOVERY_COPY" | "RECOVERY_READBACK";
+  outcome: "STARTED" | "PASS" | "FAIL";
+  errorCode?: string;
+  evidence?: Record<string, unknown>;
+}) {
+  await opts.sql`
+    insert into bridge_dit_operation_attempts (session_id, relative_path, copy_type, operation, outcome, error_code, evidence, actor_user_id)
+    values (${opts.sessionId}::uuid, ${opts.relativePath ?? null}, ${opts.copyType ?? null}, ${opts.operation}, ${opts.outcome}, ${opts.errorCode ?? null}, ${JSON.stringify(opts.evidence ?? {})}::jsonb, ${opts.userId})
+  `;
+}
 export const getDitWorkspace = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
@@ -395,6 +411,7 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
       return { verified: true as const, alreadyVerified: true as const, relativePath: data.relativePath };
     }
 
+    try {
     const sourceMeta = await verifyObject(primary.object_key, "application/octet-stream", primaryBucket);
     if (sourceMeta.byteSize !== Number(primary.byte_size) || !sourceMeta.etag) {
       throw new Error("Primary OCI object size or ETag does not match the source manifest");
@@ -481,7 +498,17 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
       sha256: sourceHash.sha256,
       primaryBucket,
       recoveryBucket,
-    };
+    };    } catch (error) {
+      await recordDitAttempt({ sql, userId: actor.userId, sessionId: data.sessionId, relativePath: data.relativePath, operation: "RECOVERY_READBACK", outcome: "FAIL", errorCode: "OCI_VERIFY_OR_COPY_FAILED", evidence: { errorType: error instanceof Error ? error.name : "UnknownError" } });
+      await sql`
+        update bridge_dit_storage_objects
+        set status = 'FAILED', last_error_code = 'OCI_VERIFY_OR_COPY_FAILED', last_attempt_at = now(),
+          attempt_count = attempt_count + 1, updated_at = now()
+        where session_id = ${data.sessionId}::uuid and relative_path = ${data.relativePath} and copy_type = 'PRIMARY'
+      `;
+      await audit(sql, actor.userId, "dit.file_verification_failed", data.sessionId, { relativePath: data.relativePath, errorCode: "OCI_VERIFY_OR_COPY_FAILED" });
+      throw error;
+    }
   });
 
 /** A copy manifest is accepted only when every file has matching server-verified OCI object evidence. */
