@@ -6,7 +6,26 @@ import { cn } from "@/lib/cn";
 
 type NavItem = { to: string; label: string };
 
-type WorkspaceContext = "creator" | "studio" | "buyer" | "investor" | "internal";\n\nfunction navigationFor(actor: BridgeActor, workspace?: WorkspaceContext): NavItem[] {\n  if (workspace === "creator" && actor.accountType === "independent_creator") {\n    return [\n      { to: "/creator", label: "Creator Home" },\n      { to: "/creator/my-titles", label: "My Titles" },\n      { to: "/creator/add-title", label: "Add New Title" },\n      { to: "/creator/story-concept", label: "Story & Concept" },\n      { to: "/account", label: "Account" },\n    ];\n  }\n  if (workspace === "studio" && actor.accountType === "studio" && !actor.internalRole) {\n    return [\n      { to: "/studio", label: "Studio Home" },\n      { to: "/workspace", label: "Titles" },\n      { to: "/deliveries", label: "Deliveries" },\n      { to: "/account", label: "Account" },\n    ];\n  }
+type WorkspaceContext = "creator" | "studio" | "buyer" | "investor" | "internal";
+
+function navigationFor(actor: BridgeActor, workspace?: WorkspaceContext): NavItem[] {
+  if (workspace === "creator" && actor.accountType === "independent_creator") {
+    return [
+      { to: "/creator", label: "Creator Home" },
+      { to: "/creator/my-titles", label: "My Titles" },
+      { to: "/creator/add-title", label: "Add New Title" },
+      { to: "/creator/story-concept", label: "Story & Concept" },
+      { to: "/account", label: "Account" },
+    ];
+  }
+  if (workspace === "studio" && actor.accountType === "studio" && !actor.internalRole) {
+    return [
+      { to: "/studio", label: "Studio Home" },
+      { to: "/workspace", label: "Titles" },
+      { to: "/deliveries", label: "Deliveries" },
+      { to: "/account", label: "Account" },
+    ];
+  }
   if (actor.internalRole) {
     const items: NavItem[] = [
       { to: "/internal", label: "Operations" },
