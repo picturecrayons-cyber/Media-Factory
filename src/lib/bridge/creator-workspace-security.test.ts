@@ -105,3 +105,19 @@ test("Studio member mutations are organization-scoped and cannot grant owner/adm
   assert.match(desk, /updateStudioMemberAccess/);
   assert.match(desk, /Protected role/);
 });
+
+test("Creator rights submissions stay drafts until verified legal documents exist", () => {
+  const workspace = read("./creator-workspace.ts");
+  assert.match(workspace, /export const submitCreatorRightsPackage/);
+  assert.match(workspace, /owner_user_id=\$\{actor\.userId\}/);
+  assert.match(workspace, /status:'DRAFT'/);
+  assert.match(workspace, /creator\.rights_package\.submit/);
+  assert.match(workspace, /export const listCreatorRightsPackages/);
+  const workflow = read("./workflow.ts");
+  assert.match(workflow, /OWNER_SUBMITTED_REFERENCE/);
+  assert.match(workflow, /VERIFIED_RIGHTS_DOCUMENT/);
+  assert.match(workflow, /Verified ownership and executed agreement evidence must be attached before Legal approval/);
+  const desk = read("../../components/bridge/creator-rights-desk.tsx");
+  assert.match(desk, /submitCreatorRightsPackage/);
+  assert.match(desk, /These are document references, not file uploads/);
+});
