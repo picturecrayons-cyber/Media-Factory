@@ -38,11 +38,11 @@ create or replace function public.bridge_dit_reject_manifest_mutation()
 returns trigger
 language plpgsql
 set search_path = ''
-as $
+as $dit_manifest$
 begin
   raise exception 'DIT source manifest evidence is immutable';
 end;
-$$;
+$dit_manifest$;
 
 drop trigger if exists bridge_dit_ingest_files_immutable on public.bridge_dit_ingest_files;
 create trigger bridge_dit_ingest_files_immutable
@@ -60,7 +60,7 @@ create or replace function public.bridge_dit_reject_session_manifest_mutation()
 returns trigger
 language plpgsql
 set search_path = ''
-as $
+as $dit_session$
 begin
   if new.source_manifest_sha256 is distinct from old.source_manifest_sha256
     or new.source_file_count is distinct from old.source_file_count
@@ -72,7 +72,7 @@ begin
   end if;
   return new;
 end;
-$;
+$dit_session$;
 
 revoke all on function public.bridge_dit_reject_manifest_mutation() from public, anon, authenticated;
 revoke all on function public.bridge_dit_reject_session_manifest_mutation() from public, anon, authenticated;
