@@ -1,6 +1,18 @@
-export const PERMANENT_TITLE_DELETION_DISABLED_MESSAGE =
-  "Permanent title deletion is disabled until the approved archive and restore workflow is implemented and verified.";
+export const DRAFT_ARCHIVE_CONFIRMATION_MESSAGE = "Type the exact title name to archive this draft.";
 
-export function rejectPermanentTitleDeletion(): never {
-  throw new Error(PERMANENT_TITLE_DELETION_DISABLED_MESSAGE);
+export function assertDraftArchiveAllowed(input: {
+  status: string;
+  archivedAt?: string | null;
+  titleName: string;
+  confirmation: string;
+}): void {
+  if (input.status !== "DRAFT") {
+    throw new Error("Only titles in DRAFT status can be deleted from the workspace.");
+  }
+  if (input.archivedAt) {
+    throw new Error("This draft has already been archived.");
+  }
+  if (input.confirmation.trim() !== input.titleName) {
+    throw new Error(DRAFT_ARCHIVE_CONFIRMATION_MESSAGE);
+  }
 }
