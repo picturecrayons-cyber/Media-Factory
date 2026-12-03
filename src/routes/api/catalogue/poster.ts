@@ -39,7 +39,7 @@ export const Route=createFileRoute("/api/catalogue/poster")({
       }
       return new Response(upstream.body,{status:200,headers:{
         "Content-Type":type,"Content-Length":String(size),
-        "Cache-Control":"public, max-age=300, stale-while-revalidate=60",
+        "Cache-Control":"private, no-store",
         "Cross-Origin-Resource-Policy":"same-origin","X-Content-Type-Options":"nosniff",
       }});
     }
