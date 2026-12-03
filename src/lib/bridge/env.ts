@@ -68,7 +68,8 @@ export function integrationStatus() {
         bridgeEnv.ociRecoveryBucket() &&
         bridgeEnv.ociBucket() &&
         bridgeEnv.ociBucket() !== bridgeEnv.ociRecoveryBucket() &&
-        bridgeEnv.ociRecoveryPrefix() !== bridgeEnv.ociPrimaryPrefix(),
+        (bridgeEnv.ociRecoveryTenancyOcid() !== bridgeEnv.ociTenancyOcid() ||
+          bridgeEnv.ociRecoveryUserOcid() !== bridgeEnv.ociUserOcid()),
     ),
     mail: Boolean(bridgeEnv.smtpHost() && bridgeEnv.smtpUser() && bridgeEnv.smtpPass()),
     hostingerIncomingWebhook: Boolean(bridgeEnv.hostingerIncomingWebhookSecret()),
