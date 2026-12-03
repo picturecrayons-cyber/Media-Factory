@@ -1,4 +1,4 @@
-import { ditVaultPolicyReady } from "./dit-recovery-policy";
+import { ditVaultPolicyReady } from "./dit-recovery-policy.ts";
 import { resolveBridgeConfiguredOrigin } from "./origin.ts";
 import { resolveCanonicalSupabaseUrl } from "../supabase-url.ts";
 function read(key: string): string | undefined {
