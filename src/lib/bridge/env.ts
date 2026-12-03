@@ -27,6 +27,8 @@ export const bridgeEnv = {
   awsAccessKeyId: () => read("AWS_ACCESS_KEY_ID"),
   awsSecretAccessKey: () => read("AWS_SECRET_ACCESS_KEY"),
   awsSessionToken: () => read("AWS_SESSION_TOKEN"),
+  // Owner-submission emails remain disabled unless explicitly enabled for a controlled mailbox.
+  ownerSubmissionEmailsEnabled: () => read("BRIDGE_OWNER_SUBMISSION_EMAILS_ENABLED") === "true",
   smtpHost: () => read("SMTP_HOST") || read("HOSTINGER_SMTP_HOST"),
   smtpPort: () => read("SMTP_PORT") || "587",
   smtpUser: () => read("SMTP_USER") || read("HOSTINGER_SMTP_USER"),

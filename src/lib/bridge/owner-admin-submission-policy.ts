@@ -3,18 +3,30 @@ export type OwnerAdminSubmissionReadinessInput = {
   masterKey: string | null;
   posterKey: string | null;
   masterAssetVerified: boolean;
-  artworkAssetVerified: boolean;
+  verticalPosterVerified: boolean;
+  horizontalArtworkVerified: boolean;
+  thumbnailVerified: boolean;
   activeStudioMembership: boolean;
 };
 
 export function evaluateOwnerAdminSubmissionReadiness(input: OwnerAdminSubmissionReadinessInput) {
   const masterReady = Boolean(input.masterKey) && input.masterAssetVerified;
-  const artworkReady = Boolean(input.posterKey) && input.artworkAssetVerified;
+  const verticalPosterReady = Boolean(input.posterKey) && input.verticalPosterVerified;
+  const horizontalArtworkReady = input.horizontalArtworkVerified;
+  const thumbnailReady = input.thumbnailVerified;
   return {
     masterReady,
-    artworkReady,
+    verticalPosterReady,
+    horizontalArtworkReady,
+    thumbnailReady,
     activeStudioMembership: input.activeStudioMembership,
-    eligible: input.titleStatus === "PREPARING" && masterReady && artworkReady && input.activeStudioMembership,
+    eligible:
+      input.titleStatus === "PREPARING" &&
+      masterReady &&
+      verticalPosterReady &&
+      horizontalArtworkReady &&
+      thumbnailReady &&
+      input.activeStudioMembership,
   };
 }
 
