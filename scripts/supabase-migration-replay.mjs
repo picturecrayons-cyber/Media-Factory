@@ -464,7 +464,7 @@ try {
           nullif(p.payload ->> 'purchased_at'::text, ''::text)::timestamptz as purchased_at,
           p.received_at
         from public.loop_payment_events p
-        left join public.loop_titles t on t.id = (p.payload ->> 'title_id'::text)
+        left join public.loop_titles t on t.id::text = (p.payload ->> 'title_id'::text)
         where auth.uid() is not null
           and p.user_id = auth.uid()
           and p.event_name = 'tvod_fulfilled'::text
