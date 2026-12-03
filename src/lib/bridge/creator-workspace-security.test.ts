@@ -91,3 +91,17 @@ test("Creator metadata mutations and asset reads are strictly owner-scoped", () 
   assert.match(route, /creatorOwned onAssetsChanged/);
   assert.match(route, /!actor\.internalRole/);
 });
+
+test("Studio member mutations are organization-scoped and cannot grant owner/admin", () => {
+  const members = read("./studio-members.ts");
+  assert.match(members, /export const updateStudioMemberAccess/);
+  assert.match(members, /actor\.accountType !== "studio"/);
+  assert.match(members, /organization_id=\$\{actor\.organizationId\}/);
+  assert.match(members, /\["owner", "admin"\]/);
+  assert.match(members, /z\.enum\(\["producer", "dit"\]\)/);
+  assert.match(members, /z\.enum\(\["active", "suspended"\]\)/);
+  assert.match(members, /studio\.member_access\.update/);
+  const desk = read("../../components/bridge/studio-member-desk.tsx");
+  assert.match(desk, /updateStudioMemberAccess/);
+  assert.match(desk, /Protected role/);
+});
