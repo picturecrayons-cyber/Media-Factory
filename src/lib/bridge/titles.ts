@@ -24,6 +24,7 @@ type TitleRow = {
   owner_account_type: string;
   owner_organization_id?: string | null;
   status: string;
+  record_classification?: "UNCLASSIFIED" | "TEST" | null;
   synopsis: string;
   language: string;
   master_language?: MasterLanguage | null;
@@ -55,6 +56,7 @@ export function mapTitle(r: TitleRow): BridgeTitle {
     ownerAccountType: r.owner_account_type as AccountType,
     ownerOrganizationId: r.owner_organization_id ?? null,
     status: r.status as TitleStatus,
+    recordClassification: r.record_classification ?? "UNCLASSIFIED",
     synopsis: r.synopsis,
     language: r.language,
     masterLanguage: r.master_language ?? null,
@@ -381,7 +383,7 @@ export const listTitles = createServerFn({ method: "GET" })
       }
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null, actor.accountType === "studio");
+      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null, actor.accountType === "studio" || actor.accountType === "independent_creator");
     }
     return { titles: rows.flatMap((row) => {
       try {
@@ -402,6 +404,8 @@ export const getTitle = createServerFn({ method: "GET" })
     assertInternalAal2(actor, context.bearerToken);
     const title = await loadTitle(data.id);
     if (!title) throw new Error("Not found");
+    // Customer roles must not retrieve known synthetic TEST fixtures by guessing an ID.
+    if (title.recordClassification === "TEST" && !actor.internalRole) throw new Error("Not found");
     const sql = await getSql();
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
     if (buyerView) {
