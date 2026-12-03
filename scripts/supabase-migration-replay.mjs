@@ -19,7 +19,7 @@ const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
 const HISTORICAL_MIGRATIONS = 70;
 const PR_ONLY_MIGRATIONS = new Set([
-  "20261202100000_bridge_founder_super_admin_identity_grant.sql",
+  "20261202100000_bridge_founder_super_admin_identity_preflight.sql",
   "20261203000000_bridge_studio_title_fixture_classification.sql",
 ]);
 const FIXTURE_MIGRATION =
@@ -425,11 +425,11 @@ try {
         console.log("[migration-replay] restored empty Delivery Desk pre-ledger schema and internal-only RLS baseline locally; no Production rows copied");
       }
 
-      // The new founder-grant migration is identity-specific by design.
+      // The founder identity preflight is non-mutating by design.
       // Seed synthetic matching identities only in this disposable replay DB,
       // immediately before replaying that PR-only migration. They are removed
       // after verification below; no real identity or Production row is copied.
-      if (name === "20261202100000_bridge_founder_super_admin_identity_grant.sql") {
+      if (name === "20261202100000_bridge_founder_super_admin_identity_preflight.sql") {
         const existingReplayFixture = await client.query(`
           select
             (select count(*)::int from public.bridge_profiles
@@ -439,7 +439,7 @@ try {
         `, [FOUNDER_REPLAY_FIXTURE_EMAIL, ADMIN_REPLAY_FIXTURE_EMAIL]);
         if (existingReplayFixture.rows[0].founder_count !== 0 ||
             existingReplayFixture.rows[0].admin_count !== 0) {
-          throw new Error("Unexpected founder/admin identity exists before synthetic grant fixture");
+          throw new Error("Unexpected founder/admin identity exists before synthetic identity fixture");
         }
         await client.query(`
           insert into public.bridge_profiles
@@ -806,7 +806,7 @@ try {
   // Re-run the preflight-only migration. It must remain idempotent and must
   // never grant a founder role or write a role-grant audit event.
   const founderPreflightSql = await readFile(
-    join(MIGRATIONS_DIR, "20261202100000_bridge_founder_super_admin_identity_grant.sql"),
+    join(MIGRATIONS_DIR, "20261202100000_bridge_founder_super_admin_identity_preflight.sql"),
     "utf8",
   );
   await client.query(founderPreflightSql);
