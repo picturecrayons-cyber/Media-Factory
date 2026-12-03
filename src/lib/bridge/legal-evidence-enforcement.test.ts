@@ -40,7 +40,7 @@ function splitSqlStatements(sql: string): string[] {
     const next = sql[index + 1];
 
     if (lineComment) {
-      if (current === "\\n") lineComment = false;
+      if (current === "\n") lineComment = false;
       index += 1;
       continue;
     }
@@ -76,11 +76,14 @@ function splitSqlStatements(sql: string): string[] {
     if (current === "'") { singleQuoted = true; index += 1; continue; }
     if (current === '"') { doubleQuoted = true; index += 1; continue; }
     if (current === "$") {
-      const match = sql.slice(index).match(/^\\$[A-Za-z_][A-Za-z0-9_]*\\$|^\\$\\$/);
-      if (match) {
-        dollarTag = match[0];
-        index += dollarTag.length;
-        continue;
+      const closing = sql.indexOf("$", index + 1);
+      if (closing >= 0) {
+        const tagBody = sql.slice(index + 1, closing);
+        if (tagBody === "" || /^[A-Za-z_][A-Za-z0-9_]*$/.test(tagBody)) {
+          dollarTag = sql.slice(index, closing + 1);
+          index += dollarTag.length;
+          continue;
+        }
       }
     }
     if (current === ";") {
