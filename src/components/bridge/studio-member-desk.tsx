@@ -49,7 +49,7 @@ export function StudioMemberDesk({ actor }: { actor: { userId: string; organizat
           </thead>
           <tbody>
             {members.map((member) => {
-              const privileged = member.membershipRole === "owner" || member.membershipRole === "admin";
+              const privileged = ["owner", "admin"].includes(member.membershipRole) || !["producer", "dit"].includes(member.membershipRole);
               return (
                 <tr key={member.userId} className="border-b border-line/70">
                   <td className="px-2 py-3 font-medium">{member.displayName || member.userId}</td>
