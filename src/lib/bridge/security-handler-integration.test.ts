@@ -230,8 +230,8 @@ test("actual DIT ingest handler accepts an eligible non-TEST Studio title as a p
     }) as { sessionId: string; titleName: string; fileCount: number };
     assert.equal(result.titleName, "Approved test fixture");
     assert.equal(result.fileCount, 1);
-    const sessions = await fixture.pg.query("select id,title_id from bridge_dit_ingest_sessions");
-    const files = await fixture.pg.query("select session_id,relative_path from bridge_dit_ingest_files");
+    const sessions = await fixture.pg.query<{ id: string; title_id: string }>("select id,title_id from bridge_dit_ingest_sessions");
+    const files = await fixture.pg.query<{ session_id: string; relative_path: string }>("select session_id,relative_path from bridge_dit_ingest_files");
     assert.equal(sessions.rows.length, 1);
     assert.equal(sessions.rows[0].title_id, "normal-title");
     assert.equal(files.rows.length, 1);
