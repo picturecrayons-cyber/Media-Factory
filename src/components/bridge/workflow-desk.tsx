@@ -212,13 +212,28 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
             </div>
           ) : null}
           {stage === "Business" ? (
-            <div className="space-y-4">
-              <details className="rounded-xl border border-line p-3">
-                <summary className="cursor-pointer text-sm font-semibold">＋ Create TVOD license draft</summary>
-                <p className="mt-2 text-xs text-muted">Worldwide · {title.language}. Legal evidence is required before review.</p>
-                {canOperateOnTitle(actor, title, "title.update_own", "title.license") ? (
+            <div className="space-y-5">
+              {canOperateOnTitle(actor, title, "title.update_own", "title.license") ? (
+                <section className="rounded-xl border border-line bg-elevated/40 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-semibold">License terms</h3>
+                      <p className="mt-1 text-sm text-muted">Prepare a TVOD license draft for independent Legal review.</p>
+                    </div>
+                    <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">Draft only · Not approved</span>
+                  </div>
+
+                  <div className="mt-4 rounded-lg border border-line bg-surface px-3 py-3 text-sm">
+                    <div className="flex flex-wrap gap-x-5 gap-y-1">
+                      <span><strong>Territory:</strong> Worldwide</span>
+                      <span><strong>Language:</strong> {title.language}</span>
+                      <span><strong>Model:</strong> TVOD</span>
+                    </div>
+                    <p className="mt-2 text-xs text-muted">A saved draft does not grant distribution or publication rights. Ownership and agreement evidence must be checked by the authorized Legal reviewer.</p>
+                  </div>
+
                   <form
-                    className="mt-3 grid gap-3 sm:grid-cols-2"
+                    className="mt-4 space-y-4"
                     onSubmit={(e) => {
                       e.preventDefault();
                       action.mutate(() =>
@@ -239,176 +254,232 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       );
                     }}
                   >
-                    {input("License starts", start, setStart, "datetime-local")}
-                    {input("License ends", end, setEnd, "datetime-local")}
-                    {input("Agreement reference", agreement, setAgreement)}
-                    {input("Ownership evidence reference", ownership, setOwnership)}
-                    {input("Rights owner share (%)", ownerShare, setOwnerShare, "number")}
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={exclusive}
-                        onChange={(e) => setExclusive(e.target.checked)}
-                      />
-                      Exclusive license
-                    </label>
-                    <button
-                      disabled={action.isPending || !start || !end || agreement.trim().length < 8 || ownership.trim().length < 8 || ownerShare === ""}
-                      className="rounded-lg border border-line px-4 py-2 text-sm sm:col-span-2"
-                    >
-                      {action.isPending ? "Saving…" : "Save draft"}
-                    </button>
-                  </form>
-                ) : null}
-              </details>
-              {input("Legal review note", note, setNote)}
-              <p className="text-xs text-muted" aria-live="polite">
-                {note.trim().length < 8
-                  ? `Enter at least 8 characters (${note.trim().length}/8).`
-                  : "Review note meets the minimum length."}
-              </p>
-              {Object.entries(grantsByAgreement).map(([reference, agreementGrants]) => {
-                const selectedId = selectedGrantByAgreement[reference] ?? agreementGrants[0]?.id ?? "";
-                const selectedGrant = agreementGrants.find((grant) => grant.id === selectedId) ?? agreementGrants[0];
-                return (
-                  <section key={reference} className="space-y-3 rounded-xl border border-line p-3">
                     <div>
-                      <h3 className="font-medium">Agreement: {reference}</h3>
-                      <p className="text-xs text-muted">
-                        {agreementGrants.length} license records · Select one record to review
-                      </p>
+                      <h4 className="text-sm font-semibold">License validity</h4>
+                      <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                        {input("License starts", start, setStart, "datetime-local")}
+                        {input("License ends", end, setEnd, "datetime-local")}
+                      </div>
                     </div>
-                    <label className="grid gap-1 text-sm">
-                      Choose license record
-                      <select
-                        value={selectedGrant?.id ?? ""}
-                        onChange={(event) =>
-                          setSelectedGrantByAgreement((current) => ({
-                            ...current,
-                            [reference]: event.target.value,
-                          }))
+
+                    <div>
+                      <h4 className="text-sm font-semibold">Legal documents</h4>
+                      <p className="mt-1 text-xs text-muted">Enter the document reference or secure evidence record ID. Do not paste private document contents here.</p>
+                      <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                        {input("Signed agreement reference", agreement, setAgreement)}
+                        {input("Ownership / chain-of-title evidence", ownership, setOwnership)}
+                      </div>
+                    </div>
+
+                    <div>
+                      <h4 className="text-sm font-semibold">Commercial terms</h4>
+                      <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                        {input("Rights owner share (%)", ownerShare, setOwnerShare, "number")}
+                        <label className="grid gap-1 text-sm">
+                          Distributor share (%)
+                          <input
+                            type="text"
+                            readOnly
+                            value={ownerShare !== "" && Number.isInteger(Number(ownerShare)) && Number(ownerShare) >= 0 && Number(ownerShare) <= 100 ? String(100 - Number(ownerShare)) : "—"}
+                            className="rounded-lg border border-line bg-surface p-2 text-muted"
+                          />
+                        </label>
+                      </div>
+                      <label className="mt-3 flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={exclusive}
+                          onChange={(e) => setExclusive(e.target.checked)}
+                        />
+                        Exclusive license
+                      </label>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+                      <p className="max-w-xl text-xs text-muted">Both shares must total 100%. The license window must end after its start date.</p>
+                      <button
+                        type="submit"
+                        disabled={
+                          action.isPending ||
+                          !start ||
+                          !end ||
+                          !Number.isFinite(new Date(start).getTime()) ||
+                          !Number.isFinite(new Date(end).getTime()) ||
+                          new Date(end) <= new Date(start) ||
+                          agreement.trim().length < 8 ||
+                          ownership.trim().length < 8 ||
+                          ownerShare === "" ||
+                          !Number.isInteger(Number(ownerShare)) ||
+                          Number(ownerShare) < 0 ||
+                          Number(ownerShare) > 100
                         }
-                        className="w-full rounded-lg border border-line bg-elevated p-3"
+                        className="rounded-lg bg-fg px-5 py-2.5 text-sm font-semibold text-bg disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        {agreementGrants.map((grant, index) => (
-                          <option key={grant.id} value={grant.id}>
-                            {index + 1}. {grant.status} · {grant.exclusivity} · {grant.languages.join(", ")} · {new Date(grant.window_start).toLocaleDateString()}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {selectedGrant ? (
-                      <article className="space-y-3 rounded-lg bg-elevated p-3">
-                        <div className="flex flex-wrap items-center gap-2 text-sm">
-                          <span className="font-semibold">{selectedGrant.status}</span>
-                          <span>· {selectedGrant.exclusivity}</span>
-                          <span>· {selectedGrant.territories.join(", ")}</span>
-                          <span>· {selectedGrant.languages.join(", ")}</span>
+                        {action.isPending ? "Saving draft…" : "Save license draft"}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+              ) : null}
+
+              <section className="space-y-3">
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <h3 className="font-semibold">License records</h3>
+                    <p className="mt-1 text-sm text-muted">Saved terms and evidence status for this title.</p>
+                  </div>
+                  <span className="text-xs text-muted">{grants.length} record{grants.length === 1 ? "" : "s"}</span>
+                </div>
+
+                {Object.entries(grantsByAgreement).map(([reference, agreementGrants]) => {
+                  const selectedId = selectedGrantByAgreement[reference] ?? agreementGrants[0]?.id ?? "";
+                  const selectedGrant = agreementGrants.find((grant) => grant.id === selectedId) ?? agreementGrants[0];
+                  return (
+                    <article key={reference} className="space-y-3 rounded-xl border border-line p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h4 className="font-medium">Agreement: {reference}</h4>
+                          <p className="text-xs text-muted">{agreementGrants.length} license record{agreementGrants.length === 1 ? "" : "s"}</p>
                         </div>
-                        <p className="text-xs text-muted">
-                          {selectedGrant.window_start} → {selectedGrant.window_end}
-                        </p>
-                        <p className="break-all text-xs text-muted">Grant record: {selectedGrant.id}</p>
-                        <div className="space-y-2 rounded-lg border border-line bg-surface p-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h4 className="text-sm font-semibold">Rights review checklist</h4>
-                            <span className="text-xs text-muted">Evidence-based · no automatic approval</span>
+                        <label className="grid gap-1 text-xs text-muted">
+                          Select record
+                          <select
+                            value={selectedGrant?.id ?? ""}
+                            onChange={(event) =>
+                              setSelectedGrantByAgreement((current) => ({
+                                ...current,
+                                [reference]: event.target.value,
+                              }))
+                            }
+                            className="min-w-48 rounded-lg border border-line bg-elevated p-2 text-sm text-fg"
+                          >
+                            {agreementGrants.map((grant, index) => (
+                              <option key={grant.id} value={grant.id}>
+                                {index + 1}. {grant.status} · {grant.exclusivity} · {grant.languages.join(", ")} · {new Date(grant.window_start).toLocaleDateString()}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+
+                      {selectedGrant ? (
+                        <>
+                          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                            <span className="font-semibold">{selectedGrant.status}</span>
+                            <span>{selectedGrant.exclusivity}</span>
+                            <span>{selectedGrant.territories.join(", ")}</span>
+                            <span>{selectedGrant.languages.join(", ")}</span>
                           </div>
-                          {(() => {
-                            const evidence = selectedGrant.evidence?.[0];
-                            const terms = evidence?.commercialTerms;
-                            const ownerShare = terms?.rightsOwnerSharePct;
-                            const distributorShare = terms?.distributorSharePct;
-                            const validSplit =
-                              typeof ownerShare === "number" &&
-                              typeof distributorShare === "number" &&
-                              Number.isInteger(ownerShare) &&
-                              Number.isInteger(distributorShare) &&
-                              ownerShare >= 0 &&
-                              distributorShare >= 0 &&
-                              ownerShare + distributorShare === 100;
-                            const validWindow =
-                              Boolean(selectedGrant.window_start) &&
-                              Boolean(selectedGrant.window_end) &&
-                              Number.isFinite(new Date(selectedGrant.window_start).getTime()) &&
-                              Number.isFinite(new Date(selectedGrant.window_end).getTime()) &&
-                              new Date(selectedGrant.window_end) > new Date(selectedGrant.window_start) &&
-                              new Date(selectedGrant.window_end) > new Date();
-                            const checks = [
-                              ["Ownership evidence reference recorded", Boolean(evidence?.ownershipReference?.trim())],
-                              ["Agreement reference recorded", Boolean(evidence?.agreementReference?.trim())],
-                              ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Revenue-share split recorded and totals 100%", validSplit],
-                              ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
-                            ] as const;
-                            return (
-                              <>
-                                <ul className="grid gap-2 sm:grid-cols-2">
-                                  {checks.map(([label, passed]) => (
-                                    <li key={label} className="flex items-start gap-2 text-xs">
-                                      <span aria-label={passed ? "Passed" : "Pending"} className={passed ? "text-emerald-600" : "text-amber-600"}>
-                                        {passed ? "✓" : "○"}
-                                      </span>
-                                      <span>{label} · {passed ? "Recorded" : "Pending / not recorded"}</span>
-                                    </li>
-                                  ))}
-                                </ul>
-                                <div className="grid gap-1 border-t border-line pt-2 text-xs text-muted sm:grid-cols-2">
-                                  <p>Ownership ref: {evidence?.ownershipReference || "Not recorded"}</p>
-                                  <p>Agreement ref: {evidence?.agreementReference || "Not recorded"}</p>
-                                  <p>Rights owner share: {typeof ownerShare === "number" && Number.isInteger(ownerShare) ? `${ownerShare}%` : "Not recorded"}</p>
-                                  <p>Distributor share: {typeof distributorShare === "number" && Number.isInteger(distributorShare) ? `${distributorShare}%` : "Not recorded"}</p>
+                          <p className="text-xs text-muted">{selectedGrant.window_start} → {selectedGrant.window_end}</p>
+                          <div className="rounded-lg border border-line bg-elevated p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <h5 className="text-sm font-semibold">Evidence & rights checklist</h5>
+                              <span className="text-xs text-muted">Recording evidence is not legal verification</span>
+                            </div>
+                            {(() => {
+                              const evidence = selectedGrant.evidence?.[0];
+                              const terms = evidence?.commercialTerms;
+                              const ownerShare = terms?.rightsOwnerSharePct;
+                              const distributorShare = terms?.distributorSharePct;
+                              const validSplit =
+                                typeof ownerShare === "number" &&
+                                typeof distributorShare === "number" &&
+                                Number.isInteger(ownerShare) &&
+                                Number.isInteger(distributorShare) &&
+                                ownerShare >= 0 &&
+                                distributorShare >= 0 &&
+                                ownerShare + distributorShare === 100;
+                              const validWindow =
+                                Boolean(selectedGrant.window_start) &&
+                                Boolean(selectedGrant.window_end) &&
+                                Number.isFinite(new Date(selectedGrant.window_start).getTime()) &&
+                                Number.isFinite(new Date(selectedGrant.window_end).getTime()) &&
+                                new Date(selectedGrant.window_end) > new Date(selectedGrant.window_start) &&
+                                new Date(selectedGrant.window_end) > new Date();
+                              const checks = [
+                                ["Ownership evidence reference recorded", Boolean(evidence?.ownershipReference?.trim())],
+                                ["Agreement reference recorded", Boolean(evidence?.agreementReference?.trim())],
+                                ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
+                                ["Revenue-share split recorded and totals 100%", validSplit],
+                                ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
+                                ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
+                              ] as const;
+                              return (
+                                <>
+                                  <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+                                    {checks.map(([label, passed]) => (
+                                      <li key={label} className="flex items-start gap-2 text-xs">
+                                        <span aria-label={passed ? "Passed" : "Pending"} className={passed ? "text-emerald-600" : "text-amber-600"}>
+                                          {passed ? "✓" : "○"}
+                                        </span>
+                                        <span>{label} · {passed ? "Recorded" : "Pending"}</span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                  <div className="mt-3 grid gap-2 border-t border-line pt-3 text-xs text-muted sm:grid-cols-2">
+                                    <p>Ownership evidence: {evidence?.ownershipReference || "Not recorded"}</p>
+                                    <p>Signed agreement: {evidence?.agreementReference || "Not recorded"}</p>
+                                    <p>Rights owner share: {typeof ownerShare === "number" && Number.isInteger(ownerShare) ? `${ownerShare}%` : "Not recorded"}</p>
+                                    <p>Distributor share: {typeof distributorShare === "number" && Number.isInteger(distributorShare) ? `${distributorShare}%` : "Not recorded"}</p>
+                                  </div>
+                                  <p className="mt-3 text-xs font-medium" role="status">
+                                    {checks.every(([, passed]) => passed)
+                                      ? "Evidence fields are recorded. Documentary verification and Legal approval remain separate gates."
+                                      : "PENDING — do not mark READY until every required item is verified and the verified Super Admin approves."}
+                                  </p>
+                                </>
+                              );
+                            })()}
+                          </div>
+
+                          {hasPermission(actor, "title.rights_review") ? (
+                            <section className="space-y-3 border-t border-line pt-4">
+                              <div>
+                                <h5 className="text-sm font-semibold">Legal review</h5>
+                                <p className="mt-1 text-xs text-muted">Only an authorized Legal reviewer may record a decision. A note is required for approval or rejection.</p>
+                              </div>
+                              {input("Legal review note", note, setNote)}
+                              <p className="text-xs text-muted" aria-live="polite">
+                                {note.trim().length < 8
+                                  ? `Enter at least 8 characters (${note.trim().length}/8).`
+                                  : "Review note meets the minimum length."}
+                              </p>
+                              {selectedGrant.status === "DRAFT" && title.status === "RIGHTS_REVIEW" ? (
+                                <div className="flex flex-wrap gap-2">
+                                  {button(
+                                    "Approve rights / license",
+                                    () => reviewTitleWorkflow({
+                                      data: { titleId: title.id, stage: "LEGAL", decision: "APPROVE", note, grantId: selectedGrant.id },
+                                    }),
+                                    note.trim().length < 8,
+                                  )}
+                                  {button(
+                                    "Reject license",
+                                    () => reviewTitleWorkflow({
+                                      data: { titleId: title.id, stage: "LEGAL", decision: "REJECT", note, grantId: selectedGrant.id },
+                                    }),
+                                    note.trim().length < 8,
+                                  )}
                                 </div>
-                                <p className="text-xs font-medium" role="status">
-                                  {checks.every(([, passed]) => passed)
-                                    ? "All required fields are recorded. Documentary verification and Legal approval remain separate gates."
-                                    : "PENDING — do not mark READY until every required item is verified and the verified Super Admin approves."}
-                                </p>
-                              </>
-                            );
-                          })()}
-                        </div>
-                        {selectedGrant.status === "DRAFT" &&
-                        title.status === "RIGHTS_REVIEW" &&
-                        hasPermission(actor, "title.rights_review") ? (
-                          <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-                            {button(
-                              "Approve rights / license",
-                              () =>
-                                reviewTitleWorkflow({
-                                  data: {
-                                    titleId: title.id,
-                                    stage: "LEGAL",
-                                    decision: "APPROVE",
-                                    note,
-                                    grantId: selectedGrant.id,
-                                  },
-                                }),
-                              note.trim().length < 8,
-                            )}
-                            {button(
-                              "Reject",
-                              () =>
-                                reviewTitleWorkflow({
-                                  data: {
-                                    titleId: title.id,
-                                    stage: "LEGAL",
-                                    decision: "REJECT",
-                                    note,
-                                    grantId: selectedGrant.id,
-                                  },
-                                }),
-                              note.trim().length < 8,
-                            )}
-                          </div>
-                        ) : null}
-                      </article>
-                    ) : null}
-                  </section>
-                );
-              })}
-              {!grants.length ? <p>No license draft recorded.</p> : null}
+                              ) : (
+                                <p className="text-xs text-muted">No legal decision is available for this record at its current stage.</p>
+                              )}
+                            </section>
+                          ) : null}
+                        </>
+                      ) : null}
+                    </article>
+                  );
+                })}
+
+                {!grants.length ? (
+                  <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">No license draft has been saved for this title.</p>
+                ) : null}
+              </section>
+
+              {!canOperateOnTitle(actor, title, "title.update_own", "title.license") && !hasPermission(actor, "title.rights_review") ? (
+                <p className="rounded-lg border border-line p-3 text-sm text-muted">Licensing details are visible only to authorized title owners and Legal reviewers.</p>
+              ) : null}
             </div>
           ) : null}
           {stage === "Distribution" ? (
