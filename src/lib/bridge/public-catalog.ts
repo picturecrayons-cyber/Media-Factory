@@ -76,30 +76,38 @@ export const submitCatalogueBuyerEnquiry = createServerFn({ method: "POST" })
     `;
     const title = rows[0];
     if (!title) throw new Error("Title is not currently eligible for buyer enquiry");
-    const duplicate = await sql<{ id: string }>`
-      select id
-      from public.bridge_enquiries
-      where submitter_user_id = ${actor.userId}
-        and title_id = ${title.id}
-        and source = 'PUBLIC_FILM_CATALOGUE'
-        and created_at > now() - interval '10 minutes'
-      order by created_at desc
-      limit 1
-    `;
-    if (duplicate[0]) return { accepted: true as const, enquiryId: duplicate[0].id, duplicate: true as const };
-    const id = `film-enquiry-${crypto.randomUUID()}`;
-    const enquiryMessage = `Title: ${title.name} [${title.id}]\n\n${data.message}`;
-    await sql`
-      insert into public.bridge_enquiries (
-        id,name,email,organization,message,created_at,
-        enquiry_type,title_id,submitter_user_id,source,status,phone,country
-      ) values (
-        ${id},${data.contactName},${actor.email},${data.companyName},
-        ${enquiryMessage},now(),'BUYER_TITLE',${title.id},${actor.userId},
-        'PUBLIC_FILM_CATALOGUE','NEW',${data.phone ?? null},${data.country}
-      )
-    `;
-    return { accepted:true as const,enquiryId:id,duplicate:false as const };
+    return sql.transaction(async (tx) => {
+      await tx.query(
+        "select pg_advisory_xact_lock(hashtextextended($1, 0))",
+        [`catalogue-buyer-enquiry:${actor.userId}:${title.id}`],
+      );
+      const duplicate = await tx<{ id: string }>`
+        select id
+        from public.bridge_enquiries
+        where submitter_user_id = ${actor.userId}
+          and title_id = ${title.id}
+          and source = 'PUBLIC_FILM_CATALOGUE'
+          and created_at > now() - interval '10 minutes'
+        order by created_at desc
+        limit 1
+      `;
+      if (duplicate[0]) {
+        return { accepted: true as const, enquiryId: duplicate[0].id, duplicate: true as const };
+      }
+      const id = `film-enquiry-${crypto.randomUUID()}`;
+      const enquiryMessage = `Title: ${title.name} [${title.id}]\n\n${data.message}`;
+      await tx`
+        insert into public.bridge_enquiries (
+          id,name,email,organization,message,created_at,
+          enquiry_type,title_id,submitter_user_id,source,status,phone,country
+        ) values (
+          ${id},${data.contactName},${actor.email},${data.companyName},
+          ${enquiryMessage},now(),'BUYER_TITLE',${title.id},${actor.userId},
+          'PUBLIC_FILM_CATALOGUE','NEW',${data.phone ?? null},${data.country}
+        )
+      `;
+      return { accepted:true as const,enquiryId:id,duplicate:false as const };
+    });
   });
 
 /** Existing expiring buyer/title grants gate screeners; this function never creates or extends grants. */
