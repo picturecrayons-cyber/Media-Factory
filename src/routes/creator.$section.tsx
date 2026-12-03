@@ -5,6 +5,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { WorkspaceNavigation } from "@/components/bridge/workspace-navigation";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { listCreatorOwnedTitles } from "@/lib/bridge/titles";
+import { listTitleAssets } from "@/lib/bridge/assets";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
 export const Route = createFileRoute("/creator/$section")({ component: CreatorSectionRoute });
@@ -94,12 +95,8 @@ function CreatorWorkflow({ section, titles }: { section: string; titles: BridgeT
     </article>)}
   </div>;
 
-  if (section === "my-assets") return <div className="grid gap-3 sm:grid-cols-2">
-    {titles.map((title) => <article key={title.id} className="rounded-xl border border-line bg-surface p-5">
-      <h2 className="font-semibold">{title.name}</h2>
-      <p className="mt-3 text-sm text-muted">Creator-only asset inventory, upload and download endpoints are not yet connected to this page. No object keys or unverified file states are shown.</p>
-      <p className="mt-3 text-xs text-muted">Asset management remains blocked here until owner-scoped asset authorization and read-back verification are completed.</p>
-    </article>)}
+  if (section === "my-assets") return <div className="space-y-3">
+    {titles.map((title) => <CreatorAssetCard key={title.id} title={title} />)}
   </div>;
 
   if (section === "review-corrections") return <div className="space-y-3">
@@ -126,4 +123,28 @@ function ActionLink({ href, title, detail }: { href: string; title: string; deta
   return <a href={href} className="rounded-xl border border-line bg-surface p-5 transition hover:border-accent">
     <h2 className="font-semibold">{title}</h2><p className="mt-1 text-sm text-muted">{detail}</p><span className="mt-3 inline-block text-sm font-semibold text-accent">Open →</span>
   </a>;
+}
+
+function CreatorAssetCard({ title }: { title: BridgeTitle }) {
+  const assetsQ = useQuery({
+    queryKey: ["bridge-creator-assets", title.id],
+    queryFn: () => listTitleAssets({ data: { titleId: title.id } }),
+    retry: 1,
+  });
+  return (
+    <article className="rounded-xl border border-line bg-surface p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><h2 className="font-semibold">{title.name}</h2><p className="mt-1 text-xs text-muted">Verified asset inventory · object paths are private</p></div>
+        <a className="text-sm font-semibold text-accent" href={`/title/${title.id}`}>Open secure file workspace →</a>
+      </div>
+      {assetsQ.isPending ? <p className="mt-4 text-sm text-muted">Loading verified assets…</p> :
+        assetsQ.isError ? <div role="alert" className="mt-4 text-sm text-muted"><p>Asset inventory could not be loaded. No file status is assumed.</p><button className="mt-2 font-semibold text-accent underline" onClick={() => void assetsQ.refetch()}>Retry</button></div> :
+        assetsQ.data.assets.length ? <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+          {assetsQ.data.assets.map((asset) => <li key={asset.id} className="flex items-center justify-between gap-3 rounded-lg border border-line p-3 text-sm">
+            <span><span className="block font-medium">{asset.kind.replaceAll("_", " ")}</span><span className="text-xs text-muted">{asset.contentType || "File type not supplied"} · {asset.byteSize ? `${(asset.byteSize / (1024 * 1024)).toFixed(1)} MB` : "Size unavailable"}</span></span>
+            <span className="shrink-0 text-xs font-semibold text-accent">{asset.verified ? "VERIFIED" : "NOT VERIFIED"}</span>
+          </li>)}
+        </ul> : <p className="mt-4 rounded-lg border border-dashed border-line p-4 text-sm text-muted">No verified assets are recorded for this title yet.</p>}
+    </article>
+  );
 }
