@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { randomUUID } from "node:crypto";
 import { assertSameSiteRequest, CrossSiteRequestError } from "@/lib/auth/isolation.server";
 import { requireUser, UnauthorizedError } from "@/lib/auth/verify.server";
 import { assertNotDevUser } from "@/lib/bridge/guards";
@@ -61,6 +62,7 @@ export const Route = createFileRoute("/api/buyer/catalogue-inquiry")({
           const email = boundedText(body.email, 254).toLowerCase();
           const requestType = boundedText(body.interest, 80);
           const requirements = boundedText(body.message, 2000);
+          const country = boundedText(body.country, 80);
           if (!contactName || !companyName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
               !REQUEST_TYPES.has(requestType)) {
             return Response.json({ error: "Enter a valid name, company, business email and request type." }, { status: 400 });
@@ -70,35 +72,27 @@ export const Route = createFileRoute("/api/buyer/catalogue-inquiry")({
           }
 
           const sql = await getSql();
-          const exists = await sql<{ present: boolean }>`
-            select exists (
-              select 1 from information_schema.tables
-              where table_schema = 'public'
-                and table_name = 'bridge_buyer_catalogue_enquiries'
-            ) as present
-          `;
-          if (!exists[0]?.present) {
-            return Response.json({ error: "Catalogue inquiry is not yet available. Please contact the Crayons licensing team." }, { status: 503 });
-          }
-
+          const message = `Request: ${requestType}\\nTerritory: ${country}\\n\\n${requirements}`;
           const prior = await sql<{ id: string }>`
-            select id from public.bridge_buyer_catalogue_enquiries
-            where buyer_user_id = ${actor.userId}
-              and buyer_email = ${email}
-              and request_type = ${requestType}
-              and coalesce(requirements, '') = ${requirements}
+            select id
+            from public.bridge_business_enquiries
+            where submitter_user_id = ${actor.userId}
+              and source = 'BUYER_CATALOGUE_INQUIRY'
+              and message = ${message}
               and created_at > now() - interval '10 minutes'
             order by created_at desc
             limit 1
           `;
           if (prior[0]) return Response.json({ ok: true, duplicate: true }, { status: 200 });
 
+          const enquiryId = randomUUID();
           await sql`
-            insert into public.bridge_buyer_catalogue_enquiries (
-              buyer_user_id, buyer_email, contact_name, company_name, request_type, requirements
+            insert into public.bridge_business_enquiries (
+              id, category, contact_name, email, company_name, country, message,
+              source, status, submitter_user_id, created_at, updated_at
             ) values (
-              ${actor.userId}, ${email}, ${contactName}, ${companyName}, ${requestType},
-              ${requirements || null}
+              ${enquiryId}, 'BUYER', ${contactName}, ${email}, ${companyName}, ${country},
+              ${message}, 'BUYER_CATALOGUE_INQUIRY', 'NEW', ${actor.userId}, now(), now()
             )
           `;
           return Response.json({ ok: true, duplicate: false }, { status: 201 });
