@@ -2,6 +2,7 @@ import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertInternalAal2 } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
@@ -99,8 +100,9 @@ type SessionRow = {
   signed_off_at: string | Date | null;
 };
 
-async function requireDitOperator(userId: string) {
+async function requireDitOperator(userId: string, bearerToken?: string) {
   const actor = await requireVerifiedActor(userId);
+  assertInternalAal2(actor, bearerToken);
   if (
     actor.accountType !== "studio" ||
     (actor.internalRole && !isFounderDualCapabilityActor(actor)) ||
@@ -173,7 +175,7 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireDitOperator(context.userId);
+    const actor = await requireDitOperator(context.userId, context.bearerToken);
     const { bridgeEnv } = await loadDitOciStorage();
     const primaryStorage = getDitPrimaryStorageReadiness({
       tenancy: bridgeEnv.ociTenancyOcid(),
@@ -263,7 +265,7 @@ export const createDitIngestSession = createServerFn({ method: "POST" })
   .validator(createInput)
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireDitOperator(context.userId);
+    const actor = await requireDitOperator(context.userId, context.bearerToken);
     await requireDitPrimaryStorage();
     const sql = await getSql();
     const title = await requireStudioTitle(sql, data.titleId, actor.organizationId!);
@@ -304,7 +306,7 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
   .validator(uploadFileInput)
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireDitOperator(context.userId);
+    const actor = await requireDitOperator(context.userId, context.bearerToken);
     const sql = await getSql();
     const session = await requireSession(sql, data.sessionId, actor.organizationId!);
     if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
@@ -368,7 +370,7 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
   .validator(verifyFileInput)
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireDitOperator(context.userId);
+    const actor = await requireDitOperator(context.userId, context.bearerToken);
     const sql = await getSql();
     const session = await requireSession(sql, data.sessionId, actor.organizationId!);
     if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
@@ -437,7 +439,7 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
     if (process.env.VERCEL_ENV === "preview" && data.copyType !== "PRIMARY") {
       throw new Error("Recovery copy is disabled during the approved Primary-only Preview test phase");
     }
-    const actor = await requireDitOperator(context.userId);
+    const actor = await requireDitOperator(context.userId, context.bearerToken);
     const sql = await getSql();
     const session = await requireSession(sql, data.sessionId, actor.organizationId!);
     if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
@@ -509,7 +511,7 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
     if (process.env.VERCEL_ENV === "preview") {
       throw new Error("DIT sign-off is disabled during the approved Primary-only Preview test phase");
     }
-    const actor = await requireDitOperator(context.userId);
+    const actor = await requireDitOperator(context.userId, context.bearerToken);
     const sql = await getSql();
     await sql.transaction(async (tx) => {
       const rows = await tx<SessionRow>`

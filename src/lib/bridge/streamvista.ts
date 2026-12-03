@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertInternalAal2 } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
@@ -36,6 +37,7 @@ export const createStreamVistaOrder = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "title.create");
     const orderId = randomUUID();
     const sql = await getSql();
@@ -50,6 +52,7 @@ export const listStreamVistaOrders = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "title.read_own");
     const sql = await getSql();
     const orders = await sql<Order>`select o.*,
@@ -66,6 +69,7 @@ export const requestStreamVistaUpload = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "asset.sign_upload");
     const order = await ownedOrder(data.orderId, actor.userId);
     if (order.status !== "requested" || order.source_s3_key) throw new Error("Upload is closed");
@@ -82,6 +86,7 @@ export const confirmStreamVistaUpload = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "asset.sign_upload");
     await ownedOrder(data.orderId, actor.userId);
     if (!data.key.startsWith(`streamvista/${data.orderId}/source/`)) throw new Error("Invalid asset key");
@@ -108,6 +113,7 @@ export const handoffStreamVistaOrder = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     if (actor.internalRole !== "super_admin") throw new Error("Forbidden");
     assertPermission(actor, "loop.publish");
     const sql = await getSql();
