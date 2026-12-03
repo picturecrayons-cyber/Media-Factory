@@ -43,9 +43,16 @@ export const deleteTitle = createServerFn({ method: "POST" })
         select public.bridge_title_archive_dependency_blockers(${title.id}) as blockers
       `;
       assertNoArchiveDependencies(dependencyRow?.blockers ?? []);
-      const previousState = { status: locked.status, archivedAt: null, archivedBy: null };
-      const newState = { status: locked.status, archivedAt: "set", archivedBy: actor.userId, archiveReason: ARCHIVE_REASON, previousStatus: locked.status };
-      await tx`update bridge_titles set archived_at=now(), archived_by=${actor.userId}, archive_reason=${ARCHIVE_REASON}, previous_status=${locked.status}, updated_at=now() where id=${title.id} and status='DRAFT' and archived_at is null`;
+      const previousState = { status: locked.status, archivedAt: null, archivedBy: null, archiveReason: null, previousStatus: null };
+      const [archived] = await tx<{ archived_at: string | Date; archived_by: string; archive_reason: string; previous_status: string }>`
+        update bridge_titles
+        set archived_at=now(), archived_by=${actor.userId}, archive_reason=${ARCHIVE_REASON},
+            previous_status=${locked.status}, updated_at=now()
+        where id=${title.id} and status='DRAFT' and archived_at is null
+        returning archived_at, archived_by, archive_reason, previous_status
+      `;
+      if (!archived) throw new Error("Draft changed while the archive was being processed");
+      const newState = { status: locked.status, archivedAt: String(archived.archived_at), archivedBy: archived.archived_by, archiveReason: archived.archive_reason, previousStatus: archived.previous_status };
       await tx`insert into bridge_title_archive_events (title_id, action, actor_user_id, actor_role, organization_id, previous_state, new_state, reason) values (${title.id}, 'ARCHIVED', ${actor.userId}, ${actor.internalRole ?? actor.accountType}, ${actor.organizationId ?? null}, ${JSON.stringify(previousState)}::jsonb, ${JSON.stringify(newState)}::jsonb, ${ARCHIVE_REASON})`;
       await writeAudit({ actorUserId: actor.userId, action: "title.archive_draft", entityType: "bridge_title", entityId: title.id, metadata: { titleName: title.name, reversible: true, storageObjectsPreserved: true } }, tx);
     });
