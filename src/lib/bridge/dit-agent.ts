@@ -344,12 +344,19 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
     }
 
     const objectKey = `${bridgeEnv.ociPrimaryPrefix()}${actor.organizationId}/${data.sessionId}/PRIMARY/${data.relativePath}`;
-    const signed = await signUpload({
-      key: objectKey,
-      contentType: "application/octet-stream",
-      expiresIn: 900,
-      bucket: primaryBucket,
-    });
+    await sql`insert into bridge_dit_operation_attempts (session_id, relative_path, copy_type, operation, outcome, evidence, actor_user_id) values (${data.sessionId}::uuid, ${data.relativePath}, 'PRIMARY', 'PRIMARY_UPLOAD_AUTH', 'STARTED', ${JSON.stringify({ bucket: primaryBucket, objectKey, expiresInSeconds: 900 })}::jsonb, ${actor.userId})`;
+    let signed: Awaited<ReturnType<typeof signUpload>>;
+    try {
+      signed = await signUpload({
+        key: objectKey,
+        contentType: "application/octet-stream",
+        expiresIn: 900,
+        bucket: primaryBucket,
+      });
+    } catch (error) {
+      await recordDitAttempt({ sql, userId: actor.userId, sessionId: data.sessionId, relativePath: data.relativePath, copyType: "PRIMARY", operation: "PRIMARY_READBACK", outcome: "FAIL", errorCode: "OCI_UPLOAD_AUTH_FAILED", evidence: { errorType: error instanceof Error ? error.name : "UnknownError" } });
+      throw error;
+    }
     await sql`
       insert into bridge_dit_storage_objects (
         session_id, relative_path, copy_type, bucket_name, object_key,
@@ -370,7 +377,6 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
         created_by = excluded.created_by,
         updated_at = now()
     `;
-    await sql`insert into bridge_dit_operation_attempts (session_id, relative_path, copy_type, operation, outcome, evidence, actor_user_id) values (${data.sessionId}::uuid, ${data.relativePath}, 'PRIMARY', 'PRIMARY_UPLOAD_AUTH', 'STARTED', ${JSON.stringify({ bucket: primaryBucket, objectKey, expiresInSeconds: 900 })}::jsonb, ${actor.userId})`;
     return { alreadyUploaded: false as const, relativePath: data.relativePath, upload: signed };
   });
 
