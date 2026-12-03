@@ -10,7 +10,7 @@ function Investor() {
   return (
     <RequireBridge allow="investor">
       {(actor) => (
-        <BridgeShell actor={actor} title="Investor desk">
+        <BridgeShell actor={actor} title="Investor Portfolio">
           <InvestorBody userId={actor.userId} />
         </BridgeShell>
       )}
@@ -24,7 +24,7 @@ function InvestorBody({ userId }: { userId: string }) {
     queryFn: () => listInvestorInvestments(),
   });
   const rows = investmentsQ.data?.investments ?? [];
-  const totalCapital = rows.reduce((sum, row) => sum + Number(row.investedAmountPaise ?? 0), 0);
+  const totalCapital = rows.reduce((sum, row) => {\n    const amount = Number(row.investedAmountPaise ?? 0);\n    return sum + (Number.isFinite(amount) && amount >= 0 ? amount : 0);\n  }, 0);\n  const assignedTitleCount = new Set(rows.map((row) => row.titleId)).size;
 
   return (
     <div className="space-y-6">
@@ -37,7 +37,7 @@ function InvestorBody({ userId }: { userId: string }) {
       {!investmentsQ.isPending && !investmentsQ.isError ? <>
       <section className="grid gap-3 sm:grid-cols-3">
         <article className="rounded-sm border border-line p-4"><p className="text-xs uppercase tracking-widest text-muted">Scope</p><p className="mt-2 text-sm">Assigned titles only. Read participation. No title edits.</p></article>
-        <article className="rounded-sm border border-line p-4"><p className="text-xs uppercase tracking-widest text-muted">Opportunity</p><p className="mt-2 text-sm">Capital is recorded by Bridge. You see only titles assigned to this account.</p></article>
+        <article className="rounded-sm border border-line p-4"><p className="text-xs uppercase tracking-widest text-muted">Assigned titles</p><p className="mt-2 text-2xl font-semibold">{assignedTitleCount}</p><p className="text-xs text-muted">Titles with participation records assigned to this account</p></article>
         <article className="rounded-sm border border-line p-4"><p className="text-xs uppercase tracking-widest text-muted">Recorded capital</p><p className="mt-2 text-2xl font-semibold">₹{Math.round(totalCapital / 100).toLocaleString("en-IN")}</p></article>
       </section>
 
@@ -50,7 +50,7 @@ function InvestorBody({ userId }: { userId: string }) {
             <thead className="border-b border-line text-xs uppercase tracking-wider text-muted"><tr><th className="px-3 py-3">Title</th><th className="px-3 py-3">Reference</th><th className="px-3 py-3">Capital</th><th className="px-3 py-3">Participation</th><th className="px-3 py-3">Recorded</th></tr></thead>
             <tbody className="divide-y divide-line">
               {rows.map((row) => <tr key={row.id}><td className="px-3 py-3"><Link to="/title/$id" params={{ id: row.titleId }} className="font-medium hover:text-accent">{row.titleName}</Link></td><td className="px-3 py-3">{row.investmentReference ?? "—"}</td><td className="px-3 py-3">₹{Math.round(Number(row.investedAmountPaise ?? 0) / 100).toLocaleString("en-IN")}</td><td className="px-3 py-3">{Number(row.participationPercent ?? 0).toFixed(2)}%</td><td className="px-3 py-3">{new Date(row.createdAt).toLocaleDateString("en-IN")}</td></tr>)}
-              {!rows.length ? <tr><td colSpan={5} className="px-3 py-8 text-center text-muted">No investment records are assigned to this account yet.</td></tr> : null}
+              {!rows.length ? <tr><td colSpan={5} className="px-3 py-8 text-center text-muted">No investment or participation records are assigned to this account yet.</td></tr> : null}
             </tbody>
           </table>
         </div>
