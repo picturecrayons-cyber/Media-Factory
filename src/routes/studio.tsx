@@ -59,7 +59,7 @@ function Studio() {
                 <h3 className="font-display text-xl font-semibold">Finished films</h3>
                 <p className="mt-1 text-sm text-muted">Only titles authorized for this studio account should appear here.</p>
               </div>
-              <TitleList empty="No finished films are currently returned for this studio account." />
+              <TitleList empty="No finished films are available for this Studio yet." cacheScope={"studio:" + actor.userId + ":" + (actor.organizationId ?? "none")} />
               <MyStoryConcepts />
             </section>
 
@@ -72,7 +72,7 @@ function Studio() {
                 </div>
                 <p className="mt-1 text-sm text-muted">The verified member roster is read-only. Invitations, access changes and owner transfers are not enabled from this workspace.</p>
               </div>
-              <StudioMemberDesk />
+              <StudioMemberDesk actor={actor} />
             </section>
 
             <section id="studio-dit" className="space-y-3">
