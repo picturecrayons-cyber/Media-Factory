@@ -52,7 +52,7 @@ if (
 }
 
 const discoveredNames = (await readdir(MIGRATIONS_DIR))
-  .filter((name) => /^\\d{14}_[a-z0-9_]+\\.sql$/.test(name))
+  .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
 if (new Set(discoveredNames).size !== discoveredNames.length) {
   throw new Error("Duplicate migration filenames detected");
