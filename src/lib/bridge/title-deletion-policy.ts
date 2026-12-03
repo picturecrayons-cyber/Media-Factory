@@ -16,3 +16,9 @@ export function assertDraftArchiveAllowed(input: {
     throw new Error(DRAFT_ARCHIVE_CONFIRMATION_MESSAGE);
   }
 }
+
+export function assertNoArchiveDependencies(blockers: string[]): void {
+  if (blockers.length > 0) {
+    throw new Error(`This draft has protected linked records and cannot be deleted: ${blockers.join(", ")}`);
+  }
+}
