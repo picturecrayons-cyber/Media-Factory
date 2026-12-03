@@ -5,6 +5,8 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { PGlite } from "@electric-sql/pglite";
 import { z } from "zod";
+import { Buffer } from "node:buffer";
+import { assertInternalAal2 } from "../auth/assurance.ts";
 import {
   ditManifestDigest,
   ditManifestTotals,
@@ -148,6 +150,7 @@ async function buildCreateDitIngestSession() {
       }),
     },
     "./rbac": rbac,
+    "./oci-object-storage.server": {},
     "./env": {
       bridgeEnv: {
         ociTenancyOcid: () => "test-tenancy",
@@ -236,4 +239,96 @@ test("actual DIT ingest handler accepts an eligible non-TEST Studio title as a p
   } finally {
     await fixture.pg.close();
   }
+});
+
+
+function aalToken(aal: "aal1" | "aal2"): string {
+  const payload = Buffer.from(JSON.stringify({ aal })).toString("base64url");
+  return \`header.\${payload}.signature\`;
+}
+
+function buildReviewAdminTitleHandler() {
+  const queries: string[] = [];
+  const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    let query = strings[0];
+    values.forEach((_, index) => {
+      query += \`$\${index + 1}\${strings[index + 1]}\`;
+    });
+    queries.push(query);
+    if (/select id, status from bridge_titles/i.test(query)) {
+      return [{ id: "title-123", status: "PREPARING" }];
+    }
+    return [];
+  };
+  const actor = {
+    userId: "super-admin-user",
+    accountType: "studio",
+    internalRole: "super_admin",
+    emailVerified: true,
+  };
+  const chain = () => {
+    const builder = {
+      middleware: () => builder,
+      validator: () => builder,
+      handler: (handler: unknown) => handler,
+    };
+    return builder;
+  };
+  const modules: Record<string, unknown> = {
+    "@tanstack/react-start": { createServerFn: chain },
+    zod: { z },
+    "@/lib/auth/middleware": { authMiddleware: {} },
+    "../auth/assurance": { assertInternalAal2 },
+    "@/lib/auth/assurance": { assertInternalAal2 },
+    "@/lib/db": { getSql: async () => sql },
+    "./session": { requireVerifiedActor: async () => actor },
+    "./rbac": rbac,
+    "./audit": { writeAudit: async () => undefined },
+    "./guards": { assertNotDevUser: () => undefined },
+  };
+  const exports: Record<string, unknown> = {};
+  const source = readFileSync(new URL("./admin-workstations.ts", import.meta.url), "utf8");
+  runInNewContext(
+    transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS } }).outputText,
+    {
+      exports,
+      Date,
+      JSON,
+      console,
+      require: (name: string) => {
+        assert.ok(name in modules, \`Unexpected module import: \${name}\`);
+        return modules[name];
+      },
+    },
+  );
+  return {
+    handler: exports.reviewAdminTitle as (args: {
+      context: { userId: string; bearerToken?: string };
+      data: { titleId: string; decision: "ACCEPT"; notes?: string };
+    }) => Promise<unknown>,
+    queries,
+  };
+}
+
+test("actual privileged title-review handler denies AAL1 before issuing SQL", async () => {
+  const fixture = buildReviewAdminTitleHandler();
+  await assert.rejects(
+    fixture.handler({
+      context: { userId: "super-admin-user", bearerToken: aalToken("aal1") },
+      data: { titleId: "title-123", decision: "ACCEPT" },
+    }),
+    /MFA_REQUIRED/,
+  );
+  assert.equal(fixture.queries.length, 0, "AAL1 must be denied before any title query or write");
+});
+
+test("actual privileged title-review handler permits AAL2 and executes the authorized path", async () => {
+  const fixture = buildReviewAdminTitleHandler();
+  const result = await fixture.handler({
+    context: { userId: "super-admin-user", bearerToken: aalToken("aal2") },
+    data: { titleId: "title-123", decision: "ACCEPT", notes: "Verified in isolated integration test" },
+  }) as { ok: boolean; status: string };
+  assert.deepEqual(result, { ok: true, status: "QC_REVIEW" });
+  assert.ok(fixture.queries.some((query) => /update bridge_titles/i.test(query)));
+  assert.ok(fixture.queries.some((query) => /insert into bridge_title_events/i.test(query)));
 });
