@@ -7,7 +7,7 @@ alter table public.bridge_loop_publications
 
 -- Production's pre-existing constraint permits lowercase states. Convert them
 -- before installing the canonical uppercase contract; pending maps to HOLD.
-do $
+do $$
 begin
   if exists (
     select 1 from public.bridge_loop_publications
@@ -17,7 +17,7 @@ begin
     raise exception 'Unsupported existing Loop publication authorization status; migration halted';
   end if;
 end
-$;
+$$;
 
 update public.bridge_loop_publications
 set authorization_status = case lower(authorization_status)
