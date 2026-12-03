@@ -306,7 +306,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
               </div>
               {!signedOff ? (
                 <div className="mt-4 rounded-xl border border-line p-3">
-                  <p className="font-semibold">DIT sign-off checks</p>
+                  <p className="font-semibold">DIT verification</p><p className="mt-1 text-sm text-muted">Studio members may register the source manifest and verify Primary / Recovery copies. Final ingest sign-off is reserved for separately authorized Crayons DIT Operations and cannot be performed from this Studio workspace.</p>
                   <div className="mt-2 grid gap-2 text-sm sm:grid-cols-3">
                     <label className="flex items-center gap-2"><input type="checkbox" checked={att.folders} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, folders: event.target.checked } }))} /> Folder structure preserved</label>
                     <label className="flex items-center gap-2"><input type="checkbox" checked={att.names} onChange={(event) => setAttestations((current) => ({ ...current, [session.id]: { ...att, names: event.target.checked } }))} /> Original filenames preserved</label>
@@ -314,8 +314,8 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                   </div>
                   <textarea className="mt-3 min-h-20 w-full rounded-lg border border-line bg-bg p-3 text-sm" placeholder="DIT sign-off note (minimum 8 characters)" value={signoffNotes[session.id] ?? ""} onChange={(event) => setSignoffNotes((current) => ({ ...current, [session.id]: event.target.value }))} />
                   <div className="mt-3 flex flex-wrap items-center gap-3">
-                    <Button size="sm" disabled={!primary?.verified || !recovery?.verified || !att.folders || !att.names || !att.card || (signoffNotes[session.id] ?? "").trim().length < 8 || signoffMutation.isPending}
-                      onClick={() => signoffMutation.mutate({ sessionId: session.id, signoffNote: signoffNotes[session.id] ?? "" })}>Sign off ingest</Button>
+                    <Button size="sm" disabled
+                      onClick={() => signoffMutation.mutate({ sessionId: session.id, signoffNote: signoffNotes[session.id] ?? "" })}>Final sign-off restricted</Button>
                     <span className="text-xs text-muted">Both checksum matches and all three operator attestations are required.</span>
                   </div>
                   {signoffMutation.error ? <p role="alert" className="mt-2 text-sm text-red-600">{signoffMutation.error.message}</p> : null}
