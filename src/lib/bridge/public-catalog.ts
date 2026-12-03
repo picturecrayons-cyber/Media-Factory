@@ -1,28 +1,34 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getSql } from "@/lib/db";
 
+export type PublicBridgeFilm = {
+  id: string;
+  slug: string;
+  name: string;
+  synopsis: string;
+  language: string;
+  year: number | null;
+  runtime_minutes: number | null;
+  content_type: string;
+  country_of_origin: string | null;
+  genres: string[];
+};
+
 /**
  * Public professional-discovery catalogue.
- * The database publication predicate and independent QC, legal, rights and
- * delivery checks are deliberately enforced server-side. Never return asset
- * keys, owner identifiers, internal workflow notes or unapproved titles.
+ * Visibility is derived from Bridge's existing buyer publication authority,
+ * current legal approval, active rights scope, current-asset QC and delivery gates.
+ * Never return asset keys, owner identifiers or internal workflow notes.
  */
 export const listPublicBridgeFilms = createServerFn({ method: "GET" }).handler(async () => {
   const sql = await getSql();
-  return sql<{
-    id: string;
-    slug: string;
-    name: string;
-    synopsis: string;
-    language: string;
-    year: number | null;
-    runtime_minutes: number | null;
-    content_type: string;
-    country_of_origin: string | null;
-  }>`
+  return sql<PublicBridgeFilm>`
     select distinct
       t.id, t.slug, t.name, t.synopsis, t.language, t.year,
-      t.runtime_minutes, t.content_type, t.country_of_origin
+      t.runtime_minutes, t.content_type, t.country_of_origin,
+      case when jsonb_typeof(t.genres) = 'array' then
+        (select coalesce(jsonb_agg(value), '[]'::jsonb) from jsonb_array_elements_text(t.genres) as value)
+      else '[]'::jsonb end as genres
     from bridge_titles t
     where t.status in ('LIVE_FOR_BUYERS', 'IN_NEGOTIATION', 'LICENSED', 'DELIVERED')
       and to_jsonb(t)->>'merged_into_title_id' is null
@@ -48,8 +54,12 @@ export const listPublicBridgeFilms = createServerFn({ method: "GET" }).handler(a
           and rg.window_end is not null
           and rg.window_start <= now()
           and rg.window_end >= now()
+          and jsonb_typeof(rg.territories) = 'array'
+          and jsonb_array_length(rg.territories) > 0
+          and jsonb_typeof(rg.languages) = 'array'
           and rg.languages @> jsonb_build_array(t.language)
-          and rg.media ? 'OTT'
+          and jsonb_typeof(rg.media) = 'array'
+          and jsonb_array_length(rg.media) > 0
       )
       and exists (
         select 1
