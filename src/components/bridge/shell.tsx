@@ -104,7 +104,7 @@ export function BridgeShell({ actor, title, children, workspace }: { actor: Brid
           </div>
         </div>
         <nav aria-label="Mobile primary navigation" className="flex gap-1 overflow-x-auto border-t border-line px-4 py-2 md:hidden">
-          {navigationFor(actor).map((item) => <NavLink key={item.to} item={item} />)}
+          {navigationFor(actor, workspace).map((item) => <NavLink key={item.to} item={item} />}
         </nav>
       </header>
       <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
