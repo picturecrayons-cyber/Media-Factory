@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { getCreatorOwnedTitle, getTitle, updateTitle } from "@/lib/bridge/titles";
-import { listCreatorOwnedAssets, updateCreatorOwnedTitle } from "@/lib/bridge/creator-workspace";
+import { listCreatorOwnedAssets, requestCreatorAssetDownload, updateCreatorOwnedTitle } from "@/lib/bridge/creator-workspace";
 import { BRIDGE_LOOP_LANES, loopStageType } from "@/lib/bridge/loop-lanes";
 import {
   abortAssetMultipart,
@@ -148,7 +148,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       loading={assetsQ.isPending}
       assetError={assetsQ.error instanceof Error ? assetsQ.error.message : null}
       onAssetsChanged={() => assetsQ.refetch()}
-      canUpload={["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)}
+      canUpload={["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) && !actor.internalRole}
     />
   );
 
@@ -379,7 +379,7 @@ function CreatorTitleSummary({
         <div><h2 className="font-display text-xl font-semibold">My Assets</h2><p className="text-sm text-muted">Upload is title-scoped and verified by Bridge storage checks. Master download remains separately controlled.</p></div>
         {assetError ? <p role="alert" className="rounded-xl border border-line p-4 text-sm">Asset inventory unavailable: {assetError}</p> : null}
         {loading ? <p role="status" className="text-sm text-muted">Loading your asset inventory…</p> : (
-          <FilesPanel titleId={title.id} assets={assets} canUpload={canUpload && !locked} onAssetsChanged={onAssetsChanged}/>
+          <FilesPanel titleId={title.id} assets={assets} canUpload={canUpload && !locked} creatorOwned onAssetsChanged={onAssetsChanged}/>
         )}
       </section>
       <div className="flex flex-wrap gap-2">
@@ -560,8 +560,10 @@ function FilesPanel({
   assets,
   onAssetsChanged,
   canUpload,
+  creatorOwned = false,
 }: {
   canUpload: boolean;
+  creatorOwned?: boolean;
   titleId: string;
   assets: Array<{
     id: string;
@@ -894,7 +896,9 @@ function FilesPanel({
   }
 
   async function download(id: string) {
-    const signed = await requestAssetDownload({ data: { assetId: id } });
+    const signed = creatorOwned
+      ? await requestCreatorAssetDownload({ data: { titleId, assetId: id } })
+      : await requestAssetDownload({ data: { assetId: id } });
     window.open(signed.url, "_blank", "noopener,noreferrer");
   }
 
@@ -1067,7 +1071,7 @@ function FilesPanel({
           Still processing: {assets.filter((asset) => !asset.verified).map((asset) => displayKind(asset.kind)).join(", ")}. For a large film, choose the same file to continue. Do not upload it again from the start.
         </p>
       ) : null}
-      <AssetPreviewGallery assets={assets} />
+      {!creatorOwned ? <AssetPreviewGallery assets={assets} /> : null}
     </section>
   );
 }
