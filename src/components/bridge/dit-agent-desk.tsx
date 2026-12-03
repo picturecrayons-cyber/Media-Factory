@@ -244,14 +244,6 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
           <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify the Primary Vault and Recovery Vault independently before DIT sign-off.</p></div>
           <Button size="sm" variant="outline" onClick={() => void refresh()}>Refresh</Button>
         </div>
-        {workspace.isPending ? <p role="status" className="rounded-xl border border-line p-4 text-sm text-muted">Checking your ingest sessions…</p> : null}
-        {workspace.isError ? (
-          <div role="alert" className="rounded-xl border border-line p-4 text-sm text-muted">
-            <p className="font-medium">Ingest sessions could not be loaded.</p>
-            <p className="mt-1">Verify the Studio DIT membership and Preview storage configuration, then retry.</p>
-            <Button className="mt-3" size="sm" variant="outline" onClick={() => void workspace.refetch()}>Retry ingest sessions</Button>
-          </div>
-        ) : null}
         {!workspace.isPending && !workspace.isError && !sessions.length ? <p className="rounded-xl border border-line p-4 text-sm text-muted">No DIT ingest sessions registered yet.</p> : null}
         {sessions.map((session) => {
           const primary = session.copies.find((copy) => copy.copyType === "PRIMARY");
