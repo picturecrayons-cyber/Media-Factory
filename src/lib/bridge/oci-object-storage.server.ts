@@ -384,7 +384,7 @@ export async function verifyObjectSha256(
   if (!Number.isSafeInteger(expectedByteSize) || expectedByteSize < 0) {
     throw new Error("Expected byte size must be a non-negative safe integer");
   }
-  const cfg = config();
+  const cfg = config(vault);
   const targetBucket = bucket?.trim() || cfg.bucket;
   const namespace = await resolveNamespace(cfg);
   const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}/o/${encodedObjectName(key)}`;
