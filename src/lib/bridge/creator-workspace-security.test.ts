@@ -65,3 +65,13 @@ test("Studio DIT upload controls fail closed until server membership is verified
   assert.match(desk, /if \(workspace\.isPending\)[\s\S]*?ingest controls remain unavailable/);
   assert.match(desk, /if \(workspace\.isError\)[\s\S]*?Upload, ingest and sign-off controls are hidden/);
 });
+
+test("Studio Titles and DIT APIs expose only explicitly production-classified finished films", () => {
+  const titles = read("./titles.ts");
+  const dit = read("./dit-agent.ts");
+  assert.match(titles, /record_classification = 'PRODUCTION'/);
+  assert.match(titles, /submissionType[^\n]*finished_film/);
+  assert.match(dit, /record_classification = 'PRODUCTION'/);
+  assert.match(dit, /async function requireStudioTitle[\s\S]*?record_classification = 'PRODUCTION'/);
+  assert.match(dit, /export const getDitWorkspace[\s\S]*?record_classification = 'PRODUCTION'/);
+});
