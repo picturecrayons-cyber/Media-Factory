@@ -5,6 +5,32 @@ begin;
 alter table public.bridge_loop_publications
   drop constraint if exists bridge_loop_publications_authorization_status_check;
 
+-- Production's pre-existing constraint permits lowercase states. Convert them
+-- before installing the canonical uppercase contract; pending maps to HOLD.
+do $
+begin
+  if exists (
+    select 1 from public.bridge_loop_publications
+    where lower(authorization_status) not in
+      ('pending','hold','authorized','suspended','revoked','expired')
+  ) then
+    raise exception 'Unsupported existing Loop publication authorization status; migration halted';
+  end if;
+end
+$;
+
+update public.bridge_loop_publications
+set authorization_status = case lower(authorization_status)
+  when 'pending' then 'HOLD'
+  when 'hold' then 'HOLD'
+  when 'authorized' then 'AUTHORIZED'
+  when 'suspended' then 'SUSPENDED'
+  when 'revoked' then 'REVOKED'
+  when 'expired' then 'EXPIRED'
+end
+where authorization_status <> upper(authorization_status)
+   or lower(authorization_status) = 'pending';
+
 alter table public.bridge_loop_publications
   add constraint bridge_loop_publications_authorization_status_check
   check (authorization_status in ('HOLD','AUTHORIZED','SUSPENDED','REVOKED','EXPIRED'));
