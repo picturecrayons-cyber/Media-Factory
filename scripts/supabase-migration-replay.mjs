@@ -26,6 +26,7 @@ const FIXTURE_EMAIL = "bridge-migration-replay@example.invalid";
 // Production ledger has passed its byte-for-byte manifest checks.
 const FEATURE_MIGRATIONS = [
   "20261203070000_bridge_title_record_classification_parity.sql",
+  "20261203132000_bridge_title_control_state_baseline.sql",
   "20261203133000_bridge_public_catalogue_visibility_helper.sql"
 ];
 
@@ -472,6 +473,36 @@ try {
     }
     console.log(`[migration-replay] applied additive feature migration ${name}`);
   }
+
+  const titleControlSecurity = await client.query(`
+    select
+      c.relname,
+      c.relrowsecurity as rls_enabled,
+      c.relforcerowsecurity as force_rls,
+      has_table_privilege('anon', c.oid, 'SELECT') as anon_select,
+      has_table_privilege('authenticated', c.oid, 'SELECT') as authenticated_select,
+      has_table_privilege('service_role', c.oid, 'SELECT') as service_select,
+      exists (
+        select 1 from pg_policy p
+        where p.polrelid=c.oid and p.polname='deny_browser_access'
+          and p.polcmd='*'
+      ) as browser_deny_policy
+    from pg_class c
+    join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relkind='r'
+      and c.relname in ('bridge_title_controls','bridge_title_control_events')
+    order by c.relname
+  `);
+  if (
+    titleControlSecurity.rows.length !== 2 ||
+    titleControlSecurity.rows.some((row) =>
+      !row.rls_enabled || !row.force_rls || row.anon_select ||
+      row.authenticated_select || !row.service_select || !row.browser_deny_policy
+    )
+  ) {
+    throw new Error(`Bridge title hold/control tables are not private: ${JSON.stringify(titleControlSecurity.rows)}`);
+  }
+  console.log("[migration-replay] PASS: Bridge title hold/control tables are forced-RLS and server-only");
 
   // Production's current Bridge Data API security baseline is not fully
   // represented by the 69-row migration ledger. Recreate it locally after
