@@ -72,6 +72,18 @@ describe("DIT Primary OCI readiness", () => {
     });
   });
 
+  it("keeps the Primary-only Preview flow disabled in Production", () => {
+    const result = getDitPrimaryStorageReadiness({
+      ...complete,
+      primaryPrefix: "bridge-primary/",
+      vercelEnv: "production",
+      databaseTarget: "production",
+      testingScopeConfirmed: false,
+    });
+    assert.equal(result.ready, false);
+    assert.match(result.message, /Recovery-copy verification and final handover sign-off/);
+  });
+
   it("rejects unsafe prefixes", () => {
     for (const primaryPrefix of ["/bridge-testing/", "bridge-testing/../prod/", "bridge-testing"]) {
       const result = getDitPrimaryStorageReadiness({

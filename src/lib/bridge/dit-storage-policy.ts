@@ -50,6 +50,13 @@ export function getDitPrimaryStorageReadiness(
     };
   }
 
+  if (input.vercelEnv === "production") {
+    return {
+      ready: false,
+      message: "Production DIT ingest is blocked while this release uses Primary-only verification. Restore Recovery-copy verification and final handover sign-off before enabling Production.",
+    };
+  }
+
   if (input.vercelEnv === "preview") {
     if (input.databaseTarget !== "staging") {
       return {

@@ -85,7 +85,7 @@ function SecurityBody() {
   async function beginEnrollment() {
     const enrollment = await supabase.auth.mfa.enroll({
       factorType: "totp",
-      friendlyName: "Crayons Bridge authenticator",
+      friendlyName: `Crayons Bridge authenticator ${crypto.randomUUID().slice(0, 8)}`,
     });
     if (enrollment.error) throw enrollment.error;
     if (!enrollment.data.id || !enrollment.data.totp?.qr_code || !enrollment.data.totp?.secret) {
@@ -130,6 +130,8 @@ function SecurityBody() {
     setSecret(null);
     setChallengeId(null);
     setChallengeFactorId(null);
+    const refreshed = await supabase.auth.refreshSession();
+    if (refreshed.error) throw refreshed.error;
     await refreshStatus();
   }
 
