@@ -351,6 +351,7 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
         created_by = excluded.created_by,
         updated_at = now()
     `;
+    await sql`insert into bridge_dit_operation_attempts (session_id, relative_path, copy_type, operation, outcome, evidence, actor_user_id) values (${data.sessionId}::uuid, ${data.relativePath}, 'PRIMARY', 'PRIMARY_UPLOAD_AUTH', 'STARTED', ${JSON.stringify({ bucket: primaryBucket, objectKey, expiresInSeconds: 900 })}::jsonb, ${actor.userId})`;
     return { alreadyUploaded: false as const, relativePath: data.relativePath, upload: signed };
   });
 
@@ -544,6 +545,7 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
           updated_at = now()
         where id = ${data.sessionId}::uuid and status <> 'SIGNED_OFF'
       `;
+      await tx`insert into bridge_dit_operation_attempts (session_id, copy_type, operation, outcome, evidence, actor_user_id) values (${data.sessionId}::uuid, ${data.copyType}, 'RECONCILIATION', ${verified ? "PASS" : "FAIL"}, ${JSON.stringify({ fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest, verifiedObjects: Number(evidence[0]?.count ?? 0) })}::jsonb, ${actor.userId})`;
       await audit(tx, actor.userId, verified ? "dit.copy_verified" : "dit.copy_mismatch", data.sessionId, {
         copyType: data.copyType, fileCount: totals.fileCount, totalBytes: totals.totalBytes,
         manifestSha256: digest, verified, verifiedObjects: Number(evidence[0]?.count ?? 0),
@@ -614,6 +616,7 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
           signed_off_by = ${actor.userId}, signed_off_at = now(), updated_at = now()
         where id = ${data.sessionId}::uuid
       `;
+      await tx`insert into bridge_dit_operation_attempts (session_id, operation, outcome, evidence, actor_user_id) values (${data.sessionId}::uuid, 'SIGNOFF', 'PASS', ${JSON.stringify({ primaryAndRecoveryVerified: true, sourceFileCount: sourceCount })}::jsonb, ${actor.userId})`;
       await audit(tx, actor.userId, "dit.ingest_signed_off", data.sessionId, {
         folderStructurePreserved: true,
         originalFilenamesPreserved: true,
