@@ -21,6 +21,14 @@ export const bridgeEnv = {
   ociBucket: () => read("OCI_BUCKET_NAME"),
   // DIT Recovery Vault is a separately controlled OCI bucket; never reuse Primary.
   ociRecoveryBucket: () => read("OCI_RECOVERY_BUCKET_NAME"),
+  ociRecoveryTenancyOcid: () => read("OCI_RECOVERY_TENANCY_OCID"),
+  ociRecoveryUserOcid: () => read("OCI_RECOVERY_USER_OCID"),
+  ociRecoveryFingerprint: () => read("OCI_RECOVERY_FINGERPRINT"),
+  ociRecoveryPrivateKey: () => read("OCI_RECOVERY_PRIVATE_KEY"),
+  ociRecoveryRegion: () => read("OCI_RECOVERY_REGION"),
+  ociRecoveryNamespace: () => read("OCI_RECOVERY_NAMESPACE"),
+  ociRecoveryPrefix: () => read("OCI_RECOVERY_PREFIX") || "bridge-dit/",
+  ociPrimaryPrefix: () => read("OCI_PRIMARY_PREFIX") || "bridge-dit/",
   // Legacy AWS/S3 compatibility adapter only; never used by production readiness.
   awsRegion: () => read("AWS_REGION"),
   awsBucket: () => read("AWS_S3_MEDIA_BUCKET") || read("S3_MEDIA_BUCKET") || read("AWS_S3_BUCKET"),
@@ -53,9 +61,14 @@ export function integrationStatus() {
         bridgeEnv.ociBucket(),
     ),
     ociRecovery: Boolean(
-      bridgeEnv.ociBucket() &&
+      bridgeEnv.ociRecoveryTenancyOcid() &&
+        bridgeEnv.ociRecoveryUserOcid() &&
+        bridgeEnv.ociRecoveryPrivateKey() &&
+        bridgeEnv.ociRecoveryRegion() &&
         bridgeEnv.ociRecoveryBucket() &&
-        bridgeEnv.ociBucket() !== bridgeEnv.ociRecoveryBucket(),
+        bridgeEnv.ociBucket() &&
+        bridgeEnv.ociBucket() !== bridgeEnv.ociRecoveryBucket() &&
+        bridgeEnv.ociRecoveryPrefix() !== bridgeEnv.ociPrimaryPrefix(),
     ),
     mail: Boolean(bridgeEnv.smtpHost() && bridgeEnv.smtpUser() && bridgeEnv.smtpPass()),
     hostingerIncomingWebhook: Boolean(bridgeEnv.hostingerIncomingWebhookSecret()),
