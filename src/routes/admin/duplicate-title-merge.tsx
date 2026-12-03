@@ -153,7 +153,16 @@ function MergeDesk() {
   );
 }
 
-function RecordSummary({ label, record }: { label: string; record: any }) {
+type MergeRecordSummary = {
+  title: { name: string; language: string | null; status: string };
+  rights: unknown[];
+  buyers: unknown[];
+  assets: unknown[];
+  deliveries: unknown[];
+  publications: unknown[];
+};
+
+function RecordSummary({ label, record }: { label: string; record: MergeRecordSummary | null | undefined }) {
   if (!record?.title) return <div className="rounded-lg bg-elevated p-3 text-sm">{label}: record unavailable</div>;
   return (
     <div className="rounded-lg bg-elevated p-3">
