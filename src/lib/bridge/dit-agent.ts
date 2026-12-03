@@ -324,7 +324,7 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
     const signed = await signUpload({
       key: objectKey,
       contentType: "application/octet-stream",
-      expiresIn: 3600,
+      expiresIn: 900,
       bucket: primaryBucket,
     });
     await sql`
@@ -395,8 +395,8 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
       primaryBucket,
     );
     const recoveryKey = `bridge-dit/${actor.organizationId}/${data.sessionId}/RECOVERY/${data.relativePath}`;
-    await sealVerifiedObject(primary.object_key, recoveryKey, sourceMeta.etag, undefined, recoveryBucket);
-    const recoveryMeta = await verifyObject(recoveryKey, "application/octet-stream", recoveryBucket);
+    await sealVerifiedObject(primary.object_key, recoveryKey, sourceMeta.etag, undefined, recoveryBucket, "RECOVERY");
+    const recoveryMeta = await verifyObject(recoveryKey, "application/octet-stream", recoveryBucket, "RECOVERY");
     if (recoveryMeta.byteSize !== Number(primary.byte_size) || !recoveryMeta.etag) {
       throw new Error("Recovery OCI object size does not match the source manifest");
     }
@@ -405,6 +405,7 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
       primary.sha256,
       Number(primary.byte_size),
       recoveryBucket,
+      "RECOVERY",
     );
     if (sourceHash.sha256 !== recoveryHash.sha256) {
       throw new Error("Primary and Recovery OCI SHA-256 values differ");
@@ -541,16 +542,20 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
           shoot_date::text as shoot_date, source_volume, source_root, source_manifest_sha256,
           source_file_count, source_total_bytes, status, signoff_note, created_at, signed_off_at
         from bridge_dit_ingest_sessions
-        where id = ${data.sessionId}::uuid and organization_id = ${actor.organizationId}
+        where id = ${data.sessionId}::uuid
         for update
       `;
       if (!rows[0]) throw new Error("DIT ingest session was not found");
       if (rows[0].status === "SIGNED_OFF") throw new Error("DIT ingest session is already signed off");
-      const copies = await tx<{ copy_type: string; verified: boolean }>`
-        select copy_type, verified from bridge_dit_copy_verifications
+      const copies = await tx<{
+        copy_type: string; verified: boolean; manifest_sha256: string;
+        file_count: number; total_bytes: number | string;
+      }>`
+        select copy_type, verified, manifest_sha256, file_count, total_bytes
+        from bridge_dit_copy_verifications
         where session_id = ${data.sessionId}::uuid
       `;
-      const verifiedTypes = new Set(copies.filter((copy) => copy.verified).map((copy) => copy.copy_type));
+      const verifiedTypes = new Set(copies.filter((copy) => copy.verified && copy.manifest_sha256 === rows[0].source_manifest_sha256 && Number(copy.file_count) === Number(rows[0].source_file_count) && Number(copy.total_bytes) === Number(rows[0].source_total_bytes)).map((copy) => copy.copy_type));
       const { bridgeEnv } = await loadDitOciStorage();
       const primaryBucket = bridgeEnv.ociBucket();
       const recoveryBucket = bridgeEnv.ociRecoveryBucket();
