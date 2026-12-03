@@ -18,13 +18,15 @@ function navigationFor(actor: BridgeActor, workspace?: WorkspaceContext): NavIte
       { to: "/account", label: "Account" },
     ];
   }
-  if (workspace === "studio" && actor.accountType === "studio" && !actor.internalRole) {
-    return [
+  if (workspace === "studio" && actor.accountType === "studio") {
+    const items: NavItem[] = [
       { to: "/studio", label: "Studio Home" },
-      { to: "/workspace", label: "Titles" },
-      { to: "/deliveries", label: "Deliveries" },
+      { to: "/studio/titles", label: "Titles" },
+      { to: "/studio/deliveries", label: "Deliveries" },
       { to: "/account", label: "Account" },
     ];
+    if (actor.internalRole) items.splice(1, 0, { to: "/internal", label: "Internal Operations" });
+    return items;
   }
   if (actor.internalRole) {
     const items: NavItem[] = [
