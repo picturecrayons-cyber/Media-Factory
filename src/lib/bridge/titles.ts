@@ -91,18 +91,19 @@ async function listCatalog(sql: Sql): Promise<TitleRow[]> {
   return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
 }
 
-async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
+async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined, submissionType?: "finished_film"): Promise<TitleRow[]> {
   const orgId = organizationId || null;
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
   if (!orgId) {
     return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null order by updated_at desc limit 200`
-      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
+      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null and (${submissionType ?? null}::text is null or submission_type = ${submissionType ?? null}) order by updated_at desc limit 200`
+      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and (${submissionType ?? null}::text is null or submission_type = ${submissionType ?? null}) order by updated_at desc limit 200`;
   }
   return mergeColumnAvailable
     ? sql<TitleRow>`
         select t.* from bridge_titles t
         where t.merged_into_title_id is null
+          and (${submissionType ?? null}::text is null or t.submission_type = ${submissionType ?? null})
           and (
             t.owner_user_id = ${userId}
             or (
@@ -120,15 +121,18 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
       `
     : sql<TitleRow>`
         select t.* from bridge_titles t
-        where t.owner_user_id = ${userId}
-          or (
-            t.owner_account_type = 'studio'
-            and t.owner_organization_id = ${orgId}
-            and exists (
-              select 1 from bridge_organization_memberships m
-              where m.organization_id = ${orgId}
-                and m.user_id = ${userId}
-                and m.status = 'active'
+        where (${submissionType ?? null}::text is null or t.submission_type = ${submissionType ?? null})
+          and (
+            t.owner_user_id = ${userId}
+            or (
+              t.owner_account_type = 'studio'
+              and t.owner_organization_id = ${orgId}
+              and exists (
+                select 1 from bridge_organization_memberships m
+                where m.organization_id = ${orgId}
+                  and m.user_id = ${userId}
+                  and m.status = 'active'
+              )
             )
           )
         order by t.updated_at desc limit 200
@@ -415,7 +419,7 @@ export const listTitles = createServerFn({ method: "GET" })
     const rows = ownerWorkspace
       ? await (async () => {
           assertPermission(actor, "title.read_own");
-          return listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+          return listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null, actor.accountType === "studio" ? "finished_film" : undefined);
         })()
       : actor.internalRole && hasPermission(actor, "title.read_catalog")
         ? await listCatalog(sql)
