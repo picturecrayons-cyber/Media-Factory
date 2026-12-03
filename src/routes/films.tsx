@@ -147,7 +147,7 @@ function PublicFilms() {
                   <span className="rounded-full bg-surface px-3 py-1 text-xs font-medium text-muted">{film.language}</span>
                   {film.year ? <span className="text-xs text-muted">{film.year}</span> : null}
                 </div>
-                <h2 className="mt-5 font-display text-2xl font-semibold tracking-tight">{film.name}</h2>
+                <h2 className="mt-5 font-display text-2xl font-semibold tracking-tight"><Link to="/films/$slug" params={{ slug: film.slug }} className="hover:text-accent">{film.name}</Link></h2>
                 <p className="mt-3 line-clamp-4 flex-1 text-sm leading-6 text-muted">{film.synopsis || "Synopsis available to verified buyers."}</p>
                 <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4 text-xs text-muted">
                   {film.content_type ? <span>{film.content_type}</span> : null}
@@ -159,8 +159,8 @@ function PublicFilms() {
                     {film.genres.map((item) => <span key={item} className="rounded-full bg-surface px-2.5 py-1 text-xs text-muted">{item}</span>)}
                   </div>
                 ) : null}
-                <Link to="/signup" search={{ role: "buyer" }} className="mt-5 text-sm font-semibold text-accent hover:underline">
-                  Request buyer access
+                <Link to="/films/$slug" params={{ slug: film.slug }} className="mt-5 text-sm font-semibold text-accent hover:underline">
+                  View film details
                 </Link>
               </article>
             ))}
