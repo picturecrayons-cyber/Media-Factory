@@ -72,6 +72,12 @@ function Home() {
             <BrandMark />
           </div>
 
+          <nav aria-label="Public navigation" className="hidden items-center gap-5 text-sm font-medium text-muted md:flex">
+            <Link to="/films" className="transition-colors hover:text-fg">Film Catalogue</Link>
+            <a href="#creators" className="transition-colors hover:text-fg">For Studios</a>
+            <a href="#buyers" className="transition-colors hover:text-fg">For Buyers</a>
+            <a href="#investors" className="transition-colors hover:text-fg">For Investors</a>
+          </nav>
           <div className="flex items-center gap-3 text-sm">
             <SignedOut>
               <Link to="/login" className="px-2 text-xs font-semibold text-muted transition-colors hover:text-fg">
