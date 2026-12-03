@@ -104,6 +104,16 @@ async function fixture() {
       reviewer_note text not null,
       created_at timestamptz not null default now()
     );
+    create table bridge_legal_cases(
+      id uuid primary key default gen_random_uuid(),
+      title_id text not null,
+      rights_grant_id uuid not null,
+      status text not null,
+      evidence jsonb not null,
+      reviewed_by text not null,
+      reviewed_at timestamptz not null,
+      created_at timestamptz not null default now()
+    );
     create table bridge_legal_evidence_documents(
       id uuid primary key,
       title_id text not null,
