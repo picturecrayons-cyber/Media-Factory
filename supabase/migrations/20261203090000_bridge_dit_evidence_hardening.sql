@@ -35,7 +35,10 @@ revoke all privileges on table public.bridge_dit_operation_attempts from public,
 
 -- The registered source manifest is immutable after registration.
 create or replace function public.bridge_dit_reject_manifest_mutation()
-returns trigger language plpgsql as $$
+returns trigger
+language plpgsql
+set search_path = ''
+as $
 begin
   raise exception 'DIT source manifest evidence is immutable';
 end;
@@ -54,7 +57,10 @@ for each row execute function public.bridge_dit_reject_manifest_mutation();
 
 -- Lock the canonical source manifest identity on the ingest session.
 create or replace function public.bridge_dit_reject_session_manifest_mutation()
-returns trigger language plpgsql as $$
+returns trigger
+language plpgsql
+set search_path = ''
+as $
 begin
   if new.source_manifest_sha256 is distinct from old.source_manifest_sha256
     or new.source_file_count is distinct from old.source_file_count
@@ -66,7 +72,10 @@ begin
   end if;
   return new;
 end;
-$$;
+$;
+
+revoke all on function public.bridge_dit_reject_manifest_mutation() from public, anon, authenticated;
+revoke all on function public.bridge_dit_reject_session_manifest_mutation() from public, anon, authenticated;
 
 drop trigger if exists bridge_dit_ingest_session_manifest_immutable on public.bridge_dit_ingest_sessions;
 create trigger bridge_dit_ingest_session_manifest_immutable
