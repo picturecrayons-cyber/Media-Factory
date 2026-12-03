@@ -17,6 +17,7 @@ import { Route as AppRouteImport } from './routes/app'
 import { Route as BuyerRouteImport } from './routes/buyer'
 import { Route as CmsRouteImport } from './routes/cms'
 import { Route as ContactRouteImport } from './routes/contact'
+import { Route as CopyrightTakedownRouteImport } from './routes/copyright-takedown'
 import { Route as CreatorRouteImport } from './routes/creator'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as DeliveriesRouteImport } from './routes/deliveries'
@@ -81,6 +82,11 @@ const CmsRoute = CmsRouteImport.update({
 const ContactRoute = ContactRouteImport.update({
   id: '/contact',
   path: '/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CopyrightTakedownRoute = CopyrightTakedownRouteImport.update({
+  id: '/copyright-takedown',
+  path: '/copyright-takedown',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CreatorRoute = CreatorRouteImport.update({
@@ -218,6 +224,8 @@ export interface FileRoutesByFullPath {
   '/buyer': typeof BuyerRoute
   '/cms': typeof CmsRoute
   '/contact': typeof ContactRoute
+  '/copyright-takedown': typeof CopyrightTakedownRoute
+  '/copyright-takedown': typeof CopyrightTakedownRoute
   '/creator': typeof CreatorRoute
   '/dashboard': typeof DashboardRoute
   '/deliveries': typeof DeliveriesRoute
@@ -432,6 +440,7 @@ export interface RootRouteChildren {
   BuyerRoute: typeof BuyerRoute
   CmsRoute: typeof CmsRoute
   ContactRoute: typeof ContactRoute
+  CopyrightTakedownRoute: typeof CopyrightTakedownRoute
   CreatorRoute: typeof CreatorRoute
   DashboardRoute: typeof DashboardRoute
   DeliveriesRoute: typeof DeliveriesRoute
@@ -713,6 +722,7 @@ const rootRouteChildren: RootRouteChildren = {
   BuyerRoute: BuyerRoute,
   CmsRoute: CmsRoute,
   ContactRoute: ContactRoute,
+  CopyrightTakedownRoute: CopyrightTakedownRoute,
   CreatorRoute: CreatorRoute,
   DashboardRoute: DashboardRoute,
   DeliveriesRoute: DeliveriesRoute,
