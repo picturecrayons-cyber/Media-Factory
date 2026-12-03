@@ -11,8 +11,11 @@ import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 
 export function TitleList({ empty, query = "" }: { empty: string; query?: string }) {
+  const { user, isPending: userPending } = useCurrentUserState();
+  const userId = user?.id ?? "signed-out";
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles"],
+    queryKey: ["bridge-titles", userId],
+    enabled: !userPending && Boolean(user),
     queryFn: () => listTitles(),
     staleTime: 30_000,
     gcTime: 5 * 60_000,
