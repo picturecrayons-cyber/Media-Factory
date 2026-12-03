@@ -504,6 +504,32 @@ try {
     throw new Error(`Bridge title hold/control tables are not private: ${JSON.stringify(titleControlSecurity.rows)}`);
   }
   console.log("[migration-replay] PASS: Bridge title hold/control tables are forced-RLS and server-only");
+  const enquirySecurity = await client.query(`
+    select
+      c.relrowsecurity as rls_enabled,
+      has_table_privilege('anon', c.oid, 'SELECT') as anon_select,
+      has_table_privilege('anon', c.oid, 'INSERT') as anon_insert,
+      has_table_privilege('authenticated', c.oid, 'SELECT') as authenticated_select,
+      has_table_privilege('authenticated', c.oid, 'INSERT') as authenticated_insert,
+      has_table_privilege('authenticated', c.oid, 'UPDATE') as authenticated_update,
+      has_table_privilege('authenticated', c.oid, 'DELETE') as authenticated_delete,
+      has_table_privilege('service_role', c.oid, 'INSERT') as service_insert
+    from pg_class c
+    join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relname='bridge_enquiries'
+  `);
+  const enquiry = enquirySecurity.rows[0];
+  if (
+    !enquiry || !enquiry.rls_enabled ||
+    enquiry.anon_select || enquiry.anon_insert ||
+    enquiry.authenticated_select || enquiry.authenticated_insert ||
+    enquiry.authenticated_update || enquiry.authenticated_delete ||
+    !enquiry.service_insert
+  ) {
+    throw new Error(`Bridge enquiry inbox is not server-only: ${JSON.stringify(enquiry ?? null)}`);
+  }
+  console.log("[migration-replay] PASS: canonical Bridge enquiry inbox is RLS-protected and server-write-only");
+
 
   // Production's current Bridge Data API security baseline is not fully
   // represented by the 69-row migration ledger. Recreate it locally after
