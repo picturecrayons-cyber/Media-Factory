@@ -17,6 +17,7 @@ function Terms() {
           <h1 className="mt-2 font-display text-4xl font-semibold">
             Terms &amp; Conditions
           </h1>
+          <div className="rounded-xl border border-amber-500/40 bg-amber-50 p-4 text-sm text-amber-900"><strong>Publication gate — legal review pending.</strong><p className="mt-1">This operational draft must be reviewed against the actual service, commercial agreements and applicable Indian law before final publication.</p></div>
           <p className="mt-3 text-sm leading-7 text-muted">
             These Terms &amp; Conditions govern your access to and use of Crayons
             Bridge, including its content submission, media workflow, rights
