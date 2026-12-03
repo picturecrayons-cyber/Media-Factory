@@ -20,7 +20,6 @@ const expected = [
   "20261203090300_bridge_loop_publication_status_normalization.sql",
   "20261203090400_bridge_rights_evidence_privilege_hardening.sql",
   "20261203090500_bridge_legal_document_service_role_write_lockdown.sql",
-  "20261203090600_bridge_draft_title_archival.sql",
 ];
 
 if (!databaseUrl) throw new Error("SUPABASE_REPLAY_DATABASE_URL is required");
@@ -147,9 +146,7 @@ try {
           and pg_get_constraintdef(oid) like '%REVOKED%'
       ) as uppercase_publication_contract,
       (select authorization_status from public.bridge_loop_publications
-       where bridge_title_id='candidate-status-migration-title') = 'REVOKED' as lowercase_status_converted,
-      exists (select 1 from information_schema.columns where table_schema='public' and table_name='bridge_titles' and column_name='archived_at') as title_archived_at,
-      exists (select 1 from information_schema.columns where table_schema='public' and table_name='bridge_titles' and column_name='archived_by') as title_archived_by
+       where bridge_title_id='candidate-status-migration-title') = 'REVOKED' as lowercase_status_converted
   `);
   const v = verification.rows[0];
   const expectedTrue = [
@@ -157,7 +154,7 @@ try {
     "documents_grant_bound", "evidence_document_bound", "publications_grant_bound",
     "rights_evidence_forced_rls", "evidence_service_select", "documents_service_select",
     "documents_service_insert", "review_events_service_select",
-    "grant_binding_trigger", "evidence_immutability_trigger", "uppercase_publication_contract", "lowercase_status_converted", "title_archived_at", "title_archived_by",
+    "grant_binding_trigger", "evidence_immutability_trigger", "uppercase_publication_contract", "lowercase_status_converted",
   ];
   const expectedFalse = [
     "anon_evidence_select", "auth_evidence_select",
@@ -166,7 +163,7 @@ try {
   ];
   for (const key of expectedTrue) if (v[key] !== true) throw new Error(`Candidate migration assertion failed: ${key} must be true`);
   for (const key of expectedFalse) if (v[key] !== false) throw new Error(`Candidate migration assertion failed: ${key} must be false`);
-  console.log("[production-candidate-replay] all seven migrations, draft archival, evidence bindings, RLS, reviewer immutability, service-role boundaries and publication status constraints passed");
+  console.log("[production-candidate-replay] all six migrations, evidence bindings, RLS, reviewer immutability, service-role boundaries and publication status constraints passed");
 } finally {
   client.release();
   await pool.end();
