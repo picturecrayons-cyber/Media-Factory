@@ -57,7 +57,7 @@ test("Studio DIT final sign-off is separated from Studio membership", () => {
   assert.doesNotMatch(signoff, /requireDitOperator\(context\.userId\)/);
   const desk = read("../../components/bridge/dit-agent-desk.tsx");
   assert.match(desk, /Final ingest sign-off is reserved for separately authorized Crayons DIT Operations/);
-  assert.match(desk, /<Button size="sm" disabled/);
+  assert.match(desk, /Studio members cannot perform this approval/);
 });
 
 test("Studio DIT upload controls fail closed until server membership is verified", () => {
