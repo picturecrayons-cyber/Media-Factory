@@ -1,11 +1,15 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { signInWithEmail } from "@/lib/auth/client";
 import { resolvePostLoginDestination } from "@/lib/auth/sign-in-gate";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { BrandMark } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
 import { getBridgeSession } from "@/lib/bridge/session";
+import { RequestTimeoutError, withTimeout } from "@/lib/auth/with-timeout";
+
+const SIGN_IN_TIMEOUT_MS = 15_000;
+const BRIDGE_SESSION_TIMEOUT_MS = 12_000;
 
 export const Route = createFileRoute("/login")({ component: Login });
 
@@ -23,11 +27,16 @@ function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const suppressAutomaticRedirect = useRef(false);
 
   // If already authenticated with Supabase session, resolve profile and route to dashboard
   useEffect(() => {
-    if (isPending || !user) return;
-    void getBridgeSession()
+    if (isPending || !user || suppressAutomaticRedirect.current) return;
+    void withTimeout(
+      getBridgeSession(),
+      BRIDGE_SESSION_TIMEOUT_MS,
+      "Bridge workspace lookup timed out. Please retry sign in.",
+    )
       .then((s) => {
         const nextParam =
           typeof window !== "undefined"
@@ -39,7 +48,11 @@ function Login() {
           void navigate({ to: s.home || "/dashboard" });
         }
       })
-      .catch(() => {
+      .catch((err: unknown) => {
+        if (err instanceof RequestTimeoutError) {
+          setError(err.message);
+          return;
+        }
         void navigate({ to: "/onboarding" });
       });
   }, [isPending, user, navigate]);
@@ -48,11 +61,19 @@ function Login() {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    suppressAutomaticRedirect.current = true;
 
     try {
-      await signInWithEmail(email.trim(), password);
-      // Session established; let the useEffect resolve profile or route
-      const s = await getBridgeSession().catch(() => null);
+      await withTimeout(
+        signInWithEmail(email.trim(), password),
+        SIGN_IN_TIMEOUT_MS,
+        "Supabase sign in timed out. Check your connection and retry.",
+      );
+      const s = await withTimeout(
+        getBridgeSession().catch(() => null),
+        BRIDGE_SESSION_TIMEOUT_MS,
+        "Bridge workspace lookup timed out. Your sign-in session is preserved; please retry.",
+      );
       const nextParam =
         typeof window !== "undefined"
           ? new URLSearchParams(window.location.search).get("next")
@@ -65,7 +86,10 @@ function Login() {
       console.error("[Login error]", err);
       const message = err instanceof Error ? err.message : String(err);
 
-      if (message.includes("Invalid login credentials") || message.includes("invalid_grant")) {
+      if (!(err instanceof RequestTimeoutError)) suppressAutomaticRedirect.current = false;
+      if (err instanceof RequestTimeoutError) {
+        setError(err.message);
+      } else if (message.includes("Invalid login credentials") || message.includes("invalid_grant")) {
         setError("Invalid email or password.");
       } else if (message.includes("Email not confirmed")) {
         setError("Email not verified. Please check your inbox for the confirmation link.");
