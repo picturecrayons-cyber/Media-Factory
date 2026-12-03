@@ -5,7 +5,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { WorkspaceNavigation } from "@/components/bridge/workspace-navigation";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { listCreatorOwnedTitles } from "@/lib/bridge/titles";
-import { listTitleAssets } from "@/lib/bridge/assets";
+import { listCreatorOwnedAssets } from "@/lib/bridge/creator-workspace";
 import { getTitleRevenue } from "@/lib/bridge/workflow";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -189,7 +189,7 @@ function ActionLink({ href, title, detail }: { href: string; title: string; deta
 function CreatorAssetCard({ title }: { title: BridgeTitle }) {
   const assetsQ = useQuery({
     queryKey: ["bridge-creator-assets", title.id],
-    queryFn: () => listTitleAssets({ data: { titleId: title.id } }),
+    queryFn: () => listCreatorOwnedAssets({ data: { titleId: title.id } }),
     retry: 1,
   });
   return (
