@@ -225,8 +225,6 @@ export interface FileRoutesByFullPath {
   '/cms': typeof CmsRoute
   '/contact': typeof ContactRoute
   '/copyright-takedown': typeof CopyrightTakedownRoute
-  '/copyright-takedown': typeof CopyrightTakedownRoute
-  '/copyright-takedown': typeof CopyrightTakedownRoute
   '/creator': typeof CreatorRoute
   '/dashboard': typeof DashboardRoute
   '/deliveries': typeof DeliveriesRoute
@@ -262,6 +260,7 @@ export interface FileRoutesByTo {
   '/buyer': typeof BuyerRoute
   '/cms': typeof CmsRoute
   '/contact': typeof ContactRoute
+  '/copyright-takedown': typeof CopyrightTakedownRoute
   '/creator': typeof CreatorRoute
   '/dashboard': typeof DashboardRoute
   '/deliveries': typeof DeliveriesRoute
@@ -298,6 +297,7 @@ export interface FileRoutesById {
   '/buyer': typeof BuyerRoute
   '/cms': typeof CmsRoute
   '/contact': typeof ContactRoute
+  '/copyright-takedown': typeof CopyrightTakedownRoute
   '/creator': typeof CreatorRoute
   '/dashboard': typeof DashboardRoute
   '/deliveries': typeof DeliveriesRoute
