@@ -31,7 +31,7 @@ function createSql(pg: PGlite) {
   ): Promise<T[]> => {
     let query = strings[0];
     values.forEach((_, index) => {
-      query += \`$\${index + 1}\${strings[index + 1]}\`;
+      query += `$${index + 1}${strings[index + 1]}`;
     });
     return (await pg.query<T>(query, values)).rows;
   }) as ((strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown[]>) & {
@@ -48,7 +48,7 @@ function createSql(pg: PGlite) {
 async function buildCreateDitIngestSession() {
   const pg = new PGlite();
   await pg.waitReady;
-  await pg.exec(\`
+  await pg.exec(`
     create table bridge_profiles (user_id text primary key);
     create table bridge_organizations (id uuid primary key);
     create table bridge_organization_memberships (
@@ -101,20 +101,20 @@ async function buildCreateDitIngestSession() {
       entity_id text not null,
       metadata jsonb not null
     );
-  \`);
+  `);
   await pg.query("insert into bridge_profiles(user_id) values ($1)", [userId]);
   await pg.query("insert into bridge_organizations(id) values ($1::uuid)", [organizationId]);
   await pg.query(
     "insert into bridge_organization_memberships(organization_id,user_id,membership_role,status) values ($1::uuid,$2,'dit','active')",
     [organizationId, userId],
   );
-  await pg.query(\`
+  await pg.query(`
     insert into bridge_titles
       (id,name,owner_user_id,owner_account_type,owner_organization_id,submission_type,record_classification)
     values
       ('test-title','TEST fixture', $1, 'studio', $2::uuid, 'finished_film', 'TEST'),
       ('normal-title','Approved test fixture', $1, 'studio', $2::uuid, 'finished_film', 'PRODUCTION')
-  \`, [userId, organizationId]);
+  `, [userId, organizationId]);
 
   const sql = createSql(pg);
   const actor = {
@@ -177,7 +177,7 @@ async function buildCreateDitIngestSession() {
       process: { env: { VERCEL_ENV: "preview", BRIDGE_DATABASE_TARGET: "staging" } },
       console,
       require: (name: string) => {
-        assert.ok(name in modules, \`Unexpected module import: \${name}\`);
+        assert.ok(name in modules, `Unexpected module import: ${name}`);
         return modules[name];
       },
     },
@@ -244,7 +244,7 @@ test("actual DIT ingest handler accepts an eligible non-TEST Studio title as a p
 
 function aalToken(aal: "aal1" | "aal2"): string {
   const payload = Buffer.from(JSON.stringify({ aal })).toString("base64url");
-  return \`header.\${payload}.signature\`;
+  return `header.${payload}.signature`;
 }
 
 function buildReviewAdminTitleHandler() {
@@ -252,7 +252,7 @@ function buildReviewAdminTitleHandler() {
   const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     let query = strings[0];
     values.forEach((_, index) => {
-      query += \`$\${index + 1}\${strings[index + 1]}\`;
+      query += `$${index + 1}${strings[index + 1]}`;
     });
     queries.push(query);
     if (/select id, status from bridge_titles/i.test(query)) {
@@ -296,7 +296,7 @@ function buildReviewAdminTitleHandler() {
       JSON,
       console,
       require: (name: string) => {
-        assert.ok(name in modules, \`Unexpected module import: \${name}\`);
+        assert.ok(name in modules, `Unexpected module import: ${name}`);
         return modules[name];
       },
     },
