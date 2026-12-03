@@ -17,6 +17,7 @@ export type PublicBridgeFilm = {
   content_type: string;
   country_of_origin: string | null;
   genres: string[];
+  availability_status: "AVAILABLE_FOR_LICENSING" | "IN_NEGOTIATION" | "LICENSED" | "DELIVERED";
 };
 
 export const listPublicBridgeFilms = createServerFn({ method: "GET" }).handler(async () => {
@@ -25,6 +26,12 @@ export const listPublicBridgeFilms = createServerFn({ method: "GET" }).handler(a
     select
       t.id,t.slug,t.name,t.synopsis,t.language,t.year,t.runtime_minutes,
       t.content_type,t.country_of_origin,
+      case t.status
+        when 'LIVE_FOR_BUYERS' then 'AVAILABLE_FOR_LICENSING'
+        when 'IN_NEGOTIATION' then 'IN_NEGOTIATION'
+        when 'LICENSED' then 'LICENSED'
+        when 'DELIVERED' then 'DELIVERED'
+      end as availability_status,
       case when jsonb_typeof(t.genres)='array' then
         (select coalesce(jsonb_agg(value),'[]'::jsonb) from jsonb_array_elements_text(t.genres) as value)
       else '[]'::jsonb end as genres
@@ -43,6 +50,12 @@ export const getPublicBridgeFilm = createServerFn({ method: "GET" })
       select
         t.id,t.slug,t.name,t.synopsis,t.language,t.year,t.runtime_minutes,
         t.content_type,t.country_of_origin,
+        case t.status
+          when 'LIVE_FOR_BUYERS' then 'AVAILABLE_FOR_LICENSING'
+          when 'IN_NEGOTIATION' then 'IN_NEGOTIATION'
+          when 'LICENSED' then 'LICENSED'
+          when 'DELIVERED' then 'DELIVERED'
+        end as availability_status,
         case when jsonb_typeof(t.genres)='array' then
           (select coalesce(jsonb_agg(value),'[]'::jsonb) from jsonb_array_elements_text(t.genres) as value)
         else '[]'::jsonb end as genres
