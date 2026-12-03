@@ -58,6 +58,7 @@ const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
     "title.create",
     "title.read_own",
     "title.update_own",
+    "title.archive_own_draft",
     "title.advance_upload",
     "service.quote_create",
     "service.order_create",
