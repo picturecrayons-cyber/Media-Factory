@@ -8,12 +8,47 @@ const replayScript = fileURLToPath(
   new URL("./supabase-migration-replay.mjs", import.meta.url),
 );
 const replaySource = readFileSync(replayScript, "utf8");
+const catalogueSource = readFileSync(
+  new URL("../src/lib/bridge/public-catalog.ts", import.meta.url),
+  "utf8",
+);
+const visibilityMigration = readFileSync(
+  new URL("../supabase/migrations/20261203133000_bridge_public_catalogue_visibility_helper.sql", import.meta.url),
+  "utf8",
+);
+const enquiryMigration = readFileSync(
+  new URL("../supabase/migrations/20261203140000_bridge_catalogue_enquiry_intake.sql", import.meta.url),
+  "utf8",
+);
+
 
 test("local replay restores Production Bridge RLS on every public Bridge table", () => {
   assert.match(replaySource, /substring\(c\.relname from 1 for 7\) = 'bridge_'/);
   assert.match(replaySource, /alter table public\.%I enable row level security/);
   assert.match(replaySource, /rls_disabled_tables/);
   assert.match(replaySource, /rls_disabled_tables !== 0/);
+});
+
+test("public catalogue calls the authoritative boolean gate without interpolating SQL fragments", () => {
+  assert.match(catalogueSource, /public\\.bridge_public_catalogue_visibility\\(t\\.id\\) is true/);
+  assert.doesNotMatch(catalogueSource, /PUBLIC_VISIBILITY_SQL/);
+  assert.doesNotMatch(catalogueSource, /bridge_business_enquiries/);
+  assert.doesNotMatch(catalogueSource, /lc\\.rights_grant_id/);
+});
+
+test("public visibility binds approved legal evidence to the exact active rights grant", () => {
+  assert.match(visibilityMigration, /record_classification = 'PRODUCTION'/);
+  assert.match(visibilityMigration, /lc\\.evidence @> jsonb_build_array\\(jsonb_build_object\\('grantId', rg\\.id::text\\)\\)/);
+  assert.match(visibilityMigration, /bridge_title_controls/);
+  assert.match(visibilityMigration, /bridge_destination_packages/);
+});
+
+test("buyer catalogue enquiry migration extends the existing inbox, not a parallel table", () => {
+  assert.match(enquiryMigration, /alter table public\\.bridge_enquiries/);
+  assert.match(enquiryMigration, /submitter_user_id/);
+  assert.match(enquiryMigration, /title_id/);
+  assert.doesNotMatch(enquiryMigration, /create table/i);
+  assert.match(enquiryMigration, /revoke all privileges.*anon, authenticated/s);
 });
 
 test("catalogue enquiry inbox is extended in place and remains server-write-only", () => {
