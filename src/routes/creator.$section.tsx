@@ -97,9 +97,8 @@ function CreatorWorkflow({ section, titles }: { section: string; titles: BridgeT
   if (section === "my-assets") return <div className="grid gap-3 sm:grid-cols-2">
     {titles.map((title) => <article key={title.id} className="rounded-xl border border-line bg-surface p-5">
       <h2 className="font-semibold">{title.name}</h2>
-      <dl className="mt-3 space-y-2 text-sm"><div className="flex justify-between gap-3"><dt className="text-muted">Poster reference</dt><dd>{title.posterKey ? "Recorded" : "Not recorded"}</dd></div><div className="flex justify-between gap-3"><dt className="text-muted">Master reference</dt><dd>{title.masterKey ? "Recorded" : "Not recorded"}</dd></div></dl>
-      <p className="mt-3 text-xs text-muted">Storage paths and internal verification evidence are not exposed in this summary.</p>
-      <a className="mt-3 inline-block text-sm font-semibold text-accent" href={`/title/${title.id}`}>Open secure asset workspace →</a>
+      <p className="mt-3 text-sm text-muted">Creator-only asset inventory, upload and download endpoints are not yet connected to this page. No object keys or unverified file states are shown.</p>
+      <p className="mt-3 text-xs text-muted">Asset management remains blocked here until owner-scoped asset authorization and read-back verification are completed.</p>
     </article>)}
   </div>;
 
