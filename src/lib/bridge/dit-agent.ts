@@ -171,7 +171,7 @@ async function recordDitAttempt(opts: {
   sessionId: string;
   relativePath?: string;
   copyType?: "PRIMARY" | "RECOVERY";
-  operation: "PRIMARY_READBACK" | "RECOVERY_COPY" | "RECOVERY_READBACK";
+  operation: "PRIMARY_UPLOAD_AUTH" | "PRIMARY_READBACK" | "RECOVERY_COPY" | "RECOVERY_READBACK";
   outcome: "STARTED" | "PASS" | "FAIL";
   errorCode?: string;
   evidence?: Record<string, unknown>;
@@ -354,7 +354,7 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
         bucket: primaryBucket,
       });
     } catch (error) {
-      await recordDitAttempt({ sql, userId: actor.userId, sessionId: data.sessionId, relativePath: data.relativePath, copyType: "PRIMARY", operation: "PRIMARY_READBACK", outcome: "FAIL", errorCode: "OCI_UPLOAD_AUTH_FAILED", evidence: { errorType: error instanceof Error ? error.name : "UnknownError" } });
+      await recordDitAttempt({ sql, userId: actor.userId, sessionId: data.sessionId, relativePath: data.relativePath, copyType: "PRIMARY", operation: "PRIMARY_UPLOAD_AUTH", outcome: "FAIL", errorCode: "OCI_UPLOAD_AUTH_FAILED", evidence: { errorType: error instanceof Error ? error.name : "UnknownError" } });
       throw error;
     }
     await sql`
