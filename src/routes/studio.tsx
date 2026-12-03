@@ -19,7 +19,7 @@ function Studio() {
   return (
     <RequireBridge allow="studio">
       {(actor) => (
-        <BridgeShell actor={actor} title="Studio dashboard">
+        <BridgeShell actor={actor} title="Studio dashboard" workspace="studio">
           <div className="mx-auto max-w-5xl space-y-8 px-1 pb-16">
             <section id="home" className="overflow-hidden rounded-2xl border border-line bg-surface">
               <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line bg-elevated px-5 py-4 sm:px-6">
@@ -77,7 +77,7 @@ function Studio() {
                 </div>
                 <p className="mt-1 text-sm text-muted">The verified member roster is read-only. Invitations, access changes and owner transfers are not enabled from this workspace.</p>
               </div>
-              <StudioMemberDesk />
+              <StudioMemberDesk actor={actor} />
             </section>
 
             <section id="studio-dit" className="space-y-3">
