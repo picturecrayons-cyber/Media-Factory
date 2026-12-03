@@ -21,7 +21,7 @@ const PAGES: Record<string, { title: string; description: string }> = {
 
 function CreatorSectionRoute() {
   const { section } = Route.useParams();
-  return <RequireBridge allow="creator">{(actor) => <BridgeShell actor={actor} title="Creator Workspace">
+  return <RequireBridge allow="creator">{(actor) => <BridgeShell actor={actor} title="Creator Workspace" workspace="creator">
     <CreatorSection section={section} actor={actor} />
   </BridgeShell>}</RequireBridge>;
 }
@@ -29,7 +29,7 @@ function CreatorSectionRoute() {
 function CreatorSection({ section, actor }: { section: string; actor: { userId: string; organizationId?: string | null } }) {
   const page = PAGES[section];
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles", actor.userId, actor.organizationId],
+    queryKey: ["bridge-creator-owned-titles", actor.userId],
     queryFn: () => listCreatorOwnedTitles(),
     retry: 1,
   });
