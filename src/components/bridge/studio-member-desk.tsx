@@ -1,19 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
 import { listStudioMembers } from "@/lib/bridge/studio-members";
 
-export function StudioMemberDesk() {
+export function StudioMemberDesk({ actor }: { actor: { userId: string; organizationId?: string | null } }) {
   const query = useQuery({
-    queryKey: ["bridge-studio-members"],
+    queryKey: ["bridge-studio-members", actor.userId, actor.organizationId],
     queryFn: () => listStudioMembers(),
     retry: 1,
   });
 
-  if (query.isPending) return <p className="text-sm text-muted">Loading verified Studio members…</p>;
+  if (query.isPending) return <p role="status" className="text-sm text-muted">Checking your Studio member access…</p>;
   if (query.isError) {
     return (
-      <p role="alert" className="text-sm text-muted">
-        Studio membership is unavailable or this account lacks owner/admin permission. No member list was assumed.
-      </p>
+      <div role="alert" className="space-y-2 rounded-xl border border-line p-4 text-sm text-muted">
+        <p className="font-medium">Studio members could not be loaded.</p>
+        <p>Check that this account has Studio owner or admin permission, then retry.</p>
+        <button type="button" className="font-semibold text-accent underline" onClick={() => void query.refetch()}>Retry member access</button>
+      </div>
     );
   }
 

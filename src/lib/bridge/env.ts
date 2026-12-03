@@ -1,3 +1,4 @@
+import { ditVaultPolicyReady } from "./dit-recovery-policy.ts";
 import { resolveBridgeConfiguredOrigin } from "./origin.ts";
 import { resolveCanonicalSupabaseUrl } from "../supabase-url.ts";
 function read(key: string): string | undefined {
@@ -21,6 +22,18 @@ export const bridgeEnv = {
   ociBucket: () => read("OCI_BUCKET_NAME"),
   // DIT Recovery Vault is a separately controlled OCI bucket; never reuse Primary.
   ociRecoveryBucket: () => read("OCI_RECOVERY_BUCKET_NAME"),
+  ociRecoveryTenancyOcid: () => read("OCI_RECOVERY_TENANCY_OCID"),
+  ociRecoveryUserOcid: () => read("OCI_RECOVERY_USER_OCID"),
+  ociRecoveryFingerprint: () => read("OCI_RECOVERY_FINGERPRINT"),
+  ociRecoveryPrivateKey: () => read("OCI_RECOVERY_PRIVATE_KEY"),
+  ociRecoveryRegion: () => read("OCI_RECOVERY_REGION"),
+  ociRecoveryNamespace: () => read("OCI_RECOVERY_NAMESPACE"),
+  ociRecoveryPrefix: () => read("OCI_RECOVERY_PREFIX") || "bridge-dit-recovery/",
+  ociPrimaryPrefix: () => read("OCI_PRIMARY_PREFIX") || "bridge-dit-primary/",
+  ociPrimaryPolicyVerified: () => read("OCI_PRIMARY_POLICY_VERIFIED") === "true",
+  ociPrimaryPolicyScope: () => read("OCI_PRIMARY_POLICY_SCOPE"),
+  ociRecoveryPolicyVerified: () => read("OCI_RECOVERY_POLICY_VERIFIED") === "true",
+  ociRecoveryPolicyScope: () => read("OCI_RECOVERY_POLICY_SCOPE"),
   // Legacy AWS/S3 compatibility adapter only; never used by production readiness.
   awsRegion: () => read("AWS_REGION"),
   awsBucket: () => read("AWS_S3_MEDIA_BUCKET") || read("S3_MEDIA_BUCKET") || read("AWS_S3_BUCKET"),
@@ -52,11 +65,28 @@ export function integrationStatus() {
         bridgeEnv.ociRegion() &&
         bridgeEnv.ociBucket(),
     ),
-    ociRecovery: Boolean(
-      bridgeEnv.ociBucket() &&
-        bridgeEnv.ociRecoveryBucket() &&
-        bridgeEnv.ociBucket() !== bridgeEnv.ociRecoveryBucket(),
-    ),
+    ociRecovery: ditVaultPolicyReady({
+      primary: {
+        tenancy: bridgeEnv.ociTenancyOcid(),
+        user: bridgeEnv.ociUserOcid(),
+        region: bridgeEnv.ociRegion(),
+        privateKeyConfigured: Boolean(bridgeEnv.ociPrivateKey()),
+        bucket: bridgeEnv.ociBucket(),
+        prefix: bridgeEnv.ociPrimaryPrefix(),
+        policyVerified: bridgeEnv.ociPrimaryPolicyVerified(),
+        policyScope: bridgeEnv.ociPrimaryPolicyScope(),
+      },
+      recovery: {
+        tenancy: bridgeEnv.ociRecoveryTenancyOcid(),
+        user: bridgeEnv.ociRecoveryUserOcid(),
+        region: bridgeEnv.ociRecoveryRegion(),
+        privateKeyConfigured: Boolean(bridgeEnv.ociRecoveryPrivateKey()),
+        bucket: bridgeEnv.ociRecoveryBucket(),
+        prefix: bridgeEnv.ociRecoveryPrefix(),
+        policyVerified: bridgeEnv.ociRecoveryPolicyVerified(),
+        policyScope: bridgeEnv.ociRecoveryPolicyScope(),
+      },
+    }),
     mail: Boolean(bridgeEnv.smtpHost() && bridgeEnv.smtpUser() && bridgeEnv.smtpPass()),
     hostingerIncomingWebhook: Boolean(bridgeEnv.hostingerIncomingWebhookSecret()),
   };

@@ -6,7 +6,28 @@ import { cn } from "@/lib/cn";
 
 type NavItem = { to: string; label: string };
 
-function navigationFor(actor: BridgeActor): NavItem[] {
+type WorkspaceContext = "creator" | "studio" | "buyer" | "investor" | "internal";
+
+function navigationFor(actor: BridgeActor, workspace?: WorkspaceContext): NavItem[] {
+  if (workspace === "creator" && actor.accountType === "independent_creator") {
+    return [
+      { to: "/creator", label: "Creator Home" },
+      { to: "/creator/my-titles", label: "My Titles" },
+      { to: "/creator/add-title", label: "Add New Title" },
+      { to: "/creator/story-concept", label: "Story & Concept" },
+      { to: "/account", label: "Account" },
+    ];
+  }
+  if (workspace === "studio" && actor.accountType === "studio") {
+    const items: NavItem[] = [
+      { to: "/studio", label: "Studio Home" },
+      { to: "/studio/titles", label: "Titles" },
+      { to: "/studio/deliveries", label: "Deliveries" },
+      { to: "/account", label: "Account" },
+    ];
+    if (actor.internalRole) items.splice(1, 0, { to: "/internal", label: "Internal Operations" });
+    return items;
+  }
   if (actor.internalRole) {
     const items: NavItem[] = [
       { to: "/internal", label: "Operations" },
@@ -29,11 +50,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
   }
 
   const accountNavigation: Record<BridgeActor["accountType"], NavItem[]> = {
-    independent_creator: [
-      { to: "/creator", label: "Creator Home" },
-      { to: "/workspace", label: "My Titles" },
-      { to: "/deliveries", label: "Updates & Deliveries" },
-    ],
+    independent_creator: [],
     studio: [
       { to: "/studio", label: "Studio Home" },
       { to: "/workspace", label: "Titles" },
@@ -73,14 +90,14 @@ export function BrandMark({ className }: { className?: string }) {
   );
 }
 
-export function BridgeShell({ actor, title, children }: { actor: BridgeActor; title: string; children: ReactNode }) {
+export function BridgeShell({ actor, title, children, workspace }: { actor: BridgeActor; title: string; children: ReactNode; workspace?: WorkspaceContext }) {
   return (
     <div className="min-h-screen bg-bg text-fg">
       <header className="sticky top-0 z-50 border-b border-line bg-surface/88 backdrop-blur-xl">
         <div className="mx-auto flex max-w-[1440px] items-center gap-6 px-4 py-3.5 sm:px-6 lg:px-8">
           <BrandMark />
           <nav aria-label="Primary navigation" className="hidden flex-1 items-center gap-1 overflow-x-auto md:flex">
-            {navigationFor(actor).map((item) => <NavLink key={item.to} item={item} />)}
+            {navigationFor(actor, workspace).map((item) => <NavLink key={item.to} item={item} />)}
           </nav>
           <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="hidden text-sm font-semibold text-muted transition hover:text-fg lg:inline">Open Crayons Loop ↗</a>
           <div className="ml-auto flex items-center gap-3">
@@ -89,7 +106,7 @@ export function BridgeShell({ actor, title, children }: { actor: BridgeActor; ti
           </div>
         </div>
         <nav aria-label="Mobile primary navigation" className="flex gap-1 overflow-x-auto border-t border-line px-4 py-2 md:hidden">
-          {navigationFor(actor).map((item) => <NavLink key={item.to} item={item} />)}
+          {navigationFor(actor, workspace).map((item) => <NavLink key={item.to} item={item} />)}
         </nav>
       </header>
       <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
