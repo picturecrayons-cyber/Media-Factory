@@ -9,19 +9,6 @@ import { loadTitle } from "./titles";
 import { writeAudit } from "./audit";
 import { assertDraftArchiveAllowed, assertNoArchiveDependencies } from "./title-deletion-policy";
 
-async function hasArchiveSchema() {
-  const sql = await getSql();
-  const rows = await sql<{ columns_ok: boolean; events_ok: boolean; blocker_ok: boolean }>`
-    select
-      (select count(*) = 4 from information_schema.columns
-       where table_schema='public' and table_name='bridge_titles'
-         and column_name in ('archived_at','archived_by','archive_reason','previous_status')) as columns_ok,
-      to_regclass('public.bridge_title_archive_events') is not null as events_ok,
-      to_regprocedure('public.bridge_title_archive_dependency_blockers(text)') is not null as blocker_ok
-  `;
-  return Boolean(rows[0]?.columns_ok && rows[0]?.events_ok && rows[0]?.blocker_ok);
-}
-
 function requireArchiveSchema(ready: boolean) {
   if (!ready) throw new Error("The existing Bridge archive workflow is not fully installed in this environment.");
 }
