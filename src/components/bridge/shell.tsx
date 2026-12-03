@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn";
 
 type NavItem = { to: string; label: string };
 
-function navigationFor(actor: BridgeActor): NavItem[] {
+type WorkspaceContext = "creator" | "studio" | "buyer" | "investor" | "internal";\n\nfunction navigationFor(actor: BridgeActor, workspace?: WorkspaceContext): NavItem[] {\n  if (workspace === "creator" && actor.accountType === "independent_creator") {\n    return [\n      { to: "/creator", label: "Creator Home" },\n      { to: "/creator/my-titles", label: "My Titles" },\n      { to: "/creator/add-title", label: "Add New Title" },\n      { to: "/creator/story-concept", label: "Story & Concept" },\n      { to: "/account", label: "Account" },\n    ];\n  }\n  if (workspace === "studio" && actor.accountType === "studio" && !actor.internalRole) {\n    return [\n      { to: "/studio", label: "Studio Home" },\n      { to: "/workspace", label: "Titles" },\n      { to: "/deliveries", label: "Deliveries" },\n      { to: "/account", label: "Account" },\n    ];\n  }
   if (actor.internalRole) {
     const items: NavItem[] = [
       { to: "/internal", label: "Operations" },
@@ -69,14 +69,14 @@ export function BrandMark({ className }: { className?: string }) {
   );
 }
 
-export function BridgeShell({ actor, title, children }: { actor: BridgeActor; title: string; children: ReactNode }) {
+export function BridgeShell({ actor, title, children, workspace }: { actor: BridgeActor; title: string; children: ReactNode; workspace?: WorkspaceContext }) {
   return (
     <div className="min-h-screen bg-bg text-fg">
       <header className="sticky top-0 z-50 border-b border-line bg-surface/88 backdrop-blur-xl">
         <div className="mx-auto flex max-w-[1440px] items-center gap-6 px-4 py-3.5 sm:px-6 lg:px-8">
           <BrandMark />
           <nav aria-label="Primary navigation" className="hidden flex-1 items-center gap-1 overflow-x-auto md:flex">
-            {navigationFor(actor).map((item) => <NavLink key={item.to} item={item} />)}
+            {navigationFor(actor, workspace).map((item) => <NavLink key={item.to} item={item} />)}
           </nav>
           <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="hidden text-sm font-semibold text-muted transition hover:text-fg lg:inline">Open Crayons Loop ↗</a>
           <div className="ml-auto flex items-center gap-3">
