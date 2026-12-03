@@ -72,6 +72,20 @@ describe("DIT Primary OCI readiness", () => {
     });
   });
 
+  it("blocks the Primary-only phase in Production and local non-Preview environments", () => {
+    for (const vercelEnv of ["production", "development", undefined]) {
+      const result = getDitPrimaryStorageReadiness({
+        ...complete,
+        primaryPrefix: "bridge-testing/",
+        vercelEnv,
+        databaseTarget: "staging",
+        testingScopeConfirmed: true,
+      });
+      assert.equal(result.ready, false, String(vercelEnv));
+      assert.match(result.message, /Testing Preview deployments/);
+    }
+  });
+
   it("rejects unsafe prefixes", () => {
     for (const primaryPrefix of ["/bridge-testing/", "bridge-testing/../prod/", "bridge-testing"]) {
       const result = getDitPrimaryStorageReadiness({
