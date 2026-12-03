@@ -27,8 +27,8 @@ export const bridgeEnv = {
   ociRecoveryPrivateKey: () => read("OCI_RECOVERY_PRIVATE_KEY"),
   ociRecoveryRegion: () => read("OCI_RECOVERY_REGION"),
   ociRecoveryNamespace: () => read("OCI_RECOVERY_NAMESPACE"),
-  ociRecoveryPrefix: () => read("OCI_RECOVERY_PREFIX") || "bridge-dit/",
-  ociPrimaryPrefix: () => read("OCI_PRIMARY_PREFIX") || "bridge-dit/",
+  ociRecoveryPrefix: () => read("OCI_RECOVERY_PREFIX") || "bridge-dit-recovery/",
+  ociPrimaryPrefix: () => read("OCI_PRIMARY_PREFIX") || "bridge-dit-primary/",
   // Legacy AWS/S3 compatibility adapter only; never used by production readiness.
   awsRegion: () => read("AWS_REGION"),
   awsBucket: () => read("AWS_S3_MEDIA_BUCKET") || read("S3_MEDIA_BUCKET") || read("AWS_S3_BUCKET"),
@@ -69,7 +69,8 @@ export function integrationStatus() {
         bridgeEnv.ociBucket() &&
         bridgeEnv.ociBucket() !== bridgeEnv.ociRecoveryBucket() &&
         (bridgeEnv.ociRecoveryTenancyOcid() !== bridgeEnv.ociTenancyOcid() ||
-          bridgeEnv.ociRecoveryUserOcid() !== bridgeEnv.ociUserOcid()),
+          bridgeEnv.ociRecoveryUserOcid() !== bridgeEnv.ociUserOcid()) &&
+        bridgeEnv.ociRecoveryPrefix() !== bridgeEnv.ociPrimaryPrefix(),
     ),
     mail: Boolean(bridgeEnv.smtpHost() && bridgeEnv.smtpUser() && bridgeEnv.smtpPass()),
     hostingerIncomingWebhook: Boolean(bridgeEnv.hostingerIncomingWebhookSecret()),
