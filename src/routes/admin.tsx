@@ -25,7 +25,7 @@ function AdminControlPlane() {
 }
 
 function AdminBody({ actor }: { actor: any }) {
-  const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles(), retry: 1 });
+  const titlesQ = useQuery({ queryKey: ["bridge-titles", "super_admin", actor.userId], queryFn: () => listTitles(), retry: 1 });
   const publicationsQ = useQuery({ queryKey: ["loop-publication-readiness"], queryFn: () => listLoopPublicationReadiness(), retry: 1 });
   const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
   const publications = (publicationsQ.data?.titles ?? []).filter((item) => PRODUCTION_TITLE_IDS.has(item.id));
@@ -73,7 +73,7 @@ function AdminBody({ actor }: { actor: any }) {
           </div>
           {titlesQ.isPending ? <p className="text-sm text-muted">Loading production titles…</p> : null}
           {!titlesQ.isPending && !titlesQ.isError && !titles.length ? <p className="text-sm text-muted">No production title records returned. Database contents are not inferred.</p> : null}
-          <TitlePosterGallery titles={titles} />
+          <TitlePosterGallery titles={titles} cacheScope={"super_admin:" + actor.userId} />
         </section>
       </div>
     </BridgeShell>
