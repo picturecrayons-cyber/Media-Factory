@@ -185,6 +185,9 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "studio" || actor.internalRole || !actor.organizationId) {
+      throw new Error("Studio organization access is required");
+    }
     const sql = await getSql();
 
     try {
@@ -192,12 +195,28 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
         select c.*, t.name as title_name
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
-        where t.owner_user_id = ${actor.userId}
-           or (
-             t.owner_account_type = 'studio'
-             and t.owner_organization_id is not null
-             and t.owner_organization_id = ${actor.organizationId ?? null}
-           )
+        where t.owner_account_type = 'studio'
+          and t.submission_type = 'story_concept'
+          and (
+            t.owner_organization_id = ${actor.organizationId}
+            or (
+              t.owner_organization_id is null
+              and exists (
+                select 1
+                from bridge_profiles owner_profile
+                where owner_profile.user_id = t.owner_user_id
+                  and owner_profile.account_type = 'studio'
+                  and owner_profile.organization_id = ${actor.organizationId}
+              )
+            )
+          )
+          and exists (
+            select 1
+            from bridge_organization_memberships membership
+            where membership.organization_id = ${actor.organizationId}
+              and membership.user_id = ${actor.userId}
+              and membership.status = 'active'
+          )
         order by c.created_at desc
         limit 100
       `;
