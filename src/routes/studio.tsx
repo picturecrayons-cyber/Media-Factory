@@ -21,13 +21,18 @@ function Studio() {
       {(actor) => (
         <BridgeShell actor={actor} title="Studio dashboard">
           <div className="mx-auto max-w-5xl space-y-8 px-1 pb-16">
-            <section id="home" className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Crayons Bridge · Studio Desk</p>
-                <h2 className="mt-1 font-display text-2xl font-semibold sm:text-3xl">{actor.organizationName || actor.displayName}</h2>
-                <p className="mt-1 max-w-2xl text-sm text-muted">Manage studio-owned titles and coordinate organization, production and DIT work. Member access and title visibility remain server-authorized.</p>
+            <section id="home" className="overflow-hidden rounded-2xl border border-line bg-surface">
+              <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line bg-elevated px-5 py-4 sm:px-6">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Crayons Bridge · Studio Desk</p>
+                  <h2 className="mt-2 font-display text-2xl font-semibold sm:text-3xl">{actor.organizationName || actor.displayName}</h2>
+                  <p className="mt-1 text-xs font-medium uppercase tracking-wide text-muted">Verified studio workspace</p>
+                </div>
+                <Link to="/deliveries" className="rounded-sm border border-line px-4 py-2 text-sm font-semibold">View deliveries</Link>
               </div>
-              <Link to="/deliveries" className="rounded-sm border border-line px-4 py-2 text-sm font-semibold">View deliveries</Link>
+              <div className="px-5 py-4 sm:px-6">
+                <p className="max-w-2xl text-sm text-muted">Manage studio-owned titles and coordinate organization, production and DIT work. Member access and title visibility remain server-authorized.</p>
+              </div>
             </section>
 
             <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Studio workspace navigation">
