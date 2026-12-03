@@ -50,6 +50,7 @@ export function TitlePosterGallery({ titles, actor }: { titles: BridgeTitle[]; a
 
 function TitleGalleryCard({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const assetsQ = useQuery({
     queryKey: ["bridge-title-gallery-assets", title.id],
     queryFn: () => listTitleAssets({ data: { titleId: title.id } }),
@@ -65,6 +66,7 @@ function TitleGalleryCard({ title, actor }: { title: BridgeTitle; actor: BridgeA
         qc.invalidateQueries({ queryKey: ["bridge-title"] }),
         qc.invalidateQueries({ queryKey: ["bridge-audit"] }),
       ]);
+      if (actor.internalRole === "super_admin") await navigate({ to: "/title/$id", params: { id: title.id } });
     },
     onError: (error) => toast(error instanceof Error ? error.message : "Could not archive draft"),
   });
