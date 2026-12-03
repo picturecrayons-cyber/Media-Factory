@@ -96,6 +96,28 @@ async function requireDitOperator(userId: string) {
   return actor;
 }
 
+/**
+ * Final ingest sign-off belongs to separately assigned Crayons DIT Operations,
+ * never to a Studio owner/admin/producer/DIT membership.
+ *
+ * Until the server-side allowlist is configured, this gate intentionally fails
+ * closed. Studio users may register and verify their copies but cannot sign off.
+ */
+async function requireCrayonsDitOperations(userId: string) {
+  const actor = await requireVerifiedActor(userId);
+  const allowedUsers = (process.env.BRIDGE_DIT_OPERATIONS_USER_IDS ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (
+    actor.internalRole !== "super_admin" ||
+    !allowedUsers.includes(actor.userId)
+  ) {
+    throw new Error("Explicit Crayons DIT Operations authorization is required for final sign-off");
+  }
+  return actor;
+}
+
 async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, titleId: string, organizationId: string) {
   const rows = await sql<{ id: string; name: string }>`
     select id, name
@@ -509,7 +531,7 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
   .validator(signoffInput)
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireDitOperator(context.userId);
+    const actor = await requireCrayonsDitOperations(context.userId);
     const sql = await getSql();
     await sql.transaction(async (tx) => {
       const rows = await tx<SessionRow>`
