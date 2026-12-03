@@ -51,11 +51,39 @@ const PUBLIC_LOOP_CATALOG_SQL = `
         and jsonb_typeof(rg.territories) = 'array'
         and jsonb_array_length(rg.territories) > 0
         and jsonb_typeof(rg.languages) = 'array'
-        and rg.languages @> jsonb_build_array(coalesce(nullif(to_jsonb(l)->>'language', ''), t.language))
+        and exists (
+          select 1 from jsonb_array_elements_text(rg.languages) grant_language
+          where upper(grant_language) in (
+            upper(coalesce(nullif(to_jsonb(l)->>'language', ''), t.language)),
+            'ALL', 'MULTILINGUAL'
+          )
+        )
         and jsonb_typeof(rg.media) = 'array'
-        and jsonb_array_length(rg.media) > 0
+        and exists (
+          select 1 from jsonb_array_elements_text(rg.media) media_scope
+          where upper(media_scope) like '%OTT%'
+             or upper(media_scope) like '%STREAM%'
+             or upper(media_scope) like '%DIGITAL%'
+             or upper(media_scope) in ('SVOD', 'TVOD', 'AVOD', 'ONLINE')
+        )
         and p.territories is not null and cardinality(p.territories) > 0
+        and (
+          rg.territories @> '["WORLDWIDE"]'::jsonb
+          or rg.territories @> '["GLOBAL"]'::jsonb
+          or exists (
+            select 1 from unnest(p.territories) publication_territory
+            join jsonb_array_elements_text(rg.territories) grant_territory
+              on upper(publication_territory) = upper(grant_territory)
+          )
+        )
         and p.languages is not null and cardinality(p.languages) > 0
+        and exists (
+          select 1 from unnest(p.languages) publication_language
+          where upper(publication_language) in (
+            upper(coalesce(nullif(to_jsonb(l)->>'language', ''), t.language)),
+            'ALL', 'MULTILINGUAL'
+          )
+        )
         and p.exploitation_models is not null and cardinality(p.exploitation_models) > 0
         and exists (
           select 1
