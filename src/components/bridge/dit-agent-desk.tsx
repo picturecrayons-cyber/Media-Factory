@@ -169,6 +169,19 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   };
   const sessions = workspace.data?.sessions ?? [];
 
+  // Do not expose ingest/upload/sign-off controls until the server has
+  // confirmed this account's active Studio DIT workspace.
+  if (workspace.isPending) {
+    return <p role="status" className="rounded-xl border border-line p-4 text-sm text-muted">Verifying active Studio DIT membership… ingest controls remain unavailable until verification completes.</p>;
+  }
+  if (workspace.isError) {
+    return <div role="alert" className="rounded-xl border border-line p-4 text-sm text-muted">
+      <p className="font-semibold">Studio DIT workspace not verified</p>
+      <p className="mt-1">Bridge could not confirm an active DIT workspace for this account. Upload, ingest and sign-off controls are hidden. Ask the Studio owner to verify the membership, then retry.</p>
+      <Button className="mt-3" size="sm" variant="outline" onClick={() => void workspace.refetch()}>Retry DIT access check</Button>
+    </div>;
+  }
+
   return (
     <div className="space-y-5">
       <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
