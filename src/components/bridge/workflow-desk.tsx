@@ -8,6 +8,7 @@ import {
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
 import { advanceTitle } from "@/lib/bridge/titles";
+import { getTitleIngestSession, startOrResumeTitleIngest } from "@/lib/bridge/title-ingest-session";
 import { listTitleAssets } from "@/lib/bridge/assets";
 import {
   authorizeLoopPublication,
@@ -40,6 +41,12 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     queryFn: () => listTitleAssets({ data: { titleId: title.id } }),
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
   });
+  const ingestSession = useQuery({
+    queryKey: ["title-ingest-session", title.id],
+    queryFn: () => getTitleIngestSession({ data: { titleId: title.id } }),
+    enabled: (Boolean(actor.internalRole) || actor.accountType !== "buyer") &&
+      ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status),
+  });
   const publication = useQuery({
     queryKey: ["loop-pub", title.id],
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
@@ -59,6 +66,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
         qc.invalidateQueries({ queryKey: ["title-workflow", title.id] }),
         qc.invalidateQueries({ queryKey: ["bridge-title", title.id] }),
         qc.invalidateQueries({ queryKey: ["title-assets", title.id] }),
+        qc.invalidateQueries({ queryKey: ["title-ingest-session", title.id] }),
         qc.invalidateQueries({ queryKey: ["loop-pub", title.id] }),
         qc.invalidateQueries({ queryKey: ["bridge-titles"] }),
         qc.invalidateQueries({ queryKey: ["loop-publication-readiness"] }),
@@ -164,6 +172,17 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
           {stage === "Prepare" ? (
             <div className="space-y-3">
               <div className="space-y-3">
+                {["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? (
+                  <p className="text-xs text-muted" role="status">
+                    {ingestSession.isPending
+                      ? "Checking title ingest session…"
+                      : ingestSession.isError
+                        ? "Title ingest session status is unavailable. Refresh before continuing."
+                        : ingestSession.data
+                          ? `Ingest session active · ${ingestSession.data.sessionId}`
+                          : "No title ingest session has been initialized yet."}
+                  </p>
+                ) : null}
                 <p role="status" aria-live="polite">
                   {title.status === "QC_REVIEW" && !hasPermission(actor, "title.qc_review")
                     ? "Submitted successfully. Your title is now in the Bridge QC queue. No further Studio action is needed unless QC requests changes."
@@ -224,8 +243,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         : title.status === "UPLOADING"
                           ? "Prepare package"
                           : "Submit for QC",
-                      () =>
-                        advanceTitle({
+                      async () => {
+                        if (title.status === "DRAFT") {
+                          await startOrResumeTitleIngest({ data: { titleId: title.id } });
+                        }
+                        return advanceTitle({
                           data: {
                             id: title.id,
                             to:
@@ -235,7 +257,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                   ? "PREPARING"
                                   : "QC_REVIEW",
                           },
-                        }),
+                        });
+                      },
                       title.status === "UPLOADING" || title.status === "PREPARING"
                         ? ingestAssets.isPending ||
                           ingestAssets.isError ||
