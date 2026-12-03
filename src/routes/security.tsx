@@ -87,7 +87,9 @@ function SecurityBody() {
   async function beginEnrollment() {
     const enrollment = await supabase.auth.mfa.enroll({
       factorType: "totp",
-      friendlyName: "Crayons Bridge authenticator",
+      // A unique label allows an abandoned, unverified factor to be retried
+      // without a Supabase friendly-name conflict.
+      friendlyName: `Crayons Bridge authenticator ${crypto.randomUUID()}`,
     });
     if (enrollment.error) throw enrollment.error;
     if (!enrollment.data.id || !enrollment.data.totp?.qr_code || !enrollment.data.totp?.secret) {
