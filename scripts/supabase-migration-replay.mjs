@@ -463,6 +463,61 @@ try {
     console.log(`[migration-replay] applied additive feature migration ${name}`);
   }
 
+  const personalViewSecurity = await client.query(`
+    select
+      c.relname,
+      coalesce(c.reloptions, array[]::text[]) @> array['security_invoker=true','security_barrier=true'] as secure_options,
+      has_table_privilege('authenticated', c.oid, 'SELECT') as authenticated_select,
+      has_table_privilege('anon', c.oid, 'SELECT') as anon_select
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relkind = 'v'
+      and c.relname in ('loop_my_billing', 'loop_my_rentals')
+    order by c.relname
+  `);
+  if (
+    personalViewSecurity.rows.length !== 2 ||
+    personalViewSecurity.rows.some((row) =>
+      !row.secure_options || !row.authenticated_select || row.anon_select
+    )
+  ) {
+    throw new Error(`Personal billing/rental views are not invoker-secure: ${JSON.stringify(personalViewSecurity.rows)}`);
+  }
+
+  const personalBaseSecurity = await client.query(`
+    select
+      c.relname,
+      c.relrowsecurity as rls_enabled,
+      has_table_privilege('authenticated', c.oid, 'SELECT') as authenticated_select,
+      has_table_privilege('anon', c.oid, 'SELECT') as anon_select,
+      exists (
+        select 1 from pg_policy p
+        where p.polrelid = c.oid
+          and p.polcmd = 'r'
+          and p.polname = case c.relname
+            when 'loop_payment_events' then 'loop_payment_events_own_read'
+            when 'loop_user_tvod_entitlements' then 'loop_tvod_own_read'
+            when 'loop_titles' then 'loop_titles_rental_owner_read'
+          end
+      ) as owner_read_policy
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relkind = 'r'
+      and c.relname in ('loop_payment_events', 'loop_user_tvod_entitlements', 'loop_titles')
+    order by c.relname
+  `);
+  if (
+    personalBaseSecurity.rows.length !== 3 ||
+    personalBaseSecurity.rows.some((row) =>
+      !row.rls_enabled || !row.authenticated_select || row.anon_select || !row.owner_read_policy
+    )
+  ) {
+    throw new Error(`Personal billing/rental base-table RLS is incomplete: ${JSON.stringify(personalBaseSecurity.rows)}`);
+  }
+  console.log("[migration-replay] PASS: Loop personal billing/rental views use invoker security and owner-bound base-table RLS");
+
   // Production's current Bridge Data API security baseline is not fully
   // represented by the 69-row migration ledger. Recreate it locally after
   // replay from read-only Production catalog evidence only.
