@@ -7,7 +7,7 @@ import { AssetPosterSlot } from "@/components/bridge/asset-preview-gallery";
 import { createTitle, listTitles } from "@/lib/bridge/titles";
 import { listTitleAssets } from "@/lib/bridge/assets";
 import type { BridgeTitle } from "@/lib/bridge/types";
-import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
+import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";\nimport { useCurrentUserState } from "@/lib/auth/use-current-user";
 
 export function TitleList({ empty, query = "" }: { empty: string; query?: string }) {
   const titlesQ = useQuery({
@@ -32,22 +32,22 @@ export function TitleList({ empty, query = "" }: { empty: string; query?: string
   }
   if (!titles.length) return <p className="text-sm text-muted">{empty}</p>;
   return (
-    <TitlePosterGallery titles={titles} />
+    <TitlePosterGallery titles={titles} userId={userId} />
   );
 }
 
-export function TitlePosterGallery({ titles }: { titles: BridgeTitle[] }) {
+export function TitlePosterGallery({ titles, userId }: { titles: BridgeTitle[]; userId: string }) {
   if (!titles.length) return null;
   return (
     <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-      {titles.map((title) => <TitleGalleryCard key={title.id} title={title} />)}
+      {titles.map((title) => <TitleGalleryCard key={title.id} title={title} userId={userId} />)}
     </div>
   );
 }
 
-function TitleGalleryCard({ title }: { title: BridgeTitle }) {
+function TitleGalleryCard({ title, userId }: { title: BridgeTitle; userId: string }) {
   const assetsQ = useQuery({
-    queryKey: ["bridge-title-gallery-assets", title.id],
+    queryKey: ["bridge-title-gallery-assets", userId, title.id],
     queryFn: () => listTitleAssets({ data: { titleId: title.id } }),
     staleTime: 60_000,
     retry: 1,
