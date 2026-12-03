@@ -423,7 +423,7 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
     await sql.transaction(async (tx) => {
       await tx`
         update bridge_dit_storage_objects
-        set status = 'VERIFIED', etag = ${sourceMeta.etag}, verified_at = now(), updated_at = now()
+        set status = 'VERIFIED', etag = ${sourceMeta.etag}, verified_at = now(), namespace_name = ${sourceHash.namespace}, region_name = ${sourceHash.region}, attempt_count = attempt_count + 1, last_attempt_at = now(), last_error_code = null, updated_at = now()
         where session_id = ${data.sessionId}::uuid
           and relative_path = ${data.relativePath}
           and copy_type = 'PRIMARY'
@@ -432,11 +432,13 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
       await tx`
         insert into bridge_dit_storage_objects (
           session_id, relative_path, copy_type, bucket_name, object_key,
-          sha256, byte_size, etag, status, verified_at, created_by, updated_at
+          sha256, byte_size, etag, status, verified_at, created_by,
+          namespace_name, region_name, attempt_count, last_attempt_at, updated_at
         ) values (
           ${data.sessionId}::uuid, ${data.relativePath}, 'RECOVERY', ${recoveryBucket},
           ${recoveryKey}, ${recoveryHash.sha256}, ${recoveryHash.byteSize},
-          ${recoveryMeta.etag}, 'VERIFIED', now(), ${actor.userId}, now()
+          ${recoveryMeta.etag}, 'VERIFIED', now(), ${actor.userId},
+          ${recoveryHash.namespace}, ${recoveryHash.region}, 1, now(), now()
         )
         on conflict (session_id, relative_path, copy_type) do update set
           bucket_name = excluded.bucket_name,
@@ -446,8 +448,20 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
           etag = excluded.etag,
           status = 'VERIFIED',
           verified_at = now(),
+          namespace_name = excluded.namespace_name,
+          region_name = excluded.region_name,
+          attempt_count = bridge_dit_storage_objects.attempt_count + 1,
+          last_attempt_at = now(),
+          last_error_code = null,
           created_by = excluded.created_by,
           updated_at = now()
+      `;
+      await tx`
+        insert into bridge_dit_operation_attempts (session_id, relative_path, copy_type, operation, outcome, evidence, actor_user_id)
+        values
+          (${data.sessionId}::uuid, ${data.relativePath}, 'PRIMARY', 'PRIMARY_READBACK', 'PASS', ${JSON.stringify({ bucket: primaryBucket, namespace: sourceHash.namespace, region: sourceHash.region, byteSize: sourceHash.byteSize, sha256: sourceHash.sha256 })}::jsonb, ${actor.userId}),
+          (${data.sessionId}::uuid, ${data.relativePath}, 'RECOVERY', 'RECOVERY_COPY', 'PASS', ${JSON.stringify({ bucket: recoveryBucket, namespace: recoveryHash.namespace, region: recoveryHash.region, objectKey: recoveryKey })}::jsonb, ${actor.userId}),
+          (${data.sessionId}::uuid, ${data.relativePath}, 'RECOVERY', 'RECOVERY_READBACK', 'PASS', ${JSON.stringify({ bucket: recoveryBucket, namespace: recoveryHash.namespace, region: recoveryHash.region, byteSize: recoveryHash.byteSize, sha256: recoveryHash.sha256 })}::jsonb, ${actor.userId})
       `;
       await audit(tx, actor.userId, "dit.file_primary_recovery_verified", data.sessionId, {
         relativePath: data.relativePath,
