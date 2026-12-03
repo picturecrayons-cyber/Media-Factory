@@ -615,27 +615,29 @@ export const advanceTitle = createServerFn({ method: "POST" })
     const expected = nextStatus(title.status);
     if (expected !== data.to) throw new Error("Illegal title transition");
     const sql = await getSql();
-    if (title.status === "UPLOADING" && data.to === "PREPARING") {
-      const verifiedAssets = await sql<{ id: string; kind: string; s3_key: string }>`
-        select id, kind, s3_key
-        from bridge_assets
-        where title_id = ${title.id} and coalesce(byte_size, 0) > 0
-      `;
-      if (!hasVerifiedMasterAndArtwork(verifiedAssets, title.masterKey, title.posterKey)) {
-        throw new Error(
-          "Main film and current vertical poster must both be uploaded and storage-verified before package preparation",
-        );
-      }
-    }
     if (data.to === "QC_REVIEW") {
       return submitTitleForQc(sql, title, actor.userId, data.note);
     }
     return sql.transaction(async (tx) => {
       const [locked] = await tx<{
         status: string;
-      }>`select status from bridge_titles where id=${title.id} for update`;
+        master_key: string | null;
+        poster_key: string | null;
+      }>`select status, master_key, poster_key from bridge_titles where id=${title.id} for update`;
       if (!locked || locked.status !== title.status)
         throw new Error("Title changed; refresh before retrying");
+      if (title.status === "UPLOADING" && data.to === "PREPARING") {
+        const verifiedAssets = await tx<{ id: string; kind: string; s3_key: string }>`
+          select id, kind, s3_key
+          from bridge_assets
+          where title_id = ${title.id} and coalesce(byte_size, 0) > 0
+        `;
+        if (!hasVerifiedMasterAndArtwork(verifiedAssets, locked.master_key, locked.poster_key)) {
+          throw new Error(
+            "Main film and current vertical poster must both be uploaded and storage-verified before package preparation",
+          );
+        }
+      }
       await recordTransition(
         {
           titleId: title.id,
