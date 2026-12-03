@@ -25,7 +25,7 @@ export const Route = createFileRoute("/api/buyer/catalogue-inquiry")({
         try {
           assertSameSiteRequest();
           const authorization = request.headers.get("authorization") ?? "";
-          const token = /^Bearer\\s+(.+)$/i.exec(authorization)?.[1];
+          const token = /^Bearer\s+(.+)$/i.exec(authorization)?.[1];
           if (!token) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
           const user = await requireUser(token);
@@ -61,7 +61,7 @@ export const Route = createFileRoute("/api/buyer/catalogue-inquiry")({
           const email = boundedText(body.email, 254).toLowerCase();
           const requestType = boundedText(body.interest, 80);
           const requirements = boundedText(body.message, 2000);
-          if (!contactName || !companyName || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) ||
+          if (!contactName || !companyName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
               !REQUEST_TYPES.has(requestType)) {
             return Response.json({ error: "Enter a valid name, company, business email and request type." }, { status: 400 });
           }
