@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
@@ -29,6 +30,7 @@ function Security() {
 }
 
 function SecurityBody() {
+  const queryClient = useQueryClient();
   const [factors, setFactors] = useState<TotpFactor[]>([]);
   const [currentLevel, setCurrentLevel] = useState("unknown");
   const [nextLevel, setNextLevel] = useState("unknown");
@@ -125,12 +127,16 @@ function SecurityBody() {
     });
     if (verification.error) throw verification.error;
 
+    // Refresh the cached AAL gate after Supabase upgrades this session to AAL2.
+    // Without invalidation, navigation can reuse a stale AAL1 result.
+    await queryClient.invalidateQueries({ queryKey: ["bridge-super-admin-aal"] });
     setCode("");
     setQrCode(null);
     setSecret(null);
     setChallengeId(null);
     setChallengeFactorId(null);
     await refreshStatus();
+    await queryClient.invalidateQueries({ queryKey: ["bridge-super-admin-aal"] });
   }
 
   const verifiedFactor = factors.find((factor) => factor.status === "verified") ?? null;
