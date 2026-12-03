@@ -22,6 +22,12 @@ const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
 const FIXTURE_EMAIL = "bridge-migration-replay@example.invalid";
+// Additive branch migrations are replayed only after the recovered 70-row
+// Production ledger has passed its byte-for-byte manifest checks.
+const FEATURE_MIGRATIONS = [
+  "20261203070000_bridge_title_record_classification_parity.sql",
+  "20261203133000_bridge_public_catalogue_visibility_helper.sql"
+];
 
 if (!DATABASE_URL) {
   throw new Error("SUPABASE_REPLAY_DATABASE_URL is required");
@@ -447,6 +453,24 @@ try {
       throw new Error(`Migration failed: ${name}: ${error?.message || error}`);
     }
     console.log(`[migration-replay] applied ${name}`);
+  }
+
+  // Apply additive branch feature migrations after the exact historical
+  // Production ledger. These are not part of the recovered remote ledger.
+  for (const name of FEATURE_MIGRATIONS) {
+    if (!discoveredNames.includes(name)) {
+      throw new Error(`Branch feature migration missing: ${name}`);
+    }
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(sql);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error(`Feature migration failed: ${name}: ${error?.message || error}`);
+    }
+    console.log(`[migration-replay] applied additive feature migration ${name}`);
   }
 
   // Production's current Bridge Data API security baseline is not fully
