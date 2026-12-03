@@ -22,6 +22,14 @@ const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
 const FIXTURE_EMAIL = "bridge-migration-replay@example.invalid";
+// Additive branch migrations are replayed only after the recovered 70-row
+// Production ledger has passed its byte-for-byte manifest checks.
+const FEATURE_MIGRATIONS = [
+  "20261203070000_bridge_title_record_classification_parity.sql",
+  "20261203132000_bridge_title_control_state_baseline.sql",
+  "20261203133000_bridge_public_catalogue_visibility_helper.sql",
+  "20261203140000_bridge_catalogue_enquiry_intake.sql"
+];
 
 if (!DATABASE_URL) {
   throw new Error("SUPABASE_REPLAY_DATABASE_URL is required");
@@ -50,16 +58,10 @@ if (
   );
 }
 
-const names = (await readdir(MIGRATIONS_DIR))
+const discoveredNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
-
-if (names.length !== EXPECTED_MIGRATIONS) {
-  throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
-  );
-}
-if (new Set(names).size !== names.length) {
+if (new Set(discoveredNames).size !== discoveredNames.length) {
   throw new Error("Duplicate migration filenames detected");
 }
 
@@ -88,14 +90,22 @@ for (const line of manifest.split(String.fromCharCode(10))) {
 }
 if (manifestRows.size !== EXPECTED_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} manifest rows; found ${manifestRows.size}`,
+    `Expected ${EXPECTED_MIGRATIONS} Production-ledger manifest rows; found ${manifestRows.size}`,
   );
+}
+
+// Replay only the exact historical Production-ledger source set. New feature
+// migrations remain in the repository folder but are validated separately
+// against the disposable local database after the recovered ledger replay.
+const names = [...manifestRows.keys()].sort((a, b) => a.localeCompare(b));
+const missingSources = names.filter((name) => !discoveredNames.includes(name));
+if (missingSources.length) {
+  throw new Error("Recovered Production-ledger migration source missing: " + missingSources.join(", "));
 }
 
 for (const name of names) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
-  if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
   if (actualBytes !== expected.bytes || actualSha256 !== expected.sha256) {
@@ -446,6 +456,103 @@ try {
     }
     console.log(`[migration-replay] applied ${name}`);
   }
+
+  // Production's existing general enquiry inbox predates the recovered migration
+  // manifest. Recreate only its verified empty schema baseline in this disposable
+  // local replay database; the Production migration below only adds catalogue fields.
+  const enquiryBaseline = await client.query(
+    "select to_regclass('public.bridge_enquiries') is not null as table_exists",
+  );
+  if (!enquiryBaseline.rows[0].table_exists) {
+    await client.query(`
+      create table public.bridge_enquiries (
+        id text primary key,
+        name text not null,
+        email text not null,
+        organization text,
+        message text not null,
+        created_at timestamptz not null default now()
+      );
+      alter table public.bridge_enquiries enable row level security;
+      revoke all privileges on table public.bridge_enquiries from public, anon, authenticated;
+      grant all privileges on table public.bridge_enquiries to service_role;
+    `);
+    console.log("[migration-replay] recreated verified empty bridge_enquiries baseline locally");
+  }
+
+  // Apply additive branch feature migrations after the exact historical
+  // Production ledger. These are not part of the recovered remote ledger.
+  for (const name of FEATURE_MIGRATIONS) {
+    if (!discoveredNames.includes(name)) {
+      throw new Error(`Branch feature migration missing: ${name}`);
+    }
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(sql);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error(`Feature migration failed: ${name}: ${error?.message || error}`);
+    }
+    console.log(`[migration-replay] applied additive feature migration ${name}`);
+  }
+
+  const titleControlSecurity = await client.query(`
+    select
+      c.relname,
+      c.relrowsecurity as rls_enabled,
+      c.relforcerowsecurity as force_rls,
+      has_table_privilege('anon', c.oid, 'SELECT') as anon_select,
+      has_table_privilege('authenticated', c.oid, 'SELECT') as authenticated_select,
+      has_table_privilege('service_role', c.oid, 'SELECT') as service_select,
+      exists (
+        select 1 from pg_policy p
+        where p.polrelid=c.oid and p.polname='deny_browser_access'
+          and p.polcmd='*'
+      ) as browser_deny_policy
+    from pg_class c
+    join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relkind='r'
+      and c.relname in ('bridge_title_controls','bridge_title_control_events')
+    order by c.relname
+  `);
+  if (
+    titleControlSecurity.rows.length !== 2 ||
+    titleControlSecurity.rows.some((row) =>
+      !row.rls_enabled || !row.force_rls || row.anon_select ||
+      row.authenticated_select || !row.service_select || !row.browser_deny_policy
+    )
+  ) {
+    throw new Error(`Bridge title hold/control tables are not private: ${JSON.stringify(titleControlSecurity.rows)}`);
+  }
+  console.log("[migration-replay] PASS: Bridge title hold/control tables are forced-RLS and server-only");
+  const enquirySecurity = await client.query(`
+    select
+      c.relrowsecurity as rls_enabled,
+      has_table_privilege('anon', c.oid, 'SELECT') as anon_select,
+      has_table_privilege('anon', c.oid, 'INSERT') as anon_insert,
+      has_table_privilege('authenticated', c.oid, 'SELECT') as authenticated_select,
+      has_table_privilege('authenticated', c.oid, 'INSERT') as authenticated_insert,
+      has_table_privilege('authenticated', c.oid, 'UPDATE') as authenticated_update,
+      has_table_privilege('authenticated', c.oid, 'DELETE') as authenticated_delete,
+      has_table_privilege('service_role', c.oid, 'INSERT') as service_insert
+    from pg_class c
+    join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relname='bridge_enquiries'
+  `);
+  const enquiry = enquirySecurity.rows[0];
+  if (
+    !enquiry || !enquiry.rls_enabled ||
+    enquiry.anon_select || enquiry.anon_insert ||
+    enquiry.authenticated_select || enquiry.authenticated_insert ||
+    enquiry.authenticated_update || enquiry.authenticated_delete ||
+    !enquiry.service_insert
+  ) {
+    throw new Error(`Bridge enquiry inbox is not server-only: ${JSON.stringify(enquiry ?? null)}`);
+  }
+  console.log("[migration-replay] PASS: canonical Bridge enquiry inbox is RLS-protected and server-write-only");
+
 
   // Production's current Bridge Data API security baseline is not fully
   // represented by the 69-row migration ledger. Recreate it locally after

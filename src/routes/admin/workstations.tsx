@@ -7,12 +7,12 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { StoryConceptDesk } from "@/components/bridge/story-concept-desk";
 import { hasPermission } from "@/lib/bridge/rbac";
 import type { BridgeActor } from "@/lib/bridge/session";
-import { listAdminWorkstations, reviewAdminTitle, setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
+import { listAdminWorkstations, reviewAdminTitle, setBuyerPublicationGate, updateCatalogueBuyerEnquiryStatus } from "@/lib/bridge/admin-workstations";
 import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from "@/lib/bridge/duplicate-reconciliation";
 
 export const Route = createFileRoute("/admin/workstations")({ component: AdminWorkstations });
 
-const TABS = ["Titles", "Concepts", "QC", "Rights", "Assets", "Buyers", "Deliveries", "Audit"] as const;
+const TABS = ["Titles", "Concepts", "QC", "Rights", "Assets", "Buyers", "Enquiries", "Deliveries", "Audit"] as const;
 type Tab = (typeof TABS)[number];
 
 const STATUS_LABELS: Record<string, string> = {
@@ -38,6 +38,10 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
   });
   const gate = useMutation({
     mutationFn: setBuyerPublicationGate,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-workstations"] }),
+  });
+  const enquiryStatus = useMutation({
+    mutationFn: updateCatalogueBuyerEnquiryStatus,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-workstations"] }),
   });
   const [activeTab, setActiveTab] = useState<Tab>("Titles");
@@ -89,6 +93,8 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
       ) : activeTab === "Buyers" ? (
         <BuyerRelease titles={data.titles} canApprove={hasPermission(actor, "title.approve")}
           onGate={(titleId, gateName) => gate.mutate({ data: { titleId, gate: gateName as "OTT", decision: "PASS" } })} />
+      ) : activeTab === "Enquiries" ? (
+        <BuyerEnquiries rows={data.enquiries ?? []} mutation={enquiryStatus} />
       ) : activeTab === "Deliveries" ? (
         <div className="space-y-6">
           <SimpleTable title="Licensing & Delivery" description={ready.length + " titles in the commercial pipeline"}
@@ -167,4 +173,46 @@ function SimpleTable({ title, description, rows, fields, titleName }: { title: s
 }
 function BuyerRelease({ titles, canApprove, onGate }: { titles: any[]; canApprove: boolean; onGate: (titleId: string, gateName: string) => void }) {
   return <section className="space-y-3"><SectionHeader title="Buyer release" description="Pass a gate only after the required check." />{titles.map((t) => <div key={t.id} className="flex items-center justify-between rounded-2xl border border-line p-4"><span>{t.name}</span>{canApprove ? <ActionButton label="Pass gate" onClick={() => onGate(t.id, "buyer")} /> : <span className="text-xs text-muted">Approval reserved to Super Admin</span>}</div>)}</section>;
+}
+
+
+function BuyerEnquiries({ rows, mutation }: { rows: any[]; mutation: any }) {
+  return (
+    <section className="space-y-3">
+      <SectionHeader title="Buyer enquiries" description="Authenticated title-specific requests received from the public Film Catalogue." />
+      {rows.length ? rows.map((row) => (
+        <article key={row.id} className="rounded-2xl border border-line bg-surface p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="font-semibold">{row.title_name || "Bridge title"}</h3>
+              <p className="mt-1 text-xs text-muted">{row.status.replaceAll("_", " ")} · {new Date(row.created_at).toLocaleString()}</p>
+            </div>
+            <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">{row.status}</span>
+          </div>
+          <div className="mt-3 grid gap-1 text-sm sm:grid-cols-2">
+            <p><strong>{row.name}</strong> · {row.organization || "Company not provided"}</p>
+            <a href={"mailto:" + row.email} className="text-accent hover:underline">{row.email}</a>
+            <p className="text-xs text-muted">{[row.country, row.phone].filter(Boolean).join(" · ")}</p>
+          </div>
+          <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-muted">{row.message}</p>
+          {row.status !== "CLOSED" ? (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {row.status === "NEW" ? (
+                <Button type="button" size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({ data: { id: row.id, status: "IN_REVIEW" } })}>Start review</Button>
+              ) : null}
+              {row.status !== "RESPONDED" ? (
+                <Button type="button" size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({ data: { id: row.id, status: "RESPONDED" } })}>Mark responded</Button>
+              ) : null}
+              <Button type="button" size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({ data: { id: row.id, status: "CLOSED" } })}>Close enquiry</Button>
+            </div>
+          ) : null}
+        </article>
+      )) : (
+        <div className="rounded-2xl border border-dashed border-line bg-surface/50 p-8 text-center text-sm text-muted">
+          No buyer enquiries have been submitted through the public Film Catalogue.
+        </div>
+      )}
+      {mutation.isError ? <p role="alert" className="text-sm text-accent">Could not update enquiry: {String(mutation.error)}</p> : null}
+    </section>
+  );
 }
