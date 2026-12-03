@@ -169,3 +169,104 @@ export const requestCreatorAssetDownload = createServerFn({ method: "POST" })
     });
     return signed;
   });
+
+
+const creatorRightsInput = z.object({
+  titleId: z.string().min(8),
+  territories: z.array(z.string().trim().min(2).max(80)).min(1).max(250),
+  languages: z.array(z.string().trim().min(2).max(40)).min(1).max(20),
+  media: z.array(z.string().trim().min(2).max(40)).min(1).max(20),
+  windowStart: z.string().datetime(),
+  windowEnd: z.string().datetime(),
+  exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
+  ownershipReference: z.string().trim().min(8).max(500),
+  agreementReference: z.string().trim().min(8).max(500),
+  rightsOwnerSharePct: z.number().int().min(0).max(100),
+  distributorSharePct: z.number().int().min(0).max(100),
+}).superRefine((value, ctx) => {
+  if (new Date(value.windowEnd) <= new Date(value.windowStart)) {
+    ctx.addIssue({ code: "custom", path: ["windowEnd"], message: "Rights end date must follow start date." });
+  }
+  if (value.rightsOwnerSharePct + value.distributorSharePct !== 100) {
+    ctx.addIssue({ code: "custom", path: ["distributorSharePct"], message: "Commercial shares must total 100%." });
+  }
+});
+
+/** Creator submits a draft rights package. This never approves rights or changes title lifecycle. */
+export const submitCreatorRightsPackage = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(creatorRightsInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "independent_creator") throw new Error("Creator account required");
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const titles = await tx<{ id: string }>`select id from bridge_titles
+        where id=${data.titleId}
+          and owner_user_id=${actor.userId}
+          and owner_account_type='independent_creator'
+          and status in ('DRAFT','UPLOADING','PREPARING','RIGHTS_REVIEW')
+        for update`;
+      if (!titles[0]) throw new Error("Not found or rights submission is closed");
+      const evidence = [{
+        type: "OWNER_SUBMITTED_REFERENCE",
+        ownershipReference: data.ownershipReference,
+        agreementReference: data.agreementReference,
+        commercialTerms: {
+          rightsOwnerSharePct: data.rightsOwnerSharePct,
+          distributorSharePct: data.distributorSharePct,
+        },
+        submittedBy: actor.userId,
+      }];
+      const grants = await tx<{ id: string }>`insert into bridge_rights_grants
+        (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
+        values (
+          ${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,
+          ${JSON.stringify(data.languages)}::jsonb,${JSON.stringify(data.media)}::jsonb,
+          ${data.windowStart},${data.windowEnd},${data.exclusivity},
+          ${JSON.stringify(evidence)}::jsonb,'DRAFT',${actor.userId}
+        ) returning id`;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "creator.rights_package.submit",
+        entityType: "bridge_title",
+        entityId: data.titleId,
+        metadata: { grantId: grants[0].id, status: "DRAFT" },
+      }, tx);
+      return { grantId: grants[0].id, status: "DRAFT" as const };
+    });
+  });
+
+/** Owner-visible scope/status only; internal Legal evidence and reviewer notes are never returned. */
+export const listCreatorRightsPackages = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "independent_creator") throw new Error("Creator account required");
+    const sql = await getSql();
+    const owned = await sql<{ id: string }>`select id from bridge_titles
+      where id=${data.titleId} and owner_user_id=${actor.userId}
+        and owner_account_type='independent_creator' limit 1`;
+    if (!owned[0]) throw new Error("Not found");
+    const rows = await sql<{
+      id: string; status: string; territories: string[]; languages: string[];
+      media: string[]; window_start: string | Date; window_end: string | Date;
+      exclusivity: string; created_at: string | Date;
+    }>`select id,status,territories,languages,media,window_start,window_end,exclusivity,created_at
+      from bridge_rights_grants where title_id=${data.titleId}
+        and created_by=${actor.userId} order by created_at desc limit 100`;
+    return { packages: rows.map((row) => ({
+      id: row.id,
+      status: row.status,
+      territories: row.territories ?? [],
+      languages: row.languages ?? [],
+      media: row.media ?? [],
+      windowStart: row.window_start instanceof Date ? row.window_start.toISOString() : String(row.window_start),
+      windowEnd: row.window_end instanceof Date ? row.window_end.toISOString() : String(row.window_end),
+      exclusivity: row.exclusivity,
+      createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+    })) };
+  });
