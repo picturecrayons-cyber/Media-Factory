@@ -96,6 +96,28 @@ async function requireDitOperator(userId: string) {
   return actor;
 }
 
+/**
+ * Final ingest sign-off belongs to separately assigned Crayons DIT Operations,
+ * never to a Studio owner/admin/producer/DIT membership.
+ *
+ * Until the server-side allowlist is configured, this gate intentionally fails
+ * closed. Studio users may register and verify their copies but cannot sign off.
+ */
+async function requireCrayonsDitOperations(userId: string) {
+  const actor = await requireVerifiedActor(userId);
+  const allowedUsers = (process.env.BRIDGE_DIT_OPERATIONS_USER_IDS ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (
+    actor.internalRole !== "super_admin" ||
+    !allowedUsers.includes(actor.userId)
+  ) {
+    throw new Error("Explicit Crayons DIT Operations authorization is required for final sign-off");
+  }
+  return actor;
+}
+
 async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, titleId: string, organizationId: string) {
   const rows = await sql<{ id: string; name: string }>`
     select id, name
@@ -115,6 +137,7 @@ async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, title
         )
       )
       and submission_type = 'finished_film'
+      and record_classification = 'PRODUCTION'
       and merged_into_title_id is null
     limit 1
   `;
@@ -142,6 +165,22 @@ function audit(tx: Parameters<Parameters<Awaited<ReturnType<typeof getSql>>["tra
   `;
 }
 
+async function recordDitAttempt(opts: {
+  sql: Awaited<ReturnType<typeof getSql>>;
+  userId: string;
+  sessionId: string;
+  relativePath?: string;
+  copyType?: "PRIMARY" | "RECOVERY";
+  operation: "PRIMARY_UPLOAD_AUTH" | "PRIMARY_READBACK" | "RECOVERY_COPY" | "RECOVERY_READBACK";
+  outcome: "STARTED" | "PASS" | "FAIL";
+  errorCode?: string;
+  evidence?: Record<string, unknown>;
+}) {
+  await opts.sql`
+    insert into bridge_dit_operation_attempts (session_id, relative_path, copy_type, operation, outcome, error_code, evidence, actor_user_id)
+    values (${opts.sessionId}::uuid, ${opts.relativePath ?? null}, ${opts.copyType ?? null}, ${opts.operation}, ${opts.outcome}, ${opts.errorCode ?? null}, ${JSON.stringify(opts.evidence ?? {})}::jsonb, ${opts.userId})
+  `;
+}
 export const getDitWorkspace = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
@@ -165,6 +204,7 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
         )
       )
         and submission_type = 'finished_film'
+        and record_classification = 'PRODUCTION'
         and merged_into_title_id is null
       order by updated_at desc
       limit 200
@@ -248,6 +288,7 @@ export const createDitIngestSession = createServerFn({ method: "POST" })
         from jsonb_to_recordset(${JSON.stringify(files.map((file) => ({ relative_path: file.relativePath, byte_size: file.byteSize, sha256: file.sha256 })))}::jsonb)
           as f(relative_path text, byte_size bigint, sha256 text)
       `;
+      await tx`insert into bridge_dit_operation_attempts (session_id, operation, outcome, evidence, actor_user_id) values (${id}::uuid, 'MANIFEST_REGISTER', 'PASS', ${JSON.stringify({ fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest })}::jsonb, ${actor.userId})`;
       await audit(tx, actor.userId, "dit.source_manifest_registered", id, {
         titleId: title.id, fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest,
       });
@@ -269,11 +310,17 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
     const { bridgeEnv, signUpload } = await loadDitOciStorage();
     const primaryBucket = bridgeEnv.ociBucket();
     const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-    if (!primaryBucket || !recoveryBucket) {
-      throw new Error("DIT media transfer is disabled until OCI Primary and Recovery buckets are configured");
-    }
-    if (primaryBucket === recoveryBucket) {
-      throw new Error("OCI Primary and Recovery Vault must use different buckets");
+    if (!primaryBucket || !recoveryBucket ||
+        !bridgeEnv.ociRecoveryTenancyOcid() || !bridgeEnv.ociRecoveryUserOcid() ||
+        !bridgeEnv.ociRecoveryPrivateKey() || !bridgeEnv.ociRecoveryRegion() ||
+        primaryBucket === recoveryBucket ||
+        (bridgeEnv.ociRecoveryTenancyOcid() === bridgeEnv.ociTenancyOcid() &&
+          bridgeEnv.ociRecoveryUserOcid() === bridgeEnv.ociUserOcid()) ||
+        bridgeEnv.ociPrimaryPrefix() === bridgeEnv.ociRecoveryPrefix() ||
+        !bridgeEnv.ociPrimaryPolicyVerified() || !bridgeEnv.ociRecoveryPolicyVerified() ||
+        bridgeEnv.ociPrimaryPolicyScope() !== `${primaryBucket}/${bridgeEnv.ociPrimaryPrefix()}` ||
+        bridgeEnv.ociRecoveryPolicyScope() !== `${recoveryBucket}/${bridgeEnv.ociRecoveryPrefix()}`) {
+      throw new Error("DIT transfer is blocked until distinct Primary and Recovery identities, buckets and prefixes are configured");
     }
 
     const manifestFiles = await sql<{ byte_size: number | string; sha256: string }>`
@@ -296,13 +343,20 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
       return { alreadyUploaded: true as const, relativePath: data.relativePath };
     }
 
-    const objectKey = `bridge-dit/${actor.organizationId}/${data.sessionId}/PRIMARY/${data.relativePath}`;
-    const signed = await signUpload({
-      key: objectKey,
-      contentType: "application/octet-stream",
-      expiresIn: 3600,
-      bucket: primaryBucket,
-    });
+    const objectKey = `${bridgeEnv.ociPrimaryPrefix()}${actor.organizationId}/${data.sessionId}/PRIMARY/${data.relativePath}`;
+    await sql`insert into bridge_dit_operation_attempts (session_id, relative_path, copy_type, operation, outcome, evidence, actor_user_id) values (${data.sessionId}::uuid, ${data.relativePath}, 'PRIMARY', 'PRIMARY_UPLOAD_AUTH', 'STARTED', ${JSON.stringify({ bucket: primaryBucket, objectKey, expiresInSeconds: 900 })}::jsonb, ${actor.userId})`;
+    let signed: Awaited<ReturnType<typeof signUpload>>;
+    try {
+      signed = await signUpload({
+        key: objectKey,
+        contentType: "application/octet-stream",
+        expiresIn: 900,
+        bucket: primaryBucket,
+      });
+    } catch (error) {
+      await recordDitAttempt({ sql, userId: actor.userId, sessionId: data.sessionId, relativePath: data.relativePath, copyType: "PRIMARY", operation: "PRIMARY_UPLOAD_AUTH", outcome: "FAIL", errorCode: "OCI_UPLOAD_AUTH_FAILED", evidence: { errorType: error instanceof Error ? error.name : "UnknownError" } });
+      throw error;
+    }
     await sql`
       insert into bridge_dit_storage_objects (
         session_id, relative_path, copy_type, bucket_name, object_key,
@@ -340,8 +394,17 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
     const { bridgeEnv, verifyObject, verifyObjectSha256, sealVerifiedObject } = await loadDitOciStorage();
     const primaryBucket = bridgeEnv.ociBucket();
     const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-    if (!primaryBucket || !recoveryBucket || primaryBucket === recoveryBucket) {
-      throw new Error("Separate OCI Primary and Recovery buckets are required for DIT verification");
+    if (!primaryBucket || !recoveryBucket ||
+        !bridgeEnv.ociRecoveryTenancyOcid() || !bridgeEnv.ociRecoveryUserOcid() ||
+        !bridgeEnv.ociRecoveryPrivateKey() || !bridgeEnv.ociRecoveryRegion() ||
+        primaryBucket === recoveryBucket ||
+        (bridgeEnv.ociRecoveryTenancyOcid() === bridgeEnv.ociTenancyOcid() &&
+          bridgeEnv.ociRecoveryUserOcid() === bridgeEnv.ociUserOcid()) ||
+        bridgeEnv.ociPrimaryPrefix() === bridgeEnv.ociRecoveryPrefix() ||
+        !bridgeEnv.ociPrimaryPolicyVerified() || !bridgeEnv.ociRecoveryPolicyVerified() ||
+        bridgeEnv.ociPrimaryPolicyScope() !== `${primaryBucket}/${bridgeEnv.ociPrimaryPrefix()}` ||
+        bridgeEnv.ociRecoveryPolicyScope() !== `${recoveryBucket}/${bridgeEnv.ociRecoveryPrefix()}`) {
+      throw new Error("Distinct OCI Primary and Recovery identities, buckets and prefixes are required");
     }
     const rows = await sql<{
       object_key: string; sha256: string; byte_size: number | string; status: string;
@@ -360,6 +423,7 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
       return { verified: true as const, alreadyVerified: true as const, relativePath: data.relativePath };
     }
 
+    try {
     const sourceMeta = await verifyObject(primary.object_key, "application/octet-stream", primaryBucket);
     if (sourceMeta.byteSize !== Number(primary.byte_size) || !sourceMeta.etag) {
       throw new Error("Primary OCI object size or ETag does not match the source manifest");
@@ -370,9 +434,9 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
       Number(primary.byte_size),
       primaryBucket,
     );
-    const recoveryKey = `bridge-dit/${actor.organizationId}/${data.sessionId}/RECOVERY/${data.relativePath}`;
-    await sealVerifiedObject(primary.object_key, recoveryKey, sourceMeta.etag, undefined, recoveryBucket);
-    const recoveryMeta = await verifyObject(recoveryKey, "application/octet-stream", recoveryBucket);
+    const recoveryKey = `${bridgeEnv.ociRecoveryPrefix()}${actor.organizationId}/${data.sessionId}/RECOVERY/${data.relativePath}`;
+    await sealVerifiedObject(primary.object_key, recoveryKey, sourceMeta.etag, undefined, recoveryBucket, "RECOVERY");
+    const recoveryMeta = await verifyObject(recoveryKey, "application/octet-stream", recoveryBucket, "RECOVERY");
     if (recoveryMeta.byteSize !== Number(primary.byte_size) || !recoveryMeta.etag) {
       throw new Error("Recovery OCI object size does not match the source manifest");
     }
@@ -381,6 +445,7 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
       primary.sha256,
       Number(primary.byte_size),
       recoveryBucket,
+      "RECOVERY",
     );
     if (sourceHash.sha256 !== recoveryHash.sha256) {
       throw new Error("Primary and Recovery OCI SHA-256 values differ");
@@ -389,7 +454,7 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
     await sql.transaction(async (tx) => {
       await tx`
         update bridge_dit_storage_objects
-        set status = 'VERIFIED', etag = ${sourceMeta.etag}, verified_at = now(), updated_at = now()
+        set status = 'VERIFIED', etag = ${sourceMeta.etag}, verified_at = now(), namespace_name = ${sourceHash.namespace}, region_name = ${sourceHash.region}, attempt_count = attempt_count + 1, last_attempt_at = now(), last_error_code = null, updated_at = now()
         where session_id = ${data.sessionId}::uuid
           and relative_path = ${data.relativePath}
           and copy_type = 'PRIMARY'
@@ -398,11 +463,13 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
       await tx`
         insert into bridge_dit_storage_objects (
           session_id, relative_path, copy_type, bucket_name, object_key,
-          sha256, byte_size, etag, status, verified_at, created_by, updated_at
+          sha256, byte_size, etag, status, verified_at, created_by,
+          namespace_name, region_name, attempt_count, last_attempt_at, updated_at
         ) values (
           ${data.sessionId}::uuid, ${data.relativePath}, 'RECOVERY', ${recoveryBucket},
           ${recoveryKey}, ${recoveryHash.sha256}, ${recoveryHash.byteSize},
-          ${recoveryMeta.etag}, 'VERIFIED', now(), ${actor.userId}, now()
+          ${recoveryMeta.etag}, 'VERIFIED', now(), ${actor.userId},
+          ${recoveryHash.namespace}, ${recoveryHash.region}, 1, now(), now()
         )
         on conflict (session_id, relative_path, copy_type) do update set
           bucket_name = excluded.bucket_name,
@@ -412,8 +479,20 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
           etag = excluded.etag,
           status = 'VERIFIED',
           verified_at = now(),
+          namespace_name = excluded.namespace_name,
+          region_name = excluded.region_name,
+          attempt_count = bridge_dit_storage_objects.attempt_count + 1,
+          last_attempt_at = now(),
+          last_error_code = null,
           created_by = excluded.created_by,
           updated_at = now()
+      `;
+      await tx`
+        insert into bridge_dit_operation_attempts (session_id, relative_path, copy_type, operation, outcome, evidence, actor_user_id)
+        values
+          (${data.sessionId}::uuid, ${data.relativePath}, 'PRIMARY', 'PRIMARY_READBACK', 'PASS', ${JSON.stringify({ bucket: primaryBucket, namespace: sourceHash.namespace, region: sourceHash.region, byteSize: sourceHash.byteSize, sha256: sourceHash.sha256 })}::jsonb, ${actor.userId}),
+          (${data.sessionId}::uuid, ${data.relativePath}, 'RECOVERY', 'RECOVERY_COPY', 'PASS', ${JSON.stringify({ bucket: recoveryBucket, namespace: recoveryHash.namespace, region: recoveryHash.region, objectKey: recoveryKey })}::jsonb, ${actor.userId}),
+          (${data.sessionId}::uuid, ${data.relativePath}, 'RECOVERY', 'RECOVERY_READBACK', 'PASS', ${JSON.stringify({ bucket: recoveryBucket, namespace: recoveryHash.namespace, region: recoveryHash.region, byteSize: recoveryHash.byteSize, sha256: recoveryHash.sha256 })}::jsonb, ${actor.userId})
       `;
       await audit(tx, actor.userId, "dit.file_primary_recovery_verified", data.sessionId, {
         relativePath: data.relativePath,
@@ -431,7 +510,17 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
       sha256: sourceHash.sha256,
       primaryBucket,
       recoveryBucket,
-    };
+    };    } catch (error) {
+      await recordDitAttempt({ sql, userId: actor.userId, sessionId: data.sessionId, relativePath: data.relativePath, operation: "RECOVERY_READBACK", outcome: "FAIL", errorCode: "OCI_VERIFY_OR_COPY_FAILED", evidence: { errorType: error instanceof Error ? error.name : "UnknownError" } });
+      await sql`
+        update bridge_dit_storage_objects
+        set status = 'FAILED', last_error_code = 'OCI_VERIFY_OR_COPY_FAILED', last_attempt_at = now(),
+          attempt_count = attempt_count + 1, updated_at = now()
+        where session_id = ${data.sessionId}::uuid and relative_path = ${data.relativePath} and copy_type = 'PRIMARY'
+      `;
+      await audit(sql, actor.userId, "dit.file_verification_failed", data.sessionId, { relativePath: data.relativePath, errorCode: "OCI_VERIFY_OR_COPY_FAILED" });
+      throw error;
+    }
   });
 
 /** A copy manifest is accepted only when every file has matching server-verified OCI object evidence. */
@@ -464,6 +553,7 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
         and o.status = 'VERIFIED'
         and o.sha256 = f.sha256
         and o.byte_size = f.byte_size
+        and o.namespace_name is not null and o.region_name is not null
     `;
     const verified = digest === session.source_manifest_sha256
       && totals.fileCount === Number(session.source_file_count)
@@ -495,6 +585,7 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
           updated_at = now()
         where id = ${data.sessionId}::uuid and status <> 'SIGNED_OFF'
       `;
+      await tx`insert into bridge_dit_operation_attempts (session_id, copy_type, operation, outcome, evidence, actor_user_id) values (${data.sessionId}::uuid, ${data.copyType}, 'RECONCILIATION', ${verified ? "PASS" : "FAIL"}, ${JSON.stringify({ fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest, verifiedObjects: Number(evidence[0]?.count ?? 0) })}::jsonb, ${actor.userId})`;
       await audit(tx, actor.userId, verified ? "dit.copy_verified" : "dit.copy_mismatch", data.sessionId, {
         copyType: data.copyType, fileCount: totals.fileCount, totalBytes: totals.totalBytes,
         manifestSha256: digest, verified, verifiedObjects: Number(evidence[0]?.count ?? 0),
@@ -509,7 +600,7 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
   .validator(signoffInput)
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireDitOperator(context.userId);
+    const actor = await requireCrayonsDitOperations(context.userId);
     const sql = await getSql();
     await sql.transaction(async (tx) => {
       const rows = await tx<SessionRow>`
@@ -517,16 +608,20 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
           shoot_date::text as shoot_date, source_volume, source_root, source_manifest_sha256,
           source_file_count, source_total_bytes, status, signoff_note, created_at, signed_off_at
         from bridge_dit_ingest_sessions
-        where id = ${data.sessionId}::uuid and organization_id = ${actor.organizationId}
+        where id = ${data.sessionId}::uuid
         for update
       `;
       if (!rows[0]) throw new Error("DIT ingest session was not found");
       if (rows[0].status === "SIGNED_OFF") throw new Error("DIT ingest session is already signed off");
-      const copies = await tx<{ copy_type: string; verified: boolean }>`
-        select copy_type, verified from bridge_dit_copy_verifications
+      const copies = await tx<{
+        copy_type: string; verified: boolean; manifest_sha256: string;
+        file_count: number; total_bytes: number | string;
+      }>`
+        select copy_type, verified, manifest_sha256, file_count, total_bytes
+        from bridge_dit_copy_verifications
         where session_id = ${data.sessionId}::uuid
       `;
-      const verifiedTypes = new Set(copies.filter((copy) => copy.verified).map((copy) => copy.copy_type));
+      const verifiedTypes = new Set(copies.filter((copy) => copy.verified && copy.manifest_sha256 === rows[0].source_manifest_sha256 && Number(copy.file_count) === Number(rows[0].source_file_count) && Number(copy.total_bytes) === Number(rows[0].source_total_bytes)).map((copy) => copy.copy_type));
       const { bridgeEnv } = await loadDitOciStorage();
       const primaryBucket = bridgeEnv.ociBucket();
       const recoveryBucket = bridgeEnv.ociRecoveryBucket();
@@ -561,6 +656,7 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
           signed_off_by = ${actor.userId}, signed_off_at = now(), updated_at = now()
         where id = ${data.sessionId}::uuid
       `;
+      await tx`insert into bridge_dit_operation_attempts (session_id, operation, outcome, evidence, actor_user_id) values (${data.sessionId}::uuid, 'SIGNOFF', 'PASS', ${JSON.stringify({ primaryAndRecoveryVerified: true, sourceFileCount: sourceCount })}::jsonb, ${actor.userId})`;
       await audit(tx, actor.userId, "dit.ingest_signed_off", data.sessionId, {
         folderStructurePreserved: true,
         originalFilenamesPreserved: true,

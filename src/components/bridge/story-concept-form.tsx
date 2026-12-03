@@ -21,12 +21,15 @@ const GENRES = [
 ];
 
 const PLATFORMS = [
+  "Bridge Marketplace",
+  "Crayons Loop Originals consideration",
+  "Investor Network",
+  "Buyer / Distributor Network",
   "OTT",
   "Theatrical",
   "Broadcast",
   "Festival",
   "International",
-  "Investor pitch",
 ];
 
 export function StoryConceptForm() {

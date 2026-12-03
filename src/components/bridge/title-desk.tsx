@@ -8,10 +8,14 @@ import { createTitle, listTitles } from "@/lib/bridge/titles";
 import { listTitleAssets } from "@/lib/bridge/assets";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
+import { useCurrentUserState } from "@/lib/auth/use-current-user";
 
 export function TitleList({ empty, query = "" }: { empty: string; query?: string }) {
+  const { user, isPending: userPending } = useCurrentUserState();
+  const userId = user?.id ?? "signed-out";
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles"],
+    queryKey: ["bridge-titles", userId],
+    enabled: !userPending && Boolean(user),
     queryFn: () => listTitles(),
     staleTime: 30_000,
     gcTime: 5 * 60_000,
@@ -32,22 +36,24 @@ export function TitleList({ empty, query = "" }: { empty: string; query?: string
   }
   if (!titles.length) return <p className="text-sm text-muted">{empty}</p>;
   return (
-    <TitlePosterGallery titles={titles} />
+    <TitlePosterGallery titles={titles} userId={userId} />
   );
 }
 
-export function TitlePosterGallery({ titles }: { titles: BridgeTitle[] }) {
+export function TitlePosterGallery({ titles, userId }: { titles: BridgeTitle[]; userId?: string }) {
+  const { user } = useCurrentUserState();
+  const cacheUserId = userId ?? user?.id ?? "signed-out";
   if (!titles.length) return null;
   return (
     <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-      {titles.map((title) => <TitleGalleryCard key={title.id} title={title} />)}
+      {titles.map((title) => <TitleGalleryCard key={title.id} title={title} userId={cacheUserId} />)}
     </div>
   );
 }
 
-function TitleGalleryCard({ title }: { title: BridgeTitle }) {
+function TitleGalleryCard({ title, userId }: { title: BridgeTitle; userId: string }) {
   const assetsQ = useQuery({
-    queryKey: ["bridge-title-gallery-assets", title.id],
+    queryKey: ["bridge-title-gallery-assets", userId, title.id],
     queryFn: () => listTitleAssets({ data: { titleId: title.id } }),
     staleTime: 60_000,
     retry: 1,
@@ -60,9 +66,9 @@ function TitleGalleryCard({ title }: { title: BridgeTitle }) {
       aria-label={`Open ${title.name}`}
     >
       {assetsQ.isPending ? (
-        <div className="grid aspect-[2/3] place-items-center bg-elevated text-xs text-muted">Loading poster…</div>
+        <div className="grid aspect-[2/3] place-items-center bg-elevated text-xs text-muted">Loading artwork…</div>
       ) : assetsQ.isError ? (
-        <div className="grid aspect-[2/3] place-items-center bg-elevated px-3 text-center text-xs text-muted">Poster unavailable</div>
+        <div className="grid aspect-[2/3] place-items-center bg-elevated px-3 text-center text-xs text-muted">Artwork unavailable</div>
       ) : (
         <AssetPosterSlot assets={assetsQ.data?.assets ?? []} />
       )}
@@ -113,6 +119,7 @@ export function CreateTitleForm({ concise = false }: { concise?: boolean } = {})
     onSuccess: (res) => {
       toast("Title opened as DRAFT");
       void qc.invalidateQueries({ queryKey: ["bridge-titles"] });
+      void qc.invalidateQueries({ queryKey: ["bridge-creator-owned-titles"] });
       if (res.title) navigate({ to: "/title/$id", params: { id: res.title.id } });
     },
     onError: (err) => toast(err instanceof Error ? err.message : "Could not create title"),

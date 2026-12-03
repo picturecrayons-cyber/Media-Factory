@@ -71,7 +71,7 @@ export function StoryConceptDesk() {
                 <div className="min-w-0 flex-1">
                   <p className="font-medium">{(c as { titleName?: string }).titleName ?? "Untitled"}</p>
                   <p className="mt-1 text-xs text-muted">
-                    {STATUS_LABEL[c.curation_status] ?? c.curation_status}
+                    {(c.owner_account_type === "studio" ? "Studio" : "Creator") + (c.organization_name ? " · " + c.organization_name : "") + " · " + (STATUS_LABEL[c.curation_status] ?? c.curation_status)}
                     {c.created_at ? ` · ${new Date(c.created_at).toLocaleDateString()}` : ""}
                   </p>
                   {c.logline ? (
@@ -79,6 +79,9 @@ export function StoryConceptDesk() {
                   ) : null}
                   {c.genre?.length ? (
                     <p className="mt-2 text-xs text-muted">{c.genre.join(" · ")}</p>
+                  ) : null}
+                  {c.target_platforms?.length ? (
+                    <p className="mt-2 text-xs text-accent">Requested destinations: {c.target_platforms.join(" · ")}</p>
                   ) : null}
                 </div>
                 <Link

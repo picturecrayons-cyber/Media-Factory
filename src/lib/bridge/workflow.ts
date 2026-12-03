@@ -107,8 +107,14 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       status: string;
       window_end: string;
       created_by: string;
-    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
+      evidence: Array<{ type?: string }>;
+    }>`select status,window_end,created_by,evidence from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
+    const creatorReferencesOnly = (grant.evidence ?? []).some((item) => item.type === "OWNER_SUBMITTED_REFERENCE");
+    const hasVerifiedRightsDocument = (grant.evidence ?? []).some((item) => item.type === "VERIFIED_RIGHTS_DOCUMENT");
+    if (data.decision === "APPROVE" && creatorReferencesOnly && !hasVerifiedRightsDocument) {
+      throw new Error("Verified ownership and executed agreement evidence must be attached before Legal approval.");
+    }
     if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
       throw new Error("Only the verified Super Admin may approve their own license draft");
     if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())

@@ -8,6 +8,7 @@ import { StoryConceptDesk } from "@/components/bridge/story-concept-desk";
 import { hasPermission } from "@/lib/bridge/rbac";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { listAdminWorkstations, reviewAdminTitle, setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
+import { advanceTitle } from "@/lib/bridge/titles";
 import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from "@/lib/bridge/duplicate-reconciliation";
 
 export const Route = createFileRoute("/admin/workstations")({ component: AdminWorkstations });
@@ -34,6 +35,10 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
   const query = useQuery({ queryKey: ["admin-workstations"], queryFn: () => listAdminWorkstations() });
   const review = useMutation({
     mutationFn: reviewAdminTitle,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-workstations"] }),
+  });
+  const advance = useMutation({
+    mutationFn: advanceTitle,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-workstations"] }),
   });
   const gate = useMutation({
@@ -74,7 +79,7 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
       </nav>
 
       {activeTab === "Titles" ? (
-        <TitleQueue titles={data.titles} review={review} />
+        <TitleQueue titles={data.titles} review={review} advance={advance} actor={actor} />
       ) : activeTab === "Concepts" ? (
         <StoryConceptDesk />
       ) : activeTab === "QC" ? (
@@ -103,12 +108,12 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
           rows={data.audit} fields={["action", "entity_type", "entity_id", "actor_user_id", "created_at"]} />
       )}
 
-      {review.isError || gate.isError ? <p className="rounded-xl border border-line p-4 text-sm">Action failed: {String(review.error ?? gate.error)}</p> : null}
+      {review.isError || advance.isError || gate.isError ? <p className="rounded-xl border border-line p-4 text-sm">Action failed: {String(review.error ?? advance.error ?? gate.error)}</p> : null}
     </div>
   );
 }
 
-function TitleQueue({ titles, review }: { titles: any[]; review: any }) {
+function TitleQueue({ titles, review, advance, actor }: { titles: any[]; review: any; advance: any; actor: BridgeActor }) {
   return (
     <section className="space-y-3">
       <SectionHeader title="Titles" description="One canonical Title ID from intake through delivery." />
@@ -117,9 +122,11 @@ function TitleQueue({ titles, review }: { titles: any[]; review: any }) {
           <div key={title.id} className="flex flex-col gap-3 border-b border-line p-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="font-medium">{title.name}</p>
-              <p className="mt-1 text-xs text-muted">{STATUS_LABELS[title.status] ?? title.status} · {title.language}</p>
+              <p className="mt-1 text-xs text-muted">{title.submission_type === "story_concept" ? "Story / Concept" : "Finished Film"} · {title.owner_account_type === "studio" ? "Studio" : "Creator"}{title.organization_name ? " · " + title.organization_name : ""} · {STATUS_LABELS[title.status] ?? title.status} · {title.language}</p>
+              {Array.isArray(title.buyer_channels) && title.buyer_channels.length ? <p className="mt-2 text-xs text-accent">Requested destinations: {title.buyer_channels.join(" · ")}</p> : null}
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {title.status === "DRAFT" && hasPermission(actor, "title.advance_upload") ? <ActionButton label="Accept → Upload" onClick={() => advance.mutate({ data: { id: title.id, to: "UPLOADING", note: "Accepted at Super Admin intake" } })} disabled={advance.isPending} /> : null}
               {title.status === "PREPARING" ? <ActionButton label="Accept → QC" onClick={() => review.mutate({ data: { titleId: title.id, decision: "ACCEPT" } })} disabled={review.isPending} /> : null}
               <Link to="/title/$id" params={{ id: title.id }} className="rounded-full border border-line px-3.5 py-1.5 text-xs text-muted hover:border-line-strong hover:text-fg">Open</Link>
             </div>
