@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { getCreatorOwnedTitle, getTitle, updateTitle } from "@/lib/bridge/titles";
+import { listCreatorOwnedAssets, updateCreatorOwnedTitle } from "@/lib/bridge/creator-workspace";
 import { BRIDGE_LOOP_LANES, loopStageType } from "@/lib/bridge/loop-lanes";
 import {
   abortAssetMultipart,
@@ -105,9 +106,11 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     queryFn: () => creatorView ? getCreatorOwnedTitle({ data: { id } }) : getTitle({ data: { id } }),
   });
   const assetsQ = useQuery({
-    queryKey: ["bridge-assets", id, actor.userId],
-    queryFn: () => listTitleAssets({ data: { titleId: id } }),
-    enabled: !buyerView && !creatorView,
+    queryKey: [creatorView ? "bridge-creator-assets" : "bridge-assets", id, actor.userId],
+    queryFn: () => creatorView
+      ? listCreatorOwnedAssets({ data: { titleId: id } })
+      : listTitleAssets({ data: { titleId: id } }),
+    enabled: !buyerView,
   });
   const productionAssetsQ = useQuery({
     queryKey: ["bridge-production-assets", id, actor.userId, actor.internalRole ?? actor.accountType],
@@ -138,7 +141,16 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   if (titleQ.isError)
     return <p role="alert">Title workspace unavailable: {titleQ.error.message}</p>;
   if (!title) return <p className="text-sm text-muted">Title not found.</p>;
-  if (creatorView) return <CreatorTitleSummary title={title} />;
+  if (creatorView) return (
+    <CreatorTitleSummary
+      title={title}
+      assets={assets}
+      loading={assetsQ.isPending}
+      assetError={assetsQ.error instanceof Error ? assetsQ.error.message : null}
+      onAssetsChanged={() => assetsQ.refetch()}
+      canUpload={["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)}
+    />
+  );
 
   const qcReady =
     reviewQ.data?.qc?.status === "PASSED" &&
@@ -295,30 +307,89 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     </div>
   );
 }
-function CreatorTitleSummary({ title }: { title: { id: string; name: string; language: string; year: number | null; runtimeMinutes: number | null; synopsis: string; credits: Array<{ role: string; name: string }> } }) {
+function CreatorTitleSummary({
+  title,
+  assets,
+  loading,
+  assetError,
+  onAssetsChanged,
+  canUpload,
+}: {
+  title: { id: string; name: string; nameMl?: string | null; language: string; year: number | null; runtimeMinutes: number | null; synopsis: string; status: string; credits: Array<{ role: string; name: string }> };
+  assets: Array<{ id: string; kind: string; contentType: string | null; byteSize: number | null; verified: boolean }>;
+  loading: boolean;
+  assetError: string | null;
+  onAssetsChanged: () => Promise<unknown>;
+  canUpload: boolean;
+}) {
+  const qc = useQueryClient();
+  const [name, setName] = useState(title.name);
+  const [nameMl, setNameMl] = useState(title.nameMl ?? "");
+  const [synopsis, setSynopsis] = useState(title.synopsis);
+  const [language, setLanguage] = useState(title.language);
+  const [year, setYear] = useState(title.year?.toString() ?? "");
+  const [runtime, setRuntime] = useState(title.runtimeMinutes?.toString() ?? "");
+  const [creditsText, setCreditsText] = useState(title.credits.map((item) => item.role + ": " + item.name).join("\n"));
+  const save = useMutation({
+    mutationFn: () => updateCreatorOwnedTitle({ data: {
+      id: title.id,
+      name,
+      nameMl: nameMl.trim() || null,
+      synopsis,
+      language,
+      year: year.trim() ? Number(year) : null,
+      runtimeMinutes: runtime.trim() ? Number(runtime) : null,
+      credits: creditsText.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+        const separator = line.indexOf(":");
+        if (separator < 1) throw new Error("Enter credits one per line as Role: Name.");
+        return { role: line.slice(0, separator).trim(), name: line.slice(separator + 1).trim() };
+      }),
+    } }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["bridge-title", title.id] });
+      void qc.invalidateQueries({ queryKey: ["bridge-creator-owned-titles"] });
+    },
+  });
+  const locked = !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status);
   return (
-    <section className="mx-auto max-w-4xl space-y-5 rounded-2xl border border-line bg-surface p-5 sm:p-6">
-      <div>
+    <div className="mx-auto max-w-4xl space-y-5 pb-12">
+      <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Creator-owned title</p>
-        <h2 className="mt-2 font-display text-2xl font-semibold">{title.name}</h2>
-        <p className="mt-1 text-sm text-muted">{title.language}{title.year ? ` · ${title.year}` : ""}{title.runtimeMinutes ? ` · ${title.runtimeMinutes} min` : ""}</p>
-      </div>
-      {title.synopsis ? <p className="text-sm leading-6 text-muted">{title.synopsis}</p> : null}
-      <div className="border-t border-line pt-4">
-        <h3 className="text-sm font-semibold">Credits</h3>
-        {title.credits.length ? <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm">{title.credits.map((credit, index) => <li key={`${credit.role}-${credit.name}-${index}`}>{credit.role}: {credit.name}</li>)}</ul> : <p className="mt-2 text-sm text-muted">No credits recorded.</p>}
-      </div>
-      <p className="rounded-xl border border-line p-4 text-sm text-muted">This Creator view is owner-scoped. Internal QC findings, Legal evidence, reviewer notes, approval controls, operational delivery records and internal catalogue data are not exposed here.</p>
+        <h1 className="mt-2 font-display text-2xl font-semibold">{title.name}</h1>
+        <p className="mt-1 text-sm text-muted">{title.status.replaceAll("_", " ")}</p>
+        <p className="mt-3 rounded-xl border border-line p-4 text-sm text-muted">This workspace is restricted to your own Creator account. Internal QC findings, Legal evidence, reviewer notes, approval controls and publication permissions remain separate.</p>
+      </section>
+      <section className="space-y-4 rounded-2xl border border-line bg-surface p-5 sm:p-6">
+        <div><h2 className="font-display text-xl font-semibold">Metadata & Credits</h2><p className="mt-1 text-sm text-muted">Changes are saved to the canonical Bridge title. Editing locks after preparation.</p></div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-sm">Title<input className="mt-1 w-full rounded-lg border border-line bg-elevated px-3 py-2" value={name} onChange={(e) => setName(e.target.value)} disabled={locked || save.isPending}/></label>
+          <label className="text-sm">Original title<input className="mt-1 w-full rounded-lg border border-line bg-elevated px-3 py-2" value={nameMl} onChange={(e) => setNameMl(e.target.value)} disabled={locked || save.isPending}/></label>
+          <label className="text-sm">Language<input className="mt-1 w-full rounded-lg border border-line bg-elevated px-3 py-2" value={language} onChange={(e) => setLanguage(e.target.value)} disabled={locked || save.isPending}/></label>
+          <label className="text-sm">Release year<input type="number" min="1895" max="2100" className="mt-1 w-full rounded-lg border border-line bg-elevated px-3 py-2" value={year} onChange={(e) => setYear(e.target.value)} disabled={locked || save.isPending}/></label>
+          <label className="text-sm">Runtime (minutes)<input type="number" min="1" max="600" className="mt-1 w-full rounded-lg border border-line bg-elevated px-3 py-2" value={runtime} onChange={(e) => setRuntime(e.target.value)} disabled={locked || save.isPending}/></label>
+        </div>
+        <label className="block text-sm">Synopsis<textarea rows={4} className="mt-1 w-full rounded-lg border border-line bg-elevated px-3 py-2" value={synopsis} onChange={(e) => setSynopsis(e.target.value)} disabled={locked || save.isPending}/></label>
+        <label className="block text-sm">Credits — one per line, Role: Name<textarea rows={5} className="mt-1 w-full rounded-lg border border-line bg-elevated px-3 py-2" value={creditsText} onChange={(e) => setCreditsText(e.target.value)} disabled={locked || save.isPending}/></label>
+        <button type="button" disabled={locked || save.isPending} onClick={() => save.mutate()} className="rounded-full bg-fg px-5 py-2.5 text-sm font-semibold text-bg disabled:opacity-50">{save.isPending ? "Saving…" : "Save metadata"}</button>
+        {locked ? <p className="text-xs text-muted">Metadata is locked after preparation. Contact the authorized Bridge reviewer for corrections.</p> : null}
+        {save.isError ? <p role="alert" className="text-sm text-red-600">{save.error.message}</p> : null}
+        {save.isSuccess ? <p role="status" className="text-sm text-muted">Metadata saved to your title.</p> : null}
+      </section>
+      <section className="space-y-3">
+        <div><h2 className="font-display text-xl font-semibold">My Assets</h2><p className="text-sm text-muted">Upload is title-scoped and verified by Bridge storage checks. Master download remains separately controlled.</p></div>
+        {assetError ? <p role="alert" className="rounded-xl border border-line p-4 text-sm">Asset inventory unavailable: {assetError}</p> : null}
+        {loading ? <p role="status" className="text-sm text-muted">Loading your asset inventory…</p> : (
+          <FilesPanel titleId={title.id} assets={assets} canUpload={canUpload && !locked} onAssetsChanged={onAssetsChanged}/>
+        )}
+      </section>
       <div className="flex flex-wrap gap-2">
-        <a className="rounded-full border border-line px-4 py-2 text-sm font-semibold" href="/creator/metadata-credits">Metadata & Credits</a>
         <a className="rounded-full border border-line px-4 py-2 text-sm font-semibold" href="/creator/rights-ownership">Rights & Ownership</a>
-        <a className="rounded-full border border-line px-4 py-2 text-sm font-semibold" href="/creator/my-assets">My Assets</a>
         <a className="rounded-full border border-line px-4 py-2 text-sm font-semibold" href="/creator/review-corrections">Review & Corrections</a>
+        <a className="rounded-full border border-line px-4 py-2 text-sm font-semibold" href="/creator/delivery-status">Delivery Status</a>
       </div>
-    </section>
+    </div>
   );
 }
-
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-line bg-elevated/40 p-4">
