@@ -19,7 +19,7 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
     if (!canAccessAdminWorkstations(actor)) throw new Error("Forbidden");
     const sql = await getSql();
     const [titles, assets, assetVersions, qc, legal, rights, packages, publications, audit] = await Promise.all([
-      sql`select id, name, owner_user_id, owner_account_type, status, language, updated_at from bridge_titles order by updated_at desc limit 200`,
+      sql`select t.id, t.name, t.owner_user_id, t.owner_account_type, t.owner_organization_id, o.legal_name as organization_name, t.submission_type, t.status, t.language, t.updated_at, i.buyer_channels from bridge_titles t left join bridge_organizations o on o.id = t.owner_organization_id left join bridge_title_submission_intake i on i.title_id = t.id order by t.updated_at desc limit 200`,
       sql`select id, title_id, kind, s3_key, content_type, byte_size, created_at from bridge_assets order by created_at desc limit 300`,
       sql`select id, title_id, asset_group, asset_type, version, language, codec, s3_key, processing_state, created_at from bridge_asset_versions order by created_at desc limit 300`,
       sql`select id, title_id, asset_version_id, status, automated_findings, reviewer_findings, reviewed_by, reviewed_at, created_at from bridge_qc_cases order by created_at desc limit 200`,
