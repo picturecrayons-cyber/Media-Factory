@@ -15,7 +15,7 @@ function Privacy() {
         <section className="space-y-3 text-sm leading-7 text-muted">
           <p>We process information needed to authenticate users, operate workspaces, secure media workflows, maintain audit records, and support transactions and customer requests.</p>
           <p>Access to operational data is limited according to workspace permissions and service requirements. We do not publish private workspace information as part of the public site.</p>
-          <p>For privacy questions or requests, contact the Crayons Bridge team through the <Link to="/contact" className="font-semibold text-accent underline">Contact page</Link>. Please do not include passwords, payment credentials, or other sensitive information in an email.</p>
+          <p>For privacy questions or requests, email <a href="mailto:privacy@streamvista.in" className="font-semibold text-accent underline">privacy@streamvista.in</a>. Please do not include passwords, payment credentials, or other sensitive information in an email.</p>
         </section>
         <p className="border-t border-line pt-5 text-xs text-muted">Last updated: 27 November 2026.</p>
       </article>
