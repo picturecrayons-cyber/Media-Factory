@@ -432,6 +432,28 @@ export const listTitles = createServerFn({ method: "GET" })
     }) };
   });
 
+/** Read-only Creator detail endpoint. It never consults internal-role catalogue permissions. */
+export const getCreatorOwnedTitle = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ id: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "independent_creator") {
+      throw new Error("Creator account required");
+    }
+    const sql = await getSql();
+    const rows = await sql<TitleRow>`
+      select t.* from bridge_titles t
+      where t.id = ${data.id}
+        and t.owner_user_id = ${actor.userId}
+        and t.owner_account_type = 'independent_creator'
+      limit 1
+    `;
+    if (!rows[0]) throw new Error("Not found");
+    return { title: mapTitle(rows[0]), events: [] };
+  });
+
 export const getTitle = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ id: z.string().min(8) }))
