@@ -18,7 +18,7 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
     const actor = await actorFor(context.userId);
     if (!canAccessAdminWorkstations(actor)) throw new Error("Forbidden");
     const sql = await getSql();
-    const [titles, assets, assetVersions, qc, legal, rights, packages, publications, audit] = await Promise.all([
+    const [titles, assets, assetVersions, qc, legal, rights, packages, publications, audit, enquiries] = await Promise.all([
       sql`select id, name, owner_user_id, owner_account_type, status, language, updated_at from bridge_titles order by updated_at desc limit 200`,
       sql`select id, title_id, kind, s3_key, content_type, byte_size, created_at from bridge_assets order by created_at desc limit 300`,
       sql`select id, title_id, asset_group, asset_type, version, language, codec, s3_key, processing_state, created_at from bridge_asset_versions order by created_at desc limit 300`,
@@ -51,7 +51,7 @@ export const updateCatalogueBuyerEnquiryStatus = createServerFn({ method: "POST"
       throw new Error("Admin access required");
     }
     const sql = await getSql();
-    const rows = await sql<{ id: string; status: string }>` 
+    const rows = await sql<{ id: string; status: string }>`
       select id,status from public.bridge_enquiries
       where id=${data.id}
         and source='PUBLIC_FILM_CATALOGUE'
