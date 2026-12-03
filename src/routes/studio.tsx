@@ -23,7 +23,7 @@ function Studio() {
           <div className="mx-auto max-w-5xl space-y-8 px-1 pb-16">
             <section id="home" className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Studio workspace</p>
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Crayons Bridge · Studio Desk</p>
                 <h2 className="mt-1 font-display text-2xl font-semibold sm:text-3xl">{actor.organizationName || actor.displayName}</h2>
                 <p className="mt-1 max-w-2xl text-sm text-muted">Manage studio-owned titles and coordinate organization, production and DIT work. Member access and title visibility remain server-authorized.</p>
               </div>
