@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertAal2BearerToken } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
 import type { AccountType, InternalRole, Permission } from "./types";
 import type { Actor } from "./rbac";
@@ -189,6 +190,7 @@ export const getDashboardSession = createServerFn({ method: "GET" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     if (!canAccessDashboard(actor)) throw new Error("Super admin access required");
+    assertAal2BearerToken(context.bearerToken);
     return { profile: actor };
   });
 

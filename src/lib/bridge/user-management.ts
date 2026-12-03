@@ -1,8 +1,8 @@
-import { Buffer } from "node:buffer";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertAal2BearerToken } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
 import { bridgeEnv } from "./env";
 import { writeAudit } from "./audit";
@@ -18,23 +18,12 @@ const pageInput = z.object({
   offset: z.number().int().min(0).max(10000).default(0),
 });
 
-function assertAal2(token?: string) {
-  if (!token) throw new Error("MFA_REQUIRED");
-  try {
-    const payload = token.split(".")[1];
-    if (!payload) throw new Error("MFA_REQUIRED");
-    const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { aal?: string };
-    if (claims.aal !== "aal2") throw new Error("MFA_REQUIRED");
-  } catch {
-    throw new Error("MFA_REQUIRED");
-  }
-}
 
 async function requireSuperAdmin(userId: string, bearerToken?: string) {
   assertNotDevUser(userId);
   const actor = await requireVerifiedActor(userId);
   if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
-  assertAal2(bearerToken);
+  assertAal2BearerToken(bearerToken);
   return actor;
 }
 
