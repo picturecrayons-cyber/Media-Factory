@@ -316,7 +316,10 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
         primaryBucket === recoveryBucket ||
         (bridgeEnv.ociRecoveryTenancyOcid() === bridgeEnv.ociTenancyOcid() &&
           bridgeEnv.ociRecoveryUserOcid() === bridgeEnv.ociUserOcid()) ||
-        bridgeEnv.ociPrimaryPrefix() === bridgeEnv.ociRecoveryPrefix()) {
+        bridgeEnv.ociPrimaryPrefix() === bridgeEnv.ociRecoveryPrefix() ||
+        !bridgeEnv.ociPrimaryPolicyVerified() || !bridgeEnv.ociRecoveryPolicyVerified() ||
+        bridgeEnv.ociPrimaryPolicyScope() !== `${primaryBucket}/${bridgeEnv.ociPrimaryPrefix()}` ||
+        bridgeEnv.ociRecoveryPolicyScope() !== `${recoveryBucket}/${bridgeEnv.ociRecoveryPrefix()}`) {
       throw new Error("DIT transfer is blocked until distinct Primary and Recovery identities, buckets and prefixes are configured");
     }
 
@@ -391,7 +394,10 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
         primaryBucket === recoveryBucket ||
         (bridgeEnv.ociRecoveryTenancyOcid() === bridgeEnv.ociTenancyOcid() &&
           bridgeEnv.ociRecoveryUserOcid() === bridgeEnv.ociUserOcid()) ||
-        bridgeEnv.ociPrimaryPrefix() === bridgeEnv.ociRecoveryPrefix()) {
+        bridgeEnv.ociPrimaryPrefix() === bridgeEnv.ociRecoveryPrefix() ||
+        !bridgeEnv.ociPrimaryPolicyVerified() || !bridgeEnv.ociRecoveryPolicyVerified() ||
+        bridgeEnv.ociPrimaryPolicyScope() !== `${primaryBucket}/${bridgeEnv.ociPrimaryPrefix()}` ||
+        bridgeEnv.ociRecoveryPolicyScope() !== `${recoveryBucket}/${bridgeEnv.ociRecoveryPrefix()}`) {
       throw new Error("Distinct OCI Primary and Recovery identities, buckets and prefixes are required");
     }
     const rows = await sql<{
