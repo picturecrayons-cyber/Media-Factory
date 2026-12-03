@@ -76,7 +76,7 @@ describe("PRD authorization matrix", () => {
   it("mixed account/staff roles never regain owner mutations through ownership alone", () => {
     const owned = { ownerUserId: "admin-a" };
     assert.equal(canOperateOnTitle(admin(), owned, "asset.sign_upload"), false);
-    assert.equal(canMutateTitle(admin(), owned, "title.update_own", "title.license"), true);
+    assert.equal(canMutateTitle(admin(), owned, "title.update_own", "title.license"), false);
     assert.equal(
       canOperateOnTitle(viewer(), { ownerUserId: "viewer-a" }, "title.advance_upload"),
       false,
