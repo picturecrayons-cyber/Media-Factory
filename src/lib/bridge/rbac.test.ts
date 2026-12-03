@@ -30,6 +30,8 @@ describe("PRD authorization matrix", () => {
   it("creator and studio can manage only their own private titles", () => {
     for (const owner of [creator(), studio()]) {
       assert.equal(hasPermission(owner, "title.create"), true);
+      assert.equal(hasPermission(owner, "title.archive_own_draft"), true);
+      assert.equal(hasPermission(owner, "title.archive_draft"), false);
       assert.equal(hasPermission(owner, "asset.sign_upload"), true);
       assert.equal(canReadTitle(owner, { ownerUserId: owner.userId, status: "DRAFT" }), true);
       assert.equal(canReadTitle(owner, { ownerUserId: "other-org-user", status: "DRAFT" }), false);
