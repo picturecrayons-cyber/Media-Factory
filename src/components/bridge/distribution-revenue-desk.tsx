@@ -62,8 +62,8 @@ export function DistributionRevenueDesk({ actor }: { actor: BridgeActor }) {
         <p className="mt-1 text-sm text-muted">Channel estimates, statements and independently verified settlements. Unknown schedules remain unconfigured.</p>
       </header>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric label="Verified settlements" value={money(totals.verifiedSettlementMinor)} note="Only independently verified records" />
-        <Metric label="Unverified evidence" value={money(totals.unverifiedSettlementMinor)} note="Not counted as received revenue" />
+        <Metric label="Verified settlements" value={money(totals.verifiedSettlementMinor)} note="INR records only; currencies are not combined" />
+        <Metric label="Unverified evidence" value={money(totals.unverifiedSettlementMinor)} note="INR evidence only; not received revenue" />
         <Metric label="Statements imported" value={String(totals.statementCount)} note="Statement records" />
         <Metric label="Paid periods · 12 months" value={String(totals.paidPeriodsLast12Months)} note="Verified settlement periods" />
       </div>
