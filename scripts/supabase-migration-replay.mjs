@@ -473,7 +473,7 @@ try {
         create view public.loop_my_rentals with (security_barrier = true) as
         select e.id, t.title, e.access_type, e.purchased_at, e.expires_at, e.status
         from public.loop_user_tvod_entitlements e
-        join public.loop_titles t on t.id = e.title_id
+        join public.loop_titles t on t.id::text = e.title_id::text
         where auth.uid() is not null and e.user_id = auth.uid();
 
         grant select on table public.loop_my_billing, public.loop_my_rentals to authenticated;
