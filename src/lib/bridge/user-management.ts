@@ -76,8 +76,17 @@ export const listBridgeUsers = createServerFn({ method: "GET" })
              l.auth_user_id::text as auth_user_id, au.banned_until,
              bp.created_at, bp.updated_at
       from bridge_profiles bp
-      left join bridge_organization_memberships m
-        on m.user_id = bp.user_id and m.status in ('active','suspended','invited')
+      left join lateral (
+        select membership.membership_role, membership.status, membership.organization_id
+        from bridge_organization_memberships membership
+        where membership.user_id = bp.user_id
+          and membership.status in ('active','suspended','invited')
+        order by
+          case membership.status when 'active' then 0 when 'suspended' then 1 else 2 end,
+          membership.created_at desc,
+          membership.organization_id asc
+        limit 1
+      ) m on true
       left join bridge_organizations o on o.id = m.organization_id
       left join bridge_loop_identity_links l on l.bridge_user_id = bp.user_id
       left join auth.users au on au.id = l.auth_user_id
