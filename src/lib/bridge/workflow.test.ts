@@ -85,7 +85,30 @@ async function fixture() {
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
-    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);`);
+    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);
+    create table bridge_legal_evidence_documents(
+      id uuid primary key,
+      title_id text not null,
+      rights_grant_id uuid not null,
+      document_type text not null,
+      status text not null,
+      byte_size bigint,
+      expected_byte_size bigint,
+      etag text,
+      verified_at timestamptz,
+      checksum_sha256 char(64)
+    );
+    create table bridge_rights_evidence(
+      title_id text not null,
+      rights_grant_id uuid not null,
+      legal_evidence_document_id uuid not null,
+      evidence_type text not null,
+      status text not null,
+      reviewed_by text,
+      reviewed_at timestamptz,
+      submitted_by text not null,
+      checksum_sha256 char(64)
+    );`);
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
@@ -175,6 +198,27 @@ test("real SQL services persist QC, independently approved license, lifecycle an
     const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
       grantId: string;
     };
+    const evidenceTypes = [
+      ["EXECUTED_AGREEMENT", "DISTRIBUTION_AGREEMENT"],
+      ["OWNERSHIP_CHAIN", "CHAIN_OF_TITLE"],
+      ["SIGNATORY_AUTHORITY", "AUTHORIZATION_LETTER"],
+    ] as const;
+    for (const [evidenceType, documentType] of evidenceTypes) {
+      const documentId = randomUUID();
+      const checksum = "a".repeat(64);
+      await f.sql.query(
+        `insert into bridge_legal_evidence_documents
+          (id,title_id,rights_grant_id,document_type,status,byte_size,expected_byte_size,etag,verified_at,checksum_sha256)
+         values ($1,'title-123',$2,$3,'UPLOAD_VERIFIED',100,100,'etag-verified',now(),$4)`,
+        [documentId, saved.grantId, documentType, checksum],
+      );
+      await f.sql.query(
+        `insert into bridge_rights_evidence
+          (title_id,rights_grant_id,legal_evidence_document_id,evidence_type,status,reviewed_by,reviewed_at,submitted_by,checksum_sha256)
+         values ('title-123',$1,$2,$3,'VERIFIED','legal',now(),'owner',$4)`,
+        [saved.grantId, documentId, evidenceType, checksum],
+      );
+    }
     await f.sql.transaction((tx) =>
       f.review(tx, qc, {
         titleId: "title-123",
@@ -353,7 +397,7 @@ test("license author cannot approve their own agreement", async () => {
           grantId: saved.grantId,
         }),
       ),
-      /Only the verified Super Admin may approve their own license draft/,
+      /A reviewer cannot approve their own rights grant/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
