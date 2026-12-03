@@ -18,6 +18,7 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
+import type { BridgeActor } from "@/lib/bridge/session";
 import { DistributionRevenueDesk } from "@/components/bridge/distribution-revenue-desk";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
@@ -48,7 +49,7 @@ function InternalBody({
   canPublish,
   canRevoke,
 }: {
-  actor: Parameters<NonNullable<React.ComponentProps<typeof RequireBridge>["children"]>>[0];
+  actor: BridgeActor;
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
