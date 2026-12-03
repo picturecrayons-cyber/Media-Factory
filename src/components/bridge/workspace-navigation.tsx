@@ -9,6 +9,7 @@ const ITEMS = [
   { key: "my-assets", label: "My Assets", creator: "/creator/my-assets", studio: "/studio/titles" },
   { key: "review-corrections", label: "Review & Corrections", creator: "/creator/review-corrections", studio: "/studio/deliveries" },
   { key: "delivery-status", label: "Delivery Status", creator: "/creator/delivery-status", studio: "/studio/deliveries" },
+  { key: "statements", label: "Statements", creator: "/creator/statements", studio: "/studio/deliveries" },
   { key: "story-concept", label: "Story & Concept", creator: "/creator/story-concept", studio: "/studio/submissions" },
   { key: "members", label: "Members & Roles", creator: "/creator/account-access", studio: "/studio/members" },
   { key: "dit", label: "Studio DIT", creator: "/creator/delivery-status", studio: "/studio/dit" },
