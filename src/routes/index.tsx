@@ -319,6 +319,7 @@ function Home() {
             </Link>
             <Link to="/grievance" className="hover:text-fg transition-colors">Grievance</Link>
             <Link to="/security" className="hover:text-fg transition-colors">Security</Link>
+            <Link to="/cookies" className="hover:text-fg transition-colors">Cookies</Link>
             <Link to="/contact" className="hover:text-fg transition-colors">
               Contact
             </Link>
