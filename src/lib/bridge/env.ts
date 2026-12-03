@@ -1,3 +1,4 @@
+import { ditVaultPolicyReady } from "./dit-recovery-policy";
 import { resolveBridgeConfiguredOrigin } from "./origin.ts";
 import { resolveCanonicalSupabaseUrl } from "../supabase-url.ts";
 function read(key: string): string | undefined {
@@ -64,22 +65,26 @@ export function integrationStatus() {
         bridgeEnv.ociRegion() &&
         bridgeEnv.ociBucket(),
     ),
-    ociRecovery: Boolean(
-      bridgeEnv.ociRecoveryTenancyOcid() &&
-        bridgeEnv.ociRecoveryUserOcid() &&
-        bridgeEnv.ociRecoveryPrivateKey() &&
-        bridgeEnv.ociRecoveryRegion() &&
-        bridgeEnv.ociRecoveryBucket() &&
-        bridgeEnv.ociBucket() &&
-        bridgeEnv.ociBucket() !== bridgeEnv.ociRecoveryBucket() &&
-        (bridgeEnv.ociRecoveryTenancyOcid() !== bridgeEnv.ociTenancyOcid() ||
-          bridgeEnv.ociRecoveryUserOcid() !== bridgeEnv.ociUserOcid()) &&
-        bridgeEnv.ociRecoveryPrefix() !== bridgeEnv.ociPrimaryPrefix() &&
-        bridgeEnv.ociPrimaryPolicyVerified() &&
-        bridgeEnv.ociRecoveryPolicyVerified() &&
-        bridgeEnv.ociPrimaryPolicyScope() === `${bridgeEnv.ociBucket()}/${bridgeEnv.ociPrimaryPrefix()}` &&
-        bridgeEnv.ociRecoveryPolicyScope() === `${bridgeEnv.ociRecoveryBucket()}/${bridgeEnv.ociRecoveryPrefix()}`,
-    ),
+    ociRecovery: ditVaultPolicyReady({
+      primary: {
+        tenancy: bridgeEnv.ociTenancyOcid(),
+        user: bridgeEnv.ociUserOcid(),
+        region: bridgeEnv.ociRegion(),
+        bucket: bridgeEnv.ociBucket(),
+        prefix: bridgeEnv.ociPrimaryPrefix(),
+        policyVerified: bridgeEnv.ociPrimaryPolicyVerified(),
+        policyScope: bridgeEnv.ociPrimaryPolicyScope(),
+      },
+      recovery: {
+        tenancy: bridgeEnv.ociRecoveryTenancyOcid(),
+        user: bridgeEnv.ociRecoveryUserOcid(),
+        region: bridgeEnv.ociRecoveryRegion(),
+        bucket: bridgeEnv.ociRecoveryBucket(),
+        prefix: bridgeEnv.ociRecoveryPrefix(),
+        policyVerified: bridgeEnv.ociRecoveryPolicyVerified(),
+        policyScope: bridgeEnv.ociRecoveryPolicyScope(),
+      },
+    }),
     mail: Boolean(bridgeEnv.smtpHost() && bridgeEnv.smtpUser() && bridgeEnv.smtpPass()),
     hostingerIncomingWebhook: Boolean(bridgeEnv.hostingerIncomingWebhookSecret()),
   };
