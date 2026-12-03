@@ -67,6 +67,7 @@ function FilmDetail() {
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Bridge Buyer Catalogue</p>
           <h1 className="mt-3 font-display text-4xl font-semibold">{film.name}</h1>
           <p className="mt-3 text-sm text-muted">{[film.language,film.year,film.country_of_origin,film.content_type,film.runtime_minutes?`${film.runtime_minutes} min`:null].filter(Boolean).join(" · ")}</p>
+          <p className="mt-3 inline-flex rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">{film.availability_status.replaceAll("_", " ")}</p>
           <p className="mt-6 whitespace-pre-line text-base leading-8 text-muted">{film.synopsis||"Synopsis available to verified buyers."}</p>
           <div className="mt-5 flex flex-wrap gap-2">{film.genres.map(g=><span key={g} className="rounded-full bg-surface px-3 py-1 text-xs text-muted">{g}</span>)}</div>
           <div className="mt-8 rounded-2xl border border-line p-5">
