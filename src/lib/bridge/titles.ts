@@ -345,13 +345,15 @@ export const listCreatorOwnedTitles = createServerFn({ method: "GET" })
     }
     const sql = await getSql();
     const rows = await listOwned(sql, actor.userId, null);
-    return { titles: rows.flatMap((row) => {
-      try {
-        return [mapTitle(row)];
-      } catch (error) {
-        console.error("[bridge] skipped unreadable creator title", row?.id, error);
-        return [];
-      }
+    return { titles: rows.map((row) => {
+      const title = mapTitle(row);
+      return {
+        ...title,
+        ownerUserId: "",
+        ownerOrganizationId: null,
+        posterKey: null,
+        masterKey: null,
+      };
     }) };
   });
 
@@ -441,7 +443,11 @@ export const getCreatorOwnedTitle = createServerFn({ method: "GET" })
       limit 1
     `;
     if (!rows[0]) throw new Error("Not found");
-    return { title: mapTitle(rows[0]), events: [] };
+    const title = mapTitle(rows[0]);
+    return {
+      title: { ...title, ownerUserId: "", ownerOrganizationId: null, posterKey: null, masterKey: null },
+      events: [],
+    };
   });
 
 export const getTitle = createServerFn({ method: "GET" })
