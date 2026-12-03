@@ -402,24 +402,16 @@ export const listTitles = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    const sql = await getSql();
-    let rows: TitleRow[] = [];
     if (actor.accountType === "buyer") {
       throw new Error("Use the Buyer catalogue endpoint for redacted listing data");
-    } else if (actor.internalRole && hasPermission(actor, "title.read_catalog")) {
-      rows = await listCatalog(sql);
-    } else {
-        rows = await sql<TitleRow>`
-          select t.* from bridge_titles t
-          where t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
-            and public.bridge_title_buyer_visibility(t.id)
-          order by t.updated_at desc limit 200
-        `;
-      }
-    } else {
-      assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
     }
+    const sql = await getSql();
+    const rows = actor.internalRole && hasPermission(actor, "title.read_catalog")
+      ? await listCatalog(sql)
+      : await (async () => {
+          assertPermission(actor, "title.read_own");
+          return listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+        })();
     return { titles: rows.flatMap((row) => {
       try {
         return [mapTitle(row)];
