@@ -22,6 +22,7 @@ const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
 const FIXTURE_EMAIL = "bridge-migration-replay@example.invalid";
+const FEATURE_MIGRATIONS = ["20261203140000_loop_personal_views_invoker_rls.sql"];
 
 if (!DATABASE_URL) {
   throw new Error("SUPABASE_REPLAY_DATABASE_URL is required");
@@ -50,16 +51,10 @@ if (
   );
 }
 
-const names = (await readdir(MIGRATIONS_DIR))
+const discoveredNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
-
-if (names.length !== EXPECTED_MIGRATIONS) {
-  throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
-  );
-}
-if (new Set(names).size !== names.length) {
+if (new Set(discoveredNames).size !== discoveredNames.length) {
   throw new Error("Duplicate migration filenames detected");
 }
 
@@ -88,14 +83,19 @@ for (const line of manifest.split(String.fromCharCode(10))) {
 }
 if (manifestRows.size !== EXPECTED_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} manifest rows; found ${manifestRows.size}`,
+    `Expected ${EXPECTED_MIGRATIONS} Production-ledger manifest rows; found ${manifestRows.size}`,
   );
+}
+
+const names = [...manifestRows.keys()].sort((a, b) => a.localeCompare(b));
+const missingSources = names.filter((name) => !discoveredNames.includes(name));
+if (missingSources.length) {
+  throw new Error("Recovered Production-ledger migration source missing: " + missingSources.join(", "));
 }
 
 for (const name of names) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
-  if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
   if (actualBytes !== expected.bytes || actualSha256 !== expected.sha256) {
@@ -446,6 +446,105 @@ try {
     }
     console.log(`[migration-replay] applied ${name}`);
   }
+
+  // Apply branch-specific additive changes after the recovered Production
+  // ledger, without altering the historical manifest or remote schema_migrations.
+  for (const name of FEATURE_MIGRATIONS) {
+    if (!discoveredNames.includes(name)) throw new Error(`Feature migration missing: ${name}`);
+    // These personal Loop views exist in Testing as an untracked baseline but
+    // are absent from Production's recovered schema. Recreate that Testing-only
+    // baseline locally so the conditional invoker migration is exercised.
+    if (name === "20261203140000_loop_personal_views_invoker_rls.sql") {
+      await client.query(`
+        create view public.loop_my_billing with (security_barrier = true) as
+        select
+          p.id,
+          coalesce(t.title, 'Film rental'::text) as title,
+          case when p.status = 'refunded'::text then 'refunded'::text else 'paid'::text end as status,
+          nullif(p.payload ->> 'purchased_at'::text, ''::text)::timestamptz as purchased_at,
+          p.received_at
+        from public.loop_payment_events p
+        left join public.loop_titles t on t.id = (p.payload ->> 'title_id'::text)
+        where auth.uid() is not null
+          and p.user_id = auth.uid()
+          and p.event_name = 'tvod_fulfilled'::text
+          and p.status = any(array['processed'::text, 'refunded'::text]);
+
+        create view public.loop_my_rentals with (security_barrier = true) as
+        select e.id, t.title, e.access_type, e.purchased_at, e.expires_at, e.status
+        from public.loop_user_tvod_entitlements e
+        join public.loop_titles t on t.id::text = e.title_id::text
+        where auth.uid() is not null and e.user_id = auth.uid();
+
+        grant select on table public.loop_my_billing, public.loop_my_rentals to authenticated;
+      `);
+    }
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(sql);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error(`Feature migration failed: ${name}: ${error?.message || error}`);
+    }
+    console.log(`[migration-replay] applied additive feature migration ${name}`);
+  }
+
+  const personalViewSecurity = await client.query(`
+    select
+      c.relname,
+      coalesce(c.reloptions, array[]::text[]) @> array['security_invoker=true','security_barrier=true'] as secure_options,
+      has_table_privilege('authenticated', c.oid, 'SELECT') as authenticated_select,
+      has_table_privilege('anon', c.oid, 'SELECT') as anon_select
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relkind = 'v'
+      and c.relname in ('loop_my_billing', 'loop_my_rentals')
+    order by c.relname
+  `);
+  if (
+    personalViewSecurity.rows.length !== 2 ||
+    personalViewSecurity.rows.some((row) =>
+      !row.secure_options || !row.authenticated_select || row.anon_select
+    )
+  ) {
+    throw new Error(`Personal billing/rental views are not invoker-secure: ${JSON.stringify(personalViewSecurity.rows)}`);
+  }
+
+  const personalBaseSecurity = await client.query(`
+    select
+      c.relname,
+      c.relrowsecurity as rls_enabled,
+      has_table_privilege('authenticated', c.oid, 'SELECT') as authenticated_select,
+      has_table_privilege('anon', c.oid, 'SELECT') as anon_select,
+      exists (
+        select 1 from pg_policy p
+        where p.polrelid = c.oid
+          and p.polcmd = 'r'
+          and p.polname = case c.relname
+            when 'loop_payment_events' then 'loop_payment_events_own_read'
+            when 'loop_user_tvod_entitlements' then 'loop_tvod_own_read'
+            when 'loop_titles' then 'loop_titles_rental_owner_read'
+          end
+      ) as owner_read_policy
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relkind = 'r'
+      and c.relname in ('loop_payment_events', 'loop_user_tvod_entitlements', 'loop_titles')
+    order by c.relname
+  `);
+  if (
+    personalBaseSecurity.rows.length !== 3 ||
+    personalBaseSecurity.rows.some((row) =>
+      !row.rls_enabled || !row.authenticated_select || row.anon_select || !row.owner_read_policy
+    )
+  ) {
+    throw new Error(`Personal billing/rental base-table RLS is incomplete: ${JSON.stringify(personalBaseSecurity.rows)}`);
+  }
+  console.log("[migration-replay] PASS: Loop personal billing/rental views use invoker security and owner-bound base-table RLS");
 
   // Production's current Bridge Data API security baseline is not fully
   // represented by the 69-row migration ledger. Recreate it locally after
