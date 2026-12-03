@@ -272,6 +272,7 @@ export const createDitIngestSession = createServerFn({ method: "POST" })
         from jsonb_to_recordset(${JSON.stringify(files.map((file) => ({ relative_path: file.relativePath, byte_size: file.byteSize, sha256: file.sha256 })))}::jsonb)
           as f(relative_path text, byte_size bigint, sha256 text)
       `;
+      await tx`insert into bridge_dit_operation_attempts (session_id, operation, outcome, evidence, actor_user_id) values (${id}::uuid, 'MANIFEST_REGISTER', 'PASS', ${JSON.stringify({ fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest })}::jsonb, ${actor.userId})`;
       await audit(tx, actor.userId, "dit.source_manifest_registered", id, {
         titleId: title.id, fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest,
       });
