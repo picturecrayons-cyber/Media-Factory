@@ -47,6 +47,7 @@ import { Route as ApiA2aIndexRouteImport } from './routes/api/a2a/index'
 import { Route as ApiA2aAgentCardRouteImport } from './routes/api/a2a/agent-card'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiRazorpayWebhookRouteImport } from './routes/api/razorpay/webhook'
+import { Route as ApiBuyerCatalogueInquiryRouteImport } from './routes/api/buyer/catalogue-inquiry'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -239,6 +240,12 @@ const ApiRazorpayWebhookRoute = ApiRazorpayWebhookRouteImport.update({
   getParentRoute: () => rootRouteImport,
 } as any)
 
+const ApiBuyerCatalogueInquiryRoute = ApiBuyerCatalogueInquiryRouteImport.update({
+  id: '/api/buyer/catalogue-inquiry',
+  path: '/api/buyer/catalogue-inquiry',
+  getParentRoute: () => rootRouteImport,
+} as any)
+
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
@@ -279,6 +286,7 @@ export interface FileRoutesByFullPath {
   '/api/a2a/agent-card': typeof ApiA2aAgentCardRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
+  '/api/buyer/catalogue-inquiry': typeof ApiBuyerCatalogueInquiryRoute
   '/api/a2a/': typeof ApiA2aIndexRoute
 }
 export interface FileRoutesByTo {
@@ -315,6 +323,7 @@ export interface FileRoutesByTo {
   '/api/a2a/agent-card': typeof ApiA2aAgentCardRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
+  '/api/buyer/catalogue-inquiry': typeof ApiBuyerCatalogueInquiryRoute
   '/api/a2a': typeof ApiA2aIndexRoute
 }
 export interface FileRoutesById {
@@ -352,6 +361,7 @@ export interface FileRoutesById {
   '/api/a2a/agent-card': typeof ApiA2aAgentCardRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
+  '/api/buyer/catalogue-inquiry': typeof ApiBuyerCatalogueInquiryRoute
   '/api/a2a/': typeof ApiA2aIndexRoute
 }
 export interface FileRouteTypes {
@@ -395,6 +405,7 @@ export interface FileRouteTypes {
     | '/api/a2a/agent-card'
     | '/api/auth/$'
     | '/api/razorpay/webhook'
+    | '/api/buyer/catalogue-inquiry'
     | '/api/a2a/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -430,6 +441,7 @@ export interface FileRouteTypes {
     | '/api/a2a/agent-card'
     | '/api/auth/$'
     | '/api/razorpay/webhook'
+    | '/api/buyer/catalogue-inquiry'
     | '/api/a2a'
   id:
     | '__root__'
@@ -465,6 +477,7 @@ export interface FileRouteTypes {
     | '/api/a2a/agent-card'
     | '/api/auth/$'
     | '/api/razorpay/webhook'
+    | '/api/buyer/catalogue-inquiry'
     | '/api/a2a/'
   fileRoutesById: FileRoutesById
 }
