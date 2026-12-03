@@ -167,14 +167,18 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
     },
   });
   const signoffMutation = useMutation({
-    mutationFn: (args: { sessionId: string; signoffNote: string; attestations: Attestations }) =>
-      signOffDitIngestSession({ data: {
+    mutationFn: (args: { sessionId: string; signoffNote: string; attestations: Attestations }) => {
+      if (!args.attestations.folders || !args.attestations.names || !args.attestations.card) {
+        throw new Error("Confirm folder structure, original filenames and camera-card retention before sign-off");
+      }
+      return signOffDitIngestSession({ data: {
         sessionId: args.sessionId,
         signoffNote: args.signoffNote,
-        folderStructurePreserved: args.attestations.folders,
-        originalFilenamesPreserved: args.attestations.names,
-        cameraCardRetained: args.attestations.card,
-      } }),
+        folderStructurePreserved: true,
+        originalFilenamesPreserved: true,
+        cameraCardRetained: true,
+      } });
+    },
     onSuccess: refresh,
   });
 
