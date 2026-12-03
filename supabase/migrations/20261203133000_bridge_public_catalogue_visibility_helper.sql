@@ -30,8 +30,8 @@ as $function$
         select 1 from public.bridge_rights_grants rg
         join public.bridge_legal_cases lc
           on lc.title_id=rg.title_id
-         and lc.evidence->0->>'grantId'=rg.id::text
          and lc.status='APPROVED'
+         and lc.evidence @> jsonb_build_array(jsonb_build_object('grantId', rg.id::text))
         where rg.title_id=t.id
           and rg.status='VALID'
           and rg.window_start is not null
