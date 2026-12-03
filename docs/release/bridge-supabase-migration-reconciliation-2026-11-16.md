@@ -3,11 +3,11 @@
 - Source: Supabase Production `supabase_migrations.schema_migrations`.
 - Project ref: `mlmgugivsyoxzdgwkbpu`.
 - Snapshot date: 2026-11-18.
-- Reconciled remote migration sources restored to active `supabase/migrations/`: **70**; plus one new, unreleased title-classification migration (**71 active files total**).
-- Reconciled Production SQL bytes: **144632**; unreleased title-classification migration: **703** bytes; active replay total: **145335** bytes.
+- Reconciled remote Production migration sources: **70**. Branch-specific additive migrations, including title classification and DIT evidence hardening, are tracked and replayed separately from this historical manifest.
+- Reconciled Production-ledger SQL bytes: **144632**. Additive branch migrations are outside this historical ledger source set.
 - Every active SQL file now preserves the exact stored statement text joined with LF, including all trailing spaces and newline characters. No trailing-whitespace normalization is performed. SHA-256 values are calculated from the same exact stored statement text.
 - The additive `bridge_master_language` migration (version `20261118123335`) was applied to canonical Production project `mlmgugivsyoxzdgwkbpu`. Read-back confirmed the column exists; all 42 existing title rows retain `master_language = NULL`. No `language` values, title rows, asset rows, or OCI objects were changed.
-- The local replay temporarily removes the active migrations directory while `supabase start` bootstraps managed services, then restores it for the script's controlled one-by-one replay. The script asserts that the local Supabase migration ledger is still empty before applying the 71 files itself.
+- The local replay temporarily removes the active migrations directory while `supabase start` bootstraps managed services, then restores it for the script's controlled one-by-one replay. The script asserts that the local Supabase migration ledger is still empty before applying the 70 manifest-backed Production-ledger files, then applies branch feature migrations separately.
 - Production catalog read-back confirms RLS is enabled on every `public.bridge_%` table. Four core client-readable tables also have explicit `authenticated` SELECT-only identity/owner policies: `bridge_profiles_self_select`, `bridge_titles_owner_or_buyer_select`, `bridge_identity_links_self_select`, and `bridge_buyer_title_access_self_select`. Because the 70 SQL statements do not fully capture this current baseline, the local replay reconstructs the verified RLS/GRANT/policy state after the 69 migrations. It enables RLS on all local `public.bridge_%` tables and asserts that none remain unprotected, and verifies that each core policy is restricted to `authenticated`, binds to `auth.uid()`, and enforces the correct self/owner/buyer relation. These statements execute only against the disposable local CI database; they do not change Production.
 - CI pins the disposable local Supabase API/database/shadow ports to `55431`/`55432`/`55430` in `supabase/config.toml` to avoid runner port collisions. The replay script accepts only local Postgres at `127.0.0.1:55432/postgres` and rejects every other host/port.
 - Production contains a pre-ledger parental-controls baseline absent from the 70 recorded SQL statements: `public.loop_parental_controls`, its RLS deny policy, lock index, and `public.loop_parental_controls_set_updated_at()` function/BEFORE UPDATE trigger. The live table has one row; replay recreates only its schema/security baseline locally, never the row.
@@ -88,7 +88,6 @@
 | 20261115165233 | bridge_production_owner_helper_revoke_anon | 155 | `d4a980b33b895324231304f17fbaf912043d5659c6cf43e78421a00ed568a71e` |
 | 20261116090923 | bridge_title_owner_helper_search_path_hardening_20261116 | 824 | `486eba102805b78a28a4509466eecab3f2557cb4093dac20d619f51c6a946fba` |
 | 20261118123335 | bridge_master_language | 459 | `3a22cd57e41d7b0cbf0a40489c9b448981a9540bec672b0be34768213fc6b53c` |
-| 20261203070000 | bridge_title_record_classification_parity | 703 | `66a58375e6baa2a4367b4cf4d6f04faaaeb01ea64cd81add8e6e6b90365d93e7` |
 
 ## Previously committed files
 
