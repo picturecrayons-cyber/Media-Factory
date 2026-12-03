@@ -18,6 +18,9 @@ import { Route as BuyerRouteImport } from './routes/buyer'
 import { Route as CmsRouteImport } from './routes/cms'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as CopyrightTakedownRouteImport } from './routes/copyright-takedown'
+import { Route as AcceptableUseRouteImport } from './routes/acceptable-use'
+import { Route as GrievanceRouteImport } from './routes/grievance'
+import { Route as SecurityRouteImport } from './routes/security'
 import { Route as CreatorRouteImport } from './routes/creator'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as DeliveriesRouteImport } from './routes/deliveries'
@@ -87,6 +90,21 @@ const ContactRoute = ContactRouteImport.update({
 const CopyrightTakedownRoute = CopyrightTakedownRouteImport.update({
   id: '/copyright-takedown',
   path: '/copyright-takedown',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AcceptableUseRoute = AcceptableUseRouteImport.update({
+  id: '/acceptable-use',
+  path: '/acceptable-use',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GrievanceRoute = GrievanceRouteImport.update({
+  id: '/grievance',
+  path: '/grievance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SecurityRoute = SecurityRouteImport.update({
+  id: '/security',
+  path: '/security',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CreatorRoute = CreatorRouteImport.update({
@@ -225,6 +243,9 @@ export interface FileRoutesByFullPath {
   '/cms': typeof CmsRoute
   '/contact': typeof ContactRoute
   '/copyright-takedown': typeof CopyrightTakedownRoute
+  '/security': typeof SecurityRoute
+  '/grievance': typeof GrievanceRoute
+  '/acceptable-use': typeof AcceptableUseRoute
   '/creator': typeof CreatorRoute
   '/dashboard': typeof DashboardRoute
   '/deliveries': typeof DeliveriesRoute
@@ -335,6 +356,9 @@ export interface FileRouteTypes {
     | '/buyer'
     | '/cms'
     | '/contact'
+    | '/security'
+    | '/grievance'
+    | '/acceptable-use'
     | '/creator'
     | '/dashboard'
     | '/deliveries'
@@ -442,6 +466,9 @@ export interface RootRouteChildren {
   CmsRoute: typeof CmsRoute
   ContactRoute: typeof ContactRoute
   CopyrightTakedownRoute: typeof CopyrightTakedownRoute
+  AcceptableUseRoute: typeof AcceptableUseRoute
+  GrievanceRoute: typeof GrievanceRoute
+  SecurityRoute: typeof SecurityRoute
   CreatorRoute: typeof CreatorRoute
   DashboardRoute: typeof DashboardRoute
   DeliveriesRoute: typeof DeliveriesRoute
@@ -531,6 +558,27 @@ declare module '@tanstack/react-router' {
       path: '/copyright-takedown'
       fullPath: '/copyright-takedown'
       preLoaderRoute: typeof CopyrightTakedownRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/acceptable-use': {
+      id: '/acceptable-use'
+      path: '/acceptable-use'
+      fullPath: '/acceptable-use'
+      preLoaderRoute: typeof AcceptableUseRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/grievance': {
+      id: '/grievance'
+      path: '/grievance'
+      fullPath: '/grievance'
+      preLoaderRoute: typeof GrievanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/security': {
+      id: '/security'
+      path: '/security'
+      fullPath: '/security'
+      preLoaderRoute: typeof SecurityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/creator': {
@@ -731,6 +779,9 @@ const rootRouteChildren: RootRouteChildren = {
   CmsRoute: CmsRoute,
   ContactRoute: ContactRoute,
   CopyrightTakedownRoute: CopyrightTakedownRoute,
+  AcceptableUseRoute: AcceptableUseRoute,
+  GrievanceRoute: GrievanceRoute,
+  SecurityRoute: SecurityRoute,
   CreatorRoute: CreatorRoute,
   DashboardRoute: DashboardRoute,
   DeliveriesRoute: DeliveriesRoute,
