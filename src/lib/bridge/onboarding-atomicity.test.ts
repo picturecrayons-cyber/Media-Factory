@@ -67,3 +67,27 @@ test("shared SQL surface exposes real transaction boundaries for both backends",
   assert.match(src, /await client\.query\("ROLLBACK"\)/);
   assert.match(src, /pg\.transaction\(async \(pgtx\)/);
 });
+
+
+test("every public account type receives a generated organization and owner membership", () => {
+  const src = readFileSync(new URL("./profiles.ts", import.meta.url), "utf8");
+  assert.match(src, /if \(!internalRole\)/);
+  assert.match(src, /organizationType = data\.accountType/);
+  assert.match(src, /organization_type, status/);
+  assert.match(src, /bridge_organization_memberships/);
+  assert.match(src, /set organization_id = .*where user_id = .*and organization_id is null/);
+  assert.match(src, /if \(data\.accountType === "investor"\)/);
+});
+
+test("Buyer onboarding collects a separate organization name", () => {
+  const src = readFileSync(new URL("../../routes/onboarding.tsx", import.meta.url), "utf8");
+  assert.match(src, /accountType !== "independent_creator"/);
+  assert.match(src, /Buyer organization name/);
+  assert.match(src, /organizationName: accountType !== "independent_creator"/);
+});
+
+test("public organization type is constrained and legacy Studio organizations remain classified", () => {
+  const migration = readFileSync(new URL("../../../supabase/migrations/20261204080000_public_account_organizations.sql", import.meta.url), "utf8");
+  assert.match(migration, /organization_type text not null default 'studio'/);
+  assert.match(migration, /'creator', 'studio', 'buyer', 'internal'/);
+});
