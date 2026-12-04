@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
-import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { ServiceCentre } from "@/components/bridge/service-centre";
@@ -19,8 +18,7 @@ const LIVE = new Set(["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERE
 const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"]);
 
 const NAV = [
-  ["home", "Home"],
-  ["films", "My Films"],
+  ["overview", "Overview"],
   ["add", "Add Film"],
   ["documents", "Documents"],
   ["distribution", "Distribution"],
@@ -43,7 +41,7 @@ function Creator() {
 }
 
 function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?: string | null; accountType: string; internalRole: string | null } }) {
-  const [section, setSection] = useState<Section>("home");
+  const [section, setSection] = useState<Section>("overview");
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", actor.userId],
     queryFn: () => listTitles(),
@@ -53,19 +51,11 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
   const inProgress = titles.filter((title) => IN_PROGRESS.has(title.status)).length;
   const live = titles.filter((title) => LIVE.has(title.status)).length;
   const latest = [...titles].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
-  const currentLabel = NAV.find(([key]) => key === section)?.[1] ?? "Home";
 
   return (
-    <div className="mx-auto grid max-w-7xl gap-4 px-1 pb-8 lg:grid-cols-[190px_minmax(0,1fr)]">
-      <aside className="lg:sticky lg:top-20 lg:self-start">
-        <div className="flex items-center justify-between gap-3 px-2 py-2 lg:block">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted">Creator Desk</p>
-            <p className="truncate text-sm font-semibold">{currentLabel}</p>
-          </div>
-          <Link to="/account" className="text-xs font-medium text-muted hover:text-fg lg:mt-3 lg:block">Account ↗</Link>
-        </div>
-        <nav aria-label="Creator workspace" className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1 lg:mt-3 lg:block lg:space-y-1 lg:border-0 lg:bg-transparent lg:p-0">
+    <div className="mx-auto grid max-w-7xl gap-4 px-1 pb-8 lg:grid-cols-[170px_minmax(0,1fr)]">
+      <aside className="lg:sticky lg:top-24 lg:self-start">
+        <nav aria-label="Creator tools" className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1 lg:block lg:space-y-1 lg:border-0 lg:bg-transparent lg:p-0">
           {NAV.map(([key, label]) => (
             <button
               key={key}
@@ -81,12 +71,12 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
       </aside>
 
       <main className="min-w-0 space-y-4">
-        {section === "home" ? (
+        {section === "overview" ? (
           <>
             <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
               <div>
-                <h1 className="font-display text-2xl font-semibold tracking-tight">Your workspace</h1>
-                <p className="mt-1 text-sm text-muted">Films and activity for your account</p>
+                <h1 className="font-display text-2xl font-semibold tracking-tight">Overview</h1>
+                <p className="mt-1 text-sm text-muted">Your films and activity</p>
               </div>
               <button type="button" onClick={() => setSection("add")} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-bg">+ Add film</button>
             </header>
@@ -107,7 +97,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
                 <section className="rounded-xl border border-line bg-surface">
                   <div className="flex items-center justify-between border-b border-line px-4 py-3">
                     <h2 className="text-sm font-semibold">Recent film</h2>
-                    <button type="button" onClick={() => setSection("films")} className="text-xs font-medium text-accent">View all</button>
+                    <Link to="/workspace" className="text-xs font-medium text-accent">All titles →</Link>
                   </div>
                   {latest ? (
                     <div className="flex flex-wrap items-center justify-between gap-3 p-4">
@@ -121,17 +111,11 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
                 </section>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <QuickAction title="Documents" detail="Private film documents" onClick={() => setSection("documents")} />
-                  <QuickAction title="Distribution" detail="Explore distribution options" onClick={() => setSection("distribution")} />
+                  <QuickAction title="Distribution" detail="Distribution requests" onClick={() => setSection("distribution")} />
                 </div>
               </>
             ) : null}
           </>
-        ) : null}
-
-        {section === "films" ? (
-          <Panel title="My Films">
-            <TitleList cacheScope={actor.userId} empty="No films found." />
-          </Panel>
         ) : null}
 
         {section === "add" ? (
