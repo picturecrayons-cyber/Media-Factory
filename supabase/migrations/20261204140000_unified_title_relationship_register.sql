@@ -1,6 +1,7 @@
 -- Unified title relationship register for ownership, commercial counterparties and investment.
--- Testing-only rollout. No existing title owner is rewritten and no relationship is
--- treated as legally verified by this migration.
+-- Additive rollout. Uses the canonical private.* identity/title-owner helpers already
+-- present in the Production schema. No existing title owner is rewritten and no
+-- relationship is treated as legally verified by this migration.
 create table if not exists public.bridge_title_relationships (
   id uuid primary key default gen_random_uuid(),
   title_id text not null references public.bridge_titles(id) on delete restrict,
@@ -94,15 +95,15 @@ declare
   v_actor text;
   v_role text;
 begin
-  v_actor := bridge_private.current_user_id();
-  v_role := bridge_private.current_internal_role();
+  v_actor := private.bridge_current_user_id();
+  v_role := private.bridge_current_internal_role();
   if tg_op = 'DELETE' then
     raise exception 'Title relationships cannot be deleted; revoke them with a reason';
   end if;
   if tg_op = 'INSERT' then
     if v_actor is null or new.claimed_by <> v_actor
       or new.relationship_status <> 'CLAIMED'
-      or not bridge_private.can_manage_title(new.title_id) then
+      or not private.bridge_is_title_owner(new.title_id) then
       raise exception 'Only an authorized title owner may submit an unverified relationship claim';
     end if;
     if new.reviewed_by is not null or new.reviewed_at is not null
@@ -151,7 +152,7 @@ declare
   v_actor text;
   v_type text;
 begin
-  v_actor := bridge_private.current_user_id();
+  v_actor := private.bridge_current_user_id();
   if tg_op='INSERT' then
     insert into public.bridge_title_relationship_events(
       relationship_id,title_id,event_type,previous_status,new_status,actor_user_id,event_metadata
@@ -191,8 +192,8 @@ declare
   v_actor text;
   v_row public.bridge_title_relationships;
 begin
-  v_actor := bridge_private.current_user_id();
-  if v_actor is null or bridge_private.current_internal_role() <> 'legal_reviewer' then
+  v_actor := private.bridge_current_user_id();
+  if v_actor is null or private.bridge_current_internal_role() <> 'legal_reviewer' then
     raise exception 'Independent Legal Reviewer permission required';
   end if;
   if nullif(btrim(p_reason),'') is null then
@@ -249,25 +250,25 @@ alter table public.bridge_title_relationship_events enable row level security;
 drop policy if exists bridge_title_relationships_read_authorized on public.bridge_title_relationships;
 create policy bridge_title_relationships_read_authorized on public.bridge_title_relationships
 for select to authenticated using (
-  bridge_private.can_manage_title(title_id)
-  or bridge_private.current_internal_role()='legal_reviewer'
-  or party_user_id=bridge_private.current_user_id()
+  private.bridge_is_title_owner(title_id)
+  or private.bridge_current_internal_role()='legal_reviewer'
+  or party_user_id=private.bridge_current_user_id()
 );
 drop policy if exists bridge_title_relationships_owner_claim on public.bridge_title_relationships;
 create policy bridge_title_relationships_owner_claim on public.bridge_title_relationships
 for insert to authenticated with check (
-  claimed_by=bridge_private.current_user_id()
+  claimed_by=private.bridge_current_user_id()
   and relationship_status='CLAIMED'
-  and bridge_private.can_manage_title(title_id)
+  and private.bridge_is_title_owner(title_id)
 );
 drop policy if exists bridge_title_relationship_events_read_authorized on public.bridge_title_relationship_events;
 create policy bridge_title_relationship_events_read_authorized on public.bridge_title_relationship_events
 for select to authenticated using (
-  bridge_private.can_manage_title(title_id)
-  or bridge_private.current_internal_role()='legal_reviewer'
+  private.bridge_is_title_owner(title_id)
+  or private.bridge_current_internal_role()='legal_reviewer'
   or exists (
     select 1 from public.bridge_title_relationships r
-    where r.id=relationship_id and r.party_user_id=bridge_private.current_user_id()
+    where r.id=relationship_id and r.party_user_id=private.bridge_current_user_id()
   )
 );
 
