@@ -31,3 +31,18 @@ testCase("submitted signature is bound to authenticated signer, explicit consent
   assert.match(service, /ownershipPackageDigest/);
   assert.match(service, /calculatedDigest !== item\.agreement_sha256/);
 });
+
+testCase("owner notifications are queued once for verified email recipients", () => {
+  assert.match(service, /async function enqueueOwnerNotification/);
+  assert.match(service, /email_verified = true/);
+  assert.match(service, /on conflict \(event_key\) do nothing/);
+  assert.match(service, /owner-legal-package:\$\{packageId\}:submitted/);
+  assert.match(service, /owner-legal-package:\$\{item\.id\}:intake:/);
+  assert.match(service, /owner-legal-package:\$\{item\.id\}:legal:/);
+});
+
+testCase("independent Legal review cannot bypass Super Admin intake or skip review start", () => {
+  assert.match(service, /item\.intake_status !== "ACCEPTED_INTAKE"/);
+  assert.match(service, /data\.decision === "START_REVIEW" && item\.status !== "SUBMITTED"/);
+  assert.match(service, /data\.decision === "REQUEST_CORRECTIONS" && item\.status !== "UNDER_LEGAL_REVIEW"/);
+});
