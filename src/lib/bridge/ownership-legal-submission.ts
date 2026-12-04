@@ -323,7 +323,7 @@ export const listOwnershipLegalReviewQueue = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (!["super_admin","legal_reviewer"].includes(actor.internalRole ?? "")) throw new Error("Legal Reviewer or Super Admin access required");
+    if (!canReadOwnershipLegalEvidence(actor.internalRole)) throw new Error("Legal Reviewer or Super Admin access required");
     const sql = await getSql();
     const rows = await sql<{
       id: string; title_id: string; title_name: string; claimant_user_id: string; claimant_name: string | null;
@@ -491,7 +491,7 @@ export const requestOwnershipLegalEvidenceDownload = createServerFn({ method: "P
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (!["legal_reviewer","super_admin"].includes(actor.internalRole ?? "")) {
+    if (!canReadOwnershipLegalEvidence(actor.internalRole)) {
       throw new Error("Confidential Legal Reviewer or Super Admin access required");
     }
     const sql = await getSql();
