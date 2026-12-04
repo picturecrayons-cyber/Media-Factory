@@ -78,7 +78,9 @@ function InternalBody({
       {canInvite ? <InviteForm /> : null}
 
       {/* Owner submissions are a distinct Admin intake queue; they do not advance QC or rights. */}
-      {canManageOwnerSubmission ? <OwnerSubmissionQueue /> : null}\n\n      {canReviewLegal ? <OwnershipLegalReviewQueue canDecide={canDecideLegal} canIntake={canIntakeLegal} /> : null}
+      {canManageOwnerSubmission ? <OwnerSubmissionQueue /> : null}
+
+      {canReviewLegal ? <OwnershipLegalReviewQueue canDecide={canDecideLegal} canIntake={canIntakeLegal} /> : null}
 
       {/* 3. Catalog Queue */}
       <section className="space-y-4">
