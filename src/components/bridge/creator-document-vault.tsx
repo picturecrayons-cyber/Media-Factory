@@ -163,14 +163,18 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
 
         <div className="rounded-xl border border-line p-4 space-y-3">
           <h3 className="font-semibold">Link evidence to a title</h3>
-          <label className="block text-sm">
-            <span className="mb-1 block text-muted">Your title</span>
-            <select value={selectedTitle} onChange={(event) => setSelectedTitle(event.target.value)}
-              className="w-full rounded-lg border border-line bg-bg px-3 py-2">
-              <option value="">Select a title</option>
-              {titles.map((title) => <option key={title.id} value={title.id}>{title.name}</option>)}
-            </select>
-          </label>
+          {initialTitleId ? (
+            <p className="text-sm"><span className="mb-1 block text-muted">Evidence will be linked to</span><strong>{titles.find((title) => title.id === initialTitleId)?.name ?? "This film"}</strong></p>
+          ) : (
+            <label className="block text-sm">
+              <span className="mb-1 block text-muted">Your title</span>
+              <select value={selectedTitle} onChange={(event) => setSelectedTitle(event.target.value)}
+                className="w-full rounded-lg border border-line bg-bg px-3 py-2">
+                <option value="">Select a title</option>
+                {titles.map((title) => <option key={title.id} value={title.id}>{title.name}</option>)}
+              </select>
+            </label>
+          )}
           <label className="block text-sm">
             <span className="mb-1 block text-muted">Verified document</span>
             <select value={selectedDocumentId} onChange={(event) => setSelectedDocumentId(event.target.value)}
