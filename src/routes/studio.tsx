@@ -59,7 +59,7 @@ function Studio() {
                 <h3 className="font-display text-xl font-semibold">Finished films</h3>
                 <p className="mt-1 text-sm text-muted">Only titles authorized for this studio account should appear here.</p>
               </div>
-              <TitleList empty="No finished films are available for this Studio yet." cacheScope={"studio:" + actor.userId + ":" + (actor.organizationId ?? "none")} />
+              <TitleList empty="No finished films are available for this Studio yet." cacheScope={"studio:" + actor.userId + ":" + (actor.organizationId ?? "none")} submissionType="finished_film" hideTestRecords />
               <MyStoryConcepts />
             </section>
 
