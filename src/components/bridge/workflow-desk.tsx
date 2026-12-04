@@ -304,12 +304,16 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   </form>
                 ) : null}
               </details>
-              {input("Legal review note", note, setNote)}
-              <p className="text-xs text-muted" aria-live="polite">
-                {note.trim().length < 8
-                  ? `Enter at least 8 characters (${note.trim().length}/8).`
-                  : "Review note meets the minimum length."}
-              </p>
+              {hasPermission(actor, "title.rights_review") ? (
+                <>
+                  {input("Legal review note", note, setNote)}
+                  <p className="text-xs text-muted" aria-live="polite">
+                    {note.trim().length < 8
+                      ? `Enter at least 8 characters (${note.trim().length}/8).`
+                      : "Review note meets the minimum length."}
+                  </p>
+                </>
+              ) : null}
               {Object.entries(grantsByAgreement).map(([reference, agreementGrants]) => {
                 const selectedId = selectedGrantByAgreement[reference] ?? agreementGrants[0]?.id ?? "";
                 const selectedGrant = agreementGrants.find((grant) => grant.id === selectedId) ?? agreementGrants[0];
