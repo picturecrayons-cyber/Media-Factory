@@ -379,10 +379,10 @@ export const decideOwnershipLegalPackage = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "legal_reviewer") throw new Error("Independent Legal Reviewer role required");
     const sql = await getSql();
-    return await sql.begin(async (tx) => {
+    return await sql.transaction(async (tx) => {
       const rows = await tx<{
         id:string; claimant_user_id:string; status:string; title_id:string; package_version:number;
-        payload: Record<string, unknown>; generated_agreement:string; agreement_sha256:string;
+        payload: JsonObject; generated_agreement:string; agreement_sha256:string;
         signed_name:string; declaration_version:string; signed_at:string | Date;
       }>`
         select p.id,p.claimant_user_id,p.title_id,p.package_version,p.payload,p.generated_agreement,
@@ -437,7 +437,7 @@ export const decideOwnershipLegalIntake = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "super_admin") throw new Error("Super Admin intake authority required");
     const sql = await getSql();
-    return await sql.begin(async (tx) => {
+    return await sql.transaction(async (tx) => {
       const rows = await tx<{
         id:string;claimant_user_id:string;title_id:string;intake_status:string;package_version:number;
         payload:JsonObject;generated_agreement:string;agreement_sha256:string;
