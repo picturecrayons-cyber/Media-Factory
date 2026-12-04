@@ -12,6 +12,7 @@ import { ServiceCentre } from "@/components/bridge/service-centre";
 import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
+import { StudioProductionDesk } from "@/components/bridge/studio-production-desk";
 import { listMyOwnerSubmissionStatuses } from "@/lib/bridge/owner-submission-intake";
 import type { BridgeActor } from "@/lib/bridge/session";
 
@@ -170,7 +171,16 @@ function StudioWorkspace({ actor }: { actor: BridgeActor }) {
                   Register source-card manifests, verify OCI Primary and Recovery copies independently, and record operator sign-off. Server actions require an active authorized Studio membership.
                 </p>
               </div>
-              <DitAgentDesk actor={actor} />
+              <StudioProductionDesk actor={actor} />
+              <div className="border-t border-line pt-6">
+                <h3 className="font-display text-lg font-semibold">DIT Agent</h3>
+                <p className="mt-1 text-sm text-muted">
+                  Register source-card manifests, verify OCI Primary and Recovery copies independently, and record operator sign-off.
+                </p>
+                <div className="mt-4">
+                  <DitAgentDesk actor={actor} />
+                </div>
+              </div>
             </section>
           ) : null}
 
