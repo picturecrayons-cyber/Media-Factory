@@ -16,7 +16,7 @@ function Dashboard() {
   return (
     <RequireBridge allow="super_admin">
       {(actor) => (
-        <BridgeShell actor={actor} title="Founder Centre">
+        <BridgeShell actor={actor} title="Founder Centre" compact>
           <DashboardBody />
         </BridgeShell>
       )}
