@@ -1,5 +1,5 @@
 import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
@@ -7,6 +7,7 @@ import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { canEditOwnershipLegalClaim, canDecideOwnershipLegalPackage, canDecideOwnershipLegalIntake, canReadOwnershipLegalEvidence } from "./ownership-legal-submission-policy";
+import { ownershipPackageDigest } from "./ownership-legal-package-integrity";
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 type JsonObject = { [key: string]: JsonValue };
@@ -187,31 +188,6 @@ async function requireClaim(sql: Awaited<ReturnType<typeof getSql>>, titleId: st
     throw new Error("This ownership package is submitted or decided. Only a requested-corrections package can be edited.");
   }
   return claim;
-}
-
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (value && typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
-}
-
-function ownershipPackageDigest(input: {
-  titleId: string; packageVersion: number; payload: unknown; agreement: string;
-  signedName: string; declarationVersion: string; signedAt: string | Date;
-}): string {
-  const signedAtIso = input.signedAt instanceof Date ? input.signedAt.toISOString() : new Date(input.signedAt).toISOString();
-  return createHash("sha256").update(canonicalJson({
-    titleId: input.titleId,
-    packageVersion: input.packageVersion,
-    payload: input.payload,
-    generatedAgreement: input.agreement,
-    signedName: input.signedName,
-    declarationVersion: input.declarationVersion,
-    signedAt: signedAtIso,
-  }), "utf8").digest("hex");
 }
 
 function agreementText(payload: z.infer<typeof payloadSchema>, titleName: string, signedName: string, signedAt: string) {
