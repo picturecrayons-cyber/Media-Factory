@@ -17,7 +17,7 @@ const { Pool } = pg;
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
-const EXPECTED_MIGRATIONS = 71;
+const EXPECTED_MIGRATIONS = 72;
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -96,10 +96,13 @@ if (manifestRows.size !== EXPECTED_MANIFEST_MIGRATIONS) {
 for (const name of names) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
-  if (!expected && name === "20261204120000_bridge_active_rights_package_visibility.sql") {
+  if (!expected && [
+    "20261204120000_bridge_active_rights_package_visibility.sql",
+    "20261204140000_bridge_buyer_inquiry_intake.sql",
+  ].includes(name)) {
     // This additive Buyer-visibility migration is proposed by the current PR,
-    // not part of the historical Production-ledger snapshot. Validate it by
-    // replaying its SQL in the disposable local stack, without a Production
+    // not part of the historical Production-ledger snapshot. Validate them by
+    // replaying their SQL in the disposable local stack, without a Production
     // manifest checksum or any remote DB operation.
     continue;
   }
