@@ -94,14 +94,18 @@ export const listMyOwnershipLegalClaims = createServerFn({ method: "GET" })
       language: string | null; runtime_minutes: number | null; synopsis: string | null;
     }>`
       select s.title_id,t.name as title_name,t.status as title_status,s.submission_status,
-        p.status as package_status,p.package_version,t.year,t.language,t.runtime_minutes,t.synopsis
+        coalesce(ev.to_status,p.status) as package_status,p.package_version,t.year,t.language,t.runtime_minutes,t.synopsis
       from bridge_title_owner_submissions s
       join bridge_titles t on t.id=s.title_id
       left join lateral (
-        select status,package_version from bridge_owner_legal_packages
+        select id,status,package_version from bridge_owner_legal_packages
         where title_id=s.title_id and claimant_user_id=s.owner_user_id
         order by package_version desc limit 1
       ) p on true
+      left join lateral (
+        select to_status from bridge_owner_legal_package_events
+        where package_id=p.id order by created_at desc,id desc limit 1
+      ) ev on true
       where s.owner_user_id=${actor.userId}
       order by s.updated_at desc nulls last
     `;
@@ -199,9 +203,14 @@ export const listOwnershipLegalReviewQueue = createServerFn({ method: "GET" })
       signed_name: string; signed_at: string; submitted_at: string; status: string;
     }>`
       select p.id,p.title_id,t.name as title_name,p.claimant_user_id,p.package_version,p.payload,
-        p.generated_agreement,p.agreement_sha256,p.signed_name,p.signed_at,p.submitted_at,p.status
+        p.generated_agreement,p.agreement_sha256,p.signed_name,p.signed_at,p.submitted_at,
+        coalesce(ev.to_status,p.status) as status
       from bridge_owner_legal_packages p join bridge_titles t on t.id=p.title_id
-      where p.status in ('SUBMITTED','UNDER_LEGAL_REVIEW','CORRECTIONS_REQUESTED')
+      left join lateral (
+        select to_status from bridge_owner_legal_package_events
+        where package_id=p.id order by created_at desc,id desc limit 1
+      ) ev on true
+      where coalesce(ev.to_status,p.status) in ('SUBMITTED','UNDER_LEGAL_REVIEW','CORRECTIONS_REQUESTED')
       order by p.submitted_at asc
     `;
     return { packages: rows };
@@ -221,7 +230,13 @@ export const decideOwnershipLegalPackage = createServerFn({ method: "POST" })
     const sql = await getSql();
     return await sql.begin(async (tx) => {
       const rows = await tx<{ id:string; claimant_user_id:string; status:string; title_id:string }>`
-        select id,claimant_user_id,status,title_id from bridge_owner_legal_packages where id=${data.packageId}::uuid for update
+        select p.id,p.claimant_user_id,p.title_id,coalesce(ev.to_status,p.status) as status
+        from bridge_owner_legal_packages p
+        left join lateral (
+          select to_status from bridge_owner_legal_package_events
+          where package_id=p.id order by created_at desc,id desc limit 1
+        ) ev on true
+        where p.id=${data.packageId}::uuid for update of p
       `;
       const item = rows[0];
       if (!item) throw new Error("Package not found");
@@ -235,7 +250,6 @@ export const decideOwnershipLegalPackage = createServerFn({ method: "POST" })
       if (data.decision === "REQUEST_CORRECTIONS" && data.reason.length < 8) throw new Error("A detailed correction reason is required");
       if (["APPROVE","REJECT"].includes(data.decision) && item.status !== "UNDER_LEGAL_REVIEW") throw new Error("Start Legal review before making a final decision");
       if (!["SUBMITTED","UNDER_LEGAL_REVIEW","CORRECTIONS_REQUESTED"].includes(item.status)) throw new Error("Package is not in a reviewable state");
-      await tx`update bridge_owner_legal_packages set status=${next} where id=${item.id}::uuid`;
       const action = data.decision === "START_REVIEW" ? "LEGAL_REVIEW_STARTED" : data.decision === "REQUEST_CORRECTIONS" ? "CORRECTIONS_REQUESTED" : data.decision;
       await tx`
         insert into bridge_owner_legal_package_events(package_id,actor_user_id,action,from_status,to_status,reason)
