@@ -57,6 +57,7 @@ export function StudioOperationsWorkspace() {
       <div><h3 className="font-display text-xl font-semibold">Studio portfolio insights</h3><p className="mt-1 text-sm text-muted">Counts are calculated from titles returned by the authenticated Studio workspace. Only Production-classified titles are counted. Test, legacy and unclassified records are excluded; no estimated revenue or synthetic activity is included.</p></div>
       {insightsQ.isPending?<p className="text-sm text-muted">Loading portfolio metrics…</p>:null}
       {insightsQ.isError?<p role="alert" className="text-sm text-muted">Portfolio metrics are unavailable.</p>:null}
+      {insightsQ.isSuccess&&insightsQ.data.total===0?<p className="text-sm text-muted">No Production-classified titles are currently recorded for this organization.</p>:null}
       {insightsQ.isSuccess?<div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {[["Titles",insightsQ.data.total],["Active",insightsQ.data.active],["QC review",insightsQ.data.qc_review],["Rights review",insightsQ.data.rights_review],["Licensing ready",insightsQ.data.licensing_ready],["Live / licensed",insightsQ.data.live_or_licensed]].map(([name,value])=><div key={name} className="rounded-lg border border-line p-3"><p className="text-xs text-muted">{name}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p></div>)}
       </div>:null}
