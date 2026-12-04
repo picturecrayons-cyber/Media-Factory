@@ -74,6 +74,7 @@ export const listStudioMilestones=createServerFn({method:"GET"})
       from bridge_production_schedule_events e
       join bridge_titles t on t.id=e.title_id
       where e.organization_id=${actor.organizationId}::uuid
+        and t.owner_account_type='studio' and t.owner_organization_id=e.organization_id
       order by e.starts_at asc limit 300
     `;
     return {milestones:rows.map(r=>({
