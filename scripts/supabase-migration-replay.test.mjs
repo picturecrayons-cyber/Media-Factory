@@ -184,7 +184,7 @@ test("Studio operations schema is server-only and reconciles Testing project, sc
 
 
 test("local replay reconstructs the canonical Production title-owner helper", () => {
-  assert.match(replaySource, /private\\.bridge_is_title_owner\\(p_title_id text\\)/);
-  assert.match(replaySource, /l\\.auth_user_id = \\(select auth\\.uid\\(\\)\\)/);
-  assert.match(replaySource, /grant execute on function private\\.bridge_is_title_owner\\(text\\) to authenticated, service_role/);
+  assert.match(replaySource, /private\.bridge_is_title_owner\(p_title_id text\)/);
+  assert.match(replaySource, /l\.auth_user_id = \(select auth\.uid\(\)\)/);
+  assert.match(replaySource, /grant execute on function private\.bridge_is_title_owner\(text\) to authenticated, service_role/);
 });
