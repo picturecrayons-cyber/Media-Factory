@@ -9,6 +9,7 @@ import { writeAudit } from "./audit";
 import { canEditOwnershipLegalClaim, canDecideOwnershipLegalPackage, canDecideOwnershipLegalIntake } from "./ownership-legal-submission-policy";
 
 const DECLARATION_VERSION = "CRAYONS-BRIDGE-OWNER-DECLARATION-1.1";
+const CONSENT_VERSION = "OWNER-LEGAL-CONSENT-1";
 const CONSENT_TEXT = "I confirm that the information and evidence in this ownership package is accurate to the best of my knowledge, that I am acting in the declared legal capacity, and that I authorize Crayons Bridge to process this package for Super Admin intake and independent Legal review. I understand this declaration is not, by itself, proof of copyright ownership or an executed rights grant.";
 const payloadSchema = z.object({
   legalName: z.string().trim().min(3).max(180),
@@ -272,6 +273,7 @@ export const submitMyOwnershipLegalPackage = createServerFn({ method: "POST" })
         signerEmail: actor.email,
         signedName: data.signedName,
         declarationVersion: DECLARATION_VERSION,
+        consentVersion: CONSENT_VERSION,
         consentText: CONSENT_TEXT,
         consentAcceptedAt: signedAt,
         confirmTruth: data.confirmTruth,
