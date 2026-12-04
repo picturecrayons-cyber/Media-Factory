@@ -52,7 +52,7 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   if (!rows[0]) return null;
 
   const actor = mapRow(rows[0]);
-  if (actor.accountType !== "studio" || !actor.emailVerified) return actor;
+  if (!["studio", "buyer", "distributor", "investor"].includes(actor.accountType) || !actor.emailVerified) return actor;
 
   // Organization scope is an optional, server-resolved capability. If its
   // schema is absent, keep the profile available but do not grant organization
@@ -68,6 +68,7 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
       join bridge_organizations o
         on o.id = m.organization_id
        and o.status = 'active'
+       and o.organization_type = ${actor.accountType}
       where bp.user_id = ${userId}
         and bp.organization_id is not null
       limit 1
