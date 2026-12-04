@@ -31,6 +31,7 @@ export const listStudioProductionTimeline = createServerFn({ method: "GET" })
       where e.organization_id=${actor.organizationId}::uuid
         and t.owner_account_type='studio'
         and t.owner_organization_id=${actor.organizationId}::uuid
+        and t.record_classification='PRODUCTION' and t.merged_into_title_id is null
       order by e.created_at desc limit 150
     `;
     return { events: rows.map(row=>({
