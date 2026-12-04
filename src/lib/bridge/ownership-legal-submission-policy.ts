@@ -27,5 +27,5 @@ export function canDecideOwnershipLegalIntake(input: {
 }
 
 export function canReadOwnershipLegalEvidence(actorRole: string | null): boolean {
-  return actorRole === "legal_reviewer" || actorRole === "super_admin";
+  return actorRole === "admin" || actorRole === "legal_reviewer" || actorRole === "super_admin";
 }
