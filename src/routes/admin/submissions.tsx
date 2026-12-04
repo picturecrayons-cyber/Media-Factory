@@ -7,6 +7,7 @@ import {
   decideBridgeOwnerSubmission,
   listBridgeAdminOwnerSubmissionQueue,
 } from "@/lib/bridge/owner-submission-intake";
+import { OwnershipLegalReviewQueue } from "@/components/bridge/creator-ownership-legal-submission";
 
 export const Route = createFileRoute("/admin/submissions")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -18,7 +19,10 @@ function OwnerSubmissionQueue() {
     <RequireBridge allow="super_admin">
       {(actor) => (
         <BridgeShell actor={actor} title="Owner submissions">
-          <SubmissionQueueBody />
+          <div className="space-y-8">
+            <SubmissionQueueBody />
+            <OwnershipLegalReviewQueue canDecide={false} canIntake={true} />
+          </div>
         </BridgeShell>
       )}
     </RequireBridge>
