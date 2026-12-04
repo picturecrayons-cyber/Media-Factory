@@ -535,6 +535,41 @@ try {
   `);
   console.log("[migration-replay] restored empty pre-ledger Creator Document Vault schema locally; no Production document rows copied");
 
+  // These immutable DIT trigger helpers exist in the hosted Testing baseline but
+  // are not represented by the recovered historical migration ledger. Recreate
+  // their verified definitions only in this disposable local replay database.
+  // This keeps the later search_path-hardening candidate migration executable.
+  await client.query(`
+    create or replace function public.bridge_dit_reject_manifest_mutation()
+    returns trigger
+    language plpgsql
+    set search_path = ''
+    as $function$
+    begin
+      raise exception 'DIT source manifest evidence is immutable';
+    end;
+    $function$;
+
+    create or replace function public.bridge_dit_reject_session_manifest_mutation()
+    returns trigger
+    language plpgsql
+    set search_path = ''
+    as $function$
+    begin
+      if new.source_manifest_sha256 is distinct from old.source_manifest_sha256
+        or new.source_file_count is distinct from old.source_file_count
+        or new.source_total_bytes is distinct from old.source_total_bytes
+        or new.source_root is distinct from old.source_root
+        or new.source_volume is distinct from old.source_volume
+      then
+        raise exception 'DIT source manifest identity is immutable';
+      end if;
+      return new;
+    end;
+    $function$;
+  `);
+  console.log("[migration-replay] restored verified pre-ledger DIT immutable trigger helpers in local replay DB");
+
   // Apply candidate-only migrations after the recovered Production ledger.
   // This is an isolated local replay database, never a hosted STAGING/PRODUCTION DB.
   for (const name of candidateNames) {
