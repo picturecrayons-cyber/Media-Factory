@@ -19,7 +19,12 @@ export const bridgeEnv = {
   ociRegion: () => read("OCI_REGION"),
   ociNamespace: () => read("OCI_NAMESPACE"),
   ociBucket: () => read("OCI_BUCKET_NAME"),
-  // DIT Recovery Vault is a separately controlled OCI bucket; never reuse Primary.
+  // DIT writes must be constrained to a dedicated, explicit object prefix.
+  ociPrimaryPrefix: () => read("OCI_PRIMARY_PREFIX") || read("OCI_ASSET_PREFIX"),
+  // Preview uploads stay disabled until an operator confirms the OCI policy
+  // is restricted to the Testing prefix, not merely because a key is present.
+  ociTestingScopeConfirmed: () => read("OCI_TESTING_SCOPE_CONFIRMED") === "true",
+  // DIT Recovery remains a separate later verification gate.
   ociRecoveryBucket: () => read("OCI_RECOVERY_BUCKET_NAME"),
   // Legacy AWS/S3 compatibility adapter only; never used by production readiness.
   awsRegion: () => read("AWS_REGION"),

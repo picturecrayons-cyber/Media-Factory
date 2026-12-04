@@ -6,7 +6,7 @@ import { retryWorkspaceSession } from "@/lib/auth/workspace-session-retry";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { getBridgeSession, type BridgeActor } from "@/lib/bridge/session";
-import { canAccessTitleWorkspace } from "@/lib/bridge/rbac";
+import { canAccessStudioWorkspace, canAccessTitleWorkspace } from "@/lib/bridge/rbac";
 import { requestEmailVerification } from "@/lib/bridge/profiles";
 import { Button } from "@/components/ui/button";
 import { BrandMark } from "./shell";
@@ -37,6 +37,16 @@ export function RequireBridge({
     queryKey: ["bridge-session", user?.id],
     queryFn: () => getBridgeSession(),
     enabled: !isPending && Boolean(user),
+    retry: false,
+  });
+  const assuranceQ = useQuery({
+    queryKey: ["bridge-super-admin-aal", user?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (error) throw error;
+      return data;
+    },
+    enabled: !isPending && Boolean(user) && (allow === "super_admin" || allow === "internal"),
     retry: false,
   });
   const verifyMail = useMutation({
@@ -112,7 +122,10 @@ export function RequireBridge({
   // Internal surfaces remain protected by the explicit "internal"/"super_admin" checks.
   if (allow === "super_admin" && profile.internalRole !== "super_admin") return <Navigate to={sessionQ.data?.home ?? "/"} />;
   if (allow === "internal" && !profile.internalRole) return <Navigate to={sessionQ.data?.home ?? "/"} />;
-  if (allow && allow !== "internal" && allow !== "super_admin" && allow !== "workspace" && (profile.internalRole || profile.accountType !== (
+  if (allow === "studio" && !canAccessStudioWorkspace(profile)) {
+    return <Navigate to={sessionQ.data?.home ?? "/"} />;
+  }
+  if (allow && allow !== "internal" && allow !== "super_admin" && allow !== "workspace" && allow !== "studio" && (profile.internalRole || profile.accountType !== (
     allow === "creator" ? "independent_creator" : allow
   ))) {
     return <Navigate to={sessionQ.data?.home ?? "/"} />;
@@ -145,6 +158,29 @@ export function RequireBridge({
         </Link>
       </Frame>
     );
+  }
+
+  if (
+    profile.internalRole === "super_admin" &&
+    (allow === "super_admin" || allow === "internal")
+  ) {
+    if (assuranceQ.isPending) {
+      return <Frame><p className="text-sm text-muted">Checking administrator security…</p></Frame>;
+    }
+    if (assuranceQ.isError || assuranceQ.data?.currentLevel !== "aal2") {
+      return (
+        <Frame>
+          <h1 className="font-display text-2xl">Administrator verification required</h1>
+          <p className="text-sm leading-relaxed text-muted">
+            Super Admin workspaces require a verified authenticator challenge for this session.
+            Set up or verify your authenticator before opening administrative controls.
+          </p>
+          <Link to="/security" className="text-sm font-semibold text-accent underline-offset-4 hover:underline">
+            Open account security
+          </Link>
+        </Frame>
+      );
+    }
   }
 
   return <>{children(profile)}</>;

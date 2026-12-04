@@ -71,6 +71,13 @@ function buildWorkflowHandler() {
     "@tanstack/react-start": { createServerFn: builder },
     zod: { z },
     "@/lib/auth/middleware": { authMiddleware: {} },
+    "@/lib/auth/assurance": {
+      assertInternalAal2: (currentActor: Actor, token?: string) => {
+        if (currentActor.internalRole && token !== "valid-aal2-token") {
+          throw new Error("MFA_REQUIRED");
+        }
+      },
+    },
     "@/lib/db": { getSql: async () => sql },
     "./session": {
       requireVerifiedActor: async (userId: string) => {
@@ -111,11 +118,22 @@ function buildWorkflowHandler() {
     },
   );
   return {
-    handler: exports.getTitleWorkflow as (args: { context: { userId: string }; data: { titleId: string } }) => Promise<unknown>,
+    handler: exports.getTitleWorkflow as (args: { context: { userId: string; bearerToken?: string }; data: { titleId: string } }) => Promise<unknown>,
     actors,
     queries,
   };
 }
+
+test("workflow GET API requires AAL2 for internal roles before reading workflow evidence", async () => {
+  const f = buildWorkflowHandler();
+  const superAdmin = actor("aal2-admin-user", "studio", "super_admin");
+  f.actors.set(superAdmin.userId, superAdmin);
+  await assert.rejects(
+    f.handler({ context: { userId: superAdmin.userId }, data: { titleId: "creator-title" } }),
+    /MFA_REQUIRED/,
+  );
+  assert.equal(f.queries.length, 0, "AAL2 must be enforced before any workflow data query");
+});
 
 test("workflow GET API isolates legal evidence and QC findings across all seven non-super-admin roles", async () => {
   const f = buildWorkflowHandler();
@@ -146,7 +164,7 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
     const start = f.queries.length;
     if (role.denied) {
       await assert.rejects(
-        f.handler({ context: { userId: role.actor.userId }, data: { titleId: role.titleId } }),
+        f.handler({ context: { userId: role.actor.userId, bearerToken: role.actor.internalRole ? "valid-aal2-token" : undefined }, data: { titleId: role.titleId } }),
         /Not found/,
         role.name,
       );
@@ -155,7 +173,7 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
     }
 
     const result = await f.handler({
-      context: { userId: role.actor.userId },
+      context: { userId: role.actor.userId, bearerToken: role.actor.internalRole ? "valid-aal2-token" : undefined },
       data: { titleId: role.titleId },
     }) as {
       grants: Array<{ evidence: Array<{ agreementReference?: string }> }>;

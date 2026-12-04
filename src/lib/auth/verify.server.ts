@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+import { getSql } from "../db";
 import { resolveCanonicalSupabaseUrl } from "../supabase-url.ts";
 
 function trimKey(value: string | undefined): string | undefined {
@@ -32,6 +34,8 @@ export type VerifiedUser = {
   id: string;
   email: string | null;
   email_confirmed_at: string | null;
+  aal: "aal1" | "aal2";
+  banned_until?: string | null;
   user_metadata?: Record<string, unknown>;
 };
 
@@ -60,10 +64,60 @@ export async function getSessionUser(bearerToken?: string): Promise<VerifiedUser
     };
 
     if (!user.id) return null;
+
+    // Supabase access JWTs can remain cryptographically valid after a global
+    // sign-out. Require the JWT's session_id to still exist in auth.sessions,
+    // and read the authoritative ban timestamp from auth.users on every
+    // server-authenticated request. Missing claims or DB errors fail closed.
+    let sessionId: string | null = null;
+    try {
+      const payload = bearerToken.split(".")[1];
+      if (!payload) throw new Error("Missing JWT payload");
+      const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
+        session_id?: unknown;
+        sub?: unknown;
+        aal?: unknown;
+      };
+      if (claims.sub !== user.id || typeof claims.session_id !== "string" ||
+          (claims.aal !== "aal1" && claims.aal !== "aal2")) {
+        throw new Error("Missing or mismatched session claims");
+      }
+      sessionId = claims.session_id;
+    } catch {
+      throw new UnauthorizedError("Authentication session claims are invalid.");
+    }
+
+    const sql = await getSql();
+    const sessionRows = await sql<{ id: string }>`
+      select id::text as id
+      from auth.sessions
+      where id = ${sessionId}::uuid
+        and user_id = ${user.id}::uuid
+        and (not_after is null or not_after > now())
+      limit 1
+    `;
+    if (!sessionRows[0]) {
+      throw new UnauthorizedError("Authentication session has been revoked or expired.");
+    }
+
+    const accountRows = await sql<{ banned_until: string | null; deleted_at: string | null }>`
+      select banned_until, deleted_at
+      from auth.users
+      where id = ${user.id}::uuid
+      limit 1
+    `;
+    const account = accountRows[0];
+    if (!account || account.deleted_at ||
+        (account.banned_until && new Date(account.banned_until).getTime() > Date.now())) {
+      throw new UnauthorizedError("This account is suspended or unavailable.");
+    }
+
     return {
       id: user.id,
       email: user.email ?? null,
       email_confirmed_at: user.email_confirmed_at ?? null,
+      aal: (JSON.parse(Buffer.from(bearerToken.split(".")[1], "base64url").toString("utf8")) as { aal: "aal1" | "aal2" }).aal,
+      banned_until: account.banned_until ?? null,
       user_metadata: user.user_metadata,
     };
   } catch (err) {

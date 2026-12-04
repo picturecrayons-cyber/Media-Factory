@@ -3,7 +3,7 @@ import { createMiddleware } from "@tanstack/react-start";
 /**
  * Server function auth middleware.
  * Verifies the caller's Supabase bearer token and supplies the verified
- * userId and userEmail to the server function context.
+ * userId, userEmail, and the verified JWT assurance level to server context.
  */
 export const authMiddleware = createMiddleware({ type: "function" })
   .client(async ({ next }) => {
@@ -16,5 +16,5 @@ export const authMiddleware = createMiddleware({ type: "function" })
     const { requireUser } = await import("./verify.server");
     assertSameSiteRequest();
     const user = await requireUser(context.bearerToken);
-    return next({ context: { userId: user.id, userEmail: user.email, emailConfirmedAt: user.email_confirmed_at } });
+    return next({ context: { userId: user.id, userEmail: user.email, emailConfirmedAt: user.email_confirmed_at, aal: user.aal } });
   });
