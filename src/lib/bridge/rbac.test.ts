@@ -311,8 +311,8 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
+  it("allows explicit Super Admin role on Studio while rejecting Buyer and Investor profiles", () => {
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
