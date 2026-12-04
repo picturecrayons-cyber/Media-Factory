@@ -49,6 +49,7 @@ const scheduleStatusSchema = z.object({
 type StudioAccess = {
   userId: string;
   organizationId: string;
+  membershipRole: string;
   sql: Awaited<ReturnType<typeof getSql>>;
 };
 
@@ -74,7 +75,7 @@ async function requireStudioAccess(userId: string, write = false): Promise<Studi
   if (write && !["owner", "admin", "producer"].includes(role)) {
     throw new Error("Studio owner, admin or producer membership is required for changes");
   }
-  return { userId: actor.userId, organizationId: actor.organizationId, sql };
+  return { userId: actor.userId, organizationId: actor.organizationId, membershipRole: role, sql };
 }
 
 async function requireStudioFinishedTitle(
@@ -192,6 +193,7 @@ export const listStudioProductionWorkspace = createServerFn({ method: "GET" })
       `,
     ]);
     return {
+      canManage: ["owner", "admin", "producer"].includes(access.membershipRole),
       projects: projects.map((row) => ({
         id: row.id, name: row.name, projectCode: row.project_code,
         productionType: row.production_type, status: row.status,
