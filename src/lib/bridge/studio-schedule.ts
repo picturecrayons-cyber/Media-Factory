@@ -41,6 +41,14 @@ async function requireStudioPlanner(userId:string) {
 }
 
 async function lockStudioTitle(tx:Sql,titleId:string,actor:Awaited<ReturnType<typeof requireVerifiedActor>>) {
+  const member=await tx<{membership_role:string}>`
+    select membership_role from bridge_organization_memberships
+    where organization_id=${actor.organizationId}::uuid and user_id=${actor.userId} and status='active'
+    for update
+  `;
+  if(!["owner","admin","producer"].includes(member[0]?.membership_role??"")) {
+    throw new Error("Active Studio owner, admin or producer membership required");
+  }
   const rows=await tx<{id:string;owner_account_type:string;owner_organization_id:string|null}>`
     select id,owner_account_type,owner_organization_id from bridge_titles where id=${titleId} for update
   `;
