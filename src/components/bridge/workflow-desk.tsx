@@ -88,6 +88,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   const [ownerShare, setOwnerShare] = useState("");
   const [distributorShare, setDistributorShare] = useState("");
   const [selectedGrantByAgreement, setSelectedGrantByAgreement] = useState<Record<string, string>>({});
+  const ownerOrStudio = !actor.internalRole && ["independent_creator", "studio"].includes(actor.accountType);
   function downloadStatement() {
     const safe = (v: string) =>
       '"' + (/^[=+@-]/.test(v) ? "'" : "") + v.replaceAll('"', '""') + '"';
@@ -152,7 +153,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
       <h2 className="font-display text-xl">Title operations</h2>
       <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
-        {stages.map((s) => (
+        {stages.filter((s) => !ownerOrStudio || s === "Prepare" || s === "Legal & License").map((s) => (
           <button
             type="button"
             key={s}
@@ -267,7 +268,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
           ) : null}
           {stage === "Legal & License" ? (
             <div className="space-y-4">
-              <details className="rounded-xl border border-line p-3">
+              {!ownerOrStudio ? <details className="rounded-xl border border-line p-3">
                 <summary className="cursor-pointer text-sm font-semibold">＋ Create TVOD license draft</summary>
                 <p className="mt-2 text-xs text-muted">Create a draft for Crayons Loop TVOD. The current Loop workflow supports Worldwide territory; title language is reused from Film Details. Confirm commercial terms and select verified documents.</p>
                 {titleEvidence.isPending ? <p className="text-xs text-muted">Loading verified title documents…</p> : null}
@@ -332,7 +333,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                     </button>
                   </form>
                 ) : null}
-              </details>
+              </details> : null}
               {hasPermission(actor, "title.rights_review") ? (
                 <>
                   {input("Legal review note", note, setNote)}
@@ -487,7 +488,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               {!grants.length ? <p>No license draft recorded.</p> : null}
             </div>
           ) : null}
-          {stage === "Distribution" ? (
+          {stage === "Distribution" && !ownerOrStudio ? (
             <div className="space-y-3">
               {publication.isError ? (
                 <p role="alert">Publication unavailable: {publication.error.message}</p>
@@ -548,7 +549,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               ) : null}
             </div>
           ) : null}
-          {stage === "Revenue" ? (
+          {stage === "Revenue" && !ownerOrStudio ? (
             <div className="space-y-3">
               {!canFinance ? (
                 <p>Revenue access requires title ownership or finance permission.</p>
