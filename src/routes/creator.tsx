@@ -196,86 +196,29 @@ function CreatorDashboard({
         </div>
       </section>
 
-      <section id="metadata" className="scroll-mt-20 grid gap-4 md:grid-cols-2">
-        <InfoPanel
-          eyebrow="Title workspace"
-          title="Metadata & Credits"
-          description="Open one of your title records to review and update the metadata and credits fields currently enabled for your account."
-          action="Open My Titles"
-          href="#my-titles"
-        />
-        <InfoPanel
-          id="rights"
-          eyebrow="Ownership evidence"
-          title="Rights & Ownership"
-          description="Provide ownership and authorization information where requested. Attestations do not replace signed chain-of-title documents or Legal verification."
-          action="Review title records"
-          href="#my-titles"
-        />
-      </section>
-
-      <section id="assets" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-accent">Secure media</p>
-            <h2 className="mt-1 font-display text-2xl font-semibold">My Assets & Uploads</h2>
-          </div>
-          <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">Title-scoped access</span>
+      <section id="film-workspace" className="scroll-mt-20 space-y-4">
+        <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">One secure workspace per film</p><h2 className="font-display text-2xl font-semibold">Film Workspace</h2><p className="text-sm text-muted">Choose a film below. Its title workspace contains metadata, files, technical preparation and review status. Ownership evidence and legal submission are available in Documents & Ownership above.</p></div>
+        {titlesQ.isPending ? <p className="text-sm text-muted">Loading your film workspaces…</p> : null}
+        {titlesQ.isError ? <p role="alert" className="rounded-xl border border-line p-4 text-sm text-muted">Film workspaces are unavailable. Retry from Home; no empty catalogue is assumed.</p> : null}
+        {titlesQ.isSuccess ? <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5"><TitleList cacheScope={actor.userId} empty="No film workspaces are available for this signed-in account. Verify the account that owns the film before creating a new record." /></div> : null}
+        <div className="grid gap-3 md:grid-cols-2">
+          <InfoPanel eyebrow="Metadata & credits" title="Film information" description="Open the film to review enabled metadata and credit fields." action="Choose a film" href="#my-titles"/>
+          <InfoPanel eyebrow="Secure files" title="Assets & uploads" description="Upload and review verified assets within the selected film's secure workspace." action="Choose a film" href="#my-titles"/>
+          <InfoPanel eyebrow="Review" title="QC & corrections" description="Track reviewer feedback and respond to correction requests. Creators cannot approve QC or Legal decisions." action="Choose a film" href="#my-titles"/>
+          <InfoPanel eyebrow="Release" title="Delivery status" description="Delivery becomes available only after Bridge authorization and the required release gates." action="Choose a film" href="#my-titles"/>
         </div>
-        <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted">
-          Uploads, verified file details, processing progress and asset versions remain inside each title's
-          secure workspace. This dashboard does not invent file sizes, resolutions, upload percentages or
-          completion states when no verified asset feed is available.
-        </p>
-        <a href="#my-titles" className="mt-4 inline-flex text-sm font-semibold text-accent hover:underline">
-          Open a title's asset workspace →
-        </a>
       </section>
 
-      <section id="review" className="scroll-mt-20 grid gap-4 md:grid-cols-2">
-        <InfoPanel
-          eyebrow="QC & feedback"
-          title="Review & Corrections"
-          description="Track the title's current review stage and open its record for available feedback. Creator accounts cannot approve QC or Legal decisions."
-          action="View title status"
-          href="#my-titles"
-        />
-        <InfoPanel
-          id="delivery"
-          eyebrow="Release control"
-          title="Delivery Status"
-          description="Delivery is visible only after the required Bridge authorization. Submission or upload alone does not publish a title to Loop or buyers."
-          action="View authorized title records"
-          href="#my-titles"
-        />
+      <section id="ownership-legal-submission" className="scroll-mt-20 space-y-3">
+        <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Rights and evidence</p><h2 className="font-display text-2xl font-semibold">Documents & Ownership</h2><p className="text-sm text-muted">Your private document vault and ownership declaration remain separate from any approval decision.</p></div>
+        <CreatorDocumentVault userId={actor.userId}/>
+        <CreatorOwnershipLegalSubmission/>
       </section>
 
-      <section id="updates" className="scroll-mt-20 space-y-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-accent">Activity</p>
-          <h2 className="mt-1 font-display text-2xl font-semibold">Recent Title Updates</h2>
-        </div>
-        {titlesQ.isPending ? (
-          <p className="text-sm text-muted">Loading recent title updates…</p>
-        ) : titlesQ.isError ? (
-          <p className="rounded-xl border border-line p-4 text-sm text-muted">Updates unavailable while title records cannot be loaded.</p>
-        ) : recent.length ? (
-          <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
-            {recent.map((title) => (
-              <li key={title.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                <div>
-                  <Link to="/title/$id" params={{ id: title.id }} className="font-medium hover:text-accent">
-                    {title.name}
-                  </Link>
-                  <p className="text-xs text-muted">Updated {formatDate(title.updatedAt)}</p>
-                </div>
-                <StatusChip status={title.status} />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">No title updates yet.</p>
-        )}
+      <section id="creator-services" className="scroll-mt-20 space-y-3">
+        <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Support</p><h2 className="font-display text-2xl font-semibold">Services</h2></div>
+        <ProductsServicesCatalogue audience="Creator"/>
+        <ServiceCentre audience="Creator" userId={actor.userId}/>
       </section>
 
       <section id="statements" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">
