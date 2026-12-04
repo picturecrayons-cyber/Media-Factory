@@ -20,3 +20,19 @@ export function verifyRazorpaySignature(opts: {
 export function paymentVerifyBody(orderId: string, paymentId: string): string {
   return `${orderId}|${paymentId}`;
 }
+
+/**
+ * Every deployment must explicitly declare its Razorpay mode. Missing or
+ * unknown modes fail closed; key prefixes must agree with the declared mode.
+ */
+export function isRazorpayKeyAllowedForMode(
+  keyId: string | null | undefined,
+  mode: string | null | undefined,
+): boolean {
+  const normalized = (mode || "").trim().toLowerCase();
+  if (!normalized) return false;
+  if (!keyId) return false;
+  if (normalized !== "test" && normalized !== "live" && normalized !== "production") return false;
+  const keyMode = normalized === "production" ? "live" : normalized;
+  return keyId.startsWith(["rzp", keyMode, ""].join("_"));
+}

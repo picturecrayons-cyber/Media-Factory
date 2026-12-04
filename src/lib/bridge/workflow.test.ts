@@ -126,6 +126,7 @@ async function fixture() {
       "./asset-roles": assetRoles,
       "./titles": {},
     "./env": {bridgeEnv:{}},
+      "./razorpay-crypto": { isRazorpayKeyAllowedForMode: () => true },
       "./workflow-policy": policy,
     };
     const exports: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
@@ -282,6 +283,24 @@ test("license constraints reject unsupported territory, bad window and invalid s
     assert.equal(policy.loopLicenseInput.safeParse(data).success, false);
   assert.equal(policy.publicationIsActive("REVOKED", null, null), false);
   assert.equal(policy.publicationIsActive("AUTHORIZED", null, "2000-01-01"), false);
+});
+
+test("negotiated TVOD shares are validated per approved deal rather than fixed at 80/20", () => {
+  assert.equal(policy.hasValidCommercialTerms({ rightsOwnerSharePct: 65, distributorSharePct: 35 }), true);
+  assert.equal(policy.hasValidCommercialTerms({ rightsOwnerSharePct: 80, distributorSharePct: 20 }), true);
+  assert.equal(policy.hasValidCommercialTerms({ rightsOwnerSharePct: 100, distributorSharePct: 0 }), true);
+  assert.equal(policy.hasValidCommercialTerms({ rightsOwnerSharePct: 65, distributorSharePct: 30 }), false);
+  assert.equal(policy.hasValidCommercialTerms({ rightsOwnerSharePct: 65.5, distributorSharePct: 34.5 }), false);
+  assert.equal(policy.hasValidCommercialTerms({ rightsOwnerSharePct: -1, distributorSharePct: 101 }), false);
+  assert.equal(policy.hasValidCommercialTerms({ rightsOwnerSharePct: 100 }), false);
+  assert.equal(
+    policy.loopLicenseInput.safeParse({
+      ...license,
+      rightsOwnerSharePct: 65,
+      distributorSharePct: 35,
+    }).success,
+    true,
+  );
 });
 
 test("concurrent reviewer calls cannot approve the same lifecycle twice", async () => {

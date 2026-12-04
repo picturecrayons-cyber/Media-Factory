@@ -22,6 +22,26 @@ export const loopLicenseInput = z
       ctx.addIssue({ code: "custom", message: "Revenue shares must total 100%" });
   });
 
+/** Validate the negotiated gross-revenue split recorded on an approved deal. */
+export function hasValidCommercialTerms(
+  terms: { rightsOwnerSharePct?: number; distributorSharePct?: number } | null | undefined,
+): boolean {
+  const owner = terms?.rightsOwnerSharePct;
+  const distributor = terms?.distributorSharePct;
+  return (
+    typeof owner === "number" &&
+    Number.isInteger(owner) &&
+    owner >= 0 &&
+    owner <= 100 &&
+    typeof distributor === "number" &&
+    Number.isInteger(distributor) &&
+    distributor >= 0 &&
+    distributor <= 100 &&
+    owner + distributor === 100
+  );
+}
+
+
 export function publicationIsActive(
   status: string | undefined,
   start: string | null,

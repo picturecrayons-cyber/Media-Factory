@@ -4,7 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { bridgeEnv } from "./env";
-import { paymentVerifyBody, verifyRazorpaySignature } from "./razorpay-crypto";
+import { paymentVerifyBody, verifyRazorpaySignature, isRazorpayKeyAllowedForMode } from "./razorpay-crypto";
 import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle } from "./rbac";
 import { loadTitle, recordTransition } from "./titles";
@@ -16,6 +16,7 @@ import { assertNotDevUser } from "./guards";
 function requireRazorpayKeys() {
   const keyId = bridgeEnv.razorpayKeyId();
   const keySecret = bridgeEnv.razorpayKeySecret();
+  if (!isRazorpayKeyAllowedForMode(keyId, bridgeEnv.razorpayMode())) throw new Error("Razorpay key does not match the explicitly configured payment mode");
   if (!keyId || !keySecret) throw new Error("Razorpay is not configured");
   return { keyId, keySecret };
 }
@@ -450,6 +451,9 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
   if (!secret) throw new Error("Razorpay webhook is not configured");
   const ok = verifyRazorpaySignature({ secret, body: rawBody, signature });
   if (!ok) throw new Error("Invalid webhook signature");
+  if (!isRazorpayKeyAllowedForMode(bridgeEnv.razorpayKeyId(), bridgeEnv.razorpayMode())) {
+    throw new Error("Razorpay key does not match the explicitly configured payment mode");
+  }
   const payload = JSON.parse(rawBody) as {
     event?: string;
     payload?: { payment?: { entity?: RzPayment & { notes?: Record<string, string> } } };

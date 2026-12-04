@@ -93,7 +93,8 @@ function buildWorkflowHandler() {
       },
     },
     "./workflow-policy": policy,
-    "./env": { bridgeEnv: {} },
+    "./env": { bridgeEnv: { razorpayMode: () => undefined } },
+    "./razorpay-crypto": { isRazorpayKeyAllowedForMode: () => true },
     "./asset-roles": assetRoles,
   };
   const exports: Record<string, unknown> = {};

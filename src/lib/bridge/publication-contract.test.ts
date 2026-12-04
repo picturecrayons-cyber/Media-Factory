@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
+import * as workflowPolicy from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
 // No database or AWS requests are made by this harness.
@@ -18,6 +19,7 @@ function harness(
     curation_status: "APPROVED",
     delivery_status: "READY",
   },
+  commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20 },
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
@@ -34,7 +36,7 @@ function harness(
     if (query.includes("from bridge_titles")) return [title];
     if (query.includes("select evidence from bridge_rights_grants"))
       return [
-        { evidence: [{ commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20 } }] },
+        { evidence: [{ commercialTerms }] },
       ];
     if (query.includes("from bridge_rights_grants")) return grants;
     if (query.includes("as qc_ok")) return [{ qc_ok: true, legal_ok: true }];
@@ -66,6 +68,7 @@ function harness(
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
+    "./workflow-policy": workflowPolicy,
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
@@ -138,6 +141,23 @@ test("status alignment never bypasses operator, rights or commercial coverage", 
   }
 });
 
+
+test("publication honors the approved deal's negotiated TVOD revenue share", async () => {
+  const negotiated = { rightsOwnerSharePct: 65, distributorSharePct: 35 };
+  const h = harness([grant], true, false, undefined, negotiated);
+  const result = await h.authorize({ context, data });
+  assert.equal((result as { status: string }).status, "AUTHORIZED");
+
+  const invalid = harness([grant], true, false, undefined, {
+    rightsOwnerSharePct: 65,
+    distributorSharePct: 30,
+  });
+  await assert.rejects(
+    invalid.authorize({ context, data }),
+    /negotiated shares totalling 100%/,
+  );
+  assert.equal(invalid.writes.length, 0);
+});
 
 test("publication requires all four release certifications", async () => {
   const incompleteGateSets = [

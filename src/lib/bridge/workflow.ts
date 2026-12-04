@@ -7,6 +7,7 @@ import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewDa
 import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
+import { isRazorpayKeyAllowedForMode } from "./razorpay-crypto";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
@@ -266,7 +267,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
     // Credentials remain server-side; no order, capture or transfer is created.
     const key = bridgeEnv.razorpayKeyId(),
       secret = bridgeEnv.razorpayKeySecret();
-    if (key && secret) {
+    if (key && secret && isRazorpayKeyAllowedForMode(key, bridgeEnv.razorpayMode())) {
       for (let i = 0; i < Math.min(receipts.length, 12); i += 3)
         await Promise.all(
           receipts.slice(i, i + 3).map(async (receipt) => {
