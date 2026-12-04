@@ -6,11 +6,13 @@ import type { Sql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor, type BridgeActor } from "./session";
 import { loadTitle } from "./titles";
-import { canMutateTitle } from "./rbac";
+import { canMutateTitle, canReadTitle } from "./rbac";
 import { writeAudit } from "./audit";
 import { canResubmitOwnerAdminSubmission, evaluateOwnerAdminSubmissionReadiness, isOwnerSubmissionReviewer } from "./owner-admin-submission-policy";
 
 type IntakeTitle = NonNullable<Awaited<ReturnType<typeof loadTitle>>>;
+
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
 async function assertOwnerOrActiveStudio(actor: BridgeActor, title: IntakeTitle, tx?: Sql) {
   if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) {
@@ -296,11 +298,11 @@ export const listOwnerSubmissionPackageHistory = createServerFn({ method: "GET" 
     const packages = await sql<{
       id: string;
       package_version: number;
-      package_snapshot: unknown;
+      package_snapshot: JsonValue;
       submitted_at: string | Date | null;
       submitted_by: string | null;
       package_status: string;
-      events: unknown;
+      events: JsonValue;
     }>`
       select s.id, s.package_version, s.package_snapshot, s.submitted_at, s.submitted_by,
         coalesce((
