@@ -22,8 +22,9 @@ import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
+import { listTitleDocumentEvidence } from "@/lib/bridge/creator-documents";
 
-const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
+const stages = ["Prepare", "Legal & License", "Distribution", "Revenue"] as const;
 export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
   const [stage, setStage] = useState<(typeof stages)[number]>("Prepare");
   const [settlementRef, setSettlementRef] = useState("");
@@ -42,6 +43,12 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     queryKey: ["loop-pub", title.id],
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
+  });
+  const titleEvidence = useQuery({
+    queryKey: ["title-document-evidence", title.id, actor.userId],
+    queryFn: () => listTitleDocumentEvidence({ data: { titleId: title.id } }),
+    enabled: stage === "Legal & License" && (Boolean(actor.internalRole) || actor.accountType !== "buyer"),
+    retry: 1,
   });
   const ownerSubmission = useQuery({
     queryKey: ["owner-submission-readiness", title.id],
@@ -107,6 +114,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     URL.revokeObjectURL(url);
   }
   const grants = workflow.data?.grants ?? [];
+  const linkedEvidence = titleEvidence.data?.evidence ?? [];
+  const agreementDocuments = linkedEvidence.filter((doc) => doc.document_type === "DISTRIBUTION_AGREEMENT");
+  const ownershipDocuments = linkedEvidence.filter((doc) => ["OWNERSHIP_CHAIN_OF_TITLE", "AUTHOR_ASSIGNMENT"].includes(doc.document_type));
   const grantsByAgreement = grants.reduce<Record<string, typeof grants>>((groups, grant) => {
     const reference = grant.evidence[0]?.agreementReference ?? "Not recorded";
     (groups[reference] ??= []).push(grant);
@@ -254,7 +264,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               ))}
             </div>
           ) : null}
-          {stage === "Business" ? (
+          {stage === "Legal & License" ? (
             <div className="space-y-4">
               <details className="rounded-xl border border-line p-3">
                 <summary className="cursor-pointer text-sm font-semibold">＋ Create TVOD license draft</summary>
