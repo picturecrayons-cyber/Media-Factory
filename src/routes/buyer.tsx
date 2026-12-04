@@ -52,10 +52,10 @@ function Buyer() {
   return (
     <RequireBridge allow="buyer">
       {(actor) => (
-        <BridgeShell actor={actor} title="Buyer dashboard">
-          <p className="mb-6 max-w-2xl text-sm leading-relaxed text-muted">
+        <BridgeShell actor={actor} title="Buyer dashboard" compact>
+          <header className="mb-5 border-b border-line pb-4"><h1 className="font-display text-2xl font-semibold tracking-tight">Buyer dashboard</h1><p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted">
             Discover licensing-ready titles, open a listing, then license only after captured payment.
-          </p>
+          </p></header>
           <BuyerBody userId={actor.userId} />
         </BridgeShell>
       )}
