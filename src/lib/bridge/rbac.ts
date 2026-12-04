@@ -85,6 +85,10 @@ const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
     "entitlement.read_own",
     "finance.read_own",
   ],
+  distributor: [
+    "title.read_catalog",
+    "delivery.read",
+  ],
 };
 
 export type Actor = {
@@ -205,7 +209,7 @@ export function canReadTitle(
     !actor.internalRole
   ) return hasPermission(actor, "title.read_own");
   if (actor.internalRole) return hasPermission(actor, "title.read_catalog");
-  if (actor.accountType === "buyer") return ["LIVE_FOR_BUYERS","IN_NEGOTIATION","LICENSED","DELIVERED"].includes(title.status) && hasPermission(actor, "title.read_catalog");
+  if (actor.accountType === "buyer" || actor.accountType === "distributor") return ["LIVE_FOR_BUYERS","IN_NEGOTIATION","LICENSED","DELIVERED"].includes(title.status) && hasPermission(actor, "title.read_catalog");
   return false;
 }
 
@@ -247,5 +251,6 @@ export function workspaceHome(actor: Actor): string {
   if (actor.accountType === "studio") return "/studio";
   if (actor.accountType === "buyer") return "/buyer";
   if (actor.accountType === "investor") return "/investor";
+  if (actor.accountType === "distributor") return "/distributor";
   return "/";
 }
