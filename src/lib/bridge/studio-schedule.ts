@@ -50,7 +50,7 @@ async function lockStudioTitle(tx:Sql,titleId:string,actor:Awaited<ReturnType<ty
     throw new Error("Active Studio owner, admin or producer membership required");
   }
   const rows=await tx<{id:string;owner_account_type:string;owner_organization_id:string|null}>`
-    select id,owner_account_type,owner_organization_id from bridge_titles where id=${titleId} for update
+    select id,owner_account_type,owner_organization_id from bridge_titles where id=${titleId} and record_classification='PRODUCTION' and merged_into_title_id is null for update
   `;
   const title=rows[0];
   if(!title || title.owner_account_type!=="studio" || title.owner_organization_id!==actor.organizationId) {
