@@ -209,15 +209,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       }),
                   )
                 : null}
-              {!actor.internalRole &&
-              ["independent_creator", "studio"].includes(actor.accountType) &&
-              title.status === "PREPARING" ? (
-                <div className="space-y-2 rounded-xl border border-line p-3">
-                  <h3 className="font-semibold">Submit to Bridge</h3>
-                  <p className="text-sm text-muted">
-                    Submission is an intake request only. It does not approve QC, Rights, Legal, Licensing or Marketplace publication.
-                  </p>
-                  {legalClaim.data?.eligible ? (
+              {legalClaim.data?.eligible ? (
                 <OwnerLegalPackagePanel
                   titleId={title.id}
                   titleName={title.name}
@@ -226,7 +218,15 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   runtimeMinutes={title.runtimeMinutes}
                 />
               ) : null}
-              {ownerSubmission.isPending ? <p className="text-sm">Verifying required assets…</p> : null}
+              {!actor.internalRole &&
+              ["independent_creator", "studio"].includes(actor.accountType) &&
+              title.status === "PREPARING" ? (
+                <div className="space-y-2 rounded-xl border border-line p-3">
+                  <h3 className="font-semibold">Submit to Bridge</h3>
+                  <p className="text-sm text-muted">
+                    Submission is an intake request only. It does not approve QC, Rights, Legal, Licensing or Marketplace publication.
+                  </p>
+                  {ownerSubmission.isPending ? <p className="text-sm">Verifying required assets…</p> : null}
                   {ownerSubmission.isError ? (
                     <p role="alert" className="text-sm text-red-500">
                       Submission readiness could not be verified: {ownerSubmission.error.message}
