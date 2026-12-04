@@ -155,10 +155,10 @@ test("package snapshot history is available only through the reviewer-scoped end
 });
 
 
-test("title relationship migration uses canonical Production private helpers", async () => {
-  const migration = await readFile(join(root, "supabase/migrations/20261204140000_unified_title_relationship_register.sql"), "utf8");
-  assert.doesNotMatch(migration, /bridge_private\\./);
-  assert.match(migration, /private\\.bridge_current_user_id\\(\\)/);
-  assert.match(migration, /private\\.bridge_current_internal_role\\(\\)/);
-  assert.match(migration, /private\\.bridge_is_title_owner\\(/);
+test("title relationship migration uses canonical Production private helpers", () => {
+  const migration = readFileSync(new URL("../supabase/migrations/20261204140000_unified_title_relationship_register.sql", import.meta.url), "utf8");
+  assert.doesNotMatch(migration, /bridge_private\./);
+  assert.match(migration, /private\.bridge_current_user_id\(\)/);
+  assert.match(migration, /private\.bridge_current_internal_role\(\)/);
+  assert.match(migration, /private\.bridge_is_title_owner\(/);
 });
