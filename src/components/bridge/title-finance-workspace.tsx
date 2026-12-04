@@ -28,10 +28,10 @@ export function TitleFinanceWorkspace({ actor }: Props) {
   const financeQuery = useQuery({ queryKey: ["title-finance-control-centre"], queryFn: () => getTitleFinanceControlCentre(), enabled: isSuperAdmin });
   const [notice, setNotice] = useState("");
   const [receipt, setReceipt] = useState({ titleId: "", rightsGrantId: "", buyerUserId: "", contractReference: "", paymentReference: "", gross: "", tax: "0", deductions: "0", evidenceUrl: "" });
-  const [ownerJson, setOwnerJson] = useState('[{"ownerUserId":"","ownerAccountType":"independent_creator","ownerOrganizationId":null,"shareBps":10000,"agreementReference":"","evidenceDocumentId":""}]');
+  const [ownerJson, setOwnerJson] = useState("");
   const [ownerVerifyIds, setOwnerVerifyIds] = useState("");
-  const [investorJson, setInvestorJson] = useState('{"titleId":"","investorUserId":"","agreementReference":"","returnModel":"REVENUE_SHARE","shareBps":10000,"capAmountPaise":null,"evidenceUrl":"https://","effectiveFrom":"2026-11-23T00:00:00.000Z","effectiveTo":null}');
-  const [allocationJson, setAllocationJson] = useState('{"receiptId":"","allocations":[{"beneficiaryType":"OWNER","beneficiaryUserId":"","ownerInterestId":"","amountPaise":100}]}');
+  const [investorJson, setInvestorJson] = useState("");
+  const [allocationDraft, setAllocationDraft] = useState({ receiptId: "", beneficiaryType: "OWNER" as "OWNER" | "INVESTOR" | "BRIDGE", beneficiaryId: "", amount: "" });
   const [reconciliation, setReconciliation] = useState({ periodStart: "", periodEnd: "", notes: "" });
   const [payoutEvidence, setPayoutEvidence] = useState<Record<string, { reference: string; url: string }>>({});
   const refresh = async () => { await qc.invalidateQueries({ queryKey: ["title-finance-own"] }); await qc.invalidateQueries({ queryKey: ["title-finance-control-centre"] }); };
@@ -40,7 +40,31 @@ export function TitleFinanceWorkspace({ actor }: Props) {
   const submitOwners = useMutation({ mutationFn: async () => { const interests = JSON.parse(ownerJson); return submitTitleOwnerInterests({ data: { titleId: interests[0]?.titleId ?? receipt.titleId, interests } }); }, onSuccess: async () => { setNotice("Owner interests submitted for verification."); await refresh(); }, onError: (e) => setNotice(e instanceof Error ? e.message : "Owner interests could not be submitted.") });
   const verifyOwners = useMutation({ mutationFn: () => verifyTitleOwnerInterests({ data: { titleId: receipt.titleId, interestIds: ownerVerifyIds.split(",").map((x) => x.trim()).filter(Boolean) } }), onSuccess: async () => { setNotice("Ownership interests verified."); await refresh(); }, onError: (e) => setNotice(e instanceof Error ? e.message : "Ownership verification failed.") });
   const submitInvestor = useMutation({ mutationFn: () => submitInvestmentAgreement({ data: JSON.parse(investorJson) }), onSuccess: async () => { setNotice("Investment agreement submitted for approval."); await refresh(); }, onError: (e) => setNotice(e instanceof Error ? e.message : "Investment agreement could not be submitted.") });
-  const createAllocations = useMutation({ mutationFn: () => { const parsed = JSON.parse(allocationJson); return createLicensingAllocations({ data: { receiptId: parsed.receiptId, allocations: parsed.allocations } }); }, onSuccess: async () => { setNotice("Allocations created in PENDING_APPROVAL state."); await refresh(); }, onError: (e) => setNotice(e instanceof Error ? e.message : "Allocations could not be created.") });
+  const createAllocations = useMutation({
+    mutationFn: () => {
+      const source = financeQuery.data;
+      if (!source) throw new Error("Verified finance records are not loaded.");
+      const receiptRecord = source.receipts.find((item: any) => item.id === allocationDraft.receiptId && item.verification_status === "VERIFIED");
+      if (!receiptRecord) throw new Error("Select a verified licensing receipt.");
+      const amountPaise = Math.round(Number(allocationDraft.amount) * 100);
+      if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) throw new Error("Enter a positive allocation amount in INR.");
+      let allocation: { beneficiaryType: "OWNER"; beneficiaryUserId: string; ownerInterestId: string; amountPaise: number } | { beneficiaryType: "INVESTOR"; beneficiaryUserId: string; investmentAgreementId: string; amountPaise: number } | { beneficiaryType: "BRIDGE"; amountPaise: number };
+      if (allocationDraft.beneficiaryType === "OWNER") {
+        const owner = source.owners.find((item: any) => item.id === allocationDraft.beneficiaryId && item.status === "VERIFIED");
+        if (!owner) throw new Error("Select a verified owner interest.");
+        allocation = { beneficiaryType: "OWNER", beneficiaryUserId: owner.owner_user_id, ownerInterestId: owner.id, amountPaise };
+      } else if (allocationDraft.beneficiaryType === "INVESTOR") {
+        const investor = source.investors.find((item: any) => item.id === allocationDraft.beneficiaryId && item.status === "APPROVED");
+        if (!investor) throw new Error("Select an approved investor agreement.");
+        allocation = { beneficiaryType: "INVESTOR", beneficiaryUserId: investor.investor_user_id, investmentAgreementId: investor.id, amountPaise };
+      } else {
+        allocation = { beneficiaryType: "BRIDGE", amountPaise };
+      }
+      return createLicensingAllocations({ data: { receiptId: receiptRecord.id, allocations: [allocation] } });
+    },
+    onSuccess: async () => { setNotice("Allocation created in PENDING_APPROVAL state."); setAllocationDraft({ receiptId: "", beneficiaryType: "OWNER", beneficiaryId: "", amount: "" }); await refresh(); },
+    onError: (e) => setNotice(e instanceof Error ? e.message : "Allocations could not be created."),
+  });
   const createRecon = useMutation({ mutationFn: () => createFinanceReconciliation({ data: reconciliation }), onSuccess: async () => { setNotice("Reconciliation snapshot created. Any variance must be resolved before approval."); await refresh(); }, onError: (e) => setNotice(e instanceof Error ? e.message : "Reconciliation could not be created.") });
   const isBusy = recordReceipt.isPending || submitOwners.isPending || verifyOwners.isPending || submitInvestor.isPending || createAllocations.isPending || createRecon.isPending;
 
@@ -75,21 +99,45 @@ export function TitleFinanceWorkspace({ actor }: Props) {
       </details>
       <details className="rounded-lg border border-line p-3"><summary className="cursor-pointer font-semibold">Submit title ownership interests</summary>
         <p className="mt-2 text-xs text-muted">JSON array. Each entry must identify a real Creator / Studio profile, its share in basis points, signed agreement reference and a verified title-linked private Document Vault document ID. Total must equal 10000 bps.</p>
-        <textarea className={inputClass+" mt-2 min-h-28 font-mono"} value={ownerJson} onChange={(e) => setOwnerJson(e.target.value)} />
-        <button className={buttonClass+" mt-2"} disabled={isBusy} onClick={() => submitOwners.mutate()}>Submit owner interests</button>
+        <textarea className={inputClass+" mt-2 min-h-28 font-mono"} value={ownerJson} onChange={(e) => setOwnerJson(e.target.value)} placeholder='Paste the complete ownership-interest JSON array only after collecting verified owner IDs and private document IDs.' />
+        <button className={buttonClass+" mt-2"} disabled={isBusy || !ownerJson.trim()} onClick={() => submitOwners.mutate()}>Submit owner interests</button>
         <label className="mt-3 block text-xs text-muted">Title ID<input className={inputClass} value={receipt.titleId} onChange={(e) => setReceipt((old) => ({ ...old, titleId: e.target.value }))} /></label>
         <label className="mt-2 block text-xs text-muted">Pending owner-interest IDs (comma separated)<input className={inputClass} value={ownerVerifyIds} onChange={(e) => setOwnerVerifyIds(e.target.value)} /></label>
         <button className={buttonClass+" mt-2"} disabled={isBusy || !receipt.titleId || !ownerVerifyIds.trim()} onClick={() => verifyOwners.mutate()}>Verify complete ownership set</button>
       </details>
       <details className="rounded-lg border border-line p-3"><summary className="cursor-pointer font-semibold">Submit investor agreement</summary>
         <p className="mt-2 text-xs text-muted">Agreement is not active until Super Admin approval. Revenue share and fixed-cap terms are explicit; no assumed ROI.</p>
-        <textarea className={inputClass+" mt-2 min-h-28 font-mono"} value={investorJson} onChange={(e) => setInvestorJson(e.target.value)} />
-        <button className={buttonClass+" mt-2"} disabled={isBusy} onClick={() => submitInvestor.mutate()}>Submit investor agreement</button>
+        <textarea className={inputClass+" mt-2 min-h-28 font-mono"} value={investorJson} onChange={(e) => setInvestorJson(e.target.value)} placeholder='Enter a complete investor agreement only when signed terms and evidence are available.' />
+        <button className={buttonClass+" mt-2"} disabled={isBusy || !investorJson.trim()} onClick={() => submitInvestor.mutate()}>Submit investor agreement</button>
       </details>
       <details className="rounded-lg border border-line p-3"><summary className="cursor-pointer font-semibold">Create licensing allocations</summary>
         <p className="mt-2 text-xs text-muted">JSON object with receiptId and allocations array. Only verified owner interests, approved investor agreements and Bridge residual allocation are accepted. Total cannot exceed verified net receipt.</p>
-        <textarea className={inputClass+" mt-2 min-h-28 font-mono"} value={allocationJson} onChange={(e) => setAllocationJson(e.target.value)} />
-        <button className={buttonClass+" mt-2"} disabled={isBusy} onClick={() => createAllocations.mutate()}>Create pending allocations</button>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <label className="text-xs text-muted">Verified receipt
+            <select className={inputClass} value={allocationDraft.receiptId} onChange={(e) => setAllocationDraft((old) => ({ ...old, receiptId: e.target.value }))}>
+              <option value="">Select a verified receipt</option>
+              {data.receipts.filter((item: any) => item.verification_status === "VERIFIED").map((item: any) => <option key={item.id} value={item.id}>{item.title_name} · {item.payment_reference}</option>)}
+            </select>
+          </label>
+          <label className="text-xs text-muted">Beneficiary type
+            <select className={inputClass} value={allocationDraft.beneficiaryType} onChange={(e) => setAllocationDraft((old) => ({ ...old, beneficiaryType: e.target.value as typeof old.beneficiaryType, beneficiaryId: "" }))}>
+              <option value="OWNER">Verified title owner</option><option value="INVESTOR">Approved investor</option><option value="BRIDGE">Bridge residual</option>
+            </select>
+          </label>
+          {allocationDraft.beneficiaryType !== "BRIDGE" ? <label className="text-xs text-muted sm:col-span-2">Eligible beneficiary
+            <select className={inputClass} value={allocationDraft.beneficiaryId} onChange={(e) => setAllocationDraft((old) => ({ ...old, beneficiaryId: e.target.value }))}>
+              <option value="">Select an eligible beneficiary</option>
+              {allocationDraft.beneficiaryType === "OWNER" ? data.owners.filter((item: any) => item.status === "VERIFIED").map((item: any) => <option key={item.id} value={item.id}>{item.title_name} · {item.owner_user_id} · {(Number(item.share_bps) / 100).toFixed(2)}%</option>) : data.investors.filter((item: any) => item.status === "APPROVED").map((item: any) => <option key={item.id} value={item.id}>{item.title_name} · {item.investor_user_id} · {item.return_model}</option>)}
+            </select>
+          </label> : null}
+          <label className="text-xs text-muted">Allocation amount (INR)
+            <input className={inputClass} inputMode="decimal" value={allocationDraft.amount} onChange={(e) => setAllocationDraft((old) => ({ ...old, amount: e.target.value }))} placeholder="Enter amount" />
+          </label>
+        </div>
+        {allocationDraft.beneficiaryType === "OWNER" && !data.owners.some((item: any) => item.status === "VERIFIED") ? <p className="mt-2 text-xs text-muted">No verified owner interests are available. Complete ownership verification first.</p> : null}
+        {allocationDraft.beneficiaryType === "INVESTOR" && !data.investors.some((item: any) => item.status === "APPROVED") ? <p className="mt-2 text-xs text-muted">No approved investor agreements are available. Approve an agreement first.</p> : null}
+        {!data.receipts.some((item: any) => item.verification_status === "VERIFIED") ? <p className="mt-2 text-xs text-muted">No verified licensing receipts are available.</p> : null}
+        <button className={buttonClass+" mt-3"} disabled={isBusy || createAllocations.isPending || !allocationDraft.receiptId || !allocationDraft.amount.trim() || (allocationDraft.beneficiaryType !== "BRIDGE" && !allocationDraft.beneficiaryId)} onClick={() => createAllocations.mutate()}>Create pending allocation</button>
       </details>
       <div className="space-y-2"><h4 className="font-semibold">Receipt verification queue</h4>{data.receipts.map((r: any) => <article key={r.id} className="rounded-lg border border-line p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><strong>{r.title_name}</strong><span>{r.verification_status}</span></div><p className="text-xs text-muted">{r.contract_reference} · {r.payment_reference}</p><p className="mt-1 tabular-nums">Net: {money(Number(r.net_amount_paise))}</p>{r.verification_status === "PENDING" ? <button className={buttonClass+" mt-2"} disabled={isBusy} onClick={run(() => verifyLicensingReceipt({ data: { receiptId: r.id, verificationNote: "Super Admin reviewed the linked payment evidence." } }))}>Verify receipt</button> : null}</article>)}</div>
       <div className="space-y-2"><h4 className="font-semibold">Verified title-linked owner documents</h4>{data.ownerEvidence.map((doc: any) => <p key={doc.id} className="rounded-lg border border-line p-2 text-xs"><strong>{doc.title_name}</strong> · {doc.file_name} · {doc.owner_user_id} · {doc.document_type}<br />Document ID: {doc.id}</p>)}{!data.ownerEvidence.length ? <p className="text-xs text-muted">No verified title-linked ownership documents are available.</p> : null}</div><div className="space-y-2"><h4 className="font-semibold">Ownership & investment agreements</h4>{data.owners.map((o: any) => <p key={o.id} className="rounded-lg border border-line p-2 text-sm">{o.title_name} · {o.owner_user_id} · {(Number(o.share_bps)/100).toFixed(2)}% · {o.status}</p>)}{data.investors.map((i: any) => <article key={i.id} className="rounded-lg border border-line p-2 text-sm"><p>{i.title_name} · {i.investor_user_id} · {i.return_model} · {(Number(i.share_bps)/100).toFixed(2)}% · {i.status}</p>{i.status === "PENDING_APPROVAL" ? <button className={buttonClass+" mt-2"} onClick={run(() => approveInvestmentAgreement({ data: { agreementId: i.id } }))}>Approve agreement</button> : null}</article>)}</div>
