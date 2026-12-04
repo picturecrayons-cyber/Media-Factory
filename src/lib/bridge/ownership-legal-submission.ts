@@ -1,0 +1,366 @@
+import { createServerFn } from "@tanstack/react-start";
+import { createHash, randomUUID } from "node:crypto";
+import { z } from "zod";
+import { authMiddleware } from "@/lib/auth/middleware";
+import { getSql } from "@/lib/db";
+import { assertNotDevUser } from "./guards";
+import { requireVerifiedActor } from "./session";
+import { writeAudit } from "./audit";
+
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+type JsonObject = { [key: string]: JsonValue };
+
+const DECLARATION_VERSION = "CRAYONS-BRIDGE-OWNER-DECLARATION-1.0";
+const payloadSchema = z.object({
+  legalName: z.string().trim().min(3).max(180),
+  contactEmail: z.string().trim().email().max(254),
+  contactPhone: z.string().trim().min(6).max(40),
+  banner: z.string().trim().min(2).max(180),
+  capacity: z.enum(["PRODUCER_AND_OWNER","AUTHORIZED_RIGHTSHOLDER","PRODUCER_ONLY","ASSIGNEE","OTHER"]),
+  capacityDetails: z.string().trim().max(2000).default(""),
+  ownershipHistory: z.array(z.object({
+    holder: z.string().trim().min(2).max(180),
+    event: z.enum(["ORIGINAL_CREATION","PRODUCTION","ASSIGNMENT","LICENSE","INHERITANCE","OTHER"]),
+    effectiveDate: z.string().max(30),
+    reference: z.string().trim().max(500).default(""),
+  })).max(30),
+  territories: z.array(z.string().trim().min(2).max(80)).min(1).max(100),
+  platforms: z.array(z.enum(["TVOD","SVOD","AVOD","FVOD","SATELLITE","THEATRICAL","AIRLINE","OTHER"])).min(1),
+  rightsStart: z.string().min(10).max(40),
+  rightsEnd: z.string().max(40).default(""),
+  exclusivity: z.enum(["EXCLUSIVE","NON_EXCLUSIVE","NOT_GRANTED"]),
+  restrictions: z.string().trim().max(4000).default(""),
+  metadata: z.object({
+    title: z.string().trim().min(2).max(240),
+    year: z.number().int().min(1888).max(2100),
+    language: z.string().trim().min(2).max(80),
+    runtimeMinutes: z.number().int().min(1).max(1000),
+    synopsis: z.string().trim().min(20).max(8000),
+    director: z.string().trim().min(2).max(180),
+    producer: z.string().trim().min(2).max(180),
+    cast: z.array(z.string().trim().min(2).max(180)).max(100),
+  }),
+  evidenceDocumentIds: z.array(z.string().min(16).max(64)).max(100),
+});
+const saveSchema = z.object({ titleId: z.string().min(8), payload: payloadSchema });
+const submitSchema = z.object({
+  titleId: z.string().min(8),
+  signedName: z.string().trim().min(3).max(180),
+  confirmTruth: z.literal(true),
+  confirmAuthority: z.literal(true),
+  confirmElectronicSignature: z.literal(true),
+});
+
+async function requireClaim(sql: Awaited<ReturnType<typeof getSql>>, titleId: string, userId: string) {
+  const rows = await sql<{ title_id: string; title_name: string; title_status: string; claimant_user_id: string; legal_status: string | null }>`
+    select s.title_id, t.name as title_name, t.status as title_status, s.owner_user_id as claimant_user_id,
+      ev.to_status as legal_status
+    from bridge_title_owner_submissions s
+    join bridge_titles t on t.id = s.title_id
+    left join lateral (
+      select e.to_status from bridge_owner_legal_packages p
+      join bridge_owner_legal_package_events e on e.package_id=p.id
+      where p.title_id=s.title_id and p.claimant_user_id=s.owner_user_id
+      order by p.package_version desc,e.created_at desc,e.id desc limit 1
+    ) ev on true
+    where s.title_id = ${titleId} and s.owner_user_id = ${userId}
+    order by s.package_version desc nulls last limit 1
+  `;
+  if (!rows[0]) throw new Error("No ownership-claim invitation exists for this Creator account and title");
+  if (["SUBMITTED","UNDER_LEGAL_REVIEW","APPROVED","REJECTED"].includes(rows[0].legal_status ?? "")) {
+    throw new Error("This ownership package is already submitted or has a final Legal decision");
+  }
+  return rows[0];
+}
+
+function agreementText(payload: z.infer<typeof payloadSchema>, titleName: string, signedName: string, signedAt: string) {
+  return [
+    "CRAYONS BRIDGE — PRODUCER / OWNERSHIP DECLARATION",
+    "Document type: Creator-generated declaration and producer agreement record",
+    "Declaration version: " + DECLARATION_VERSION,
+    "Title: " + titleName + " (" + payload.metadata.year + ")",
+    "Claimant: " + payload.legalName,
+    "Banner: " + payload.banner,
+    "Declared capacity: " + payload.capacity + (payload.capacityDetails ? " — " + payload.capacityDetails : ""),
+    "Contact: " + payload.contactEmail + " | " + payload.contactPhone,
+    "Ownership history: " + JSON.stringify(payload.ownershipHistory),
+    "Rights requested/declarations: " + JSON.stringify({
+      territories: payload.territories, platforms: payload.platforms,
+      start: payload.rightsStart, end: payload.rightsEnd,
+      exclusivity: payload.exclusivity, restrictions: payload.restrictions,
+    }),
+    "Commercial/legal effect: This is a claimant declaration submitted for independent verification. It does not itself transfer copyright, grant a license, or change Bridge's canonical owner.",
+    "Electronic signature attestation: " + signedName + " | " + signedAt,
+  ].join("\n");
+}
+
+export const listMyOwnershipLegalClaims = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) throw new Error("Creator account required");
+    const sql = await getSql();
+    const rows = await sql<{
+      title_id: string; title_name: string; title_status: string; submission_status: string;
+      package_status: string | null; package_version: number | null; year: number | null;
+      language: string | null; runtime_minutes: number | null; synopsis: string | null;
+    }>`
+      select s.title_id,t.name as title_name,t.status as title_status,s.submission_status,
+        coalesce(ev.to_status,p.status) as package_status,p.package_version,t.year,t.language,t.runtime_minutes,t.synopsis
+      from bridge_title_owner_submissions s
+      join bridge_titles t on t.id=s.title_id
+      left join lateral (
+        select id,status,package_version from bridge_owner_legal_packages
+        where title_id=s.title_id and claimant_user_id=s.owner_user_id
+        order by package_version desc limit 1
+      ) p on true
+      left join lateral (
+        select to_status from bridge_owner_legal_package_events
+        where package_id=p.id order by created_at desc,id desc limit 1
+      ) ev on true
+      where s.owner_user_id=${actor.userId}
+      order by s.updated_at desc nulls last
+    `;
+    return { claims: rows };
+  });
+
+export const saveMyOwnershipLegalDraft = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(saveSchema)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) throw new Error("Creator account required");
+    const sql = await getSql();
+    await requireClaim(sql, data.titleId, actor.userId);
+    const docs = data.payload.evidenceDocumentIds;
+    if (docs.length) {
+      const owned = await sql<{ id: string }>`
+        select id from bridge_creator_documents
+        where id = any(${docs}::text[]) and owner_user_id=${actor.userId} and status='VERIFIED'
+      `;
+      if (owned.length !== new Set(docs).size) throw new Error("Every linked evidence file must be verified and owned by this Creator account");
+    }
+    await sql`
+      insert into bridge_owner_legal_drafts(title_id,claimant_user_id,payload,updated_at)
+      values(${data.titleId},${actor.userId},${JSON.stringify(data.payload)}::jsonb,now())
+      on conflict(title_id,claimant_user_id) do update
+      set payload=excluded.payload,updated_at=now()
+    `;
+    await writeAudit({actorUserId:actor.userId,action:"owner_legal_submission.draft_saved",entityType:"bridge_title",entityId:data.titleId});
+    return { saved: true as const };
+  });
+
+export const submitMyOwnershipLegalPackage = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(submitSchema)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) throw new Error("Creator account required");
+    const sql = await getSql();
+    return await sql.transaction(async (tx) => {
+      const claim = await requireClaim(tx, data.titleId, actor.userId);
+      const drafts = await tx<{ payload: Record<string, unknown> }>`
+        select payload from bridge_owner_legal_drafts
+        where title_id=${data.titleId} and claimant_user_id=${actor.userId} for update
+      `;
+      if (!drafts[0]) throw new Error("Save the complete legal and metadata draft before signing");
+      const payload = payloadSchema.parse(drafts[0].payload);
+      if (data.signedName.toLocaleLowerCase() !== payload.legalName.toLocaleLowerCase()) throw new Error("The electronic signature name must match the declared legal name");
+      const docs = payload.evidenceDocumentIds;
+      if (docs.length) {
+        const owned = await tx<{ id: string; document_type: string }>`
+          select id,document_type from bridge_creator_documents
+          where id = any(${docs}::text[]) and owner_user_id=${actor.userId} and status='VERIFIED'
+        `;
+        if (owned.length !== new Set(docs).size) throw new Error("Evidence ownership or verification changed; review the selected documents");
+        for (const doc of owned) {
+          await tx`
+            insert into bridge_title_document_links(id,title_id,document_id,evidence_type,linked_by)
+            values(${randomUUID()},${data.titleId},${doc.id},${doc.document_type},${actor.userId})
+            on conflict(title_id,document_id,evidence_type) do nothing
+          `;
+        }
+      }
+      const previous = await tx<{ version: number }>`
+        select coalesce(max(package_version),0)::int as version
+        from bridge_owner_legal_packages where title_id=${data.titleId} and claimant_user_id=${actor.userId}
+      `;
+      const version = Number(previous[0]?.version ?? 0) + 1;
+      const signedAt = new Date().toISOString();
+      const agreement = agreementText(payload, claim.title_name, data.signedName, signedAt);
+      const digest = createHash("sha256").update(agreement, "utf8").digest("hex");
+      const packageId = randomUUID();
+      await tx`
+        insert into bridge_owner_legal_packages
+          (id,title_id,claimant_user_id,package_version,payload,generated_agreement,agreement_sha256,
+           signed_name,declaration_version,signed_at,submitted_at,status)
+        values (${packageId}::uuid,${data.titleId},${actor.userId},${version},
+          ${JSON.stringify(payload)}::jsonb,${agreement},${digest},${data.signedName},
+          ${DECLARATION_VERSION},${signedAt}::timestamptz,now(),'SUBMITTED')
+      `;
+      await tx`
+        insert into bridge_owner_legal_package_events(package_id,actor_user_id,action,from_status,to_status)
+        values(${packageId}::uuid,${actor.userId},'SUBMITTED',null,'SUBMITTED')
+      `;
+      await tx`
+        insert into bridge_owner_legal_intake_events(package_id,actor_user_id,action,from_status,to_status)
+        values(${packageId}::uuid,${actor.userId},'SUBMITTED',null,'SUBMITTED')
+      `;
+      await writeAudit({actorUserId:actor.userId,action:"owner_legal_submission.package_submitted",entityType:"bridge_owner_legal_package",entityId:packageId,metadata:{titleId:data.titleId,version,agreementSha256:digest}},tx);
+      return { submitted:true as const, packageId, packageVersion:version, titleStatus:claim.title_status };
+    });
+  });
+
+export const listOwnershipLegalReviewQueue = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (!["super_admin","legal_reviewer"].includes(actor.internalRole ?? "")) throw new Error("Legal Reviewer or Super Admin access required");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string; title_id: string; title_name: string; claimant_user_id: string; package_version: number;
+      payload: JsonObject; generated_agreement: string; agreement_sha256: string;
+      signed_name: string; signed_at: string; submitted_at: string; status: string; intake_status: string;
+    }>`
+      select p.id,p.title_id,t.name as title_name,p.claimant_user_id,p.package_version,p.payload,
+        p.generated_agreement,p.agreement_sha256,p.signed_name,p.signed_at,p.submitted_at,
+        coalesce(ev.to_status,p.status) as status,coalesce(iev.to_status,'SUBMITTED') as intake_status
+      from bridge_owner_legal_packages p join bridge_titles t on t.id=p.title_id
+      left join lateral (
+        select to_status from bridge_owner_legal_package_events
+        where package_id=p.id order by created_at desc,id desc limit 1
+      ) ev on true
+      left join lateral (
+        select to_status from bridge_owner_legal_intake_events
+        where package_id=p.id order by created_at desc,id desc limit 1
+      ) iev on true
+      where (${actor.internalRole === "super_admin"} and coalesce(iev.to_status,'SUBMITTED') in ('SUBMITTED','CORRECTIONS_REQUESTED'))
+         or (${actor.internalRole === "legal_reviewer"} and coalesce(iev.to_status,'SUBMITTED')='ACCEPTED_INTAKE'
+             and coalesce(ev.to_status,p.status) in ('SUBMITTED','UNDER_LEGAL_REVIEW','CORRECTIONS_REQUESTED'))
+      order by p.submitted_at asc
+    `;
+    return { packages: rows };
+  });
+
+export const decideOwnershipLegalPackage = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    packageId: z.string().uuid(),
+    decision: z.enum(["START_REVIEW","REQUEST_CORRECTIONS","APPROVE","REJECT"]),
+    reason: z.string().trim().max(2000).default(""),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "legal_reviewer") throw new Error("Independent Legal Reviewer role required");
+    const sql = await getSql();
+    return await sql.transaction(async (tx) => {
+      const rows = await tx<{ id:string; claimant_user_id:string; status:string; title_id:string }>`
+        select p.id,p.claimant_user_id,p.title_id,coalesce(ev.to_status,p.status) as status
+        from bridge_owner_legal_packages p
+        left join lateral (
+          select to_status from bridge_owner_legal_package_events
+          where package_id=p.id order by created_at desc,id desc limit 1
+        ) ev on true
+        where p.id=${data.packageId}::uuid for update of p
+      `;
+      const item = rows[0];
+      if (!item) throw new Error("Package not found");
+      if (item.claimant_user_id === actor.userId) throw new Error("A claimant cannot review their own package");
+      const next = {
+        START_REVIEW: "UNDER_LEGAL_REVIEW",
+        REQUEST_CORRECTIONS: "CORRECTIONS_REQUESTED",
+        APPROVE: "APPROVED",
+        REJECT: "REJECTED",
+      }[data.decision];
+      if (data.decision === "REQUEST_CORRECTIONS" && data.reason.length < 8) throw new Error("A detailed correction reason is required");
+      if (["APPROVE","REJECT"].includes(data.decision) && item.status !== "UNDER_LEGAL_REVIEW") throw new Error("Start Legal review before making a final decision");
+      if (!["SUBMITTED","UNDER_LEGAL_REVIEW","CORRECTIONS_REQUESTED"].includes(item.status)) throw new Error("Package is not in a reviewable state");
+      const action = data.decision === "START_REVIEW" ? "LEGAL_REVIEW_STARTED" : data.decision === "REQUEST_CORRECTIONS" ? "CORRECTIONS_REQUESTED" : data.decision;
+      await tx`
+        insert into bridge_owner_legal_package_events(package_id,actor_user_id,action,from_status,to_status,reason)
+        values(${item.id}::uuid,${actor.userId},${action},${item.status},${next},${data.reason || null})
+      `;
+      await writeAudit({actorUserId:actor.userId,action:"owner_legal_submission.legal_decision",entityType:"bridge_owner_legal_package",entityId:item.id,metadata:{titleId:item.title_id,decision:data.decision,toStatus:next}},tx);
+      return { status:next };
+    });
+  });
+
+
+export const decideOwnershipLegalIntake = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    packageId: z.string().uuid(),
+    decision: z.enum(["ACCEPT_INTAKE","REQUEST_CORRECTIONS","REJECT"]),
+    reason: z.string().trim().max(2000).default(""),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") throw new Error("Super Admin intake authority required");
+    const sql = await getSql();
+    return await sql.transaction(async (tx) => {
+      const rows = await tx<{id:string;claimant_user_id:string;title_id:string;intake_status:string}>`
+        select p.id,p.claimant_user_id,p.title_id,coalesce(ev.to_status,'SUBMITTED') as intake_status
+        from bridge_owner_legal_packages p
+        left join lateral (
+          select to_status from bridge_owner_legal_intake_events
+          where package_id=p.id order by created_at desc,id desc limit 1
+        ) ev on true
+        where p.id=${data.packageId}::uuid for update of p
+      `;
+      const item=rows[0];
+      if(!item) throw new Error("Package not found");
+      if(item.claimant_user_id===actor.userId) throw new Error("A claimant cannot accept their own intake package");
+      if(!["SUBMITTED","CORRECTIONS_REQUESTED"].includes(item.intake_status)) throw new Error("Package is not awaiting Super Admin intake");
+      if(data.decision==="REQUEST_CORRECTIONS" && data.reason.length<8) throw new Error("A detailed correction reason is required");
+      const next=data.decision==="ACCEPT_INTAKE"?"ACCEPTED_INTAKE":data.decision==="REQUEST_CORRECTIONS"?"CORRECTIONS_REQUESTED":"REJECTED";
+      await tx`
+        insert into bridge_owner_legal_intake_events(package_id,actor_user_id,action,from_status,to_status,reason)
+        values(${item.id}::uuid,${actor.userId},${data.decision},${item.intake_status},${next},${data.reason||null})
+      `;
+      await writeAudit({actorUserId:actor.userId,action:"owner_legal_submission.super_admin_intake_decision",entityType:"bridge_owner_legal_package",entityId:item.id,metadata:{titleId:item.title_id,decision:data.decision,toStatus:next}},tx);
+      return {status:next};
+    });
+  });
+
+
+export const requestOwnershipLegalEvidenceDownload = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ packageId: z.string().uuid(), documentId: z.string().min(16).max(64) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (!["legal_reviewer","super_admin"].includes(actor.internalRole ?? "")) {
+      throw new Error("Confidential Legal Reviewer or Super Admin access required");
+    }
+    const sql = await getSql();
+    const packages = await sql<{ payload: JsonObject; title_id: string }>`
+      select payload,title_id from bridge_owner_legal_packages where id=${data.packageId}::uuid limit 1
+    `;
+    const item = packages[0];
+    const ids = Array.isArray(item?.payload?.evidenceDocumentIds) ? item.payload.evidenceDocumentIds : [];
+    if (!item || !ids.includes(data.documentId)) throw new Error("Evidence is not part of this legal package");
+    const docs = await sql<{ storage_key: string; file_name: string }>`
+      select d.storage_key,d.file_name
+      from bridge_creator_documents d
+      join bridge_title_document_links l on l.document_id=d.id and l.title_id=${item.title_id}
+      where d.id=${data.documentId} and d.status='VERIFIED'
+      limit 1
+    `;
+    if (!docs[0]) throw new Error("Verified linked evidence was not found");
+    const { signDownload } = await import("./oci-object-storage.server");
+    const signed = await signDownload({ key: docs[0].storage_key, expiresIn: 180 });
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "owner_legal_submission.evidence_download_signed",
+      entityType: "bridge_owner_legal_package",
+      entityId: data.packageId,
+      metadata: { titleId: item.title_id, documentId: data.documentId },
+    });
+    return { url: signed.url, fileName: docs[0].file_name, expiresIn: 180 };
+  });

@@ -6,7 +6,13 @@ import { StatusChip } from "@/components/bridge/status-rail";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
+import { TitleAssetGallery } from "@/components/bridge/title-asset-gallery";
+import { ProductsServicesCatalogue } from "@/components/bridge/products-services-catalogue";
+import { ServiceCentre } from "@/components/bridge/service-centre";
+import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault";
+import { CreatorOwnershipLegalSubmission } from "@/components/bridge/creator-ownership-legal-submission";
 import { listTitles } from "@/lib/bridge/titles";
+import { listMyOwnerSubmissionStatuses } from "@/lib/bridge/owner-submission-intake";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
@@ -19,6 +25,7 @@ const SECTIONS = [
   ["Add New Title", "#add-title"],
   ["Metadata & Credits", "#metadata"],
   ["Rights & Ownership", "#rights"],
+  ["Ownership & Legal Submission", "#ownership-legal-submission"],
   ["My Assets", "#assets"],
   ["Review & Corrections", "#review"],
   ["Delivery Status", "#delivery"],
@@ -145,6 +152,28 @@ function CreatorDashboard({
         ) : null}
       </section>
 
+      <OwnerSubmissionStatus userId={actor.userId} />
+
+      <section id="creator-artwork" className="scroll-mt-20 space-y-3">
+        <div>
+          <h2 className="font-display text-2xl font-semibold">Verified artwork gallery</h2>
+          <p className="mt-1 text-sm text-muted">Only verified image assets from your server-authorized Creator catalogue are previewed.</p>
+        </div>
+        <TitleAssetGallery userId={actor.userId} scopeLabel="Creator" />
+      </section>
+
+      <section id="creator-services" className="scroll-mt-20 space-y-3">
+        <h2 className="font-display text-2xl font-semibold">Products & Services</h2>
+        <ProductsServicesCatalogue audience="Creator" />
+      <ServiceCentre audience="Creator" userId={actor.userId} />
+      </section>
+
+      <CreatorDocumentVault userId={actor.userId} />
+
+      <section id="ownership-legal-submission" className="scroll-mt-20">
+        <CreatorOwnershipLegalSubmission />
+      </section>
+
       <section id="my-titles" className="scroll-mt-20 space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -159,7 +188,7 @@ function CreatorDashboard({
           </a>
         </div>
         <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-          <TitleList empty="No titles are available for this account yet. Start a submission to add your first title." />
+          <TitleList cacheScope={actor.userId} empty="No titles are available for this account yet. Start a submission to add your first title." />
         </div>
       </section>
 
@@ -180,7 +209,7 @@ function CreatorDashboard({
             Keep story concepts separate from finished-film title records. A concept submission is not a
             finished film or a license-ready asset.
           </p>
-          <MyStoryConcepts />
+          <MyStoryConcepts userId={actor.userId} />
         </div>
       </section>
 
@@ -329,4 +358,38 @@ function formatDate(value: string) {
   return Number.isNaN(date.getTime())
     ? "date unavailable"
     : date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
+
+
+function OwnerSubmissionStatus({ userId }: { userId: string }) {
+  const statusQ = useQuery({
+    queryKey: ["my-owner-submission-status", "creator", userId],
+    queryFn: () => listMyOwnerSubmissionStatuses(),
+    retry: false,
+  });
+  const rows = statusQ.data?.submissions ?? [];
+  return (
+    <section aria-labelledby="owner-submission-status-title" className="rounded-2xl border border-line bg-surface p-5">
+      <h2 id="owner-submission-status-title" className="font-display text-xl font-semibold">Bridge Admin Submission Status</h2>
+      <p className="mt-1 text-sm text-muted">Only your own Creator submissions are shown here. Admin decisions and internal notes are not exposed.</p>
+      {statusQ.isPending ? <p className="mt-3 text-sm text-muted">Loading your submission status…</p> : null}
+      {statusQ.isError ? (
+        <div role="alert" className="mt-3 text-sm text-muted">
+          <p>Your submission status is not available right now.</p>
+          <button type="button" onClick={() => void statusQ.refetch()} className="mt-2 font-semibold text-accent underline">Retry</button>
+        </div>
+      ) : null}
+      {statusQ.isSuccess && rows.length === 0 ? <p className="mt-3 text-sm text-muted">No owner submissions yet.</p> : null}
+      {statusQ.isSuccess && rows.length > 0 ? (
+        <ul className="mt-3 divide-y divide-line">
+          {rows.map((row) => (
+            <li key={row.title_id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <span className="font-medium">{row.title_name}</span>
+              <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{row.submission_status.replaceAll("_", " ")}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
 }
