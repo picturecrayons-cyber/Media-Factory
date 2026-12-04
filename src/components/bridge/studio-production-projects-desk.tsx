@@ -26,6 +26,7 @@ export function StudioProductionProjectsDesk(){
   const projects=projectsQ.data?.projects??[];
   return <section className="space-y-4 rounded-xl border border-line bg-surface p-5">
     <div><h3 className="font-display text-xl font-semibold">Studio production projects</h3><p className="mt-1 text-sm text-muted">Create a project against an authorized Production-classified Studio title. Test, legacy and unclassified records are excluded. Projects and title links use existing Bridge production tables.</p></div>
+    {titlesQ.isSuccess&&titles.length===0?<p className="rounded-lg border border-line p-3 text-sm text-muted">No Production-classified Studio titles are available yet. Test, legacy and unclassified records are intentionally excluded.</p>:null}
     <form className="grid gap-3 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();create.mutate();}}>
       <label className="text-sm sm:col-span-2">Linked Studio title<select required value={draft.titleId} onChange={e=>setDraft(s=>({...s,titleId:e.target.value}))} className="mt-1 h-11 w-full rounded-lg border border-line bg-elevated px-3"><option value="">Select title</option>{titles.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
       <label className="text-sm sm:col-span-2">Project name<input required minLength={2} maxLength={160} value={draft.name} onChange={e=>setDraft(s=>({...s,name:e.target.value}))} className="mt-1 h-11 w-full rounded-lg border border-line bg-elevated px-3"/></label>
