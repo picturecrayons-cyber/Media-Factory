@@ -40,6 +40,7 @@ export function OwnerLegalPackagePanel({ titleId, titleName, year, language, run
   const [signerCapacity, setSignerCapacity] = useState("");
   const [consent, setConsent] = useState(false);
   const [notice, setNotice] = useState("");
+  const [submitted, setSubmitted] = useState(false);
   const draft = useQuery({
     queryKey: ["owner-legal-package-draft", titleId],
     queryFn: () => getOwnerLegalPackageDraft({ data: { titleId } }),
@@ -111,6 +112,23 @@ export function OwnerLegalPackagePanel({ titleId, titleName, year, language, run
       runtimeMinutes: runtimeMinutes ?? 1, creditsConfirmed, assetsConfirmed, corrections,
     },
   };
+  const agreementPreview = [
+    "CRAYONS BRIDGE — PRODUCER / RIGHTS AUTHORITY DECLARATION",
+    `Title: ${titleName}`,
+    `Agreement date: ${agreementDate}`,
+    `Parties: ${split(parties).join("; ")}`,
+    `Claimant: ${legalName} (${capacity})`,
+    `Signatory: ${signatoryName} — ${signatoryCapacity}`,
+    `Rights basis: ${rightsBasis}`,
+    `Rights: ${split(rightsTypes).join(", ")}`,
+    `Platforms: ${split(platforms).join(", ")}`,
+    `Territories: ${split(territories).join(", ")}`,
+    `Window: ${windowStart} to ${windowEnd}`,
+    `Exclusivity: ${exclusivity}`,
+    `Commercial terms: ${commercialTerms}`,
+    `Restrictions: ${restrictions}`,
+    "This claimant-supplied declaration is for independent Legal review. It is not proof of ownership or an executed rights grant.",
+  ].join("\\n");
   const save = useMutation({
     mutationFn: () => saveOwnerLegalPackageDraft({ data: { titleId, packageData } }),
     onSuccess: () => setNotice("Draft saved privately. It has not been submitted for Legal review."),
@@ -120,7 +138,7 @@ export function OwnerLegalPackagePanel({ titleId, titleName, year, language, run
     mutationFn: () => submitOwnerLegalPackage({
       data: { titleId, packageData, signerName, signerCapacity, consentAccepted: true },
     }),
-    onSuccess: (result) => setNotice(`Submitted package v${result.version} for independent Legal review. Digest: ${result.digest}`),
+    onSuccess: (result) => { setSubmitted(true); setNotice(`Submitted package v${result.version} for independent Legal review. Digest: ${result.digest}`); },
     onError: (error) => setNotice(error instanceof Error ? error.message : "Submission failed"),
   });
   const field = (label: string, value: string, setter: (value: string) => void, required = true, type = "text") => (
@@ -196,6 +214,10 @@ export function OwnerLegalPackagePanel({ titleId, titleName, year, language, run
       </div>
       <div className="space-y-3 border-t border-line pt-3">
         <h4 className="font-medium">Final declaration and electronic consent</h4>
+        <details className="rounded-lg border border-line p-3">
+          <summary className="cursor-pointer text-sm font-semibold">Review generated agreement / declaration</summary>
+          <pre className="mt-3 whitespace-pre-wrap text-xs">{agreementPreview}</pre>
+        </details>
         {field("Signer full name", signerName, setSignerName)}
         {field("Signer legal capacity", signerCapacity, setSignerCapacity)}
         <label className="flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /><span>I confirm that the information is accurate to the best of my knowledge, I act in the stated legal capacity, and I consent to independent Legal review. I understand that this declaration and generated agreement are not by themselves proof of copyright ownership or a grant of rights.</span></label>
@@ -203,7 +225,7 @@ export function OwnerLegalPackagePanel({ titleId, titleName, year, language, run
       {notice ? <p role="status" className="break-words text-sm">{notice}</p> : null}
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy} onClick={() => save.mutate()} className="rounded-lg border border-line px-4 py-2 text-sm disabled:opacity-50">{save.isPending ? "Saving…" : "Save private draft"}</button>
-        <button type="button" disabled={busy || !consent} onClick={() => submit.mutate()} className="rounded-lg bg-fg px-4 py-2 text-sm text-bg disabled:opacity-50">{submit.isPending ? "Submitting…" : "Sign and submit for Legal review"}</button>
+        <button type="button" disabled={busy || !consent || submitted} onClick={() => submit.mutate()} className="rounded-lg bg-fg px-4 py-2 text-sm text-bg disabled:opacity-50">{submit.isPending ? "Submitting…" : submitted ? "Submitted for Legal review" : "Sign and submit for Legal review"}</button>
       </div>
     </section>
   );
