@@ -227,6 +227,16 @@ describe("PRD authorization matrix", () => {
     assert.equal(canReadTitle(member, creatorOwnedSameName), false);
   });
 
+  it("keeps explicit Super Admin authorization independent of the public account type", () => {
+    const studioSuperAdmin = actor("studio-super", "studio", "super_admin");
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
+    assert.equal(canAccessDashboard(studioSuperAdmin), true);
+    assert.equal(hasPermission(studioSuperAdmin, "title.approve"), true);
+    assert.equal(workspaceHome(studioSuperAdmin), "/dashboard");
+    assert.equal(hasPermission(actor("studio-ordinary", "studio"), "title.approve"), false);
+    assert.equal(canAccessDashboard(actor("studio-ordinary", "studio")), false);
+  });
+
   it("routes operators away from the super-admin dashboard", () => {
     assert.equal(workspaceHome(creator()), "/creator");
     assert.equal(workspaceHome(studio()), "/studio");
