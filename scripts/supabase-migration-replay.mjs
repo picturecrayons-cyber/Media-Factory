@@ -67,6 +67,7 @@ const candidateMigrations = new Set([
   "20261204140000_unified_title_relationship_register.sql",
   "20261204170000_bridge_immutable_owner_submission_packages.sql",
   "20261204190000_bridge_creator_ownership_legal_submissions.sql",
+  "20261205090000_bridge_studio_operations_workspace.sql",
 ]);
 const candidateNames = allMigrationNames.filter((name) => candidateMigrations.has(name));
 const names = allMigrationNames.filter((name) => !candidateMigrations.has(name));
