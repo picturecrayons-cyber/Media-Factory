@@ -51,11 +51,17 @@ function InternalBody({
   canPublish,
   canRevoke,
   canManageOwnerSubmission,
+  canReviewLegal,
+  canDecideLegal,
+  canIntakeLegal,
 }: {
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
   canManageOwnerSubmission: boolean;
+  canReviewLegal: boolean;
+  canDecideLegal: boolean;
+  canIntakeLegal: boolean;
 }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
@@ -72,7 +78,9 @@ function InternalBody({
       {canInvite ? <InviteForm /> : null}
 
       {/* Owner submissions are a distinct Admin intake queue; they do not advance QC or rights. */}
-      {canManageOwnerSubmission ? <OwnerSubmissionQueue /> : null}\n\n      {canReviewLegal ? <OwnershipLegalReviewQueue canDecide={canDecideLegal} canIntake={canIntakeLegal} /> : null}
+      {canManageOwnerSubmission ? <OwnerSubmissionQueue /> : null}
+
+      {canReviewLegal ? <OwnershipLegalReviewQueue canDecide={canDecideLegal} canIntake={canIntakeLegal} /> : null}
 
       {/* 3. Catalog Queue */}
       <section className="space-y-4">
