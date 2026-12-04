@@ -287,10 +287,11 @@ export const listOwnershipLegalReviewQueue = createServerFn({ method: "GET" })
     const rows = await sql<{
       id: string; title_id: string; title_name: string; claimant_user_id: string; package_version: number;
       payload: Record<string, unknown>; generated_agreement: string; agreement_sha256: string;
-      signed_name: string; signed_at: string; submitted_at: string; status: string; intake_status: string;
+      signed_name: string; declaration_version: string; signed_at: string | Date; submitted_at: string;
+      status: string; intake_status: string; integrity_verified?: boolean;
     }>`
       select p.id,p.title_id,t.name as title_name,p.claimant_user_id,p.package_version,p.payload,
-        p.generated_agreement,p.agreement_sha256,p.signed_name,p.signed_at,p.submitted_at,
+        p.generated_agreement,p.agreement_sha256,p.signed_name,p.declaration_version,p.signed_at,p.submitted_at,
         coalesce(ev.to_status,p.status) as status,coalesce(iev.to_status,'SUBMITTED') as intake_status
       from bridge_owner_legal_packages p join bridge_titles t on t.id=p.title_id
       left join lateral (
@@ -306,7 +307,16 @@ export const listOwnershipLegalReviewQueue = createServerFn({ method: "GET" })
              and coalesce(ev.to_status,p.status) in ('SUBMITTED','UNDER_LEGAL_REVIEW','CORRECTIONS_REQUESTED'))
       order by p.submitted_at asc
     `;
-    return { packages: rows };
+    return {
+      packages: rows.map((item) => ({
+        ...item,
+        integrity_verified: ownershipPackageDigest({
+          titleId: item.title_id, packageVersion: item.package_version, payload: item.payload,
+          agreement: item.generated_agreement, signedName: item.signed_name,
+          declarationVersion: item.declaration_version, signedAt: item.signed_at,
+        }) === item.agreement_sha256,
+      })),
+    };
   });
 
 export const decideOwnershipLegalPackage = createServerFn({ method: "POST" })
@@ -322,8 +332,13 @@ export const decideOwnershipLegalPackage = createServerFn({ method: "POST" })
     if (actor.internalRole !== "legal_reviewer") throw new Error("Independent Legal Reviewer role required");
     const sql = await getSql();
     return await sql.begin(async (tx) => {
-      const rows = await tx<{ id:string; claimant_user_id:string; status:string; title_id:string }>`
-        select p.id,p.claimant_user_id,p.title_id,coalesce(ev.to_status,p.status) as status
+      const rows = await tx<{
+        id:string; claimant_user_id:string; status:string; title_id:string; package_version:number;
+        payload: Record<string, unknown>; generated_agreement:string; agreement_sha256:string;
+        signed_name:string; declaration_version:string; signed_at:string | Date;
+      }>`
+        select p.id,p.claimant_user_id,p.title_id,p.package_version,p.payload,p.generated_agreement,
+          p.agreement_sha256,p.signed_name,p.declaration_version,p.signed_at,coalesce(ev.to_status,p.status) as status
         from bridge_owner_legal_packages p
         left join lateral (
           select to_status from bridge_owner_legal_package_events
@@ -333,6 +348,12 @@ export const decideOwnershipLegalPackage = createServerFn({ method: "POST" })
       `;
       const item = rows[0];
       if (!item) throw new Error("Package not found");
+      const calculatedDigest = ownershipPackageDigest({
+        titleId: item.title_id, packageVersion: item.package_version, payload: item.payload,
+        agreement: item.generated_agreement, signedName: item.signed_name,
+        declarationVersion: item.declaration_version, signedAt: item.signed_at,
+      });
+      if (calculatedDigest !== item.agreement_sha256) throw new Error("Ownership package integrity check failed; Legal decision blocked");
       if (item.claimant_user_id === actor.userId) throw new Error("A claimant cannot review their own package");
       const next = {
         START_REVIEW: "UNDER_LEGAL_REVIEW",
@@ -367,8 +388,14 @@ export const decideOwnershipLegalIntake = createServerFn({ method: "POST" })
     if (actor.internalRole !== "super_admin") throw new Error("Super Admin intake authority required");
     const sql = await getSql();
     return await sql.begin(async (tx) => {
-      const rows = await tx<{id:string;claimant_user_id:string;title_id:string;intake_status:string}>`
-        select p.id,p.claimant_user_id,p.title_id,coalesce(ev.to_status,'SUBMITTED') as intake_status
+      const rows = await tx<{
+        id:string;claimant_user_id:string;title_id:string;intake_status:string;package_version:number;
+        payload:Record<string,unknown>;generated_agreement:string;agreement_sha256:string;
+        signed_name:string;declaration_version:string;signed_at:string | Date;
+      }>`
+        select p.id,p.claimant_user_id,p.title_id,p.package_version,p.payload,p.generated_agreement,
+          p.agreement_sha256,p.signed_name,p.declaration_version,p.signed_at,
+          coalesce(ev.to_status,'SUBMITTED') as intake_status
         from bridge_owner_legal_packages p
         left join lateral (
           select to_status from bridge_owner_legal_intake_events
@@ -378,6 +405,12 @@ export const decideOwnershipLegalIntake = createServerFn({ method: "POST" })
       `;
       const item=rows[0];
       if(!item) throw new Error("Package not found");
+      const calculatedDigest = ownershipPackageDigest({
+        titleId: item.title_id, packageVersion: item.package_version, payload: item.payload,
+        agreement: item.generated_agreement, signedName: item.signed_name,
+        declarationVersion: item.declaration_version, signedAt: item.signed_at,
+      });
+      if(calculatedDigest !== item.agreement_sha256) throw new Error("Ownership package integrity check failed; intake decision blocked");
       if(item.claimant_user_id===actor.userId) throw new Error("A claimant cannot accept their own intake package");
       if(!["SUBMITTED","CORRECTIONS_REQUESTED"].includes(item.intake_status)) throw new Error("Package is not awaiting Super Admin intake");
       if(data.decision==="REQUEST_CORRECTIONS" && data.reason.length<8) throw new Error("A detailed correction reason is required");
