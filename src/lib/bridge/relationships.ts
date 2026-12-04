@@ -40,6 +40,20 @@ async function assertClaimAuthority(tx: Sql, actor: Actor, data: z.infer<typeof 
   const row = title[0];
   if (!row) throw new Error("Not found");
 
+  if (data.evidenceDocumentIds.length) {
+    const documents = await tx<{ id: string }>`select id
+      from bridge_creator_documents
+      where id = any(${data.evidenceDocumentIds}::text[])
+        and status not in ('REVOKED','REJECTED')
+        and (
+          (owner_user_id = ${actor.userId} and owner_account_type = ${actor.accountType})
+          or (owner_organization_id = ${actor.organizationId ?? null} and owner_organization_id is not null)
+        )`;
+    if (documents.length !== data.evidenceDocumentIds.length) {
+      throw new Error("Every evidence reference must point to an active document owned by your account or organization");
+    }
+  }
+
   const ownerClaim = ["PRODUCER", "PRODUCTION_BANNER", "COPYRIGHT_OWNER", "CURRENT_RIGHTS_HOLDER", "AUTHORIZED_SIGNATORY"].includes(data.relationshipType);
   if (ownerClaim) {
     if (actor.internalRole || (actor.accountType !== "independent_creator" && actor.accountType !== "studio")) throw new Error("Only the title owner may submit ownership claims");
