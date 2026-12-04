@@ -136,6 +136,7 @@ export const updateBuyerInquiryStatus = createServerFn({ method: "POST" })
         update public.bridge_buyer_inquiries
         set status=${data.status},reviewed_by=${actor.userId},reviewed_at=now(),updated_at=now()
         where id=${data.inquiryId}
+          and status <> 'CLOSED'
         returning id,status
       `;
       if (!updated) throw new Error("Inquiry not found");
