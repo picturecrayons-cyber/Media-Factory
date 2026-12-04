@@ -20,12 +20,13 @@ export const Route = createFileRoute("/onboarding")({
   component: Onboarding,
 });
 
-type PublicAccountType = "independent_creator" | "studio" | "buyer";
+type PublicAccountType = "independent_creator" | "studio" | "buyer" | "distributor";
 
 const ACCOUNT_LABELS: Record<PublicAccountType, string> = {
   independent_creator: "Independent Creator",
   studio: "Studio / Company",
   buyer: "Buyer / Acquisitions",
+  distributor: "Distributor",
 };
 
 const LANGUAGES = ["Malayalam", "Tamil", "Telugu", "Kannada", "Hindi", "English", "Bengali", "Marathi", "Other"];
@@ -242,7 +243,7 @@ function Onboarding() {
         data: {
           displayName: displayName.trim(),
           accountType,
-          organizationName: accountType === "studio" ? organizationName.trim() : undefined,
+          organizationName: accountType === "independent_creator" ? undefined : organizationName.trim(),
           inviteToken,
         },
       });
@@ -280,8 +281,8 @@ function Onboarding() {
         },
       });
 
-      if (accountType === "buyer") {
-        void navigate({ to: "/buyer", replace: true });
+      if (accountType === "buyer" || accountType === "distributor") {
+        void navigate({ to: accountType === "buyer" ? "/buyer" : "/distributor", replace: true });
         return;
       }
 
@@ -370,17 +371,17 @@ function Onboarding() {
               </select>
             </label>
           </div>
-          {accountType === "studio" ? (
-            <label className="block text-sm font-medium">Studio / company name *
+          {accountType !== "independent_creator" ? (
+            <label className="block text-sm font-medium">{accountType === "distributor" ? "Distributor legal name *" : accountType === "buyer" ? "Buyer / platform legal name *" : "Studio / company name *"}
               <input required value={organizationName} onChange={(e) => setOrganizationName(e.target.value)} className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5" />
             </label>
           ) : null}
         </section>
 
-        {accountType === "buyer" ? (
+        {accountType === "buyer" || accountType === "distributor" ? (
           <section className="rounded-2xl border border-line bg-elevated p-5">
-            <h2 className="font-display text-xl font-semibold">Buyer access</h2>
-            <p className="mt-2 text-sm text-muted">Buyer accounts discover and license titles. Rights-holder submissions are limited to Independent Creator and Studio / Company accounts.</p>
+            <h2 className="font-display text-xl font-semibold">{accountType === "distributor" ? "Distributor access" : "Buyer access"}</h2>
+            <p className="mt-2 text-sm text-muted">{accountType === "distributor" ? "Distributor organizations submit title mandates for independent legal verification. A submitted claim does not grant distribution rights." : "Buyer accounts discover and license titles. Rights-holder submissions are limited to Independent Creator and Studio / Company accounts."}</p>
           </section>
         ) : (
           <>
@@ -498,7 +499,7 @@ function Onboarding() {
               {busy ? "Creating…" : "Create workspace without submitting a title"}
             </Button>
           ) : null}
-          <Button type="submit" disabled={busy} className="h-11 rounded-full px-6 font-semibold">{busy ? "Submitting…" : accountType === "buyer" ? "Enter Bridge" : "Submit title for review"}</Button>
+          <Button type="submit" disabled={busy} className="h-11 rounded-full px-6 font-semibold">{busy ? "Submitting…" : accountType === "buyer" || accountType === "distributor" ? "Enter Bridge" : "Submit title for review"}</Button>
         </div>
       </form>
     </main>
