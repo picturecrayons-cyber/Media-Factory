@@ -1,11 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { getSql } from "@/lib/db";
+import { getSql, type Sql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
-import { loadTitle } from "./titles";
-import { canOperateOnTitle } from "./rbac";
 import { writeAudit } from "./audit";
 
 const requestInput = z.object({
@@ -24,26 +22,38 @@ const decisionInput = z.object({
   reviewerNote: z.string().trim().max(2000).optional(),
 });
 
-async function assertOwnerScope(actor: Awaited<ReturnType<typeof requireVerifiedActor>>, title: NonNullable<Awaited<ReturnType<typeof loadTitle>>>, tx?: Awaited<ReturnType<typeof getSql>>) {
-  if (actor.internalRole || !["independent_creator","studio"].includes(actor.accountType) ||
-      title.ownerAccountType !== actor.accountType ||
-      !canOperateOnTitle(actor,title,"title.update_own","title.license")) {
-    throw new Error("Verified title owner or authorized Studio member required");
+async function assertOwnerScope(
+  actor: Awaited<ReturnType<typeof requireVerifiedActor>>,
+  titleId: string,
+  tx: Sql,
+) {
+  if (actor.internalRole || !["independent_creator","studio"].includes(actor.accountType)) {
+    throw new Error("Verified Creator or Studio owner access required");
   }
-  if (title.ownerAccountType === "studio") {
-    if (!title.ownerOrganizationId || actor.accountType !== "studio" || actor.organizationId !== title.ownerOrganizationId) {
+  const rows=await tx<{
+    id:string;owner_user_id:string;owner_account_type:string;owner_organization_id:string|null;
+  }>`
+    select id,owner_user_id,owner_account_type,owner_organization_id
+    from bridge_titles where id=${titleId} for update
+  `;
+  const title=rows[0];
+  if(!title || title.owner_account_type!==actor.accountType) {
+    throw new Error("Title not found in your authorized owner scope");
+  }
+  if(actor.accountType==="studio") {
+    if(!title.owner_organization_id || actor.organizationId!==title.owner_organization_id) {
       throw new Error("Active Studio organization membership required");
     }
-    const db = tx ?? await getSql();
-    const membership = await db<{ active: boolean }>`
+    const membership=await tx<{active:boolean}>`
       select exists(select 1 from bridge_organization_memberships
-        where organization_id=${title.ownerOrganizationId}::uuid
+        where organization_id=${title.owner_organization_id}::uuid
           and user_id=${actor.userId} and status='active') as active
     `;
-    if (!membership[0]?.active) throw new Error("Active Studio organization membership required");
-  } else if (title.ownerUserId !== actor.userId) {
+    if(!membership[0]?.active) throw new Error("Active Studio organization membership required");
+  } else if(title.owner_user_id!==actor.userId) {
     throw new Error("Only the verified title owner can submit this request");
   }
+  return title;
 }
 
 export const submitDistributionInterestRequest = createServerFn({ method: "POST" })
@@ -52,11 +62,9 @@ export const submitDistributionInterestRequest = createServerFn({ method: "POST"
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    const title = await loadTitle(data.titleId);
-    if (!title) throw new Error("Title not found");
     const sql = await getSql();
     return sql.transaction(async (tx) => {
-      await assertOwnerScope(actor,title,tx);
+      const title = await assertOwnerScope(actor,data.titleId,tx);
       const rows = await tx<{ id: string }>`
         insert into bridge_distribution_interest_requests
           (title_id,owner_user_id,owner_account_type,owner_organization_id,target_platform,
@@ -104,9 +112,7 @@ export const respondToDistributionInterestRequest = createServerFn({ method: "PO
       if (!request || request.status !== "NEEDS_INFORMATION") {
         throw new Error("This request is not awaiting owner information");
       }
-      const title = await loadTitle(request.title_id);
-      if (!title) throw new Error("Distribution request not found");
-      await assertOwnerScope(actor,title,tx);
+      await assertOwnerScope(actor,request.title_id,tx);
       await tx`
         update bridge_distribution_interest_requests
         set owner_response=${data.response},status='UNDER_REVIEW',updated_at=now()
