@@ -290,15 +290,33 @@ export const listMyOwnershipLegalClaims = createServerFn({ method: "GET" })
       year: number | null; language: string | null; runtime_minutes: number | null; synopsis: string | null;
       draft_payload: JsonObject | null;
     }>`
-      select distinct on (s.title_id) s.title_id,t.name as title_name,t.status as title_status,s.submission_status,
+      with eligible_claims as (
+        select s.title_id,s.owner_user_id as claimant_user_id,s.submission_status,s.package_version
+        from bridge_title_owner_submissions s
+        where s.owner_user_id=${actor.userId}
+          and s.details->>'mapping_type'='creator_workspace_ownership_claim'
+          and s.submission_status in ('DRAFT','NEEDS_CORRECTION')
+        union all
+        select t.id as title_id,t.owner_user_id as claimant_user_id,'DRAFT'::text as submission_status,1 as package_version
+        from bridge_titles t
+        where t.owner_user_id=${actor.userId}
+          and t.owner_account_type=${actor.accountType}
+          and t.status='RIGHTS_REVIEW'
+          and not exists (
+            select 1 from bridge_title_owner_submissions s
+            where s.title_id=t.id and s.owner_user_id=t.owner_user_id
+              and s.details->>'mapping_type'='creator_workspace_ownership_claim'
+          )
+      )
+      select distinct on (c.title_id) c.title_id,t.name as title_name,t.status as title_status,c.submission_status,
         coalesce(ev.to_status,p.status) as package_status,iev.to_status as intake_status,
         p.package_version,t.year,t.language,t.runtime_minutes,t.synopsis,d.payload as draft_payload
-      from bridge_title_owner_submissions s
-      join bridge_titles t on t.id=s.title_id
-      left join bridge_owner_legal_drafts d on d.title_id=s.title_id and d.claimant_user_id=s.owner_user_id
+      from eligible_claims c
+      join bridge_titles t on t.id=c.title_id
+      left join bridge_owner_legal_drafts d on d.title_id=c.title_id and d.claimant_user_id=c.claimant_user_id
       left join lateral (
         select id,status,package_version from bridge_owner_legal_packages
-        where title_id=s.title_id and claimant_user_id=s.owner_user_id
+        where title_id=c.title_id and claimant_user_id=c.claimant_user_id
         order by package_version desc limit 1
       ) p on true
       left join lateral (
@@ -309,10 +327,7 @@ export const listMyOwnershipLegalClaims = createServerFn({ method: "GET" })
         select to_status from bridge_owner_legal_intake_events
         where package_id=p.id order by created_at desc,id desc limit 1
       ) iev on true
-      where s.owner_user_id=${actor.userId}
-        and s.details->>'mapping_type'='creator_workspace_ownership_claim'
-        and s.submission_status in ('DRAFT','NEEDS_CORRECTION')
-      order by s.title_id,s.package_version desc
+      order by c.title_id,c.package_version desc
     `;
     return { claims: rows };
   });
