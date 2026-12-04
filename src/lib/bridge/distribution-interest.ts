@@ -84,6 +84,49 @@ export const submitDistributionInterestRequest = createServerFn({ method: "POST"
     });
   });
 
+export const respondToDistributionInterestRequest = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ requestId: z.string().uuid(), response: z.string().trim().min(2).max(2000) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || !["independent_creator","studio"].includes(actor.accountType)) {
+      throw new Error("Creator or Studio owner account required");
+    }
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const rows = await tx<{ id: string; title_id: string; status: string }>`
+        select id,title_id,status from bridge_distribution_interest_requests
+        where id=${data.requestId}::uuid for update
+      `;
+      const request = rows[0];
+      if (!request || request.status !== "NEEDS_INFORMATION") {
+        throw new Error("This request is not awaiting owner information");
+      }
+      const title = await loadTitle(request.title_id);
+      if (!title) throw new Error("Distribution request not found");
+      await assertOwnerScope(actor,title,tx);
+      await tx`
+        update bridge_distribution_interest_requests
+        set owner_response=${data.response},status='UNDER_REVIEW',updated_at=now()
+        where id=${request.id}::uuid and status='NEEDS_INFORMATION'
+      `;
+      await tx`
+        insert into bridge_distribution_interest_events
+          (request_id,actor_user_id,action,from_status,to_status,note)
+        values (${request.id}::uuid,${actor.userId},'OWNER_INFORMATION_PROVIDED','NEEDS_INFORMATION','UNDER_REVIEW',${data.response})
+      `;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "distribution_interest.owner_information_provided",
+        entityType: "bridge_distribution_interest_request",
+        entityId: request.id,
+        metadata: { titleId: request.title_id },
+      },tx);
+      return { responded: true as const, status: "UNDER_REVIEW" as const };
+    });
+  });
+
 export const listMyDistributionInterestRequests = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
@@ -96,10 +139,10 @@ export const listMyDistributionInterestRequests = createServerFn({ method: "GET"
     const rows = await sql<{
       id: string; title_id: string; title_name: string; target_platform: string;
       territories: string[]; languages: string[]; exploitation_types: string[];
-      status: string; owner_message: string | null; created_at: string | Date;
+      status: string; owner_message: string | null; owner_response: string | null; created_at: string | Date;
     }>`
       select r.id,r.title_id,t.name as title_name,r.target_platform,r.territories,
-        r.languages,r.exploitation_types,r.status,r.owner_message,r.created_at
+        r.languages,r.exploitation_types,r.status,r.owner_message,r.owner_response,r.created_at
       from bridge_distribution_interest_requests r
       join bridge_titles t on t.id=r.title_id
       where (r.owner_user_id=${actor.userId} and r.owner_account_type='independent_creator')
@@ -123,13 +166,13 @@ export const listDistributionInterestReviewQueue = createServerFn({ method: "GET
       id: string; title_id: string; title_name: string; owner_name: string | null;
       owner_email: string | null; organization_name: string | null; target_platform: string;
       territories: string[]; languages: string[]; exploitation_types: string[];
-      owner_notes: string; status: string; owner_message: string | null;
+      owner_notes: string; status: string; owner_message: string | null; owner_response: string | null;
       reviewer_note: string | null; created_at: string | Date;
     }>`
       select r.id,r.title_id,t.name as title_name,p.display_name as owner_name,
         p.email as owner_email,o.legal_name as organization_name,r.target_platform,
         r.territories,r.languages,r.exploitation_types,r.owner_notes,r.status,
-        r.owner_message,r.reviewer_note,r.created_at
+        r.owner_message,r.owner_response,r.reviewer_note,r.created_at
       from bridge_distribution_interest_requests r
       join bridge_titles t on t.id=r.title_id
       left join bridge_profiles p on p.user_id=r.owner_user_id
