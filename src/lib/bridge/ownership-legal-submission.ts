@@ -6,6 +6,7 @@ import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
+import { canEditOwnershipLegalClaim, canDecideOwnershipLegalPackage, canDecideOwnershipLegalIntake } from "./ownership-legal-submission-policy";
 
 const DECLARATION_VERSION = "CRAYONS-BRIDGE-OWNER-DECLARATION-1.1";
 const CONSENT_TEXT = "I confirm that the information and evidence in this ownership package is accurate to the best of my knowledge, that I am acting in the declared legal capacity, and that I authorize Crayons Bridge to process this package for Super Admin intake and independent Legal review. I understand this declaration is not, by itself, proof of copyright ownership or an executed rights grant.";
@@ -54,9 +55,9 @@ const submitSchema = z.object({
 async function requireClaim(sql: Awaited<ReturnType<typeof getSql>>, titleId: string, userId: string) {
   const rows = await sql<{
     title_id: string; title_name: string; title_status: string; claimant_user_id: string;
-    legal_status: string | null; intake_status: string | null;
+    submission_status: string; legal_status: string | null; intake_status: string | null;
   }>`
-    select s.title_id,t.name as title_name,t.status as title_status,
+    select s.title_id,t.name as title_name,t.status as title_status,s.submission_status,
       s.owner_user_id as claimant_user_id,ev.to_status as legal_status,iev.to_status as intake_status
     from bridge_title_owner_submissions s
     join bridge_titles t on t.id=s.title_id
@@ -79,9 +80,11 @@ async function requireClaim(sql: Awaited<ReturnType<typeof getSql>>, titleId: st
   `;
   const claim = rows[0];
   if (!claim) throw new Error("No ownership-claim invitation exists for this Creator account and title");
-  if (["UNDER_LEGAL_REVIEW","APPROVED","REJECTED"].includes(claim.legal_status ?? "") ||
-      claim.intake_status === "REJECTED" ||
-      (claim.legal_status === "SUBMITTED" && claim.intake_status !== "CORRECTIONS_REQUESTED")) {
+  if (!canEditOwnershipLegalClaim({
+    submissionStatus: claim.submission_status,
+    legalStatus: claim.legal_status,
+    intakeStatus: claim.intake_status,
+  })) {
     throw new Error("This ownership package is submitted or decided. Only a requested-corrections package can be edited.");
   }
   return claim;
@@ -354,7 +357,9 @@ export const decideOwnershipLegalPackage = createServerFn({ method: "POST" })
         declarationVersion: item.declaration_version, signedAt: item.signed_at,
       });
       if (calculatedDigest !== item.agreement_sha256) throw new Error("Ownership package integrity check failed; Legal decision blocked");
-      if (item.claimant_user_id === actor.userId) throw new Error("A claimant cannot review their own package");
+      if (!canDecideOwnershipLegalPackage({ actorRole: actor.internalRole, actorUserId: actor.userId, claimantUserId: item.claimant_user_id })) {
+        throw new Error("Independent Legal review is required; self-review is prohibited");
+      }
       const next = {
         START_REVIEW: "UNDER_LEGAL_REVIEW",
         REQUEST_CORRECTIONS: "CORRECTIONS_REQUESTED",
@@ -411,7 +416,9 @@ export const decideOwnershipLegalIntake = createServerFn({ method: "POST" })
         declarationVersion: item.declaration_version, signedAt: item.signed_at,
       });
       if(calculatedDigest !== item.agreement_sha256) throw new Error("Ownership package integrity check failed; intake decision blocked");
-      if(item.claimant_user_id===actor.userId) throw new Error("A claimant cannot accept their own intake package");
+      if(!canDecideOwnershipLegalIntake({ actorRole: actor.internalRole, actorUserId: actor.userId, claimantUserId: item.claimant_user_id })) {
+        throw new Error("Super Admin intake authority is required; self-intake is prohibited");
+      }
       if(!["SUBMITTED","CORRECTIONS_REQUESTED"].includes(item.intake_status)) throw new Error("Package is not awaiting Super Admin intake");
       if(data.decision==="REQUEST_CORRECTIONS" && data.reason.length<8) throw new Error("A detailed correction reason is required");
       const next=data.decision==="ACCEPT_INTAKE"?"ACCEPTED_INTAKE":data.decision==="REQUEST_CORRECTIONS"?"CORRECTIONS_REQUESTED":"REJECTED";
