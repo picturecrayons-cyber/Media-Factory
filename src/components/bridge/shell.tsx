@@ -13,6 +13,10 @@ function navigationFor(actor: BridgeActor): NavItem[] {
       { to: "/workspace", label: "Titles" },
     ];
 
+    if (actor.internalRole === "legal_reviewer") {
+      items.push({ to: "/internal/legal-relationships", label: "Legal Review" });
+    }
+
     if (actor.internalRole === "admin" || actor.internalRole === "super_admin") {
       items.push(
         { to: "/admin", label: "Admin" },
@@ -50,6 +54,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
       { to: "/deliveries", label: "Deliveries" },
     ],
     buyer: [{ to: "/buyer", label: "Buyer Desk" }],
+    distributor: [{ to: "/distributor", label: "Distribution Desk" }],
     investor: [{ to: "/investor", label: "Portfolio" }],
   };
 
