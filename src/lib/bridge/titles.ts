@@ -147,18 +147,15 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
   // general title mutation rights; the getTitle handler separately redacts keys.
   if (!orgId) {
     const claimRows = await sql<TitleRow>`
-      select t.* from bridge_titles t
+      select distinct on (t.id) t.* from bridge_titles t
       join bridge_title_owner_submissions s on s.title_id=t.id
       where s.owner_user_id=${userId}
         and s.owner_organization_id is null
         and s.submission_status in ('DRAFT','NEEDS_CORRECTION')
         and s.details->>'mapping_type'='creator_workspace_ownership_claim'
         and t.submission_type='finished_film'
-        and not exists (
-          select 1 from bridge_title_owner_submissions newer
-          where newer.title_id=s.title_id and newer.package_version>s.package_version
-        )
-      order by t.updated_at desc limit 100
+      order by t.id,s.package_version desc
+      limit 100
     `;
     const seen = new Set(rows.map((row) => row.id));
     rows = [...rows, ...claimRows.filter((row) => !seen.has(row.id))];
