@@ -258,6 +258,11 @@ export const submitOwnerLegalPackage = createServerFn({ method: "POST" })
       const packageSnapshot = {
         schemaVersion: 1,
         title: { id: title.id, statusAtSubmission: title.status },
+        canonicalOwnerAtSubmission: {
+          userId: title.owner_user_id,
+          accountType: title.owner_account_type,
+          organizationId: title.owner_organization_id,
+        },
         claim: { id: claim.id, claimantUserId: actor.userId, claimDetails: claim.details ?? {} },
         declaration: data.packageData,
         generatedAgreement: {
@@ -396,12 +401,17 @@ export const decideOwnerLegalPackage = createServerFn({ method: "POST" })
     if (data.decision !== "APPROVE" && reason.length < 5) throw new Error("A reason is required for this Legal decision");
     const sql = await getSql();
     const result = await sql.transaction(async (tx) => {
-      const rows = await tx<{ id: string; title_id: string; claimant_user_id: string; submitted_by: string; package_version: number }>`
-        select id,title_id,claimant_user_id,submitted_by,package_version
+      const rows = await tx<{
+        id: string; title_id: string; claimant_user_id: string; submitted_by: string;
+        package_version: number; package_snapshot: JsonValue; package_sha256: string;
+      }>`
+        select id,title_id,claimant_user_id,submitted_by,package_version,package_snapshot,package_sha256
         from bridge_owner_legal_packages where id=${data.packageId} for update
       `;
       const pkg = rows[0];
       if (!pkg) throw new Error("Legal package not found");
+      const calculatedDigest = createHash("sha256").update(canonicalJson(pkg.package_snapshot)).digest("hex");
+      if (calculatedDigest !== pkg.package_sha256) throw new Error("Legal package integrity check failed; decision blocked");
       if (!canReviewOwnerLegalPackage({ internalRole: actor.internalRole, actorUserId: actor.userId, claimantUserId: pkg.claimant_user_id, submittedBy: pkg.submitted_by })) {
         throw new Error("Independent Legal review is required; self-review is prohibited");
       }
