@@ -317,10 +317,13 @@ function BuyerEmptyState() {
   return (
     <section className="rounded-sm border border-dashed border-line bg-surface px-6 py-12 text-center sm:px-10">
       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Buyer catalogue</p>
-      <h2 className="mt-3 font-display text-2xl font-semibold">No titles are live for licensing yet.</h2>
+      <h2 className="mt-3 font-display text-2xl font-semibold">The Buyer catalogue is being prepared.</h2>
       <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-muted">
-        The gallery is ready. Titles and approved poster artwork appear here only after the required
-        QC, Legal, rights, packaging, curation and delivery checks pass and Bridge authorizes publication.
+        No titles are currently authorized for licensing. Films appear here only after Bridge verifies
+        active rights, QC and Legal approvals, packaging, curation and destination delivery.
+      </p>
+      <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-muted">
+        Your account and existing licenses remain available while new catalogue listings are prepared.
       </p>
     </section>
   );
