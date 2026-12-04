@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canSubmitBuyerInquiry, canReviewBuyerInquiries } from "./rbac";
+import { canSubmitBuyerInquiry, canReviewBuyerInquiries } from "./rbac";
 
 const CONSENT_VERSION = "bridge-buyer-contact-2026-12-04";
 
