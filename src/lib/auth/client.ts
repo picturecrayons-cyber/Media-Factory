@@ -44,7 +44,7 @@ export async function signUpWithEmail(input: {
   accountType?: "independent_creator" | "studio" | "buyer" | "investor";
   legalAcknowledgement?: { termsVersion: string; privacyVersion: string; acknowledgedAt: string };
 }) {
-  const callbackUrl = bridgeCallbackUrl(undefined);
+  const callbackUrl = bridgeCallbackUrl(typeof window !== "undefined" ? window.location.origin : undefined);
 
   const { data, error } = await supabase.auth.signUp({
     email: input.email,
@@ -67,7 +67,7 @@ export async function signUpWithEmail(input: {
 }
 
 export async function resendConfirmationEmail(email: string) {
-  const callbackUrl = bridgeCallbackUrl(undefined);
+  const callbackUrl = bridgeCallbackUrl(typeof window !== "undefined" ? window.location.origin : undefined);
 
   const { data, error } = await supabase.auth.resend({
     type: "signup",

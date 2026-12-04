@@ -110,6 +110,28 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
   return TRANSITION_PERMISSION[`${from}->${to}`] ?? null;
 }
 
+/**
+ * Super Admin is an internal grant, not an account-type default. Block the
+ * known invalid Studio/Buyer/Investor combinations while preserving the
+ * explicitly assigned independent-creator founder dual-capability account.
+ */
+export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
+  return !(internalRole === "super_admin" && accountType !== "independent_creator");
+}
+
+/** Server-side data scopes for sensitive workflow payloads. */
+export function canReadLegalReviewData(actor: Actor): boolean {
+  // Admin/Super Admin may inspect the internal workstation; only Legal Reviewer
+  // and Super Admin receive the dedicated rights-review permission/action.
+  return canAccessAdminWorkstations(actor) || hasPermission(actor, "title.rights_review");
+}
+
+export function canReadQcReviewData(actor: Actor): boolean {
+  // Admin/Super Admin may inspect findings; only QC Reviewer and Super Admin
+  // receive the dedicated QC review permission/action.
+  return canAccessAdminWorkstations(actor) || hasPermission(actor, "title.qc_review");
+}
+
 export function permissionsFor(actor: Actor): Set<Permission> {
   // Internal staff identities are governed by their explicit staff role.
   // Account-type powers must never silently widen a staff role (for example,
