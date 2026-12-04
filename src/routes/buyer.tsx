@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -8,6 +8,7 @@ import { StatusChip } from "@/components/bridge/status-rail";
 import { Button } from "@/components/ui/button";
 import { getBearerToken } from "@/lib/auth/client";
 import { listTitles } from "@/lib/bridge/titles";
+import { submitBuyerInquiry } from "@/lib/bridge/buyer-inquiries";
 import {
   createLicenseOrder,
   listOwnEntitlements,
@@ -279,6 +280,7 @@ function BuyerBody({ userId }: { userId: string }) {
       {tab !== "licenses" && postersQ.isError && titles.length > 0 ? (
         <p role="status" className="text-xs text-muted">Poster artwork is temporarily unavailable. You can still open title details.</p>
       ) : null}
+      <BuyerInquiryForm titles={titles.map((title) => ({ id: title.id, name: title.name }))} />
     </div>
   );
 }
@@ -448,5 +450,101 @@ function TitleList({ titles, entitled, order, empty }: { titles: BuyerTitleCard[
         </li>
       ))}
     </ul>
+  );
+}
+
+
+function BuyerInquiryForm({ titles }: { titles: Array<{ id: string; name: string }> }) {
+  const [titleId, setTitleId] = useState("");
+  const [requestType, setRequestType] = useState<"CATALOGUE_INFORMATION" | "LICENSING_INTEREST" | "PRIVATE_SCREENER">("CATALOGUE_INFORMATION");
+  const [contactName, setContactName] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
+  const [organizationName, setOrganizationName] = useState("");
+  const [message, setMessage] = useState("");
+  const [contactConsent, setContactConsent] = useState(false);
+  const inquiry = useMutation({
+    mutationFn: () => submitBuyerInquiry({
+      data: {
+        titleId: titleId || null,
+        requestType,
+        contactName,
+        contactEmail,
+        organizationName,
+        message,
+        contactConsent: true,
+      },
+    }),
+    onSuccess: () => {
+      toast.success("Your enquiry has been securely submitted.");
+      setMessage("");
+      setContactConsent(false);
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not submit your enquiry"),
+  });
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!contactConsent) {
+      toast.error("Please provide consent before submitting.");
+      return;
+    }
+    if (requestType === "PRIVATE_SCREENER" && !titleId) {
+      toast.error("Select a published title for a private screener request.");
+      return;
+    }
+    inquiry.mutate();
+  }
+
+  return (
+    <section className="rounded-sm border border-line bg-surface p-5 space-y-4">
+      <div>
+        <h2 className="font-display text-xl font-semibold">Buyer enquiries</h2>
+        <p className="mt-1 max-w-2xl text-sm text-muted">
+          Ask about catalogue availability, licensing terms or a private screener. Enquiries are reviewed by the Bridge team; no screener access or licence is granted automatically.
+        </p>
+      </div>
+      <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
+        <label className="space-y-1 text-sm">
+          <span className="block text-muted">Enquiry type</span>
+          <select value={requestType} onChange={(e) => setRequestType(e.target.value as typeof requestType)} className="w-full rounded-sm border border-line bg-transparent px-3 py-2">
+            <option value="CATALOGUE_INFORMATION">Catalogue information</option>
+            <option value="LICENSING_INTEREST">Licensing interest</option>
+            <option value="PRIVATE_SCREENER">Private screener request</option>
+          </select>
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className="block text-muted">Film (optional except for screeners)</span>
+          <select value={titleId} onChange={(e) => setTitleId(e.target.value)} className="w-full rounded-sm border border-line bg-transparent px-3 py-2">
+            <option value="">General catalogue enquiry</option>
+            {titles.map((title) => <option key={title.id} value={title.id}>{title.name}</option>)}
+          </select>
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className="block text-muted">Contact name</span>
+          <input required minLength={2} maxLength={120} value={contactName} onChange={(e) => setContactName(e.target.value)} className="w-full rounded-sm border border-line bg-transparent px-3 py-2" />
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className="block text-muted">Business email</span>
+          <input required type="email" maxLength={254} value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} className="w-full rounded-sm border border-line bg-transparent px-3 py-2" />
+        </label>
+        <label className="space-y-1 text-sm sm:col-span-2">
+          <span className="block text-muted">Organization (optional)</span>
+          <input maxLength={160} value={organizationName} onChange={(e) => setOrganizationName(e.target.value)} className="w-full rounded-sm border border-line bg-transparent px-3 py-2" />
+        </label>
+        <label className="space-y-1 text-sm sm:col-span-2">
+          <span className="block text-muted">Message</span>
+          <textarea required minLength={10} maxLength={3000} rows={4} value={message} onChange={(e) => setMessage(e.target.value)} className="w-full rounded-sm border border-line bg-transparent px-3 py-2" />
+        </label>
+        <label className="flex items-start gap-2 text-xs text-muted sm:col-span-2">
+          <input type="checkbox" checked={contactConsent} onChange={(e) => setContactConsent(e.target.checked)} className="mt-0.5" />
+          <span>I agree that Crayons Bridge may use the contact details and message above to respond to this enquiry. I understand that submitting this form does not grant access to private screeners or create a licence.</span>
+        </label>
+        <div className="sm:col-span-2">
+          <Button type="submit" disabled={inquiry.isPending || !contactConsent}>
+            {inquiry.isPending ? "Submitting…" : "Submit enquiry"}
+          </Button>
+        </div>
+      </form>
+    </section>
   );
 }
