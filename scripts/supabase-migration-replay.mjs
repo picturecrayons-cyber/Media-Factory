@@ -572,6 +572,32 @@ try {
   `);
   console.log("[migration-replay] restored verified pre-ledger DIT trigger functions locally");
 
+  // Production already exposes this identity-mapped title-owner helper.
+  // Reconstruct its exact authorization contract in the disposable replay DB;
+  // this is a local baseline, not a hosted function change.
+  await client.query(`
+    create or replace function private.bridge_is_title_owner(p_title_id text)
+    returns boolean
+    language sql
+    stable
+    security definer
+    set search_path to 'pg_catalog'
+    set row_security to 'off'
+    as $function$
+      select exists (
+        select 1
+        from public.bridge_titles as t
+        join public.bridge_loop_identity_links as l
+          on l.bridge_user_id = t.owner_user_id
+        where t.id = p_title_id
+          and l.auth_user_id = (select auth.uid())
+      );
+    $function$;
+    revoke all on function private.bridge_is_title_owner(text) from public, anon;
+    grant execute on function private.bridge_is_title_owner(text) to authenticated, service_role;
+  `);
+  console.log("[migration-replay] restored verified Production title-owner helper locally");
+
   // Minimal empty pre-ledger evidence baseline required by the relationship candidate.
   // This reproduces only columns read by that migration; no hosted rows are copied.
   await client.query(`
