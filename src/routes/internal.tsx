@@ -56,6 +56,7 @@ function InternalBody({
   canReviewLegal,
   canDecideLegal,
   canIntakeLegal,
+  canReviewDistribution,
 }: {
   canInvite: boolean;
   canPublish: boolean;
