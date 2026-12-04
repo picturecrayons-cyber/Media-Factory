@@ -69,7 +69,7 @@ export function TitleAssetGallery({ userId, scopeLabel }: { userId: string; scop
                   <img key={asset.id} src={asset.url} alt={`${title.name} — ${asset.kind.replaceAll("_", " ")}`} loading="lazy" className="h-40 w-full bg-bg object-cover" />
                 )) : (
                   <div className="col-span-2 grid min-h-40 place-items-center bg-bg px-4 text-center text-xs text-muted">
-                    {query?.isPending ? "Loading approved artwork…" : query?.isError ? "Artwork is temporarily unavailable." : "No verified poster / artwork assets yet."}
+                    {query?.isPending ? "Loading approved artwork…" : query?.isError ? <span>Artwork is temporarily unavailable. <button type="button" onClick={() => void query.refetch()} disabled={query.isFetching} className="font-semibold text-accent underline">{query.isFetching ? "Retrying…" : "Retry"}</button></span> : "No verified poster / artwork assets yet."}
                   </div>
                 )}
               </div>
