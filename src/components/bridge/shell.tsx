@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { UserButton } from "@/lib/auth/gates";
+import { BridgeNotificationCentre } from "@/components/bridge/notification-centre";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { cn } from "@/lib/cn";
 
@@ -101,6 +102,7 @@ export function BridgeShell({ actor, title, children, compact = false }: { actor
           {!compact && !actor.internalRole ? <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="hidden text-sm font-semibold text-muted transition hover:text-fg lg:inline">Open Crayons Loop ↗</a> : null}
           <div className="ml-auto flex items-center gap-3">
             {actor.internalRole ? <span className="hidden rounded-full border border-line px-3 py-1 text-xs text-muted sm:inline">{actor.internalRole.replaceAll("_", " ")}</span> : null}
+            <BridgeNotificationCentre userId={actor.userId} canDispatch={actor.internalRole === "super_admin"} />
             <UserButton />
           </div>
         </div>

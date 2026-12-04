@@ -9,6 +9,7 @@ import { loadTitle } from "./titles";
 import { canMutateTitle, canReadTitle } from "./rbac";
 import { writeAudit } from "./audit";
 import { canResubmitOwnerAdminSubmission, evaluateOwnerAdminSubmissionReadiness, isOwnerSubmissionReviewer } from "./owner-admin-submission-policy";
+import { dispatchPendingBridgeEmails, notifyBridgeRoles, recordBridgeNotification } from "./notifications";
 
 type IntakeTitle = NonNullable<Awaited<ReturnType<typeof loadTitle>>>;
 
@@ -233,6 +234,16 @@ export const submitTitleToBridgeAdmin = createServerFn({ method: "POST" })
     });
 
     // Admin intake is deliberately not a QC, rights, legal, licensing, or Loop publication transition.
+    try {
+      await notifyBridgeRoles(sql, ["super_admin"], {
+        eventKey: `owner-submission:${data.titleId}:${Date.now()}`, category: "submission", title: "New owner submission",
+        message: "A Creator or Studio owner package is waiting for Super Admin intake review.", targetPath: "/internal",
+        sourceType: "bridge_owner_submission", sourceId: data.titleId, sendEmail: true,
+      });
+      await dispatchPendingBridgeEmails(sql, 5);
+    } catch (error) {
+      console.warn("[bridge-notifications] owner submission alert could not be queued", { titleId: data.titleId, error });
+    }
     return { submitted: true as const, submissionStatus: submittedStatus, titleStatus: "PREPARING" as const };
   });
 
@@ -427,6 +438,26 @@ export const decideBridgeOwnerSubmission = createServerFn({ method: "POST" })
       }, tx);
     });
 
+    // Notify only the verified owner profile; this decision remains an intake acknowledgement.
+    try {
+      const owners = await sql<{ owner_user_id: string; owner_organization_id: string | null; title_name: string }>`select s.owner_user_id,s.owner_organization_id,t.name as title_name
+        from bridge_title_owner_submissions s join bridge_titles t on t.id=s.title_id
+        where s.title_id=${data.titleId} order by s.package_version desc limit 1`;
+      if (owners[0]) {
+        await recordBridgeNotification(sql, {
+          eventKey: `owner-submission-decision:${data.titleId}:${nextStatus}:${randomUUID()}`, recipientUserId: owners[0].owner_user_id,
+          category: "submission", title: nextStatus === "ACCEPTED_INTAKE" ? "Owner submission received" : "Corrections requested",
+          message: nextStatus === "ACCEPTED_INTAKE"
+            ? `The owner package for ${owners[0].title_name} was accepted into the Admin intake workflow. This is not QC, rights, legal or publication approval.`
+            : `Corrections are required for the owner package for ${owners[0].title_name}. Open the submission workspace to review the status.`,
+          targetPath: owners[0].owner_organization_id ? "/studio" : "/creator", sourceType: "bridge_owner_submission",
+          sourceId: data.titleId, sendEmail: true,
+        });
+        await dispatchPendingBridgeEmails(sql, 5);
+      }
+    } catch (error) {
+      console.warn("[bridge-notifications] owner decision alert could not be queued", { titleId: data.titleId, error });
+    }
     // Acceptance is intake acknowledgement only; it never advances QC, Rights, Legal,
     // Licensing, buyer authorization, or Loop publication.
     return { decided: true as const, submissionStatus: nextStatus };

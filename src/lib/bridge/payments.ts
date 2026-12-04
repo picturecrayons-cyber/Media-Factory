@@ -9,6 +9,7 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle } from "./rbac";
 import { loadTitle, recordTransition } from "./titles";
 import { writeAudit } from "./audit";
+import { recordBridgeNotification } from "./notifications";
 import { assertBuyerPublishable } from "./buyer-visibility";
 import { assertNotDevUser } from "./guards";
 
@@ -215,6 +216,12 @@ export async function grantFromCapturedPayment(opts: {
       entityId: pkg[0].id,
       metadata: { titleId: payment.title_id, paymentId: payment.id },
     });
+    await recordBridgeNotification(sql, {
+      eventKey: `licensing-payment:${opts.paymentId}`, recipientUserId: payment.user_id,
+      category: "licensing", title: "Licence payment confirmed",
+      message: "Bridge has verified the captured licence payment and recorded the associated entitlement.",
+      targetPath: "/buyer", sourceType: "bridge_payment", sourceId: payment.id, sendEmail: false,
+    });
     await sendLicenseReceiptEmail(sql, payment.user_id, payment.title_id, payment.id, true);
     return { paymentId: payment.id, entitled: true, titleId: payment.title_id, packageId: pkg[0].id };
   }
@@ -247,6 +254,12 @@ export async function grantFromCapturedPayment(opts: {
     entityType: "bridge_payment",
     entityId: payment.id,
     metadata: { titleId: payment.title_id },
+  });
+  await recordBridgeNotification(sql, {
+    eventKey: `licensing-payment:${opts.paymentId}`, recipientUserId: payment.user_id,
+    category: "licensing", title: "Licence payment confirmed",
+    message: "Bridge has verified the captured licence payment and recorded the associated entitlement.",
+    targetPath: "/buyer", sourceType: "bridge_payment", sourceId: payment.id, sendEmail: false,
   });
   await sendLicenseReceiptEmail(sql, payment.user_id, payment.title_id, payment.id, false);
 
