@@ -116,6 +116,38 @@ async function withTimeout<T>(operation: Promise<T>, label: string, timeoutMs = 
 }
 
 function BuyerBody({ userId }: { userId: string }) {
+  const [tab, setTab] = useState<"discover" | "listing" | "licenses">("discover");
+  const [query, setQuery] = useState("");
+  const [galleryPage, setGalleryPage] = useState(0);
+  // Buyer-sensitive responses must never share a React Query cache entry across accounts.
+  const titlesKey = ["bridge-buyer-titles", userId] as const;
+  const entitlementsKey = ["bridge-buyer-entitlements", userId] as const;
+  const titlesQ = useQuery({
+    queryKey: titlesKey,
+    queryFn: () => withTimeout(listTitles(), "Buyer catalogue"),
+    retry: 1,
+  });
+  const titles = titlesQ.data?.titles ?? [];
+  const needle = query.trim().toLowerCase();
+  const visible = titles.filter((t) => !needle || `${t.name} ${t.language}`.toLowerCase().includes(needle));
+  const entQ = useQuery({
+    queryKey: entitlementsKey,
+    queryFn: () => withTimeout(listOwnEntitlements(), "Buyer licenses"),
+    retry: 1,
+  });
+  const entitled = new Set(entQ.data?.entitlements.map((e) => e.titleId));
+  const licensed = visible.filter((t) => entitled.has(t.id));
+  const galleryTitles = tab === "licenses" ? licensed : visible;
+  const pageCount = Math.max(1, Math.ceil(galleryTitles.length / BUYER_GALLERY_PAGE_SIZE));
+  const currentPage = Math.min(galleryPage, pageCount - 1);
+  const pageTitles = galleryTitles.slice(currentPage * BUYER_GALLERY_PAGE_SIZE, (currentPage + 1) * BUYER_GALLERY_PAGE_SIZE);
+  const posterTitleIds = pageTitles.map((title) => title.id);
+  const postersQ = useQuery({
+    queryKey: ["bridge-buyer-poster-artwork", userId, posterTitleIds],
+    queryFn: ({ signal }) => withTimeout(fetchBuyerPosterArtwork(posterTitleIds, signal), "Buyer artwork", 120_000),
+    enabled: posterTitleIds.length > 0,
+    retry: 1,
+  });
   const artworkByTitle = postersQ.data ?? new Map<string, Blob>();
   if (titlesQ.isPending || entQ.isPending) {
     return <p role="status" aria-live="polite">Loading your Buyer catalogue and licenses…</p>;
