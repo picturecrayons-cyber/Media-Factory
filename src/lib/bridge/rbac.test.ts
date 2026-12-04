@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasAccountPermission, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -316,7 +316,12 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(workspaceHome(studioSuperAdmin), "/dashboard");
     assert.equal(canAccessDashboard(studioSuperAdmin), true);
     assert.equal(hasPermission(studioSuperAdmin, "title.ingest_internal"), true);
-    assert.equal(hasPermission(studioSuperAdmin, "title.create"), false);
-    assert.equal(hasPermission(studioSuperAdmin, "title.update_own"), false);
+    // Super Admin has all registered staff permissions, but account-type
+    // permissions must not be inherited as a separate capability set.
+    assert.equal(hasPermission(studioSuperAdmin, "title.create"), true);
+    assert.equal(hasPermission(studioSuperAdmin, "title.update_own"), true);
+    assert.equal(hasAccountPermission(studioSuperAdmin, "title.create"), false);
+    assert.equal(hasAccountPermission(studioSuperAdmin, "title.update_own"), false);
+    assert.equal(hasStaffPermission(studioSuperAdmin, "title.create"), true);
   });
 });
