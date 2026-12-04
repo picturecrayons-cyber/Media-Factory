@@ -309,3 +309,25 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
   });
 });
+
+describe("Bridge service quote authorization isolation", () => {
+  it("allows only verified Creator, Studio, Admin and Super Admin actors to create service quotes", () => {
+    for (const allowed of [creator(), studio(), admin(), superAdmin()]) {
+      assert.equal(hasPermission(allowed, "service.quote_create"), true, allowed.internalRole ?? allowed.accountType);
+    }
+    for (const denied of [buyer(), investor(), viewer(), qc, legal, finance]) {
+      assert.equal(hasPermission(denied, "service.quote_create"), false, denied.internalRole ?? denied.accountType);
+    }
+    assert.equal(hasPermission(creator(false), "service.quote_create"), false);
+    assert.equal(hasPermission(actor("unverified-admin", "independent_creator", "admin", false), "service.quote_create"), false);
+  });
+
+  it("does not grant service quote/order privileges to Finance, Legal, QC or Viewer staff roles", () => {
+    for (const staff of [viewer(), qc, legal, finance]) {
+      assert.equal(hasPermission(staff, "service.quote_create"), false);
+      assert.equal(hasPermission(staff, "service.order_create"), false);
+      assert.equal(hasPermission(staff, "service.fulfill"), false);
+    }
+  });
+});
+
