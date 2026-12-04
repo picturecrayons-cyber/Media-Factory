@@ -238,7 +238,7 @@ export function ServiceCentre({ audience, userId }: { audience: Audience; userId
                 <span>{doc.file_name} · verified</span>
               </label>
             ))}
-            {!documentsQuery.isPending && !documentsQuery.isError && !(documentsQuery.data?.documents ?? []).some((doc: any) => doc.status === "VERIFIED") ? <p>No verified documents available yet. Use the secure upload panel above.</p> : null}
+            {!documentsQuery.isPending && !documentsQuery.isError && !(documentsQuery.data?.documents ?? []).some((doc: any) => doc.status === "VERIFIED") ? <p>No verified documents available yet. <a href={audience === "Studio" ? "/studio#studio-documents" : "/creator#documents"} className="font-semibold text-accent underline">Open Documents to upload and verify evidence</a>. Return here after verification.</p> : null}
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -305,7 +305,7 @@ export function ServiceCentre({ audience, userId }: { audience: Audience; userId
         <h3 className="font-semibold">Service Notifications</h3>
         {requestsQuery.isError ? <p role="alert" className="mt-2 text-sm text-muted">Notifications are unavailable until the request feed loads.</p> : notifications.length ? <ul className="mt-2 divide-y divide-line rounded-lg border border-line">{notifications.map((item: any) => <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 p-3"><div><p className="text-sm font-semibold">{item.title}</p><p className="text-sm text-muted">{item.message}</p><p className="mt-1 text-xs text-muted">{formatDate(item.createdAt)}</p></div>{!item.readAt ? <button type="button" onClick={() => readMutation.mutate(item.id)} className="text-xs font-semibold text-accent underline">Mark read</button> : <span className="text-xs text-muted">Read</span>}</li>)}</ul> : !requestsQuery.isPending ? <p className="mt-2 text-sm text-muted">No service notifications yet.</p> : null}
       </section>
-      <p className="border-t border-line pt-3 text-xs text-muted">Payment is confirmed only after server-side Razorpay signature and captured-payment verification. Service payment is not title licensing revenue.</p>
+      {requests.some((request: any) => request.quote || request.order) ? <p className="border-t border-line pt-3 text-xs text-muted">Payment is confirmed only after server-side Razorpay signature and captured-payment verification. Service payment is not title licensing revenue.</p> : null}
     </section>
   );
 }
