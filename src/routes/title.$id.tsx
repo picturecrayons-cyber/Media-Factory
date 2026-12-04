@@ -102,6 +102,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     // The same title has a redacted Buyer DTO and a full internal DTO.
     queryKey: ["bridge-title", id, actor.userId, actor.internalRole ?? actor.accountType],
     queryFn: () => getTitle({ data: { id } }),
+    refetchInterval: actor.internalRole ? false : 30_000,
   });
   const assetsQ = useQuery({
     queryKey: ["bridge-assets", id, actor.userId],
@@ -123,6 +124,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     queryKey: ["title-workflow", id, actor.userId, actor.internalRole ?? actor.accountType],
     queryFn: () => getTitleWorkflow({ data: { titleId: id } }),
     enabled: !buyerView,
+    refetchInterval: actor.internalRole ? false : 30_000,
   });
   const title = titleQ.data?.title;
   const assets = assetsQ.data?.assets ?? [];
@@ -179,6 +181,20 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               {reviewQ.data.qc.reviewer_findings.map((finding, index) => (
                 <p key={index} className="mt-1 text-sm text-muted">{finding.note}</p>
               ))}
+            </div>
+          ) : null}
+          {titleQ.data?.events?.length ? (
+            <div className="rounded-xl border border-line p-3">
+              <h3 className="text-sm font-semibold">Latest Bridge updates</h3>
+              <ol className="mt-2 space-y-2">
+                {titleQ.data.events.slice(-5).reverse().map((event, index) => (
+                  <li key={event.createdAt + event.to + index} className="border-l-2 border-line pl-3">
+                    <p className="text-sm font-medium">{event.to.replaceAll("_", " ")}</p>
+                    {event.note ? <p className="text-xs text-muted">{event.note}</p> : null}
+                    <p className="text-[11px] text-muted">{new Date(event.createdAt).toLocaleString()}</p>
+                  </li>
+                ))}
+              </ol>
             </div>
           ) : null}
           {reviewQ.data?.legal?.status === "REJECTED" ? (
