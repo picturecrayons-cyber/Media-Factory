@@ -82,10 +82,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   });
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
-  const [exclusive, setExclusive] = useState(false);
+  const [exclusivity, setExclusivity] = useState<"EXCLUSIVE" | "NON_EXCLUSIVE" | "">("");
   const [agreement, setAgreement] = useState("");
   const [ownership, setOwnership] = useState("");
   const [ownerShare, setOwnerShare] = useState("");
+  const [distributorShare, setDistributorShare] = useState("");
   const [selectedGrantByAgreement, setSelectedGrantByAgreement] = useState<Record<string, string>>({});
   function downloadStatement() {
     const safe = (v: string) =>
@@ -284,11 +285,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             languages: [title.language],
                             windowStart: new Date(start).toISOString(),
                             windowEnd: new Date(end).toISOString(),
-                            exclusivity: exclusive ? "EXCLUSIVE" : "NON_EXCLUSIVE",
+                            exclusivity: exclusivity as "EXCLUSIVE" | "NON_EXCLUSIVE",
                             agreementReference: agreement,
                             ownershipReference: ownership,
                             rightsOwnerSharePct: Number(ownerShare),
-                            distributorSharePct: 100 - Number(ownerShare),
+                            distributorSharePct: Number(distributorShare),
                           },
                         }),
                       );
@@ -313,16 +314,18 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       <span className="text-xs text-muted">Use chain-of-title or author-assignment evidence linked to this film.</span>
                     </label>
                     {input("Rights owner share (%)", ownerShare, setOwnerShare, "number")}
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={exclusive}
-                        onChange={(e) => setExclusive(e.target.checked)}
-                      />
-                      Exclusive license
+                    {input("Distributor share (%)", distributorShare, setDistributorShare, "number")}
+                    <p className="text-xs text-muted sm:col-span-2">Both shares must be entered by you and total exactly 100%. Bridge does not choose the commercial split.</p>
+                    <label className="grid gap-1 text-sm">
+                      Exclusivity (as stated in the signed agreement)
+                      <select value={exclusivity} onChange={(e) => setExclusivity(e.target.value as "EXCLUSIVE" | "NON_EXCLUSIVE" | "")} required className="rounded-lg border border-line bg-elevated p-2">
+                        <option value="">Select agreement term</option>
+                        <option value="NON_EXCLUSIVE">Non-exclusive</option>
+                        <option value="EXCLUSIVE">Exclusive</option>
+                      </select>
                     </label>
                     <button
-                      disabled={action.isPending || titleEvidence.isPending || titleEvidence.isError || !start || !end || !agreement || !ownership || ownerShare === "" || !Number.isInteger(Number(ownerShare)) || Number(ownerShare) < 0 || Number(ownerShare) > 100}
+                      disabled={action.isPending || titleEvidence.isPending || titleEvidence.isError || !start || !end || !agreement || !ownership || !exclusivity || ownerShare === "" || distributorShare === "" || !Number.isInteger(Number(ownerShare)) || !Number.isInteger(Number(distributorShare)) || Number(ownerShare) < 0 || Number(ownerShare) > 100 || Number(distributorShare) < 0 || Number(distributorShare) > 100 || Number(ownerShare) + Number(distributorShare) !== 100}
                       className="rounded-lg border border-line px-4 py-2 text-sm sm:col-span-2"
                     >
                       {action.isPending ? "Saving…" : "Save draft"}
