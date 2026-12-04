@@ -202,6 +202,10 @@ export const submitMyOwnershipLegalPackage = createServerFn({ method: "POST" })
         insert into bridge_owner_legal_package_events(package_id,actor_user_id,action,from_status,to_status)
         values(${packageId}::uuid,${actor.userId},'SUBMITTED',null,'SUBMITTED')
       `;
+      await tx`
+        insert into bridge_owner_legal_intake_events(package_id,actor_user_id,action,from_status,to_status)
+        values(${packageId}::uuid,${actor.userId},'SUBMITTED',null,'SUBMITTED')
+      `;
       await writeAudit({actorUserId:actor.userId,action:"owner_legal_submission.package_submitted",entityType:"bridge_owner_legal_package",entityId:packageId,metadata:{titleId:data.titleId,version,agreementSha256:digest}},tx);
       return { submitted:true as const, packageId, packageVersion:version, titleStatus:claim.title_status };
     });
@@ -217,17 +221,23 @@ export const listOwnershipLegalReviewQueue = createServerFn({ method: "GET" })
     const rows = await sql<{
       id: string; title_id: string; title_name: string; claimant_user_id: string; package_version: number;
       payload: Record<string, unknown>; generated_agreement: string; agreement_sha256: string;
-      signed_name: string; signed_at: string; submitted_at: string; status: string;
+      signed_name: string; signed_at: string; submitted_at: string; status: string; intake_status: string;
     }>`
       select p.id,p.title_id,t.name as title_name,p.claimant_user_id,p.package_version,p.payload,
         p.generated_agreement,p.agreement_sha256,p.signed_name,p.signed_at,p.submitted_at,
-        coalesce(ev.to_status,p.status) as status
+        coalesce(ev.to_status,p.status) as status,coalesce(iev.to_status,'SUBMITTED') as intake_status
       from bridge_owner_legal_packages p join bridge_titles t on t.id=p.title_id
       left join lateral (
         select to_status from bridge_owner_legal_package_events
         where package_id=p.id order by created_at desc,id desc limit 1
       ) ev on true
-      where coalesce(ev.to_status,p.status) in ('SUBMITTED','UNDER_LEGAL_REVIEW','CORRECTIONS_REQUESTED')
+      left join lateral (
+        select to_status from bridge_owner_legal_intake_events
+        where package_id=p.id order by created_at desc,id desc limit 1
+      ) iev on true
+      where (actor.internalRole='super_admin' and coalesce(iev.to_status,'SUBMITTED') in ('SUBMITTED','CORRECTIONS_REQUESTED'))
+         or (actor.internalRole='legal_reviewer' and coalesce(iev.to_status,'SUBMITTED')='ACCEPTED_INTAKE'
+             and coalesce(ev.to_status,p.status) in ('SUBMITTED','UNDER_LEGAL_REVIEW','CORRECTIONS_REQUESTED'))
       order by p.submitted_at asc
     `;
     return { packages: rows };
@@ -274,5 +284,43 @@ export const decideOwnershipLegalPackage = createServerFn({ method: "POST" })
       `;
       await writeAudit({actorUserId:actor.userId,action:"owner_legal_submission.legal_decision",entityType:"bridge_owner_legal_package",entityId:item.id,metadata:{titleId:item.title_id,decision:data.decision,toStatus:next}},tx);
       return { status:next };
+    });
+  });
+
+
+export const decideOwnershipLegalIntake = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    packageId: z.string().uuid(),
+    decision: z.enum(["ACCEPT_INTAKE","REQUEST_CORRECTIONS","REJECT"]),
+    reason: z.string().trim().max(2000).default(""),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") throw new Error("Super Admin intake authority required");
+    const sql = await getSql();
+    return await sql.begin(async (tx) => {
+      const rows = await tx<{id:string;claimant_user_id:string;title_id:string;intake_status:string}>`
+        select p.id,p.claimant_user_id,p.title_id,coalesce(ev.to_status,'SUBMITTED') as intake_status
+        from bridge_owner_legal_packages p
+        left join lateral (
+          select to_status from bridge_owner_legal_intake_events
+          where package_id=p.id order by created_at desc,id desc limit 1
+        ) ev on true
+        where p.id=${data.packageId}::uuid for update of p
+      `;
+      const item=rows[0];
+      if(!item) throw new Error("Package not found");
+      if(item.claimant_user_id===actor.userId) throw new Error("A claimant cannot accept their own intake package");
+      if(!["SUBMITTED","CORRECTIONS_REQUESTED"].includes(item.intake_status)) throw new Error("Package is not awaiting Super Admin intake");
+      if(data.decision==="REQUEST_CORRECTIONS" && data.reason.length<8) throw new Error("A detailed correction reason is required");
+      const next=data.decision==="ACCEPT_INTAKE"?"ACCEPTED_INTAKE":data.decision==="REQUEST_CORRECTIONS"?"CORRECTIONS_REQUESTED":"REJECTED";
+      await tx`
+        insert into bridge_owner_legal_intake_events(package_id,actor_user_id,action,from_status,to_status,reason)
+        values(${item.id}::uuid,${actor.userId},${data.decision},${item.intake_status},${next},${data.reason||null})
+      `;
+      await writeAudit({actorUserId:actor.userId,action:"owner_legal_submission.super_admin_intake_decision",entityType:"bridge_owner_legal_package",entityId:item.id,metadata:{titleId:item.title_id,decision:data.decision,toStatus:next}},tx);
+      return {status:next};
     });
   });
