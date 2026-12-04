@@ -7,11 +7,11 @@ import { z } from "zod";
 import * as rbac from "./rbac.ts";
 
 function buildHandlers() {
-  const actors = new Map();
+  const actors = new Map<string, any>();
   const queries = [];
   let recentCount = 0;
   let titleAvailable = true;
-  const sql = async (strings, ...values) => {
+  const sql: any = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     let query = strings[0];
     values.forEach((_, index) => { query += `$${index + 1}${strings[index + 1]}`; });
     queries.push(query);
@@ -26,8 +26,8 @@ function buildHandlers() {
     let schema;
     const chain = {
       middleware: () => chain,
-      validator: (value) => { schema = value; return chain; },
-      handler: (fn) => async (args) => fn({ ...args, data: schema ? schema.parse(args.data ?? {}) : args.data }),
+      validator: (value: any) => { schema = value; return chain; },
+      handler: (fn: any) => async (args: any) => fn({ ...args, data: schema ? schema.parse(args.data ?? {}) : args.data }),
     };
     return chain;
   };
@@ -43,7 +43,7 @@ function buildHandlers() {
   const source = readFileSync(new URL("./buyer-inquiries.ts", import.meta.url), "utf8");
   runInNewContext(transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS } }).outputText, {
     exports, Date, JSON,
-    require: (name) => { assert.ok(name in modules, name); return modules[name]; },
+    require: (name: string) => { assert.ok(name in modules, name); return modules[name]; },
   });
   return {
     submit: exports.submitBuyerInquiry,
