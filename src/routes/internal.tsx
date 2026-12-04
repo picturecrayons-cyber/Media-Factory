@@ -40,6 +40,7 @@ function Internal() {
             canReviewLegal={actor.internalRole === "legal_reviewer" || actor.internalRole === "super_admin"}
             canDecideLegal={actor.internalRole === "legal_reviewer"}
             canIntakeLegal={actor.internalRole === "super_admin"}
+            canReviewDistribution={actor.internalRole === "admin" || actor.internalRole === "super_admin" || actor.internalRole === "legal_reviewer"}
           />
         </BridgeShell>
       )}
