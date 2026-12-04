@@ -54,23 +54,14 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
   const latest = [...titles].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
 
   return (
-    <div className="mx-auto grid max-w-7xl gap-4 px-1 pb-8 lg:grid-cols-[170px_minmax(0,1fr)]">
-      <aside className="lg:sticky lg:top-24 lg:self-start">
-        <nav aria-label="Creator workspace" className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1 lg:sticky lg:top-24 lg:block lg:self-start lg:space-y-1">
-          <button type="button" onClick={() => setSection("overview")} aria-current={section === "overview" ? "page" : undefined} className={`shrink-0 rounded-lg px-3 py-2 text-left text-sm lg:block lg:w-full ${section === "overview" ? "bg-accent text-bg font-semibold" : "text-muted hover:bg-bg hover:text-fg"}`}>Overview</button>
-          <Link to="/workspace" className="block shrink-0 rounded-lg px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg lg:w-full">My Titles</Link>
-          <Link to="/deliveries" className="block shrink-0 rounded-lg px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg lg:w-full">Updates &amp; Deliveries</Link>
-          <div className="hidden border-t border-line pt-2 lg:block" />
-          {NAV.filter(([key]) => key !== "overview").map(([key, label]) => (
-            <button key={key} type="button" onClick={() => setSection(key)} aria-current={section === key ? "page" : undefined} className={`shrink-0 rounded-lg px-3 py-2 text-left text-sm transition-colors lg:block lg:w-full ${section === key ? "bg-accent text-bg font-semibold" : "text-muted hover:bg-bg hover:text-fg"}`}>
-              {label}
-            </button>
-          ))}
-          <div className="hidden border-t border-line pt-2 lg:block" />
-          <Link to="/account" className="block shrink-0 rounded-lg px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg lg:w-full">Account</Link>
-        </nav>
-      </aside>
-
+    <div className="mx-auto max-w-7xl space-y-4 px-1 pb-8">
+      <nav aria-label="Creator workspace sections" className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1">
+        {NAV.map(([key, label]) => (
+          <button key={key} type="button" onClick={() => setSection(key)} aria-current={section === key ? "page" : undefined} className={`shrink-0 rounded-lg px-3 py-2 text-sm transition-colors ${section === key ? "bg-accent text-bg font-semibold" : "text-muted hover:bg-bg hover:text-fg"}`}>
+            {label}
+          </button>
+        ))}
+      </nav>
       <main className="min-w-0 space-y-4">
         {section === "overview" ? (
           <>
