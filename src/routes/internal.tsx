@@ -19,6 +19,7 @@ import {
 import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
 import { decideBridgeOwnerSubmission, listBridgeAdminOwnerSubmissionQueue } from "@/lib/bridge/owner-submission-intake";
+import { OwnershipLegalReviewQueue } from "@/components/bridge/creator-ownership-legal-submission";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
 
@@ -35,6 +36,8 @@ function Internal() {
             canPublish={hasPermission(actor, "loop.publish")}
             canRevoke={hasPermission(actor, "loop.revoke")}
             canManageOwnerSubmission={actor.internalRole === "admin" || actor.internalRole === "super_admin"}
+            canReviewLegal={actor.internalRole === "legal_reviewer" || actor.internalRole === "super_admin"}
+            canDecideLegal={actor.internalRole === "legal_reviewer"}
           />
         </BridgeShell>
       )}
@@ -68,7 +71,7 @@ function InternalBody({
       {canInvite ? <InviteForm /> : null}
 
       {/* Owner submissions are a distinct Admin intake queue; they do not advance QC or rights. */}
-      {canManageOwnerSubmission ? <OwnerSubmissionQueue /> : null}
+      {canManageOwnerSubmission ? <OwnerSubmissionQueue /> : null}\n\n      {canReviewLegal ? <OwnershipLegalReviewQueue canDecide={canDecideLegal} /> : null}
 
       {/* 3. Catalog Queue */}
       <section className="space-y-4">
