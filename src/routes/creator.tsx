@@ -11,6 +11,7 @@ import { ServiceCentre } from "@/components/bridge/service-centre";
 import { listTitles } from "@/lib/bridge/titles";
 import { OwnerDistributionInterestDesk } from "@/components/bridge/distribution-interest-desk";
 import { TitleFinanceWorkspace } from "@/components/bridge/title-finance-workspace";
+import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
@@ -20,6 +21,7 @@ const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVI
 const SECTIONS = [
   ["Home", "#home"],
   ["My Films", "#my-films"],
+  ["Documents", "#documents"],
   ["Add Film", "#add-film"],
   ["Distribution", "#distribution-interest"],
   ["Services", "#services"],
@@ -40,7 +42,7 @@ function Creator() {
 
 function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?: string | null; accountType: string; internalRole: string | null } }) {
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles", actor.userId, actor.organizationId],
+    queryKey: ["bridge-titles", actor.userId],
     queryFn: () => listTitles(),
     retry: 1,
   });
@@ -122,7 +124,12 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
         </details>
       </section>
 
-      <section id="distribution-interest" className="scroll-mt-20"><OwnerDistributionInterestDesk /></section>
+      <section id="documents" className="scroll-mt-20 space-y-3">
+        <div><h2 className="font-display text-xl font-semibold">Document Vault</h2><p className="text-sm text-muted">Upload private PDFs, verify them and attach evidence to films you are authorized to manage.</p></div>
+        <CreatorDocumentVault userId={actor.userId} />
+      </section>
+
+      <section id="distribution-interest" className="scroll-mt-20"><OwnerDistributionInterestDesk userId={actor.userId} /></section>
 
       <section id="services" className="scroll-mt-20 space-y-4">
         <div><h2 className="font-display text-xl font-semibold">Services</h2><p className="text-sm text-muted">Request help with production, editing, QC, legal documents or distribution.</p></div>
