@@ -196,8 +196,8 @@ export const submitOwnerLegalPackage = createServerFn({ method: "POST" })
     const sql = await getSql();
     const submitted = await sql.transaction(async (tx) => {
       const claim = await requireClaimantClaim(data.titleId, actor, tx);
-      const titleRows = await tx<{ id: string; status: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null }>`
-        select id,status,owner_user_id,owner_account_type,owner_organization_id
+      const titleRows = await tx<{ id: string; name: string; status: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null }>`
+        select id,name,status,owner_user_id,owner_account_type,owner_organization_id
         from bridge_titles where id = ${data.titleId} for update
       `;
       const title = titleRows[0];
@@ -235,6 +235,27 @@ export const submitOwnerLegalPackage = createServerFn({ method: "POST" })
         title: { id: title.id, statusAtSubmission: title.status },
         claim: { id: claim.id, claimantUserId: actor.userId, claimDetails: claim.details ?? {} },
         declaration: data.packageData,
+        generatedAgreement: {
+          templateVersion: data.packageData.producerAgreement.templateVersion,
+          documentVersion: version,
+          text: [
+            "CRAYONS BRIDGE — PRODUCER / RIGHTS AUTHORITY DECLARATION",
+            `Title: ${title.name}`,
+            `Agreement date: ${data.packageData.producerAgreement.agreementDate}`,
+            `Parties: ${data.packageData.producerAgreement.parties.join("; ")}`,
+            `Claimant: ${data.packageData.claimant.legalName} (${data.packageData.claimant.capacity})`,
+            `Signatory: ${data.packageData.producerAgreement.signatoryName} — ${data.packageData.producerAgreement.signatoryCapacity}`,
+            `Rights basis: ${data.packageData.rights.rightsBasis}`,
+            `Rights: ${data.packageData.rights.rightsTypes.join(", ")}`,
+            `Platforms: ${data.packageData.rights.platforms.join(", ")}`,
+            `Territories: ${data.packageData.rights.territories.join(", ")}`,
+            `Window: ${data.packageData.rights.windowStart} to ${data.packageData.rights.windowEnd}`,
+            `Exclusivity: ${data.packageData.rights.exclusivity}`,
+            `Commercial terms: ${data.packageData.producerAgreement.commercialTerms}`,
+            `Restrictions: ${data.packageData.rights.restrictions}`,
+            "This is a claimant-supplied structured declaration for independent Legal review. It is not proof of copyright ownership, a legal opinion, or an executed rights grant.",
+          ].join("\\n"),
+        },
         evidence: evidenceRows.map((item) => ({
           documentId: item.document_id, evidenceType: item.evidence_type,
           fileName: item.file_name, documentType: item.document_type,
