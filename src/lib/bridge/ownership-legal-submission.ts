@@ -103,6 +103,7 @@ function ownershipPackageDigest(input: {
   titleId: string; packageVersion: number; payload: unknown; agreement: string;
   signedName: string; declarationVersion: string; signedAt: string | Date;
 }): string {
+  const signedAtIso = input.signedAt instanceof Date ? input.signedAt.toISOString() : new Date(input.signedAt).toISOString();
   return createHash("sha256").update(canonicalJson({
     titleId: input.titleId,
     packageVersion: input.packageVersion,
@@ -110,7 +111,7 @@ function ownershipPackageDigest(input: {
     generatedAgreement: input.agreement,
     signedName: input.signedName,
     declarationVersion: input.declarationVersion,
-    signedAt: input.signedAt instanceof Date ? input.signedAt.toISOString() : String(input.signedAt),
+    signedAt: signedAtIso,
   }), "utf8").digest("hex");
 }
 
