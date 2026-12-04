@@ -13,6 +13,7 @@ import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 import { listMyOwnerSubmissionStatuses } from "@/lib/bridge/owner-submission-intake";
 import { OwnerDistributionInterestDesk } from "@/components/bridge/distribution-interest-desk";
+import { TitleFinanceWorkspace } from "@/components/bridge/title-finance-workspace";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
