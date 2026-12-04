@@ -114,7 +114,7 @@ create index if not exists bridge_title_relationship_events_history_idx
 
 -- Every relationship mutation is recorded; event rows are append-only.
 create or replace function public.bridge_audit_title_relationship_change()
-returns trigger language plpgsql set search_path = '' as $
+returns trigger language plpgsql set search_path = '' as $$
 declare
   v_actor text;
   v_action text;
@@ -171,11 +171,11 @@ create trigger bridge_title_relationship_touch_updated_at
   for each row execute function public.bridge_touch_title_relationship_updated_at();
 
 create or replace function public.bridge_reject_title_relationship_event_mutation()
-returns trigger language plpgsql set search_path = '' as $
+returns trigger language plpgsql set search_path = '' as $$
 begin
   raise exception 'Title relationship history is append-only';
 end;
-$;
+$$;
 revoke all on function public.bridge_reject_title_relationship_event_mutation() from public, anon, authenticated;
 drop trigger if exists bridge_title_relationship_events_immutable on public.bridge_title_relationship_events;
 create trigger bridge_title_relationship_events_immutable
@@ -225,7 +225,7 @@ create index if not exists bridge_organizations_type_status_idx
 -- Relationship identity fields cannot be rewritten after submission. Changes
 -- must be represented by a new relationship claim or an explicit status event.
 create or replace function public.bridge_guard_title_relationship_identity()
-returns trigger language plpgsql set search_path = '' as $
+returns trigger language plpgsql set search_path = '' as $$
 begin
   if TG_OP = 'UPDATE' and (
     NEW.title_id is distinct from OLD.title_id
@@ -239,7 +239,7 @@ begin
   end if;
   return NEW;
 end;
-$;
+$$;
 revoke all on function public.bridge_guard_title_relationship_identity() from public,anon,authenticated;
 drop trigger if exists bridge_title_relationship_identity_immutable on public.bridge_title_relationships;
 create trigger bridge_title_relationship_identity_immutable
