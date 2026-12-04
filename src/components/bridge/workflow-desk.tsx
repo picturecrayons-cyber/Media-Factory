@@ -168,7 +168,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
           {error}
         </p>
       ) : null}
-      {workflow.isPending ? (
+      {workflow.isLoading ? (
         <p>Loading workflow…</p>
       ) : workflow.isError ? (
         <p role="alert">
