@@ -36,8 +36,8 @@ function Studio() {
   return (
     <RequireBridge allow="studio">
       {(actor) => (
-        <BridgeShell actor={actor} title="Studio dashboard">
-          <div className="mx-auto max-w-5xl space-y-8 px-1 pb-16">
+        <BridgeShell actor={actor} title="Studio dashboard" compact>
+          <div className="mx-auto grid max-w-7xl gap-4 px-1 pb-8 lg:grid-cols-[190px_minmax(0,1fr)]">\n            <aside className="lg:sticky lg:top-24 lg:self-start">\n              <nav aria-label="Studio workspace" className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1 lg:block lg:space-y-1">\n                {[["home", "Overview"], ["studio-titles", "Titles"], ["studio-add-title", "Add Title"], ["studio-artwork", "Artwork"], ["studio-operations", "Production & DIT"], ["studio-documents", "Documents"], ["distribution-interest", "Distribution"], ["studio-services", "Products & Services"], ["studio-members", "Members & Roles"], ["studio-finance", "Finance"]].map(([id, label]) => <a key={id} href={`#${id}`} className="block shrink-0 rounded-lg px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg">{label}</a>)}\n                <div className="hidden border-t border-line pt-2 lg:block" />\n                <Link to="/deliveries" className="block rounded-lg px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg">Deliveries</Link>\n                <Link to="/account" className="block rounded-lg px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg">Account</Link>\n              </nav>\n            </aside>\n            <div className="min-w-0 space-y-6">
             <section id="home" className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Studio workspace</p>
@@ -47,18 +47,10 @@ function Studio() {
               <Link to="/deliveries" className="rounded-sm border border-line px-4 py-2 text-sm font-semibold">View deliveries</Link>
             </section>
 
-            <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Studio workspace navigation">
-              <a href="#studio-titles" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Studio Titles</strong><p className="mt-1 text-sm text-muted">Finished films and story concepts</p></a>
-              <a href="#studio-operations" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Production & DIT</strong><p className="mt-1 text-sm text-muted">Production operations and media handover</p></a>
-              <Link to="/account" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Account</strong><p className="mt-1 text-sm text-muted">Studio account profile</p></Link>
-              <a href="#studio-dit" className="rounded-sm border border-line p-4 hover:border-accent"><strong>DIT Agent</strong><p className="mt-1 text-sm text-muted">Camera-card manifest, checksum evidence and sign-off</p></a>
-              <a href="#distribution-interest" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Distribution</strong><p className="mt-1 text-sm text-muted">Submit a distribution interest request</p></a>
-              <a href="#studio-finance" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Statements</strong><p className="mt-1 text-sm text-muted">Verified licensing statements</p></a>
-              <a href="#studio-operations" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Schedule & Insights</strong><p className="mt-1 text-sm text-muted">Production milestones and portfolio activity</p></a>
-            </section>
+
 
             <StudioOwnerSubmissionStatus userId={actor.userId} organizationId={actor.organizationId ?? null} />
-            <OwnerDistributionInterestDesk userId={actor.userId} />
+            <section id="distribution-interest"><OwnerDistributionInterestDesk userId={actor.userId} /></section>
 
             <section id="studio-artwork" className="space-y-3">
               <div>
@@ -74,7 +66,7 @@ function Studio() {
             <ServiceCentre audience="Studio" userId={actor.userId} />
             </section>
 
-            <CreatorDocumentVault userId={actor.userId} />
+            <section id="studio-documents"><CreatorDocumentVault userId={actor.userId} /></section>
 
             <section className="space-y-4">
               <div>
