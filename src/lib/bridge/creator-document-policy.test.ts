@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import {
   canDownloadCreatorDocument,
   canReadLinkedTitleEvidence,
@@ -140,4 +141,10 @@ test("internal non-reviewer roles cannot download creator legal documents", () =
     emailVerified: true, userId: "admin-1", accountType: "independent_creator",
     internalRole: "admin",
   }, doc), false);
+});
+
+
+test("Studio Document Vault query explicitly types its nullable organization scope", () => {
+  const source = readFileSync(new URL("./creator-documents.ts", import.meta.url), "utf8");
+  assert.match(source, /owner_organization_id=\$\{actor\.organizationId \?\? null\}[\s\S]*\$\{actor\.organizationId \?\? null\}::text is not null/);
 });
