@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listTitles } from "@/lib/bridge/titles";
-import { decideDistributionInterestRequest, listDistributionInterestReviewQueue, listMyDistributionInterestRequests, submitDistributionInterestRequest } from "@/lib/bridge/distribution-interest";
+import { decideDistributionInterestRequest, listDistributionInterestReviewQueue, listMyDistributionInterestRequests, respondToDistributionInterestRequest, submitDistributionInterestRequest } from "@/lib/bridge/distribution-interest";
 import { toast } from "sonner";
 import { Link } from "@tanstack/react-router";
 
@@ -17,6 +17,7 @@ export function OwnerDistributionInterestDesk() {
   const [languages,setLanguages] = useState("");
   const [types,setTypes] = useState<string[]>(["SVOD"]);
   const [notes,setNotes] = useState("");
+  const [responses,setResponses] = useState<Record<string,string>>({});
   const submit = useMutation({
     mutationFn: () => submitDistributionInterestRequest({data:{
       titleId,targetPlatform:platform,
@@ -30,6 +31,11 @@ export function OwnerDistributionInterestDesk() {
       await qc.invalidateQueries({queryKey:["my-distribution-interest"]});
     },
     onError: e => toast.error(e instanceof Error ? e.message : "Request could not be submitted"),
+  });
+  const respond = useMutation({
+    mutationFn:(input:{requestId:string;response:string})=>respondToDistributionInterestRequest({data:input}),
+    onSuccess:async()=>{toast.success("Your information has been sent to Bridge");await qc.invalidateQueries({queryKey:["my-distribution-interest"]});},
+    onError:e=>toast.error(e instanceof Error?e.message:"Response could not be sent"),
   });
   const titles=titlesQ.data?.titles ?? [];
   const eligible=titles.filter(t=>t.ownerAccountType==="independent_creator" || t.ownerAccountType==="studio");
@@ -58,7 +64,7 @@ export function OwnerDistributionInterestDesk() {
       {requestsQ.isPending?<p className="mt-2 text-sm text-muted">Loading requests…</p>:null}
       {requestsQ.isError?<p role="alert" className="mt-2 text-sm text-muted">Request history is unavailable.</p>:null}
       {requestsQ.data?.requests.length===0?<p className="mt-2 text-sm text-muted">No distribution requests submitted yet.</p>:null}
-      <ul className="mt-2 divide-y divide-line">{(requestsQ.data?.requests??[]).map(r=><li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"><span><strong>{r.title_name}</strong><span className="block text-xs text-muted">{r.target_platform} · {r.created_at?new Date(r.created_at).toLocaleDateString():""}</span>{r.owner_message?<span className="block text-xs text-muted">Bridge message: {r.owner_message}</span>:null}</span><span className="rounded-full border border-line px-3 py-1 text-xs">{r.status.replaceAll("_"," ")}</span></li>)}</ul>
+      <ul className="mt-2 divide-y divide-line">{(requestsQ.data?.requests??[]).map(r=><li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"><span><strong>{r.title_name}</strong><span className="block text-xs text-muted">{r.target_platform} · {r.created_at?new Date(r.created_at).toLocaleDateString():""}</span>{r.owner_message?<span className="block text-xs text-muted">Bridge message: {r.owner_message}</span>:null}</span><span className="rounded-full border border-line px-3 py-1 text-xs">{r.status.replaceAll("_"," ")}</span>{r.status==="NEEDS_INFORMATION"?<div className="w-full"><p className="text-xs text-muted">{r.owner_message}</p><textarea rows={2} value={responses[r.id]??""} onChange={e=>setResponses(s=>({...s,[r.id]:e.target.value}))} className="mt-2 w-full rounded-lg border border-line bg-bg p-2 text-sm" placeholder="Reply to Bridge"/><button type="button" disabled={respond.isPending||!(responses[r.id]??"").trim()} onClick={()=>respond.mutate({requestId:r.id,response:responses[r.id]})} className="mt-2 rounded-full border border-line px-3 py-2 text-xs disabled:opacity-50">Send information</button></div>:null}</li>)}</ul>
     </div>
   </section>;
 }
@@ -81,13 +87,13 @@ export function DistributionInterestReviewQueue() {
     <div className="space-y-3">{requests.map(r=><article key={r.id} className="rounded-xl border border-line bg-surface p-5">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-semibold">{r.title_name}</h3><p className="text-xs text-muted">{r.owner_name||r.owner_email||"Owner"}{r.organization_name?" · "+r.organization_name:""} · {r.target_platform}</p></div><span className="rounded-full border border-line px-3 py-1 text-xs">{r.status.replaceAll("_"," ")}</span></div>
       <p className="mt-3 text-sm"><strong>Territories:</strong> {r.territories.join(", ")} · <strong>Languages:</strong> {r.languages.join(", ")}</p><p className="mt-1 text-sm"><strong>Formats:</strong> {r.exploitation_types.join(", ")}</p>
-      {r.owner_notes?<p className="mt-2 whitespace-pre-wrap text-sm text-muted">{r.owner_notes}</p>:null}
+      {r.owner_notes?<p className="mt-2 whitespace-pre-wrap text-sm text-muted">{r.owner_notes}</p>:null}{r.owner_response?<p className="mt-2 whitespace-pre-wrap text-sm text-muted"><strong>Owner response:</strong> {r.owner_response}</p>:null}
       <Link to="/title/$id" params={{id:r.title_id}} className="mt-2 inline-block text-xs font-semibold text-accent underline">Open title workspace</Link>
       <label className="mt-3 block text-xs">Message to owner (required for information request)<textarea rows={2} maxLength={1200} value={messages[r.id]??""} onChange={e=>setMessages(s=>({...s,[r.id]:e.target.value}))} className="mt-1 w-full rounded-lg border border-line bg-bg p-2"/></label>
       <label className="mt-2 block text-xs">Internal reviewer note (not shown to owner)<textarea rows={2} maxLength={2000} value={notes[r.id]??""} onChange={e=>setNotes(s=>({...s,[r.id]:e.target.value}))} className="mt-1 w-full rounded-lg border border-line bg-bg p-2"/></label>
       <div className="mt-3 flex flex-wrap gap-2">
         {r.status==="SUBMITTED"?<button disabled={decision.isPending} onClick={()=>decision.mutate({requestId:r.id,decision:"START_REVIEW",reviewerNote:notes[r.id]})} className="rounded-full bg-fg px-3 py-2 text-xs font-semibold text-bg disabled:opacity-50">Start review</button>:null}
-        {r.status==="UNDER_REVIEW"?<>
+        {r.status==="NEEDS_INFORMATION"?<span className="text-xs text-muted">Waiting for owner information</span>:null}{r.status==="UNDER_REVIEW"?<>
           <button disabled={decision.isPending||!(messages[r.id]??"").trim()} onClick={()=>decision.mutate({requestId:r.id,decision:"REQUEST_INFORMATION",ownerMessage:messages[r.id],reviewerNote:notes[r.id]})} className="rounded-full border border-line px-3 py-2 text-xs disabled:opacity-50">Request information</button>
           <button disabled={decision.isPending} onClick={()=>decision.mutate({requestId:r.id,decision:"OPEN_DISCUSSION",reviewerNote:notes[r.id]})} className="rounded-full border border-line px-3 py-2 text-xs disabled:opacity-50">Open discussion</button>
           <button disabled={decision.isPending} onClick={()=>decision.mutate({requestId:r.id,decision:"DECLINE",reviewerNote:notes[r.id]})} className="rounded-full border border-line px-3 py-2 text-xs disabled:opacity-50">Decline</button>
