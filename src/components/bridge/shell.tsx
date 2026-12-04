@@ -13,6 +13,10 @@ function navigationFor(actor: BridgeActor): NavItem[] {
       { to: "/workspace", label: "Titles" },
     ];
 
+    if (actor.internalRole === "legal_reviewer") {
+      items.push({ to: "/legal-review", label: "Legal Review" });
+    }
+
     if (actor.internalRole === "admin" || actor.internalRole === "super_admin") {
       items.push(
         { to: "/admin", label: "Admin" },
