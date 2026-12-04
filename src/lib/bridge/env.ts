@@ -19,6 +19,9 @@ export const bridgeEnv = {
   ociRegion: () => read("OCI_REGION"),
   ociNamespace: () => read("OCI_NAMESPACE"),
   ociBucket: () => read("OCI_BUCKET_NAME"),
+  // Document Vault prefixes can be isolated per environment without creating another bucket.
+  ociDocumentUploadPrefix: () => read("OCI_DOCUMENT_UPLOAD_PREFIX") || "bridge-private/creator-documents/",
+  ociDocumentVerifiedPrefix: () => read("OCI_DOCUMENT_VERIFIED_PREFIX") || "bridge-private/creator-documents-verified/",
   // DIT Recovery Vault is a separately controlled OCI bucket; never reuse Primary.
   ociRecoveryBucket: () => read("OCI_RECOVERY_BUCKET_NAME"),
   // Legacy AWS/S3 compatibility adapter only; never used by production readiness.
