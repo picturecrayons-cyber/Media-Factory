@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { listTitles } from "@/lib/bridge/titles";
+
 import { createStudioMilestone, listStudioMilestones, updateStudioMilestone } from "@/lib/bridge/studio-schedule";
+import { getStudioPortfolioInsights, listStudioProjectEligibleTitles } from "@/lib/bridge/studio-projects";
 import { toast } from "sonner";
 
 const eventTypes=["PRE_PRODUCTION","SHOOT_DAY","WRAP","DIT_HANDOFF","POST_PRODUCTION","DELIVERY","OTHER"] as const;
 
 export function StudioOperationsWorkspace() {
   const qc=useQueryClient();
-  const titlesQ=useQuery({queryKey:["bridge-titles","studio-operations"],queryFn:()=>listTitles(),retry:false});
+  const titlesQ=useQuery({queryKey:["studio-production-eligible-titles"],queryFn:()=>listStudioProjectEligibleTitles(),retry:false});
+  const insightsQ=useQuery({queryKey:["studio-portfolio-insights"],queryFn:()=>getStudioPortfolioInsights(),retry:false});
   const scheduleQ=useQuery({queryKey:["studio-milestones"],queryFn:()=>listStudioMilestones(),retry:false});
   const [titleId,setTitleId]=useState("");
   const [eventType,setEventType]=useState<(typeof eventTypes)[number]>("PRE_PRODUCTION");
@@ -27,14 +29,8 @@ export function StudioOperationsWorkspace() {
     onSuccess:async()=>{toast.success("Schedule event updated");await qc.invalidateQueries({queryKey:["studio-milestones"]});},
     onError:e=>toast.error(e instanceof Error?e.message:"Schedule event update failed"),
   });
-  const titles=titlesQ.data?.titles??[];
-  const studioTitles=titles.filter(t=>t.ownerAccountType==="studio");
+  const studioTitles=titlesQ.data?.titles??[];
   const milestones=scheduleQ.data?.milestones??[];
-  const activeTitles=titles.filter(t=>!["DRAFT","DELIVERED"].includes(t.status)).length;
-  const inQc=titles.filter(t=>t.status==="QC_REVIEW").length;
-  const rightsReview=titles.filter(t=>t.status==="RIGHTS_REVIEW").length;
-  const licensingReady=titles.filter(t=>t.status==="LICENSING_READY").length;
-  const live=titles.filter(t=>["LIVE_FOR_BUYERS","LICENSED"].includes(t.status)).length;
   return <div className="space-y-5">
     <section className="space-y-3 rounded-xl border border-line bg-surface p-5">
       <div><h3 className="font-display text-xl font-semibold">Studio schedule</h3><p className="mt-1 text-sm text-muted">Create and track real production and delivery events using the existing Bridge production schedule. Only active Studio owners, admins and producers can schedule or update events.</p></div>
@@ -57,11 +53,11 @@ export function StudioOperationsWorkspace() {
       </li>)}</ul>
     </section>
     <section className="space-y-3 rounded-xl border border-line bg-surface p-5">
-      <div><h3 className="font-display text-xl font-semibold">Studio portfolio insights</h3><p className="mt-1 text-sm text-muted">Counts are calculated from titles returned by the authenticated Studio workspace. No estimated revenue or synthetic activity is included.</p></div>
-      {titlesQ.isPending?<p className="text-sm text-muted">Loading portfolio metrics…</p>:null}
-      {titlesQ.isError?<p role="alert" className="text-sm text-muted">Portfolio metrics are unavailable.</p>:null}
-      {titlesQ.isSuccess?<div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        {[["Titles",titles.length],["Active",activeTitles],["QC review",inQc],["Rights review",rightsReview],["Licensing ready",licensingReady],["Live / licensed",live]].map(([name,value])=><div key={name} className="rounded-lg border border-line p-3"><p className="text-xs text-muted">{name}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p></div>)}
+      <div><h3 className="font-display text-xl font-semibold">Studio portfolio insights</h3><p className="mt-1 text-sm text-muted">Counts are calculated from titles returned by the authenticated Studio workspace. Only Production-classified titles are counted. Test, legacy and unclassified records are excluded; no estimated revenue or synthetic activity is included.</p></div>
+      {insightsQ.isPending?<p className="text-sm text-muted">Loading portfolio metrics…</p>:null}
+      {insightsQ.isError?<p role="alert" className="text-sm text-muted">Portfolio metrics are unavailable.</p>:null}
+      {insightsQ.isSuccess?<div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {[["Titles",insightsQ.data.total],["Active",insightsQ.data.active],["QC review",insightsQ.data.qc_review],["Rights review",insightsQ.data.rights_review],["Licensing ready",insightsQ.data.licensing_ready],["Live / licensed",insightsQ.data.live_or_licensed]].map(([name,value])=><div key={name} className="rounded-lg border border-line p-3"><p className="text-xs text-muted">{name}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p></div>)}
       </div>:null}
     </section>
   </div>;
