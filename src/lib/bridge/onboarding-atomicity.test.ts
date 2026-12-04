@@ -76,7 +76,7 @@ test("every public account type receives a generated organization and owner memb
   assert.match(src, /organizationType === "creator" \? data\.displayName\.trim\(\) : \(org \?\? ""\)\.trim\(\)/);
   assert.match(src, /organization_type, status/);
   assert.match(src, /bridge_organization_memberships/);
-  assert.match(src, /set organization_id = .*where user_id = .*and organization_id is null/);
+  assert.match(src, /set organization_id = [\\s\\S]*?where user_id = [\\s\\S]*?and organization_id is null/);
   assert.match(src, /if \(data\.accountType === "investor"\)/);
 });
 
