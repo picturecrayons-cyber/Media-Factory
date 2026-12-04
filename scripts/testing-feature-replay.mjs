@@ -15,10 +15,10 @@ import pg from "pg";
 const { Pool } = pg;
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIR = join(ROOT, "supabase/testing-recovered-migrations");
-const URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
+const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
 
-if (!URL) throw new Error("SUPABASE_REPLAY_DATABASE_URL is required");
-const parsed = new URL(URL);
+if (!DATABASE_URL) throw new Error("SUPABASE_REPLAY_DATABASE_URL is required");
+const parsed = new URL(DATABASE_URL);
 if (
   !["postgres:", "postgresql:"].includes(parsed.protocol) ||
   !["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname) ||
@@ -48,7 +48,7 @@ if (JSON.stringify(actual) !== JSON.stringify(expectedSorted)) {
   throw new Error(`Recovered migration allowlist mismatch. Expected ${EXPECTED.length} exact files, found: ${actual.join(", ")}`);
 }
 
-const pool = new Pool({ connectionString: URL, max: 1, connectionTimeoutMillis: 10000, ssl: false });
+const pool = new Pool({ connectionString: DATABASE_URL, max: 1, connectionTimeoutMillis: 10000, ssl: false });
 const client = await pool.connect();
 const results = [];
 try {
