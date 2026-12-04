@@ -255,6 +255,36 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
           : null,
       currency: r.currency,
     }));
+    const ledgerEntries = await sql<{
+      id: string;
+      entry_type: string;
+      classification: string;
+      amount_paise: string | number;
+      currency: string;
+      reference: string | null;
+      created_at: string | Date;
+    }>`
+      select id,entry_type,classification,amount_paise,currency,reference,created_at
+      from public.bridge_financial_ledger
+      where title_id=${data.titleId}
+      order by created_at asc
+      limit 500
+    `;
+    const titleSettlements = await sql<{
+      id: string;
+      revenue_received_paise: string | number;
+      creator_payable_paise: string | number;
+      currency: string;
+      status: string;
+      settled_at: string | Date | null;
+      created_at: string | Date;
+    }>`
+      select id,revenue_received_paise,creator_payable_paise,currency,status,settled_at,created_at
+      from public.bridge_title_settlements
+      where title_id=${data.titleId}
+      order by created_at desc
+      limit 100
+    `;
     const settlementEvidence = await sql<{
       id: number;
       metadata: string;
@@ -359,7 +389,27 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
           .parse(JSON.parse(r.metadata)),
         recordedAt: new Date(r.created_at).toISOString(),
       })),
-      statementStatus: "RECONCILIATION_REQUIRED" as const,
+      ledgerEntries: ledgerEntries.map((entry) => ({
+        id: entry.id,
+        entryType: entry.entry_type,
+        classification: entry.classification,
+        amountPaise: Number.isSafeInteger(Number(entry.amount_paise)) ? Number(entry.amount_paise) : null,
+        currency: entry.currency,
+        reference: entry.reference,
+        createdAt: new Date(entry.created_at).toISOString(),
+      })),
+      titleSettlements: titleSettlements.map((settlement) => ({
+        id: settlement.id,
+        revenueReceivedPaise: Number.isSafeInteger(Number(settlement.revenue_received_paise)) ? Number(settlement.revenue_received_paise) : null,
+        creatorPayablePaise: Number.isSafeInteger(Number(settlement.creator_payable_paise)) ? Number(settlement.creator_payable_paise) : null,
+        currency: settlement.currency,
+        status: settlement.status,
+        settledAt: settlement.settled_at ? new Date(settlement.settled_at).toISOString() : null,
+        createdAt: new Date(settlement.created_at).toISOString(),
+      })),
+      statementStatus: ledgerEntries.length === 0
+        ? "NO_VERIFIED_LEDGER_ENTRIES" as const
+        : "RECONCILIATION_REQUIRED" as const,
     };
   });
 
