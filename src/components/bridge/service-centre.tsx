@@ -244,7 +244,7 @@ export function ServiceCentre({ audience, userId }: { audience: Audience; userId
           <div className="space-y-2 text-xs text-muted md:col-span-2">
             <span className="block">Attach verified private documents (optional)</span>
             {documentsQuery.isPending ? <p>Loading verified documents…</p> : null}
-            {documentsQuery.isError ? <p role="alert">Document list unavailable. You can still submit without attachments.</p> : null}
+            {documentsQuery.isError ? <div role="alert" className="space-y-1"><p>Document list unavailable. You can still submit without attachments.</p><button type="button" onClick={() => void documentsQuery.refetch()} disabled={documentsQuery.isFetching} className="font-semibold text-accent underline">{documentsQuery.isFetching ? "Retrying…" : "Retry document list"}</button></div> : null}
             {(documentsQuery.data?.documents ?? []).filter((doc: any) => doc.status === "VERIFIED").map((doc: any) => (
               <label key={doc.id} className="flex items-center gap-2 rounded-lg border border-line p-2">
                 <input type="checkbox" checked={documentIds.includes(doc.id)} onChange={(event) => setDocumentIds((old) => event.target.checked ? [...old, doc.id] : old.filter((id) => id !== doc.id))} />
@@ -258,8 +258,8 @@ export function ServiceCentre({ audience, userId }: { audience: Audience; userId
           <button type="button" disabled={requestMutation.isPending || !titleId || description.trim().length < 10} onClick={() => requestMutation.mutate()} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg disabled:opacity-50">
             {requestMutation.isPending ? "Submitting…" : "Submit service request"}
           </button>
-          {titlesQuery.isError ? <span className="text-xs text-red-600">Title list could not be loaded.</span> : null}
-          {titles.length === 0 && !titlesQuery.isPending ? <span className="text-xs text-muted">No eligible finished-film titles are available for service requests.</span> : null}
+          {titlesQuery.isError ? <span role="alert" className="text-xs text-red-600">Title list could not be loaded. <button type="button" onClick={() => void titlesQuery.refetch()} disabled={titlesQuery.isFetching} className="font-semibold underline">{titlesQuery.isFetching ? "Retrying…" : "Retry"}</button></span> : null}
+          {titles.length === 0 && !titlesQuery.isPending && !titlesQuery.isError ? <span className="text-xs text-muted">No eligible finished-film titles are available for service requests.</span> : null}
         </div>
       </section>
 
@@ -269,7 +269,7 @@ export function ServiceCentre({ audience, userId }: { audience: Audience; userId
       <section id="service-my-service-requests" className="scroll-mt-24 space-y-3">
         <h3 className="font-semibold">My Service Requests</h3>
         {requestsQuery.isPending ? <p className="text-sm text-muted">Loading your service requests…</p> : null}
-        {requestsQuery.isError ? <p role="alert" className="text-sm text-red-600">Service requests could not be loaded. No request status is assumed.</p> : null}
+        {requestsQuery.isError ? <div role="alert" className="text-sm text-red-600"><p>Service requests could not be loaded. No request status is assumed.</p><button type="button" onClick={() => void requestsQuery.refetch()} disabled={requestsQuery.isFetching} className="mt-1 font-semibold underline">{requestsQuery.isFetching ? "Retrying…" : "Retry service requests"}</button></div> : null}
         {requests.length ? requests.map((request: any) => (
           <article key={request.id} className="rounded-xl border border-line p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -314,17 +314,17 @@ export function ServiceCentre({ audience, userId }: { audience: Audience; userId
 
       <section id="service-service-progress" className="scroll-mt-24">
         <h3 className="font-semibold">Service Progress</h3>
-        {active.length ? <ul className="mt-2 divide-y divide-line rounded-lg border border-line">{active.map((request: any) => <li key={request.id} className="flex flex-wrap justify-between gap-2 p-3 text-sm"><span>{request.titleName} · {request.category}</span><strong>{request.status.replaceAll("_", " ")}</strong></li>)}</ul> : <p className="mt-2 text-sm text-muted">No active service work is currently recorded.</p>}
+        {requestsQuery.isError ? <p role="alert" className="mt-2 text-sm text-muted">Service progress is unavailable until the request feed loads.</p> : active.length ? <ul className="mt-2 divide-y divide-line rounded-lg border border-line">{active.map((request: any) => <li key={request.id} className="flex flex-wrap justify-between gap-2 p-3 text-sm"><span>{request.titleName} · {request.category}</span><strong>{request.status.replaceAll("_", " ")}</strong></li>)}</ul> : !requestsQuery.isPending ? <p className="mt-2 text-sm text-muted">No active service work is currently recorded.</p> : null}
       </section>
 
       <section id="service-completed-services" className="scroll-mt-24">
         <h3 className="font-semibold">Completed Services</h3>
-        {completed.length ? <ul className="mt-2 divide-y divide-line rounded-lg border border-line">{completed.map((request: any) => <li key={request.id} className="p-3 text-sm"><strong>{request.titleName}</strong> · {request.category} · {request.invoice?.number ?? "Invoice unavailable"}</li>)}</ul> : <p className="mt-2 text-sm text-muted">No completed service requests yet.</p>}
+        {requestsQuery.isError ? <p role="alert" className="mt-2 text-sm text-muted">Completed services are unavailable until the request feed loads.</p> : completed.length ? <ul className="mt-2 divide-y divide-line rounded-lg border border-line">{completed.map((request: any) => <li key={request.id} className="p-3 text-sm"><strong>{request.titleName}</strong> · {request.category} · {request.invoice?.number ?? "Invoice unavailable"}</li>)}</ul> : !requestsQuery.isPending ? <p className="mt-2 text-sm text-muted">No completed service requests yet.</p> : null}
       </section>
 
       <section id="service-notifications" className="scroll-mt-24">
         <h3 className="font-semibold">Notifications</h3>
-        {notifications.length ? <ul className="mt-2 divide-y divide-line rounded-lg border border-line">{notifications.map((item: any) => <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 p-3"><div><p className="text-sm font-semibold">{item.title}</p><p className="text-sm text-muted">{item.message}</p><p className="mt-1 text-xs text-muted">{formatDate(item.createdAt)}</p></div>{!item.readAt ? <button type="button" onClick={() => readMutation.mutate(item.id)} className="text-xs font-semibold text-accent underline">Mark read</button> : <span className="text-xs text-muted">Read</span>}</li>)}</ul> : <p className="mt-2 text-sm text-muted">No service notifications yet.</p>}
+        {requestsQuery.isError ? <p role="alert" className="mt-2 text-sm text-muted">Notifications are unavailable until the request feed loads.</p> : notifications.length ? <ul className="mt-2 divide-y divide-line rounded-lg border border-line">{notifications.map((item: any) => <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 p-3"><div><p className="text-sm font-semibold">{item.title}</p><p className="text-sm text-muted">{item.message}</p><p className="mt-1 text-xs text-muted">{formatDate(item.createdAt)}</p></div>{!item.readAt ? <button type="button" onClick={() => readMutation.mutate(item.id)} className="text-xs font-semibold text-accent underline">Mark read</button> : <span className="text-xs text-muted">Read</span>}</li>)}</ul> : !requestsQuery.isPending ? <p className="mt-2 text-sm text-muted">No service notifications yet.</p> : null}
       </section>
       <p className="border-t border-line pt-3 text-xs text-muted">Payment is confirmed only after server-side Razorpay signature and captured-payment verification. Service payment is not title licensing revenue.</p>
     </section>
