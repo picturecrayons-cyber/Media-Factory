@@ -8,6 +8,9 @@ create table if not exists public.bridge_owner_legal_drafts (
   updated_at timestamptz not null default now(),
   unique(title_id, claimant_user_id)
 );
+-- The legacy agreement_sha256 column is used by the service as a SHA-256
+-- integrity digest over the entire immutable signed package (payload, generated
+-- agreement, signer, consent version/text, title, package version and timestamp).
 create table if not exists public.bridge_owner_legal_packages (
   id uuid primary key default gen_random_uuid(),
   title_id text not null references public.bridge_titles(id) on delete restrict,
