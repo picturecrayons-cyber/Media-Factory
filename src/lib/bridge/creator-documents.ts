@@ -213,7 +213,7 @@ export const listTitleDocumentEvidence = createServerFn({ method: "GET" })
             and d.owner_account_type='studio'
             and d.owner_organization_id=${actor.organizationId ?? null}
             and ${actor.accountType === "studio"}
-            and ${actor.organizationId ?? null} is not null
+            and ${actor.organizationId ?? null}::text is not null
           )
         )
       order by l.created_at desc
