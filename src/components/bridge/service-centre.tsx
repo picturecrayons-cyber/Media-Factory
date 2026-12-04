@@ -254,7 +254,7 @@ export function ServiceCentre({ audience, userId }: { audience: Audience; userId
       {error ? <p role="alert" className="rounded-lg border border-red-300 p-3 text-sm text-red-700">{error}</p> : null}
 
       <section id="service-my-service-requests" className="scroll-mt-24 space-y-3">
-        <div><p className="text-xs font-semibold uppercase tracking-wide text-accent">Step 2</p><h3 className="mt-1 font-semibold">My Requests &amp; Progress</h3><p className="mt-1 text-sm text-muted">Each request below contains its current status, quote, payment, provider and delivery history.</p></div>
+        <div><p className="text-xs font-semibold uppercase tracking-wide text-accent">Step 2</p><h3 className="mt-1 font-semibold">My Requests</h3><p className="mt-1 text-sm text-muted">Each request below contains its current status, quote, payment, provider and delivery history.</p></div>
         {requestsQuery.isPending ? <p className="text-sm text-muted">Loading your service requests…</p> : null}
         {requestsQuery.isError ? <div role="alert" className="text-sm text-red-600"><p>Service requests could not be loaded. No request status is assumed.</p><button type="button" onClick={() => void requestsQuery.refetch()} disabled={requestsQuery.isFetching} className="mt-1 font-semibold underline">{requestsQuery.isFetching ? "Retrying…" : "Retry service requests"}</button></div> : null}
         {requests.length ? requests.map((request: any) => (
@@ -302,7 +302,7 @@ export function ServiceCentre({ audience, userId }: { audience: Audience; userId
 
 
       <section id="service-notifications" className="scroll-mt-24 rounded-xl border border-line p-4">
-        <h3 className="font-semibold">Service Notifications</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Notifications</h3>{!requestsQuery.isPending && !requestsQuery.isError ? <span className="text-xs text-muted">{notifications.filter((item: any) => !item.readAt).length} unread</span> : null}</div>
         {requestsQuery.isError ? <p role="alert" className="mt-2 text-sm text-muted">Notifications are unavailable until the request feed loads.</p> : notifications.length ? <ul className="mt-2 divide-y divide-line rounded-lg border border-line">{notifications.map((item: any) => <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 p-3"><div><p className="text-sm font-semibold">{item.title}</p><p className="text-sm text-muted">{item.message}</p><p className="mt-1 text-xs text-muted">{formatDate(item.createdAt)}</p></div>{!item.readAt ? <button type="button" onClick={() => readMutation.mutate(item.id)} className="text-xs font-semibold text-accent underline">Mark read</button> : <span className="text-xs text-muted">Read</span>}</li>)}</ul> : !requestsQuery.isPending ? <p className="mt-2 text-sm text-muted">No service notifications yet.</p> : null}
       </section>
       {requests.some((request: any) => request.quote || request.order) ? <p className="border-t border-line pt-3 text-xs text-muted">Payment is confirmed only after server-side Razorpay signature and captured-payment verification. Service payment is not title licensing revenue.</p> : null}
