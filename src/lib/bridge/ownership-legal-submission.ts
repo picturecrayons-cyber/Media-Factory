@@ -49,14 +49,24 @@ const submitSchema = z.object({
 });
 
 async function requireClaim(sql: Awaited<ReturnType<typeof getSql>>, titleId: string, userId: string) {
-  const rows = await sql<{ title_id: string; title_name: string; title_status: string; claimant_user_id: string }>`
-    select s.title_id, t.name as title_name, t.status as title_status, s.owner_user_id as claimant_user_id
+  const rows = await sql<{ title_id: string; title_name: string; title_status: string; claimant_user_id: string; legal_status: string | null }>`
+    select s.title_id, t.name as title_name, t.status as title_status, s.owner_user_id as claimant_user_id,
+      ev.to_status as legal_status
     from bridge_title_owner_submissions s
     join bridge_titles t on t.id = s.title_id
+    left join lateral (
+      select e.to_status from bridge_owner_legal_packages p
+      join bridge_owner_legal_package_events e on e.package_id=p.id
+      where p.title_id=s.title_id and p.claimant_user_id=s.owner_user_id
+      order by p.package_version desc,e.created_at desc,e.id desc limit 1
+    ) ev on true
     where s.title_id = ${titleId} and s.owner_user_id = ${userId}
     order by s.package_version desc nulls last limit 1
   `;
   if (!rows[0]) throw new Error("No ownership-claim invitation exists for this Creator account and title");
+  if (["SUBMITTED","UNDER_LEGAL_REVIEW","APPROVED","REJECTED"].includes(rows[0].legal_status ?? "")) {
+    throw new Error("This ownership package is already submitted or has a final Legal decision");
+  }
   return rows[0];
 }
 
