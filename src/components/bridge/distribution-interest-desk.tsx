@@ -7,9 +7,9 @@ import { Link } from "@tanstack/react-router";
 
 const exploitationOptions = ["SVOD","TVOD","AVOD","FREE_AD_SUPPORTED","BROADCAST","THEATRICAL","INSTITUTIONAL","OTHER"] as const;
 
-export function OwnerDistributionInterestDesk() {
+export function OwnerDistributionInterestDesk({ userId }: { userId: string }) {
   const qc = useQueryClient();
-  const titlesQ = useQuery({ queryKey: ["bridge-titles","distribution-interest"], queryFn: () => listTitles(), retry: false });
+  const titlesQ = useQuery({ queryKey: ["bridge-titles", userId], queryFn: () => listTitles(), retry: false });
   const requestsQ = useQuery({ queryKey: ["my-distribution-interest"], queryFn: () => listMyDistributionInterestRequests(), retry: false });
   const [titleId,setTitleId] = useState("");
   const [platform,setPlatform] = useState("");
@@ -42,7 +42,7 @@ export function OwnerDistributionInterestDesk() {
   return <section className="space-y-4 rounded-xl border border-line bg-surface p-5">
     <div><h2 className="font-display text-xl font-semibold">Distribution interest request</h2>
       <p className="mt-1 text-sm text-muted">Tell Bridge where you would like to explore distribution. This is a request for discussion only—not a rights grant, license, price offer, revenue split or publication approval.</p></div>
-    {titlesQ.isError ? <p role="alert" className="text-sm text-muted">Your authorized titles could not be loaded.</p> : null}
+    {titlesQ.isError ? <div role="alert" className="text-sm text-muted">Your authorized titles could not be loaded. <button type="button" onClick={() => void titlesQ.refetch()} disabled={titlesQ.isFetching} className="font-semibold text-accent underline">{titlesQ.isFetching ? "Retrying…" : "Retry title list"}</button></div> : null}
     <form className="grid gap-3 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();submit.mutate();}}>
       <label className="text-sm sm:col-span-2">Your title
         <select required value={titleId} onChange={e=>setTitleId(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line bg-elevated px-3">
