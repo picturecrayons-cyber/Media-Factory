@@ -254,11 +254,12 @@ export const listBridgeAdminOwnerSubmissionQueue = createServerFn({ method: "GET
       owner_organization_name: string | null;
       submitted_at: string | Date | null;
       submission_status: string;
+      package_version: number;
     }>`
       select s.title_id, t.name as title_name, t.status as title_status,
         s.owner_user_id, p.email as owner_email, p.display_name as owner_display_name,
         s.owner_organization_id, o.legal_name as owner_organization_name,
-        s.submitted_at, s.submission_status
+        s.submitted_at, s.submission_status, s.package_version
       from bridge_title_owner_submissions s
       join bridge_titles t on t.id = s.title_id
       left join bridge_profiles p on p.user_id = s.owner_user_id
@@ -278,6 +279,50 @@ export const listBridgeAdminOwnerSubmissionQueue = createServerFn({ method: "GET
     return { submissions: rows };
   });
 
+
+/** Legal Reviewer and Super Admin can inspect immutable package snapshots and per-version events. */
+export const listOwnerSubmissionPackageHistory = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin" && actor.internalRole !== "legal_reviewer") {
+      throw new Error("Legal Reviewer or Super Admin access required");
+    }
+    const title = await loadTitle(data.titleId);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    const sql = await getSql();
+    const packages = await sql<{
+      id: string;
+      package_version: number;
+      package_snapshot: unknown;
+      submitted_at: string | Date | null;
+      submitted_by: string | null;
+      package_status: string;
+      events: unknown;
+    }>`
+      select s.id, s.package_version, s.package_snapshot, s.submitted_at, s.submitted_by,
+        coalesce((
+          select e.to_status from bridge_owner_submission_events e
+          where e.submission_id = s.id
+          order by e.created_at desc, e.id desc limit 1
+        ), s.submission_status) as package_status,
+        coalesce((
+          select jsonb_agg(jsonb_build_object(
+            'action', e.action, 'fromStatus', e.from_status, 'toStatus', e.to_status,
+            'actorUserId', e.actor_user_id, 'reason', e.reason, 'createdAt', e.created_at
+          ) order by e.created_at asc, e.id asc)
+          from bridge_owner_submission_events e
+          where e.submission_id = s.id
+        ), '[]'::jsonb) as events
+      from bridge_title_owner_submissions s
+      where s.title_id = ${title.id}
+      order by s.package_version desc
+      limit 100
+    `;
+    return { titleId: title.id, packages };
+  });
 
 export const decideBridgeOwnerSubmission = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -411,11 +456,7 @@ export const listMyOwnerSubmissionStatuses = createServerFn({ method: "GET" })
         s.submitted_at, s.updated_at, s.package_version
       from bridge_title_owner_submissions s
       join bridge_titles t on t.id = s.title_id
-      where s.package_version = (
-        select max(latest.package_version) from bridge_title_owner_submissions latest
-        where latest.title_id = s.title_id
-      )
-      and (
+      where (
         (s.owner_user_id = ${actor.userId} and s.owner_organization_id is null)
         or (
           ${actor.accountType === "studio" && Boolean(actor.organizationId)}
@@ -428,8 +469,8 @@ export const listMyOwnerSubmissionStatuses = createServerFn({ method: "GET" })
           )
         )
       )
-      order by s.updated_at desc
-      limit 100
+      order by s.title_id, s.package_version desc
+      limit 300
     `;
     return { submissions: rows };
   });
