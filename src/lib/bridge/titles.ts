@@ -86,6 +86,19 @@ async function hasTitleMergeColumn(sql: Sql): Promise<boolean> {
   return Boolean(rows[0]?.exists);
 }
 
+async function hasTitleClassificationColumn(sql: Sql): Promise<boolean> {
+  const rows = await sql<{ exists: boolean }>`
+    select exists (
+      select 1
+      from information_schema.columns
+      where table_schema = 'public'
+        and table_name = 'bridge_titles'
+        and column_name = 'record_classification'
+    ) as exists
+  `;
+  return Boolean(rows[0]?.exists);
+}
+
 async function listCatalog(sql: Sql): Promise<TitleRow[]> {
   if (!(await hasTitleMergeColumn(sql))) {
     return sql<TitleRow>`select * from bridge_titles order by updated_at desc limit 200`;
@@ -140,6 +153,21 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
           )
         order by t.updated_at desc limit 200
       `;
+  }
+
+  // Test fixtures must never appear in a real Creator/Studio catalogue.
+  // Older Production schemas may not yet have record_classification, so only
+  // apply this exclusion when the column is present.
+  if (!rows.length) return rows;
+  if (await hasTitleClassificationColumn(sql)) {
+    const testRows = await sql<{ id: string }>`
+      select id::text as id
+      from bridge_titles
+      where id::text = any(${rows.map((row) => row.id)}::text[])
+        and record_classification = 'TEST'
+    `;
+    const testIds = new Set(testRows.map((row) => row.id));
+    rows = rows.filter((row) => !testIds.has(row.id));
   }
 
   // Fail-safe against legacy/misclassified concepts: a title linked to a
