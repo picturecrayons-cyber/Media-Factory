@@ -56,9 +56,9 @@ function buildHandlers() {
   };
 }
 
-const buyer = { userId: "buyer-a", accountType: "buyer", internalRole: null, emailVerified: true };
-const creator = { userId: "creator-a", accountType: "independent_creator", internalRole: null, emailVerified: true };
-const admin = { userId: "admin-a", accountType: "independent_creator", internalRole: "admin", emailVerified: true };
+const buyer = { userId: "buyer-a", accountType: "buyer", internalRole: null, emailVerified: true } as const;
+const creator = { userId: "creator-a", accountType: "independent_creator", internalRole: null, emailVerified: true } as const;
+const admin = { userId: "admin-a", accountType: "independent_creator", internalRole: "admin", emailVerified: true } as const;
 const baseData = { titleId: null, requestType: "CATALOGUE_INFORMATION", contactName: "Buyer Contact", contactEmail: "buyer@example.com", organizationName: "Buyer Co", message: "Please share the current catalogue and licensing process.", contactConsent: true };
 
 test("Buyer inquiry direct API requires a verified external Buyer and affirmative consent", async () => {
