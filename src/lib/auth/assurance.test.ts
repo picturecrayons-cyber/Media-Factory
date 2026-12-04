@@ -8,22 +8,18 @@ function token(aal: "aal1" | "aal2"): string {
 }
 
 describe("internal AAL2 server authorization", () => {
-  it("requires AAL2 for every internal role on direct server-function calls", () => {
-    const roles = [
-      "viewer",
-      "admin",
-      "super_admin",
-      "qc_reviewer",
-      "legal_reviewer",
-      "finance",
-    ];
-    for (const internalRole of roles) {
-      assert.throws(
-        () => assertInternalAal2({ internalRole }, token("aal1")),
-        /MFA_REQUIRED/,
-        `${internalRole} must not use internal server functions at AAL1`,
-      );
-      assert.doesNotThrow(() => assertInternalAal2({ internalRole }, token("aal2")));
+  it("requires AAL2 for Super Admin server actions", () => {
+    assert.throws(
+      () => assertInternalAal2({ internalRole: "super_admin" }, token("aal1")),
+      /MFA_REQUIRED/,
+    );
+    assert.doesNotThrow(() => assertInternalAal2({ internalRole: "super_admin" }, token("aal2")));
+  });
+
+  it("does not force delegated staff or external accounts into Super Admin AAL2", () => {
+    for (const internalRole of ["viewer", "admin", "qc_reviewer", "legal_reviewer", "finance", null, undefined]) {
+      assert.doesNotThrow(() => assertInternalAal2({ internalRole }, undefined));
+      assert.doesNotThrow(() => assertInternalAal2({ internalRole }, token("aal1")));
     }
   });
 
