@@ -198,6 +198,11 @@ grant usage, select on sequence public.bridge_title_relationship_events_id_seq t
 
 
 -- Distributor is a separate external identity and organization class.
+-- The recovered Studio organization baseline predates the organization_type column.
+-- Existing organizations remain classified as Studio until explicitly reclassified.
+alter table public.bridge_organizations
+  add column if not exists organization_type text not null default 'studio';
+
 alter table public.bridge_profiles
   drop constraint if exists bridge_profiles_account_type_chk;
 alter table public.bridge_profiles
