@@ -43,12 +43,12 @@ function Field({label,value,onChange,type="text"}:{label:string;value:string|num
 function Area({label,value,onChange}:{label:string;value:string;onChange:(v:string)=>void}) {
   return <label className="block text-sm">{label}<textarea className={inputClass} rows={3} value={value} onChange={e=>onChange(e.target.value)} /></label>;
 }
-export function CreatorOwnershipLegalSubmission() {
+export function CreatorOwnershipLegalSubmission({ initialTitleId }: { initialTitleId?: string } = {}) {
   const qc=useQueryClient();
   const claimsQ=useQuery({queryKey:["my-ownership-legal-claims"],queryFn:()=>listMyOwnershipLegalClaims(),retry:false});
   const docsQ=useQuery({queryKey:["creator-documents"],queryFn:()=>listCreatorDocuments(),retry:false});
   const claims=claimsQ.data?.claims??[];
-  const [titleId,setTitleId]=useState("");
+  const [titleId,setTitleId]=useState(initialTitleId ?? "");
   const [payload,setPayload]=useState<Payload>(blank);
   const [signature,setSignature]=useState("");
   const [saved,setSaved]=useState(false);
