@@ -4,6 +4,7 @@ import {
   canEditOwnershipLegalClaim,
   canDecideOwnershipLegalPackage,
   canDecideOwnershipLegalIntake,
+  canReadOwnershipLegalEvidence,
 } from "./ownership-legal-submission-policy.ts";
 
 testCase("Mathew's existing DRAFT ownership claim can be edited while the title is in RIGHTS_REVIEW", () => {
@@ -72,4 +73,12 @@ testCase("only a distinct Super Admin may decide intake", () => {
   assert.equal(canDecideOwnershipLegalIntake({
     actorRole: "legal_reviewer", actorUserId: "legal-1", claimantUserId: "mathew",
   }), false);
+});
+
+testCase("only Legal Reviewer and Super Admin can inspect confidential ownership evidence", () => {
+  assert.equal(canReadOwnershipLegalEvidence("legal_reviewer"), true);
+  assert.equal(canReadOwnershipLegalEvidence("super_admin"), true);
+  for (const role of ["admin","qc_reviewer","finance","viewer",null]) {
+    assert.equal(canReadOwnershipLegalEvidence(role), false);
+  }
 });
