@@ -110,7 +110,7 @@ export function CreatorOwnershipLegalSubmission() {
   ].join("\n");
   if(claimsQ.isPending)return <p className="text-sm text-muted">Loading ownership claims…</p>;
   if(claimsQ.isError)return <p role="alert" className="text-sm text-red-500">Ownership claim data unavailable: {claimsQ.error.message}</p>;
-  if(!claim)return <section className="rounded-2xl border border-line p-5"><h2 className="font-display text-xl font-semibold">Creator Ownership & Legal Submission</h2><p className="mt-2 text-sm text-muted">No ownership-claim invitation is linked to this Creator account. Bridge will not infer or create a title ownership claim automatically.</p></section>;
+  if(!claim)return <section className="rounded-2xl border border-line p-5"><h2 className="font-display text-xl font-semibold">Creator Ownership & Legal Submission</h2><p className="mt-2 text-sm text-muted">No invited ownership claim or canonical-owner rights-review title is available to this Creator account. Bridge does not infer third-party ownership.</p></section>;
   return <section className="space-y-5 rounded-2xl border border-line bg-surface p-5">
     <header><p className="text-xs font-semibold uppercase tracking-widest text-accent">Private Creator workflow</p><h2 className="mt-1 font-display text-2xl font-semibold">Creator Ownership & Legal Submission</h2><p className="mt-1 text-sm text-muted">{claim.title_name} · {claim.title_status} · Legal: {claim.package_status??"Draft"} · Super Admin intake: {claim.intake_status??"Not submitted"}</p></header>
     {!canEdit?<p className="rounded-lg border border-line p-3 text-sm text-muted">This package is locked while Super Admin intake or independent Legal review is pending or complete. It can be edited only after a correction request.</p>:null}
