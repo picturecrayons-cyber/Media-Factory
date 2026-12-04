@@ -299,3 +299,19 @@ it("reserves final approval, duplicate merge, and Loop publication to Super Admi
   assert.equal(hasPermission(qc, "title.rights_review"), false);
   assert.equal(hasPermission(legal, "title.qc_review"), false);
 });
+
+describe("Distributor account isolation", () => {
+  it("uses a separate Distributor identity with catalog-read but no Buyer payment or Creator powers", () => {
+    const distributor = actor("distributor-a", "distributor");
+    assert.equal(hasPermission(distributor, "title.read_catalog"), true);
+    assert.equal(hasPermission(distributor, "delivery.read"), true);
+    assert.equal(hasPermission(distributor, "payment.create_order"), false);
+    assert.equal(hasPermission(distributor, "title.create"), false);
+    assert.equal(hasPermission(distributor, "title.update_own"), false);
+    assert.equal(hasPermission(distributor, "title.qc_review"), false);
+    assert.equal(canReadTitle(distributor, { ownerUserId: "creator-a", status: "DRAFT" }), false);
+    assert.equal(canReadTitle(distributor, { ownerUserId: "creator-a", status: "LIVE_FOR_BUYERS" }), true);
+    assert.equal(workspaceHome(distributor), "/distributor");
+    assert.equal(canAccessTitleWorkspace(distributor), false);
+  });
+});
