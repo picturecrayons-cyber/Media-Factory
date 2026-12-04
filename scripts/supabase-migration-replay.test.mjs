@@ -162,3 +162,22 @@ test("title relationship migration uses canonical Production private helpers", (
   assert.match(migration, /private\.bridge_current_internal_role\(\)/);
   assert.match(migration, /private\.bridge_is_title_owner\(/);
 });
+
+
+test("Studio operations schema is server-only and reconciles Testing project, schedule and invite tables", () => {
+  const migration = readFileSync(new URL("../supabase/migrations/20261205090000_bridge_studio_operations_workspace.sql", import.meta.url), "utf8");
+  for (const table of [
+    "bridge_production_projects",
+    "bridge_production_schedule_events",
+    "bridge_studio_invites",
+  ]) {
+    assert.match(migration, new RegExp("create table if not exists public\\." + table));
+    assert.match(migration, new RegExp("alter table public\\.%I enable row level security"));
+  }
+  assert.match(migration, /force row level security/);
+  assert.match(migration, /revoke all on table public\\.%I from public, anon, authenticated/);
+  assert.match(migration, /deny_browser_access/);
+  assert.match(migration, /token_hash char\\(64\\) not null unique/);
+  assert.match(migration, /membership_role in \\('admin','producer','dit','member'\\)/);
+  assert.match(migration, /ends_at > starts_at/);
+});
