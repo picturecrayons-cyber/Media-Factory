@@ -129,7 +129,7 @@ export const updateBuyerInquiryStatus = createServerFn({ method: "POST" })
   .validator(updateStatusInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    assertPermission(actor, "users.invite_internal");
+    if (!canReviewBuyerInquiries(actor)) throw new Error("Forbidden");
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const [updated] = await tx<{ id: string; status: string }>`
