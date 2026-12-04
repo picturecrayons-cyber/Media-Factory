@@ -129,11 +129,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
         <ServiceCentre audience="Creator" userId={actor.userId} />
       </section>
 
-      <section id="finance" className="scroll-mt-20 rounded-xl border border-line bg-surface p-5">
-        <h2 className="font-display text-xl font-semibold">Finance</h2>
-        <p className="mt-2 text-sm text-muted">Verified creator payments and statements will appear here when available.</p>
-        <p className="mt-3 inline-flex rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">Not connected yet</p>
-      </section>
+      <section id="finance" className="scroll-mt-20"><TitleFinanceWorkspace actor={actor} /></section>
 
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 text-xs text-muted">
         <p>Your film, ownership, QC and publishing approvals remain protected by separate review steps.</p>
