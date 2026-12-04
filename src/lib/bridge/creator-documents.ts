@@ -89,13 +89,16 @@ export const confirmCreatorDocumentUpload = createServerFn({ method: "POST" })
     if (!doc || !sameOwner(actor, doc)) throw new Error("Document not found");
     if (doc.status === "VERIFIED") return { documentId: doc.id, verified: true as const };
     if (doc.status !== "PENDING_UPLOAD") throw new Error("Document upload is no longer active");
-    const { verifyObject, sealVerifiedObject } = await import("./oci-object-storage.server");
-    const uploaded = await verifyObject(doc.storage_key, doc.content_type);
-    if (uploaded.byteSize !== Number(doc.byte_size)) throw new Error("Uploaded document size mismatch");
+    const { verifyPdfObject, sealVerifiedObject } = await import("./oci-object-storage.server");
+    const uploaded = await verifyPdfObject(doc.storage_key, Number(doc.byte_size));
     if (!uploaded.etag) throw new Error("Uploaded document integrity metadata is missing");
     const sealedKey = `${doc.storage_key}.verified/${doc.id}`;
     const sealed = await sealVerifiedObject(doc.storage_key, sealedKey, uploaded.etag);
     if (sealed.byteSize !== Number(doc.byte_size)) throw new Error("Verified document copy size mismatch");
+    const sealedReadBack = await verifyPdfObject(sealedKey, Number(doc.byte_size));
+    if (sealedReadBack.sha256 !== uploaded.sha256) {
+      throw new Error("Verified document copy failed its SHA-256 integrity check");
+    }
     await sql`
       update bridge_creator_documents
       set storage_key=${sealedKey},status='VERIFIED',verified_at=now(),updated_at=now()
@@ -106,7 +109,7 @@ export const confirmCreatorDocumentUpload = createServerFn({ method: "POST" })
       action: "creator_document.upload_verified",
       entityType: "bridge_creator_document",
       entityId: doc.id,
-      metadata: { byteSize: sealed.byteSize },
+      metadata: { byteSize: sealedReadBack.byteSize, sha256: sealedReadBack.sha256 },
     });
     return { documentId: doc.id, verified: true as const };
   });
