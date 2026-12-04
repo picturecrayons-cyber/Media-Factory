@@ -104,6 +104,10 @@ function Studio() {
               <DitAgentDesk actor={actor} />
             </section>
 
+            <section id="studio-finance" className="space-y-3">
+              <TitleFinanceWorkspace actor={actor} />
+            </section>
+
             <section id="studio-operations" className="space-y-3">
               <div>
                 <h3 className="font-display text-xl font-semibold">Studio operations</h3>
