@@ -268,7 +268,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
             <div className="space-y-4">
               <details className="rounded-xl border border-line p-3">
                 <summary className="cursor-pointer text-sm font-semibold">＋ Create TVOD license draft</summary>
-                <p className="mt-2 text-xs text-muted">Worldwide · {title.language}. Legal evidence is required before review.</p>
+                <p className="mt-2 text-xs text-muted">Create a draft for Crayons Loop TVOD. The current Loop workflow supports Worldwide territory; title language is reused from Film Details. Confirm commercial terms and select verified documents.</p>
+                {titleEvidence.isPending ? <p className="text-xs text-muted">Loading verified title documents…</p> : null}
+                {titleEvidence.isError ? <p role="alert" className="text-xs text-red-500">Verified documents could not be loaded: {titleEvidence.error.message}</p> : null}
                 {canOperateOnTitle(actor, title, "title.update_own", "title.license") ? (
                   <form
                     className="mt-3 grid gap-3 sm:grid-cols-2"
@@ -294,8 +296,22 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   >
                     {input("License starts", start, setStart, "datetime-local")}
                     {input("License ends", end, setEnd, "datetime-local")}
-                    {input("Agreement reference", agreement, setAgreement)}
-                    {input("Ownership evidence reference", ownership, setOwnership)}
+                    <label className="grid gap-1 text-sm">
+                      Verified distribution agreement
+                      <select value={agreement} onChange={(e) => setAgreement(e.target.value)} required className="rounded-lg border border-line bg-elevated p-2">
+                        <option value="">Select linked evidence</option>
+                        {agreementDocuments.map((doc) => <option key={doc.document_id} value={doc.document_id}>{doc.file_name}</option>)}
+                      </select>
+                      <span className="text-xs text-muted">Upload and link a verified Distribution agreement in the Legal tab first.</span>
+                    </label>
+                    <label className="grid gap-1 text-sm">
+                      Verified ownership evidence
+                      <select value={ownership} onChange={(e) => setOwnership(e.target.value)} required className="rounded-lg border border-line bg-elevated p-2">
+                        <option value="">Select linked evidence</option>
+                        {ownershipDocuments.map((doc) => <option key={doc.document_id} value={doc.document_id}>{doc.file_name}</option>)}
+                      </select>
+                      <span className="text-xs text-muted">Use chain-of-title or author-assignment evidence linked to this film.</span>
+                    </label>
                     {input("Rights owner share (%)", ownerShare, setOwnerShare, "number")}
                     <label className="flex items-center gap-2 text-sm">
                       <input
@@ -306,7 +322,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       Exclusive license
                     </label>
                     <button
-                      disabled={action.isPending || !start || !end || agreement.trim().length < 8 || ownership.trim().length < 8 || ownerShare === ""}
+                      disabled={action.isPending || titleEvidence.isPending || titleEvidence.isError || !start || !end || !agreement || !ownership || ownerShare === "" || !Number.isInteger(Number(ownerShare)) || Number(ownerShare) < 0 || Number(ownerShare) > 100}
                       className="rounded-lg border border-line px-4 py-2 text-sm sm:col-span-2"
                     >
                       {action.isPending ? "Saving…" : "Save draft"}
