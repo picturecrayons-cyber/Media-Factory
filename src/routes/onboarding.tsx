@@ -372,7 +372,7 @@ function Onboarding() {
             </label>
           </div>
           {accountType !== "independent_creator" ? (
-            <label className="block text-sm font-medium">{accountType === "distributor" ? "Distributor legal name *" : accountType === "buyer" ? "Buyer / platform legal name *" : "{accountType === "distributor" ? "Distributor legal name *" : accountType === "buyer" ? "Buyer / platform legal name *" : "Studio / company name *"}"}
+            <label className="block text-sm font-medium">{accountType === "distributor" ? "Distributor legal name *" : accountType === "buyer" ? "Buyer / platform legal name *" : {accountType === "distributor" ? "Distributor legal name *" : accountType === "buyer" ? "Buyer / platform legal name *" : "Studio / company name *"}}
               <input required value={organizationName} onChange={(e) => setOrganizationName(e.target.value)} className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5" />
             </label>
           ) : null}
