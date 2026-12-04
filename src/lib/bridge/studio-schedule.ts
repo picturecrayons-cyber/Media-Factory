@@ -113,6 +113,12 @@ export const updateStudioMilestone=createServerFn({method:"POST"})
       const current=rows[0];
       if(!current) throw new Error("Studio milestone not found");
       const nextStatus=data.status??current.status;
+      if (data.status && data.status!==current.status) {
+        const allowed =
+          (current.status==="PLANNED" && ["IN_PROGRESS","CANCELLED"].includes(data.status)) ||
+          (current.status==="IN_PROGRESS" && ["COMPLETED","CANCELLED"].includes(data.status));
+        if (!allowed) throw new Error(`Invalid milestone transition: ${current.status} → ${data.status}`);
+      }
       await tx`
         update bridge_studio_milestones set
           label=coalesce(${data.label??null},label),
