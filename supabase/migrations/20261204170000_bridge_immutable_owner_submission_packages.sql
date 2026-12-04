@@ -5,6 +5,41 @@ alter table public.bridge_title_owner_submissions
   add column if not exists package_version integer not null default 1,
   add column if not exists package_snapshot jsonb not null default '{}'::jsonb;
 
+-- Backfill the legacy v1 package with the title, asset and evidence references
+-- that still exist. Mark it explicitly as a legacy reconstruction, not a
+-- claim that the old mutable row captured a complete historical snapshot.
+update public.bridge_title_owner_submissions s
+set package_snapshot = jsonb_build_object(
+  'schemaVersion', 1,
+  'legacyReconstruction', true,
+  'title', jsonb_build_object(
+    'id', t.id, 'slug', t.slug, 'name', t.name, 'nameMl', t.name_ml,
+    'statusAtMigration', t.status, 'masterKey', t.master_key, 'posterKey', t.poster_key,
+    'ownerUserId', s.owner_user_id, 'ownerOrganizationId', s.owner_organization_id
+  ),
+  'assets', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', a.id, 'kind', a.kind, 'byteSize', a.byte_size,
+      'storageState', a.storage_business_state, 'restoreState', a.restore_state
+    ) order by a.created_at, a.id)
+    from public.bridge_assets a where a.title_id = s.title_id
+  ), '[]'::jsonb),
+  'evidence', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'documentId', l.document_id, 'evidenceType', l.evidence_type,
+      'fileName', d.file_name, 'documentType', d.document_type,
+      'contentType', d.content_type, 'byteSize', d.byte_size,
+      'status', d.status, 'linkedAt', l.created_at
+    ) order by l.created_at, l.document_id)
+    from public.bridge_title_document_links l
+    join public.bridge_creator_documents d on d.id = l.document_id
+    where l.title_id = s.title_id
+  ), '[]'::jsonb)
+)
+from public.bridge_titles t
+where t.id = s.title_id
+  and s.package_snapshot = '{}'::jsonb;
+
 alter table public.bridge_title_owner_submissions
   drop constraint if exists bridge_title_owner_submissions_title_id_key;
 

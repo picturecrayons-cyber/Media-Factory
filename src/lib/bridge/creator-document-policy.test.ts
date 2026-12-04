@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  canDownloadCreatorDocument,
+  canReadLinkedTitleEvidence,
+} from "./creator-document-policy.ts";
+import {
   canResubmitOwnerAdminSubmission,
   evaluateOwnerAdminSubmissionReadiness,
   isOwnerSubmissionReviewer,
@@ -79,11 +83,6 @@ test("allows an unrelated Super Admin to decide another owner's submission", () 
   }), false);
 });
 
-
-import {
-  canDownloadCreatorDocument,
-  canReadLinkedTitleEvidence,
-} from "./creator-document-policy.ts";
 
 test("linked legal evidence metadata is visible only to verified Legal Reviewer and Super Admin", () => {
   assert.equal(canReadLinkedTitleEvidence({ emailVerified: true, internalRole: "legal_reviewer" }), true);

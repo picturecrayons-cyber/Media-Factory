@@ -107,3 +107,28 @@ test("canonical Preview candidate replays finance, reconciliation and Story Conc
   assert.match(storyReviewMigrationSource, /bridge_story_concept_review_events/);
   assert.match(storyReviewMigrationSource, /bridge_story_concept_notifications/);
 });
+
+
+const ownerPackageMigration = readFileSync(new URL("../supabase/migrations/20261204170000_bridge_immutable_owner_submission_packages.sql", import.meta.url), "utf8");
+const ownerSubmissionSource = readFileSync(new URL("../src/lib/bridge/owner-submission-intake.ts", import.meta.url), "utf8");
+const creatorEvidenceSource = readFileSync(new URL("../src/lib/bridge/creator-documents.ts", import.meta.url), "utf8");
+
+test("owner submissions are immutable versioned packages with append-only review events", () => {
+  assert.match(ownerPackageMigration, /drop constraint if exists bridge_title_owner_submissions_title_id_key/i);
+  assert.match(ownerPackageMigration, /unique index if not exists bridge_title_owner_submissions_title_version_uidx/i);
+  assert.match(ownerPackageMigration, /package_snapshot jsonb/i);
+  assert.match(ownerPackageMigration, /before update or delete on public\.bridge_title_owner_submissions/i);
+  assert.match(ownerPackageMigration, /legacyReconstruction', true/i);
+  assert.match(ownerSubmissionSource, /packageVersion = Number\(latest\[0\]\?\.package_version \?\? 0\) \+ 1/);
+  assert.match(ownerSubmissionSource, /package_snapshot/);
+  assert.match(ownerSubmissionSource, /submission_id, package_version/);
+  assert.doesNotMatch(ownerSubmissionSource, /on conflict \(title_id\) do update/i);
+  assert.doesNotMatch(ownerSubmissionSource, /update bridge_title_owner_submissions/i);
+});
+
+test("linked legal evidence is restricted to Legal Reviewer, Super Admin, and the uploader's own documents", () => {
+  assert.match(creatorEvidenceSource, /canReadLinkedTitleEvidence\(actor\)/);
+  assert.match(creatorEvidenceSource, /canDownloadCreatorDocument\(actor, doc\)/);
+  assert.match(creatorEvidenceSource, /d\.owner_user_id=\$\{actor\.userId\}/);
+  assert.match(creatorEvidenceSource, /d\.owner_organization_id=\$\{actor\.organizationId \?\? null\}/);
+});
