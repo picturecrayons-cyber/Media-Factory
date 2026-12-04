@@ -186,8 +186,13 @@ export const updateStudioProductionProject=createServerFn({method:"POST"})
         throw new Error("Active Studio owner, admin or producer membership required");
       }
       const rows=await tx<{id:string;status:string}>`
-        select id,status from bridge_production_projects
-        where id=${data.projectId}::uuid and organization_id=${actor.organizationId}::uuid for update
+        select p.id,p.status from bridge_production_projects p
+        where p.id=${data.projectId}::uuid and p.organization_id=${actor.organizationId}::uuid
+          and exists(select 1 from bridge_production_title_links l join bridge_titles t on t.id=l.title_id
+            where l.production_project_id=p.id and t.owner_account_type='studio'
+              and t.owner_organization_id=p.organization_id and t.record_classification='PRODUCTION'
+              and t.merged_into_title_id is null)
+        for update of p
       `;
       const project=rows[0];
       if(!project) throw new Error("Studio production project not found");
