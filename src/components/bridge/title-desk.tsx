@@ -8,6 +8,7 @@ import { createTitle, listTitles } from "@/lib/bridge/titles";
 import { listTitleAssets } from "@/lib/bridge/assets";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
+import { matchesTitleWorkspaceFilters } from "@/lib/bridge/title-classification";
 
 async function withTimeout<T>(operation: Promise<T>, timeoutMs = 15_000): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -32,10 +33,8 @@ export function TitleList({ empty, query = "", cacheScope, submissionType, hideT
     refetchOnWindowFocus: false,
     retry: 1,
   });
-  const titles = (titlesQ.data?.titles ?? []).filter((t) =>
-    (!submissionType || t.submissionType === submissionType) &&
-    (!hideTestRecords || t.recordClassification !== "TEST") &&
-    (!query || `${t.name} ${t.language} ${t.year ?? ""}`.toLowerCase().includes(query.toLowerCase()))
+  const titles = (titlesQ.data?.titles ?? []).filter((title) =>
+    matchesTitleWorkspaceFilters(title, { submissionType, hideTestRecords, query })
   );
   if (titlesQ.isPending) return <p className="text-sm text-muted">Loading gallery…</p>;
   if (titlesQ.isError) {
