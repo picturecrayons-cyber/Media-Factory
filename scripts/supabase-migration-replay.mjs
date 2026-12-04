@@ -69,6 +69,7 @@ const candidateMigrations = new Set([
   "20261204162229_bridge_distribution_interest_requests_20261204.sql",
   "20261204162232_bridge_production_operations_schema_parity_20261204.sql",
   "20261204203100_bridge_distribution_interest_explicit_deny_policies.sql",
+  "20261205090000_bridge_shared_notifications.sql",
 ]);
 const candidateNames = allMigrationNames.filter((name) => candidateMigrations.has(name));
 const names = allMigrationNames.filter((name) => !candidateMigrations.has(name));
