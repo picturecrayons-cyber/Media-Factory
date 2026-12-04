@@ -37,28 +37,24 @@ function Studio() {
     <RequireBridge allow="studio">
       {(actor) => (
         <BridgeShell actor={actor} title="Studio dashboard" compact>
-          <div className="mx-auto grid max-w-7xl gap-4 px-1 pb-8 lg:grid-cols-[190px_minmax(0,1fr)]">
-            <aside className="lg:sticky lg:top-24 lg:self-start">
-              <nav aria-label="Studio workspace" className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1 lg:block lg:space-y-1">
-                {[
-                  ["home", "Overview"],
-                  ["studio-titles", "Titles"],
-                  ["studio-add-title", "Add Title"],
-                  ["studio-artwork", "Artwork"],
-                  ["studio-operations", "Production & DIT"],
-                  ["studio-documents", "Documents"],
-                  ["distribution-interest", "Distribution"],
-                  ["studio-services", "Products & Services"],
-                  ["studio-members", "Members & Roles"],
-                  ["studio-finance", "Finance"],
-                ].map(([id, label]) => (
-                  <a key={id} href={`#${id}`} className="block shrink-0 rounded-lg px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg">{label}</a>
-                ))}
-                <div className="hidden border-t border-line pt-2 lg:block" />
-                <Link to="/deliveries" className="block rounded-lg px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg">Deliveries</Link>
-                <Link to="/account" className="block rounded-lg px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg">Account</Link>
-              </nav>
-            </aside>
+          <div className="mx-auto max-w-7xl space-y-4 px-1 pb-8">
+            <nav aria-label="Studio workspace sections" className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1">
+              {[
+                ["home", "Overview"],
+                ["studio-titles", "Titles"],
+                ["studio-add-title", "Add Title"],
+                ["studio-artwork", "Artwork"],
+                ["studio-operations", "Production & DIT"],
+                ["studio-documents", "Documents"],
+                ["distribution-interest", "Distribution"],
+                ["studio-services", "Services"],
+                ["studio-members", "Members & Roles"],
+                ["studio-finance", "Finance"],
+              ].map(([id, label]) => (
+                <a key={id} href={`#${id}`} className="block shrink-0 rounded-lg px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg">{label}</a>
+              ))}
+              <Link to="/deliveries" className="block shrink-0 rounded-lg px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg">Deliveries</Link>
+            </nav>
             <div className="min-w-0 space-y-6">
             <section id="home" className="flex flex-wrap items-end justify-between gap-4">
               <div>
