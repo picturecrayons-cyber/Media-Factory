@@ -42,7 +42,7 @@ const payloadSchema = z.object({
   platforms: z.array(z.enum(["TVOD","SVOD","AVOD","FVOD","SATELLITE","THEATRICAL","AIRLINE","OTHER"])).min(1),
   languages: z.array(z.string().trim().min(2).max(80)).min(1).max(30),
   rightsStart: z.string().min(10).max(40),
-  rightsEnd: z.string().max(40).default(""),
+  rightsEnd: z.string().trim().min(1).max(40),
   exclusivity: z.enum(["EXCLUSIVE","NON_EXCLUSIVE","NOT_GRANTED"]),
   restrictions: z.string().trim().max(4000).default(""),
   metadata: z.object({
@@ -57,7 +57,7 @@ const payloadSchema = z.object({
   }),
   metadataConfirmed: z.boolean(),
   assetsConfirmed: z.boolean(),
-  evidenceDocumentIds: z.array(z.string().min(16).max(64)).max(100),
+  evidenceDocumentIds: z.array(z.string().min(16).max(64)).min(1).max(100),
 }).superRefine((payload, ctx) => {
   const start = new Date(payload.rightsStart);
   if (!Number.isFinite(start.getTime())) {
