@@ -128,7 +128,7 @@ export function OwnerLegalPackagePanel({ titleId, titleName, year, language, run
     `Commercial terms: ${commercialTerms}`,
     `Restrictions: ${restrictions}`,
     "This claimant-supplied declaration is for independent Legal review. It is not proof of ownership or an executed rights grant.",
-  ].join("\\n");
+  ].join("\n");
   const save = useMutation({
     mutationFn: () => saveOwnerLegalPackageDraft({ data: { titleId, packageData } }),
     onSuccess: () => setNotice("Draft saved privately. It has not been submitted for Legal review."),
