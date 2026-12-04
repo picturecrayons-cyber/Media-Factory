@@ -25,6 +25,7 @@ const SECTIONS = [
   ["Add New Title", "#add-title"],
   ["Metadata & Credits", "#metadata"],
   ["Rights & Ownership", "#rights"],
+  ["Ownership & Legal Submission", "#ownership-legal-submission"],
   ["My Assets", "#assets"],
   ["Review & Corrections", "#review"],
   ["Delivery Status", "#delivery"],
