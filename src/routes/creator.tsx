@@ -95,6 +95,24 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
                   <Metric label="In progress" value={inProgress} />
                   <Metric label="Live" value={live} />
                 </div>
+                {latest ? (
+                  <section className="rounded-xl border border-accent/40 bg-surface p-4" aria-live="polite">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-accent">Your next step</p>
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <h2 className="text-sm font-semibold">{latest.name}</h2>
+                        <p className="mt-1 text-sm text-muted">{creatorNextStep(latest.status)}</p>
+                      </div>
+                      <Link to="/title/$id" params={{ id: latest.id }} className="shrink-0 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-bg">Continue →</Link>
+                    </div>
+                  </section>
+                ) : (
+                  <section className="rounded-xl border border-line bg-surface p-4">
+                    <p className="text-sm font-semibold">Start with one simple step</p>
+                    <p className="mt-1 text-sm text-muted">Create a finished-film record or submit a story concept. You can add the remaining details later.</p>
+                    <button type="button" onClick={() => { setSubmissionPath("finished_film"); setSection("add"); }} className="mt-3 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-bg">Start a project →</button>
+                  </section>
+                )}
                 <section className="rounded-xl border border-line bg-surface">
                   <div className="flex items-center justify-between border-b border-line px-4 py-3">
                     <h2 className="text-sm font-semibold">Recent film</h2>
@@ -165,6 +183,22 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
       </main>
     </div>
   );
+}
+
+function creatorNextStep(status: string): string {
+  switch (status) {
+    case "DRAFT": return "Complete the basic title details and required information.";
+    case "UPLOADING": return "Continue adding the required film files and documents.";
+    case "PREPARING": return "Check the title workspace for any remaining preparation tasks.";
+    case "QC_REVIEW": return "Your title is in quality review. Watch for the review outcome.";
+    case "RIGHTS_REVIEW": return "Rights evidence is under review. Respond if additional documents are requested.";
+    case "LICENSING_READY": return "Your title is ready for the next authorized licensing step.";
+    case "LIVE_FOR_BUYERS": return "Your title is available to eligible buyers. Check enquiries and updates.";
+    case "IN_NEGOTIATION": return "Review the latest buyer and licensing updates.";
+    case "LICENSED": return "Check the approved delivery requirements and finance updates.";
+    case "DELIVERED": return "Your delivery is recorded. Review statements and future updates.";
+    default: return "Open the title workspace to see its current status and available actions.";
+  }
 }
 
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
