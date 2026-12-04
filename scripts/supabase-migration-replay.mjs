@@ -780,6 +780,8 @@ try {
     "public.bridge_production_title_links",
     "public.bridge_production_shoot_days",
     "public.bridge_production_schedule_events",
+    "public.bridge_distribution_interest_requests",
+    "public.bridge_distribution_interest_events",
     "public.bridge_delivery_jobs",
     "public.bridge_creator_documents",
     "public.bridge_title_document_links",
@@ -838,6 +840,29 @@ try {
     throw new Error("Studio production server-only RLS/grants verification failed: "+JSON.stringify(productionOpsRls.rows));
   }
   console.log("[migration-replay] PASS: Studio production project, title-link, shoot-day and schedule tables enforce deny-client RLS and server-role grants");
+
+  const distributionInterestRls = await client.query(`
+    select c.relname,c.relrowsecurity as rls_enabled,
+      has_table_privilege('anon',c.oid,'SELECT') as anon_select,
+      has_table_privilege('authenticated',c.oid,'SELECT') as authenticated_select,
+      has_table_privilege('service_role',c.oid,'SELECT') as service_select,
+      has_table_privilege('service_role',c.oid,'INSERT') as service_insert,
+      has_table_privilege('service_role',c.oid,'UPDATE') as service_update
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relname=any($1::text[])
+    order by c.relname
+  `, [["bridge_distribution_interest_requests","bridge_distribution_interest_events"]]);
+  const requestTable=distributionInterestRls.rows.find(row=>row.relname==="bridge_distribution_interest_requests");
+  const eventTable=distributionInterestRls.rows.find(row=>row.relname==="bridge_distribution_interest_events");
+  if(distributionInterestRls.rows.length!==2 ||
+    !requestTable?.rls_enabled || requestTable.anon_select || requestTable.authenticated_select ||
+    !requestTable.service_select || !requestTable.service_insert || !requestTable.service_update ||
+    !eventTable?.rls_enabled || eventTable.anon_select || eventTable.authenticated_select ||
+    !eventTable.service_select || !eventTable.service_insert || eventTable.service_update
+  ) {
+    throw new Error("Distribution interest server-only RLS/grants verification failed: "+JSON.stringify(distributionInterestRls.rows));
+  }
+  console.log("[migration-replay] PASS: distribution-interest request and immutable event tables are server-only with RLS enabled");
 
   const financeRls = await client.query(`
     select c.relname,c.relrowsecurity as rls_enabled,
