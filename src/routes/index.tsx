@@ -138,6 +138,17 @@ function Home() {
                       <a href="https://www.muvi.com/marketplace/partners/crayons-bridge/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">View Muvi partnership ↗</a>
                     </div>
                   </article>
+                  <article className="flex min-w-[250px] snap-start items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
+                    <a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" aria-label="Visit BookMyShow" className="flex h-16 w-28 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-3">
+                      <span className="text-sm font-bold tracking-tight text-fg">BOOKMYSHOW</span>
+                    </a>
+                    <div>
+                      <p className="font-semibold text-fg">BookMyShow STREAM</p>
+                      <p className="mt-1 text-xs font-medium text-muted">Content Distribution Partner</p>
+                      <p className="mt-1 text-[11px] leading-relaxed text-muted">Three-year agreement with Crayons Pictures; content review and delivery workflow.</p>
+                      <a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">Visit BookMyShow ↗</a>
+                    </div>
+                  </article>
                 </div>
               </section>
 
