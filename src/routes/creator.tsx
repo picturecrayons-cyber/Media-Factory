@@ -9,6 +9,7 @@ import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { ProductsServicesCatalogue } from "@/components/bridge/products-services-catalogue";
 import { ServiceCentre } from "@/components/bridge/service-centre";
 import { listTitles } from "@/lib/bridge/titles";
+import { OwnerDistributionInterestDesk } from "@/components/bridge/distribution-interest-desk";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
