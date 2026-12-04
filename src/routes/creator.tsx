@@ -10,6 +10,7 @@ import { ProductsServicesCatalogue } from "@/components/bridge/products-services
 import { ServiceCentre } from "@/components/bridge/service-centre";
 import { listTitles } from "@/lib/bridge/titles";
 import { OwnerDistributionInterestDesk } from "@/components/bridge/distribution-interest-desk";
+import { TitleFinanceWorkspace } from "@/components/bridge/title-finance-workspace";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
