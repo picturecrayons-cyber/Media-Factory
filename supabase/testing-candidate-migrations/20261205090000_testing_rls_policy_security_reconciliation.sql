@@ -6,7 +6,7 @@
 --
 -- Preconditions:
 --   * Apply only to the isolated Testing database after review.
---   * Confirm bridge_loop_identity_links and private.bridge_is_internal exist.
+--   * Confirm bridge_loop_identity_links and private.bridge_claim_review_actor_role exist.
 --   * Run Creator, Studio, Legal Reviewer, Admin and Super Admin role-isolation E2E.
 --
 -- No user/title/rights/payment/entitlement rows are inserted, updated or deleted.
