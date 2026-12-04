@@ -235,8 +235,8 @@ export const listOwnershipLegalReviewQueue = createServerFn({ method: "GET" })
         select to_status from bridge_owner_legal_intake_events
         where package_id=p.id order by created_at desc,id desc limit 1
       ) iev on true
-      where (actor.internalRole='super_admin' and coalesce(iev.to_status,'SUBMITTED') in ('SUBMITTED','CORRECTIONS_REQUESTED'))
-         or (actor.internalRole='legal_reviewer' and coalesce(iev.to_status,'SUBMITTED')='ACCEPTED_INTAKE'
+      where (${actor.internalRole === "super_admin"} and coalesce(iev.to_status,'SUBMITTED') in ('SUBMITTED','CORRECTIONS_REQUESTED'))
+         or (${actor.internalRole === "legal_reviewer"} and coalesce(iev.to_status,'SUBMITTED')='ACCEPTED_INTAKE'
              and coalesce(ev.to_status,p.status) in ('SUBMITTED','UNDER_LEGAL_REVIEW','CORRECTIONS_REQUESTED'))
       order by p.submitted_at asc
     `;
