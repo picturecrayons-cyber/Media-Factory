@@ -11,7 +11,7 @@ testCase("ownership claim and Legal review never mutate canonical title ownershi
   assert.doesNotMatch(service, /update\s+bridge_rights_grants/i);
   assert.match(service, /title_status/);
   assert.match(service, /details->>'mapping_type'='creator_workspace_ownership_claim'/);
-  assert.doesNotMatch(service, /title_status\\s*!==\\s*["']PREPARING/);
+  assert.doesNotMatch(service, /title_status\s*!==\s*["']PREPARING/);
   assert.match(service, /canonical owner/i);
 });
 
