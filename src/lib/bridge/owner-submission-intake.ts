@@ -8,7 +8,7 @@ import { requireVerifiedActor, type BridgeActor } from "./session";
 import { loadTitle } from "./titles";
 import { canMutateTitle } from "./rbac";
 import { writeAudit } from "./audit";
-import { canResubmitOwnerAdminSubmission, evaluateOwnerAdminSubmissionReadiness } from "./owner-admin-submission-policy";
+import { canResubmitOwnerAdminSubmission, evaluateOwnerAdminSubmissionReadiness, isOwnerSubmissionReviewer } from "./owner-admin-submission-policy";
 
 type IntakeTitle = NonNullable<Awaited<ReturnType<typeof loadTitle>>>;
 
@@ -247,9 +247,12 @@ export const decideBridgeOwnerSubmission = createServerFn({ method: "POST" })
       const rows = await tx<{
         id: string;
         title_id: string;
+        owner_user_id: string;
+        owner_organization_id: string | null;
+        submitted_by: string | null;
         submission_status: string;
       }>`
-        select id, title_id, submission_status
+        select id, title_id, owner_user_id, owner_organization_id, submitted_by, submission_status
         from bridge_title_owner_submissions
         where title_id = ${data.titleId}
         for update
@@ -258,6 +261,28 @@ export const decideBridgeOwnerSubmission = createServerFn({ method: "POST" })
       if (!submission) throw new Error("Owner submission not found");
       if (submission.submission_status !== "SUBMITTED") {
         throw new Error("Only a pending SUBMITTED owner package can receive an Admin decision");
+      }
+
+      // No self-approval: block the original submitter, the title owner, and
+      // every active member of the owning Studio organization.
+      const membership = submission.owner_organization_id
+        ? await tx<{ active: boolean }>`
+            select exists (
+              select 1
+              from bridge_organization_memberships
+              where organization_id = ${submission.owner_organization_id}
+                and user_id = ${actor.userId}
+                and status = 'active'
+            ) as active
+          `
+        : [];
+      if (isOwnerSubmissionReviewer({
+        actorUserId: actor.userId,
+        submittedBy: submission.submitted_by,
+        ownerUserId: submission.owner_user_id,
+        activeStudioMembership: Boolean(membership[0]?.active),
+      })) {
+        throw new Error("A Super Admin cannot decide an owner submission they submitted, own, or actively belong to");
       }
 
       const updated = await tx<{ id: string }>`
