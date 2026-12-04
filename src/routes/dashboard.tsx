@@ -28,21 +28,21 @@ function Dashboard() {
     <RequireBridge allow="super_admin">
       {(actor) => (
         <BridgeShell actor={actor} title="Super Admin">
-          <DashboardBody />
+          <DashboardBody actor={actor} />
         </BridgeShell>
       )}
     </RequireBridge>
   );
 }
 
-function DashboardBody() {
+function DashboardBody({ actor }: { actor: { userId: string } }) {
   const dashboardQ = useQuery({
     queryKey: ["bridge-dashboard-session"],
     queryFn: () => getDashboardSession(),
     retry: false,
   });
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles"],
+    queryKey: ["bridge-titles", "super_admin", actor.userId],
     queryFn: () => listTitles(),
     enabled: dashboardQ.isSuccess,
     retry: 1,
@@ -127,7 +127,7 @@ function DashboardBody() {
         ) : titlesQ.isPending ? (
           <p className="py-4 text-sm text-muted">Loading production gallery…</p>
         ) : (
-          <TitlePosterGallery titles={titles} />
+          <TitlePosterGallery titles={titles} cacheScope={"super_admin:" + actor.userId} />
         )}
       </section>
 
