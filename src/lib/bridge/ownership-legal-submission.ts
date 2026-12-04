@@ -151,8 +151,13 @@ async function dispatchOwnerNotification(eventKey: string | null): Promise<void>
   }
 }
 
-async function requireClaim(sql: Awaited<ReturnType<typeof getSql>>, titleId: string, userId: string) {
-  const rows = await sql<{
+async function requireClaim(
+  sql: Awaited<ReturnType<typeof getSql>>,
+  titleId: string,
+  userId: string,
+  accountType: "independent_creator" | "studio",
+) {
+  const invited = await sql<{
     title_id: string; title_name: string; title_status: string; claimant_user_id: string;
     submission_status: string; legal_status: string | null; intake_status: string | null;
   }>`
@@ -177,8 +182,38 @@ async function requireClaim(sql: Awaited<ReturnType<typeof getSql>>, titleId: st
       and s.details->>'mapping_type'='creator_workspace_ownership_claim'
     order by s.package_version desc nulls last limit 1
   `;
-  const claim = rows[0];
-  if (!claim) throw new Error("No ownership-claim invitation exists for this Creator account and title");
+  let claim = invited[0];
+  if (!claim) {
+    // Existing canonical owners may submit their own declaration without a fabricated invitation.
+    // This is an exact owner-pointer + account-type match; it never grants a third-party claimant access.
+    const canonical = await sql<{
+      title_id: string; title_name: string; title_status: string; claimant_user_id: string;
+      submission_status: string; legal_status: string | null; intake_status: string | null;
+    }>`
+      select t.id as title_id,t.name as title_name,t.status as title_status,
+        t.owner_user_id as claimant_user_id,'DRAFT'::text as submission_status,
+        ev.to_status as legal_status,iev.to_status as intake_status
+      from bridge_titles t
+      left join lateral (
+        select e.to_status from bridge_owner_legal_packages p
+        join bridge_owner_legal_package_events e on e.package_id=p.id
+        where p.title_id=t.id and p.claimant_user_id=t.owner_user_id
+        order by p.package_version desc,e.created_at desc,e.id desc limit 1
+      ) ev on true
+      left join lateral (
+        select e.to_status from bridge_owner_legal_packages p
+        join bridge_owner_legal_intake_events e on e.package_id=p.id
+        where p.title_id=t.id and p.claimant_user_id=t.owner_user_id
+        order by p.package_version desc,e.created_at desc,e.id desc limit 1
+      ) iev on true
+      where t.id=${titleId} and t.owner_user_id=${userId}
+        and t.owner_account_type=${accountType}
+        and t.status='RIGHTS_REVIEW'
+      limit 1
+    `;
+    claim = canonical[0];
+  }
+  if (!claim) throw new Error("No ownership claim or canonical-owner title is available to this Creator account");
   if (!canEditOwnershipLegalClaim({
     submissionStatus: claim.submission_status,
     legalStatus: claim.legal_status,
@@ -290,7 +325,7 @@ export const saveMyOwnershipLegalDraft = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) throw new Error("Creator account required");
     const sql = await getSql();
-    await requireClaim(sql, data.titleId, actor.userId);
+    await requireClaim(sql, data.titleId, actor.userId, actor.accountType);
     const docs = z.array(z.string().min(16).max(64)).max(100).parse(data.payload.evidenceDocumentIds ?? []);
     if (docs.length) {
       const owned = await sql<{ id: string }>`
@@ -318,7 +353,7 @@ export const submitMyOwnershipLegalPackage = createServerFn({ method: "POST" })
     if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) throw new Error("Creator account required");
     const sql = await getSql();
     const result = await sql.transaction(async (tx) => {
-      const claim = await requireClaim(tx, data.titleId, actor.userId);
+      const claim = await requireClaim(tx, data.titleId, actor.userId, actor.accountType);
       const drafts = await tx<{ payload: JsonObject }>`
         select payload from bridge_owner_legal_drafts
         where title_id=${data.titleId} and claimant_user_id=${actor.userId} for update
