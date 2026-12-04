@@ -39,6 +39,10 @@ testCase("owner notifications are queued once for verified email recipients", ()
   assert.match(service, /owner-legal-package:\$\{packageId\}:submitted/);
   assert.match(service, /owner-legal-package:\$\{item\.id\}:intake:/);
   assert.match(service, /owner-legal-package:\$\{item\.id\}:legal:/);
+  assert.match(service, /async function dispatchOwnerNotification/);
+  assert.equal((service.match(/dispatchOwnerNotification\(result\.notificationEventKey\)/g) ?? []).length, 3);
+  assert.match(service, /set status='sent',sent_at=now\(\)/);
+  assert.match(service, /set status='failed',last_error=/);
 });
 
 testCase("independent Legal review cannot bypass Super Admin intake or skip review start", () => {
