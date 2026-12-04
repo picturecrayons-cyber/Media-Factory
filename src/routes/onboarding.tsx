@@ -27,7 +27,6 @@ const ACCOUNT_LABELS: Record<PublicAccountType, string> = {
   studio: "Studio / Company",
   buyer: "Buyer / Acquisitions",
   distributor: "Distributor",
-  distributor: "Distributor",
 };
 
 const LANGUAGES = ["Malayalam", "Tamil", "Telugu", "Kannada", "Hindi", "English", "Bengali", "Marathi", "Other"];
