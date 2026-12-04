@@ -26,11 +26,11 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : "The request could not be completed.";
 }
 
-export function CreatorDocumentVault({ userId }: { userId: string }) {
+export function CreatorDocumentVault({ userId, initialTitleId }: { userId: string; initialTitleId?: string }) {
   const queryClient = useQueryClient();
   const [documentType, setDocumentType] = useState<DocumentType>("FINISHED_FILM_AGREEMENT");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [selectedTitle, setSelectedTitle] = useState("");
+  const [selectedTitle, setSelectedTitle] = useState(initialTitleId ?? "");
   const [evidenceType, setEvidenceType] = useState<DocumentType>("FINISHED_FILM_AGREEMENT");
   const [notice, setNotice] = useState("");
   const [errorText, setErrorText] = useState("");
