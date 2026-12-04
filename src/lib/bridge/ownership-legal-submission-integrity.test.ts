@@ -42,6 +42,14 @@ testCase("owner notifications are deduplicated and dispatched after committed wo
   assert.match(service, /set status='failed',last_error=/);
 });
 
+testCase("canonical owners can submit only for their own rights-review titles without fabricated invitations", () => {
+  assert.match(service, /t\.owner_user_id=\$\{userId\}/);
+  assert.match(service, /t\.owner_account_type=\$\{accountType\}/);
+  assert.match(service, /t\.status='RIGHTS_REVIEW'/);
+  assert.match(service, /select t\.id as title_id,t\.owner_user_id as claimant_user_id/);
+  assert.match(service, /union all[\s\S]*?t\.owner_user_id=\$\{actor\.userId\}/);
+});
+
 testCase("independent Legal review requires Super Admin intake and valid transition order", () => {
   assert.match(service, /item\.intake_status !== "ACCEPTED_INTAKE"/);
   assert.match(service, /data\.decision === "START_REVIEW" && item\.status !== "SUBMITTED"/);
