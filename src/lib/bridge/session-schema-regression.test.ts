@@ -20,10 +20,13 @@ test("studio organization lookup is optional and fails closed when schema is mis
 });
 
 
-test("conflicting Super Admin assignment is reduced to account-only permissions without a database write", () => {
+test("internal roles remain independent of account type and invalid stored values fail closed", () => {
   const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
+  const rbac = readFileSync(new URL("./rbac.ts", import.meta.url), "utf8");
   assert.match(source, /isValidInternalRoleAssignment\(r\.account_type as AccountType, internalRole\)/);
-  assert.match(source, /invalid Super Admin\/account-type combination; applying account-only permissions/);
+  assert.match(rbac, /Account type and internal role are independent dimensions/);
+  assert.match(rbac, /ACCOUNT_TYPES\.includes\(accountType\)/);
+  assert.match(rbac, /INTERNAL_ROLES\.includes\(internalRole\)/);
   assert.match(source, /internalRole = null/);
   assert.doesNotMatch(source, /update bridge_profiles|delete from bridge_profiles/i);
 });
