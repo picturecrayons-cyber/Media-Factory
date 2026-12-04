@@ -52,7 +52,7 @@ function loadInvestorModule(candidates: readonly TestActor[]) {
 }
 
 const investorModule = loadInvestorModule([]);
-const persistInvestorInvestment = investorModule.exports.persistInvestorInvestment as (sql: Sql, actorUserId: string, data: typeof assignment) => Promise<{ titleId: string; entitlementGranted: boolean; ownershipChanged: boolean }>;
+const persistInvestorInvestment = investorModule.exports.persistInvestorInvestment as (sql: Sql, actorUserId: string, data: Omit<typeof assignment, "investorUserId"> & { investorUserId: string | null }) => Promise<{ titleId: string; entitlementGranted: boolean; ownershipChanged: boolean }>;
 
 function adapter(run: (text: string, params: unknown[]) => Promise<unknown[]>, transaction?: <T>(fn: (tx: Sql) => Promise<T>) => Promise<T>): Sql {
   const sql = (async <T>(strings: TemplateStringsArray, ...values: unknown[]) => {
