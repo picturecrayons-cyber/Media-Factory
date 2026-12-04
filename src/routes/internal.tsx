@@ -38,6 +38,7 @@ function Internal() {
             canManageOwnerSubmission={actor.internalRole === "admin" || actor.internalRole === "super_admin"}
             canReviewLegal={actor.internalRole === "legal_reviewer" || actor.internalRole === "super_admin"}
             canDecideLegal={actor.internalRole === "legal_reviewer"}
+            canIntakeLegal={actor.internalRole === "super_admin"}
           />
         </BridgeShell>
       )}
@@ -71,7 +72,7 @@ function InternalBody({
       {canInvite ? <InviteForm /> : null}
 
       {/* Owner submissions are a distinct Admin intake queue; they do not advance QC or rights. */}
-      {canManageOwnerSubmission ? <OwnerSubmissionQueue /> : null}\n\n      {canReviewLegal ? <OwnershipLegalReviewQueue canDecide={canDecideLegal} /> : null}
+      {canManageOwnerSubmission ? <OwnerSubmissionQueue /> : null}\n\n      {canReviewLegal ? <OwnershipLegalReviewQueue canDecide={canDecideLegal} canIntake={canIntakeLegal} /> : null}
 
       {/* 3. Catalog Queue */}
       <section className="space-y-4">
