@@ -51,6 +51,7 @@ function Studio() {
             </section>
 
             <StudioOwnerSubmissionStatus userId={actor.userId} organizationId={actor.organizationId ?? null} />
+            <OwnerDistributionInterestDesk />
 
             <section id="studio-artwork" className="space-y-3">
               <div>
