@@ -6,6 +6,7 @@ import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
+import { canClaimOwnerLegalPackage, canResubmitOwnerLegalPackage, canReviewOwnerLegalPackage, ownerLegalDecisionStatus } from "./owner-legal-package-policy";
 
 const legalPackageSchema = z.object({
   claimant: z.object({
@@ -64,9 +65,13 @@ const consentVersion = "owner-legal-consent-v1";
 const consentText = "I confirm that the information and evidence I submit is accurate to the best of my knowledge, that I am acting in the stated legal capacity, and that Bridge may process this package for independent legal review. I understand that this declaration and generated agreement are not, by themselves, proof of copyright ownership or a grant of rights.";
 
 async function requireClaimantClaim(titleId: string, actor: Awaited<ReturnType<typeof requireVerifiedActor>>, tx?: Awaited<ReturnType<typeof getSql>>) {
-  if (actor.internalRole || actor.accountType !== "independent_creator") {
-    throw new Error("Verified claimant Creator account required");
-  }
+  if (!canClaimOwnerLegalPackage({
+    accountType: actor.accountType,
+    internalRole: actor.internalRole,
+    actorUserId: actor.userId,
+    claimantUserId: actor.userId,
+    claimantOrganizationId: actor.organizationId ?? null,
+  })) throw new Error("Verified claimant Creator account required");
   const sql = tx ?? await getSql();
   const rows = await sql<{
     id: string; title_id: string; owner_user_id: string; submission_status: string;
@@ -78,7 +83,14 @@ async function requireClaimantClaim(titleId: string, actor: Awaited<ReturnType<t
     order by package_version desc limit 1
   `;
   const claim = rows[0];
-  if (!claim || !["DRAFT","NEEDS_CORRECTION"].includes(claim.submission_status)) {
+  if (!claim || !["DRAFT","NEEDS_CORRECTION"].includes(claim.submission_status) ||
+      !canClaimOwnerLegalPackage({
+        accountType: actor.accountType,
+        internalRole: actor.internalRole,
+        actorUserId: actor.userId,
+        claimantUserId: claim.owner_user_id,
+        claimantOrganizationId: null,
+      })) {
     throw new Error("No eligible title-scoped ownership claim exists for this Creator");
   }
   return claim;
@@ -201,7 +213,7 @@ export const submitOwnerLegalPackage = createServerFn({ method: "POST" })
         order by p.package_version desc limit 1
       `;
       const prior = latest[0];
-      if (prior && !["LEGAL_CORRECTIONS_REQUIRED"].includes(prior.status ?? "")) {
+      if (!canResubmitOwnerLegalPackage(prior?.status ?? null)) {
         throw new Error("A legal package is already pending or decided; only a correction-requested package can be resubmitted");
       }
       const version = (prior?.package_version ?? 0) + 1;
@@ -311,7 +323,9 @@ export const getOwnerLegalPackageForReview = createServerFn({ method: "GET" })
     `;
     const pkg = rows[0];
     if (!pkg) throw new Error("Pending legal package not found");
-    if (pkg.submitted_by === actor.userId) throw new Error("A Legal Reviewer cannot review a package they submitted");
+    if (!canReviewOwnerLegalPackage({ internalRole: actor.internalRole, actorUserId: actor.userId, claimantUserId: pkg.claimant_user_id, submittedBy: pkg.submitted_by })) {
+      throw new Error("Independent Legal review is required; self-review is prohibited");
+    }
     const calculatedDigest = createHash("sha256").update(canonicalJson(pkg.package_snapshot)).digest("hex");
     if (calculatedDigest !== pkg.package_sha256) throw new Error("Legal package integrity check failed; do not decide this package");
     return { package: pkg };
@@ -338,16 +352,15 @@ export const decideOwnerLegalPackage = createServerFn({ method: "POST" })
       `;
       const pkg = rows[0];
       if (!pkg) throw new Error("Legal package not found");
-      if (pkg.submitted_by === actor.userId || pkg.claimant_user_id === actor.userId) {
-        throw new Error("Self-review is prohibited");
+      if (!canReviewOwnerLegalPackage({ internalRole: actor.internalRole, actorUserId: actor.userId, claimantUserId: pkg.claimant_user_id, submittedBy: pkg.submitted_by })) {
+        throw new Error("Independent Legal review is required; self-review is prohibited");
       }
       const events = await tx<{ to_status: string }>`
         select to_status from bridge_owner_legal_events
         where legal_package_id=${pkg.id} order by created_at desc,id desc limit 1
       `;
       if (events[0]?.to_status !== "LEGAL_REVIEW_PENDING") throw new Error("Only a pending legal package can be decided");
-      const next = data.decision === "APPROVE" ? "LEGAL_APPROVED" :
-        data.decision === "REQUEST_CORRECTIONS" ? "LEGAL_CORRECTIONS_REQUIRED" : "LEGAL_REJECTED";
+      const next = ownerLegalDecisionStatus(data.decision);
       await tx`
         insert into bridge_owner_legal_events
           (legal_package_id,title_id,package_version,action,from_status,to_status,actor_user_id,reason)
