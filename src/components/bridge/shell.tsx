@@ -16,13 +16,13 @@ function navigationFor(actor: BridgeActor): NavItem[] {
     if (actor.internalRole === "admin" || actor.internalRole === "super_admin") {
       items.push(
         { to: "/admin", label: "Admin" },
-        { to: "/admin/team", label: "Team" },
         { to: "/admin-cms", label: "Website CMS" },
       );
     }
 
     if (actor.internalRole === "super_admin") {
       items.unshift({ to: "/dashboard", label: "Founder Centre" });
+      items.push({ to: "/admin/team", label: "Team" });
       items.push(
         { to: "/admin/buyers", label: "Buyers" },
         { to: "/admin/users", label: "People & Organizations" },
