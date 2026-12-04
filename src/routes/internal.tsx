@@ -819,9 +819,7 @@ function InviteForm() {
     >
       <div className="sm:col-span-3">
         <h3 className="font-display text-lg font-semibold text-fg">Team & Permissions</h3>
-        <p className="text-xs text-muted">
-          Invite internal team reviewers for QC, Legal, Licensing or Operations.
-        </p>
+        <p className="text-xs text-muted">Invite a distinct internal reviewer. For the Testing workflow, choose <strong>legal reviewer</strong>, not Admin or Super Admin. Use a dedicated work email that is not shared with the Creator or Super Admin test identity. Invite expires in seven days.</p>
       </div>
 
       <label className="text-xs font-semibold text-muted sm:col-span-2">
