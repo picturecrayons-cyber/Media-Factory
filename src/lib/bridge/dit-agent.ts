@@ -6,6 +6,8 @@ import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { ditManifestDigest, ditManifestTotals, normalizeDitFiles } from "./dit-manifest";
+import { getDitPrimaryStorageReadiness } from "./dit-storage-policy";
+import { isFounderDualCapabilityActor } from "./rbac";
 const loadDitOciStorage = createServerOnlyFn(async () => {
   const [{ bridgeEnv }, storage] = await Promise.all([
     import("./env"),
@@ -13,6 +15,27 @@ const loadDitOciStorage = createServerOnlyFn(async () => {
   ]);
   return { bridgeEnv, ...storage };
 });
+
+async function requireDitPrimaryStorage() {
+  const storage = await loadDitOciStorage();
+  const { bridgeEnv } = storage;
+  const readiness = getDitPrimaryStorageReadiness({
+    tenancy: bridgeEnv.ociTenancyOcid(),
+    user: bridgeEnv.ociUserOcid(),
+    privateKey: bridgeEnv.ociPrivateKey(),
+    region: bridgeEnv.ociRegion(),
+    bucket: bridgeEnv.ociBucket(),
+    primaryPrefix: bridgeEnv.ociPrimaryPrefix(),
+    testingScopeConfirmed: bridgeEnv.ociTestingScopeConfirmed(),
+    vercelEnv: process.env.VERCEL_ENV,
+    databaseTarget: process.env.BRIDGE_DATABASE_TARGET,
+  });
+  if (!readiness.ready) throw new Error(readiness.message);
+  const bucket = bridgeEnv.ociBucket();
+  const prefix = bridgeEnv.ociPrimaryPrefix();
+  if (!bucket || !prefix) throw new Error("OCI Primary bucket and prefix are required");
+  return { ...storage, bucket, prefix };
+}
 
 const manifestFile = z.object({
   relativePath: z.string().min(1).max(1024),
@@ -78,7 +101,11 @@ type SessionRow = {
 
 async function requireDitOperator(userId: string) {
   const actor = await requireVerifiedActor(userId);
-  if (actor.accountType !== "studio" || actor.internalRole || !actor.organizationId) {
+  if (
+    actor.accountType !== "studio" ||
+    (actor.internalRole && !isFounderDualCapabilityActor(actor)) ||
+    !actor.organizationId
+  ) {
     throw new Error("Verified Studio organization access is required for DIT operations");
   }
   const sql = await getSql();
@@ -147,6 +174,18 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
+    const { bridgeEnv } = await loadDitOciStorage();
+    const primaryStorage = getDitPrimaryStorageReadiness({
+      tenancy: bridgeEnv.ociTenancyOcid(),
+      user: bridgeEnv.ociUserOcid(),
+      privateKey: bridgeEnv.ociPrivateKey(),
+      region: bridgeEnv.ociRegion(),
+      bucket: bridgeEnv.ociBucket(),
+      primaryPrefix: bridgeEnv.ociPrimaryPrefix(),
+      testingScopeConfirmed: bridgeEnv.ociTestingScopeConfirmed(),
+      vercelEnv: process.env.VERCEL_ENV,
+      databaseTarget: process.env.BRIDGE_DATABASE_TARGET,
+    });
     const sql = await getSql();
     const titles = await sql<{ id: string; name: string; status: string; year: number | null }>`
       select id, name, status, year
@@ -165,6 +204,7 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
         )
       )
         and submission_type = 'finished_film'
+        and record_classification <> 'TEST'
         and merged_into_title_id is null
       order by updated_at desc
       limit 200
@@ -195,6 +235,8 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
       : [];
     return {
       organizationId: actor.organizationId,
+      primaryStorageReady: primaryStorage.ready,
+      primaryStorageMessage: primaryStorage.message,
       titles,
       sessions: sessions.map((session) => ({
         ...session,
@@ -222,6 +264,7 @@ export const createDitIngestSession = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
+    await requireDitPrimaryStorage();
     const sql = await getSql();
     const title = await requireStudioTitle(sql, data.titleId, actor.organizationId!);
     const files = normalizeDitFiles(data.manifest.files);
@@ -266,15 +309,8 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
     const session = await requireSession(sql, data.sessionId, actor.organizationId!);
     if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
 
-    const { bridgeEnv, signUpload } = await loadDitOciStorage();
-    const primaryBucket = bridgeEnv.ociBucket();
-    const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-    if (!primaryBucket || !recoveryBucket) {
-      throw new Error("DIT media transfer is disabled until OCI Primary and Recovery buckets are configured");
-    }
-    if (primaryBucket === recoveryBucket) {
-      throw new Error("OCI Primary and Recovery Vault must use different buckets");
-    }
+    const { signUpload, bucket: primaryBucket, prefix: primaryPrefix } =
+      await requireDitPrimaryStorage();
 
     const manifestFiles = await sql<{ byte_size: number | string; sha256: string }>`
       select byte_size, sha256
@@ -296,7 +332,7 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
       return { alreadyUploaded: true as const, relativePath: data.relativePath };
     }
 
-    const objectKey = `bridge-dit/${actor.organizationId}/${data.sessionId}/PRIMARY/${data.relativePath}`;
+    const objectKey = `${primaryPrefix}${actor.organizationId}/${data.sessionId}/PRIMARY/${data.relativePath}`;
     const signed = await signUpload({
       key: objectKey,
       contentType: "application/octet-stream",
@@ -326,7 +362,7 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
     return { alreadyUploaded: false as const, relativePath: data.relativePath, upload: signed };
   });
 
-/** Verify the uploaded Primary object from OCI, copy it to Recovery, and verify the bytes again. */
+/** Verify only the OCI Primary object and source-manifest SHA-256. */
 export const verifyDitFileUpload = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(verifyFileInput)
@@ -337,12 +373,8 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
     const session = await requireSession(sql, data.sessionId, actor.organizationId!);
     if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
 
-    const { bridgeEnv, verifyObject, verifyObjectSha256, sealVerifiedObject } = await loadDitOciStorage();
-    const primaryBucket = bridgeEnv.ociBucket();
-    const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-    if (!primaryBucket || !recoveryBucket || primaryBucket === recoveryBucket) {
-      throw new Error("Separate OCI Primary and Recovery buckets are required for DIT verification");
-    }
+    const { verifyObject, verifyObjectSha256, bucket: primaryBucket } =
+      await requireDitPrimaryStorage();
     const rows = await sql<{
       object_key: string; sha256: string; byte_size: number | string; status: string;
     }>`
@@ -356,9 +388,6 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
     `;
     const primary = rows[0];
     if (!primary) throw new Error("Primary upload has not been registered");
-    if (primary.status === "VERIFIED") {
-      return { verified: true as const, alreadyVerified: true as const, relativePath: data.relativePath };
-    }
 
     const sourceMeta = await verifyObject(primary.object_key, "application/octet-stream", primaryBucket);
     if (sourceMeta.byteSize !== Number(primary.byte_size) || !sourceMeta.etag) {
@@ -370,21 +399,6 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
       Number(primary.byte_size),
       primaryBucket,
     );
-    const recoveryKey = `bridge-dit/${actor.organizationId}/${data.sessionId}/RECOVERY/${data.relativePath}`;
-    await sealVerifiedObject(primary.object_key, recoveryKey, sourceMeta.etag, undefined, recoveryBucket);
-    const recoveryMeta = await verifyObject(recoveryKey, "application/octet-stream", recoveryBucket);
-    if (recoveryMeta.byteSize !== Number(primary.byte_size) || !recoveryMeta.etag) {
-      throw new Error("Recovery OCI object size does not match the source manifest");
-    }
-    const recoveryHash = await verifyObjectSha256(
-      recoveryKey,
-      primary.sha256,
-      Number(primary.byte_size),
-      recoveryBucket,
-    );
-    if (sourceHash.sha256 !== recoveryHash.sha256) {
-      throw new Error("Primary and Recovery OCI SHA-256 values differ");
-    }
 
     await sql.transaction(async (tx) => {
       await tx`
@@ -395,42 +409,22 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
           and copy_type = 'PRIMARY'
           and bucket_name = ${primaryBucket}
       `;
-      await tx`
-        insert into bridge_dit_storage_objects (
-          session_id, relative_path, copy_type, bucket_name, object_key,
-          sha256, byte_size, etag, status, verified_at, created_by, updated_at
-        ) values (
-          ${data.sessionId}::uuid, ${data.relativePath}, 'RECOVERY', ${recoveryBucket},
-          ${recoveryKey}, ${recoveryHash.sha256}, ${recoveryHash.byteSize},
-          ${recoveryMeta.etag}, 'VERIFIED', now(), ${actor.userId}, now()
-        )
-        on conflict (session_id, relative_path, copy_type) do update set
-          bucket_name = excluded.bucket_name,
-          object_key = excluded.object_key,
-          sha256 = excluded.sha256,
-          byte_size = excluded.byte_size,
-          etag = excluded.etag,
-          status = 'VERIFIED',
-          verified_at = now(),
-          created_by = excluded.created_by,
-          updated_at = now()
-      `;
-      await audit(tx, actor.userId, "dit.file_primary_recovery_verified", data.sessionId, {
+      await audit(tx, actor.userId, "dit.file_primary_verified", data.sessionId, {
         relativePath: data.relativePath,
         primaryBucket,
-        recoveryBucket,
         byteSize: sourceHash.byteSize,
         sha256: sourceHash.sha256,
+        recoveryCopied: false,
       });
     });
     return {
       verified: true as const,
-      alreadyVerified: false as const,
+      alreadyVerified: primary.status === "VERIFIED",
       relativePath: data.relativePath,
       byteSize: sourceHash.byteSize,
       sha256: sourceHash.sha256,
       primaryBucket,
-      recoveryBucket,
+      recoveryCopied: false as const,
     };
   });
 
@@ -440,6 +434,9 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
   .validator(copyInput)
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
+    if (process.env.VERCEL_ENV === "preview" && data.copyType !== "PRIMARY") {
+      throw new Error("Recovery copy is disabled during the approved Primary-only Preview test phase");
+    }
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
     const session = await requireSession(sql, data.sessionId, actor.organizationId!);
@@ -449,7 +446,7 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
     const totals = ditManifestTotals(files);
     const { bridgeEnv } = await loadDitOciStorage();
     const expectedBucket = data.copyType === "PRIMARY"
-      ? bridgeEnv.ociBucket()
+      ? (await requireDitPrimaryStorage()).bucket
       : bridgeEnv.ociRecoveryBucket();
     if (!expectedBucket) throw new Error("The requested OCI vault is not configured");
 
@@ -509,6 +506,9 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
   .validator(signoffInput)
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
+    if (process.env.VERCEL_ENV === "preview") {
+      throw new Error("DIT sign-off is disabled during the approved Primary-only Preview test phase");
+    }
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
     await sql.transaction(async (tx) => {

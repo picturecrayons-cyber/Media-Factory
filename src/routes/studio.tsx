@@ -68,11 +68,26 @@ function Studio() {
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="font-display text-xl font-semibold">Members & Roles</h3>
-                  <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Role management — Coming soon</span>
+                  <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">
+                    {actor.internalRole === "super_admin" ? "Bridge governance" : "Read-only roster"}
+                  </span>
                 </div>
-                <p className="mt-1 text-sm text-muted">The verified member roster is read-only. Invitations, access changes and owner transfers are not enabled from this workspace.</p>
+                <p className="mt-1 text-sm text-muted">
+                  The verified Studio member roster is read-only here. Bridge remains the single authority for internal roles, account status and Studio membership.
+                </p>
               </div>
               <StudioMemberDesk />
+              {actor.internalRole === "super_admin" ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-line p-4">
+                  <div>
+                    <p className="font-semibold">Manage users, roles and access</p>
+                    <p className="mt-1 text-xs text-muted">Open Bridge’s central governance desk. Changes require Super Admin MFA (AAL2) and are audited server-side.</p>
+                  </div>
+                  <Link to="/internal" className="rounded-sm border border-line px-4 py-2 text-sm font-semibold hover:border-accent">
+                    Open Bridge governance →
+                  </Link>
+                </div>
+              ) : null}
             </section>
 
             <section id="studio-dit" className="space-y-3">

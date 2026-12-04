@@ -7,6 +7,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { Button } from "@/components/ui/button";
 import { inviteInternalRole } from "@/lib/bridge/profiles";
+import { listBridgeUsers } from "@/lib/bridge/user-management";
 import { listAuditLogs, listTitles } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
@@ -18,6 +19,7 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
+import { listPendingStoryConcepts, updateStoryConceptCuration } from "@/lib/bridge/story-concept-api";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
 
@@ -30,7 +32,8 @@ function Internal() {
             {actor.internalRole?.replaceAll("_", " ")} · {actor.email}
           </p>
           <InternalBody
-            canInvite={hasPermission(actor, "users.invite_internal")}
+            canInvite={false}
+            canManageUsers={actor.internalRole === "super_admin"}
             canPublish={hasPermission(actor, "loop.publish")}
             canRevoke={hasPermission(actor, "loop.revoke")}
           />
@@ -42,10 +45,12 @@ function Internal() {
 
 function InternalBody({
   canInvite,
+  canManageUsers,
   canPublish,
   canRevoke,
 }: {
   canInvite: boolean;
+  canManageUsers: boolean;
   canPublish: boolean;
   canRevoke: boolean;
 }) {
@@ -60,10 +65,16 @@ function InternalBody({
       {/* 1. Master Distribution Desk */}
       <DistributionDesk canPublish={canPublish} canRevoke={canRevoke} />
 
-      {/* 2. Team Invitation Module */}
+      {/* 2. Canonical user and access governance */}
+      {canManageUsers ? <UserManagementPanel /> : null}
+
+      {/* 3. Team Invitation Module */}
       {canInvite ? <InviteForm /> : null}
 
-      {/* 3. Catalog Queue */}
+      {/* 4. Story / Concept oversight */}
+      {canManageUsers ? <StoryConceptOversight /> : null}
+
+      {/* 5. Catalog Queue */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
@@ -78,7 +89,7 @@ function InternalBody({
         <TitlePosterGallery titles={titles} />
       </section>
 
-      {/* 4. Immutable Audit Trail */}
+      {/* 5. Immutable Audit Trail */}
       <section className="space-y-4">
         <div>
           <h2 className="font-display text-2xl font-semibold text-fg">Audit Ledger</h2>
@@ -103,6 +114,99 @@ function InternalBody({
         </div>
       </section>
     </div>
+  );
+}
+
+
+function StoryConceptOversight() {
+  const qc = useQueryClient();
+  const conceptsQ = useQuery({
+    queryKey: ["bridge-story-concepts-pending"],
+    queryFn: () => listPendingStoryConcepts(),
+  });
+  const curationMut = useMutation({
+    mutationFn: (input: { id: string; status: "PENDING" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "INTRODUCED_TO_BUYERS"; adminNotes?: string }) =>
+      updateStoryConceptCuration({ data: input }),
+    onSuccess: () => {
+      toast.success("Story / Concept curation updated");
+      void qc.invalidateQueries({ queryKey: ["bridge-story-concepts-pending"] });
+      void qc.invalidateQueries({ queryKey: ["bridge-audit"] });
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Curation update failed"),
+  });
+
+  const concepts = conceptsQ.data?.concepts ?? [];
+  const transitions: Record<string, Array<"UNDER_REVIEW" | "APPROVED" | "REJECTED" | "PENDING" | "INTRODUCED_TO_BUYERS">> = {
+    PENDING: ["UNDER_REVIEW", "APPROVED", "REJECTED"],
+    UNDER_REVIEW: ["APPROVED", "REJECTED", "PENDING"],
+    APPROVED: ["INTRODUCED_TO_BUYERS", "UNDER_REVIEW"],
+  };
+
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="font-display text-2xl font-semibold text-fg">Story / Concept Oversight</h2>
+          <p className="text-xs text-muted">
+            Manage the existing curation queue. Curation does not approve ownership, legal clearance,
+            QC, licensing or publication.
+          </p>
+        </div>
+        <span className="text-xs font-mono text-muted">
+          {concepts.length} active submission{concepts.length === 1 ? "" : "s"}
+        </span>
+      </div>
+      {conceptsQ.isPending ? <p className="text-sm text-muted">Loading Story / Concept submissions…</p> : null}
+      {conceptsQ.isError ? <p role="alert" className="text-sm text-muted">Story / Concept submissions could not be loaded.</p> : null}
+      {!conceptsQ.isPending && !conceptsQ.isError && concepts.length === 0 ? (
+        <div className="rounded-xl border border-line bg-surface p-4 text-sm text-muted">
+          No active Story / Concept submissions are waiting in the curation queue.
+        </div>
+      ) : null}
+      <div className="grid gap-3">
+        {concepts.map((concept) => (
+          <article key={concept.id} className="rounded-xl border border-line bg-surface p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-semibold text-fg">{concept.titleName}</h3>
+                <p className="text-xs text-muted">Submission ID: {concept.id}</p>
+              </div>
+              <span className="rounded-full border border-line px-2.5 py-1 text-[11px] font-semibold text-muted">
+                {concept.curation_status.replaceAll("_", " ")}
+              </span>
+            </div>
+            {concept.logline ? <p className="text-sm text-fg">{concept.logline}</p> : null}
+            {concept.synopsis ? <p className="text-xs leading-relaxed text-muted">{concept.synopsis}</p> : null}
+            <div className="grid gap-2 text-xs text-muted sm:grid-cols-2">
+              <p>Genres: {concept.genre.length ? concept.genre.join(", ") : "Not specified"}</p>
+              <p>Target platforms: {concept.target_platforms.length ? concept.target_platforms.join(", ") : "Not specified"}</p>
+              <p>Budget: {concept.estimated_budget_range || "Not specified"}</p>
+              <p>Submitted: {concept.created_at ? new Date(concept.created_at).toLocaleString() : "Unknown"}</p>
+            </div>
+            {(transitions[concept.curation_status] ?? []).length ? (
+              <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+                {(transitions[concept.curation_status] ?? []).map((status) => (
+                  <Button
+                    key={status}
+                    type="button"
+                    variant="outline"
+                    disabled={curationMut.isPending}
+                    onClick={() => curationMut.mutate({ id: concept.id, status })}
+                    className="rounded-full text-xs"
+                  >
+                    {status.replaceAll("_", " ")}
+                  </Button>
+                ))}
+              </div>
+            ) : (
+              <p className="border-t border-line pt-3 text-xs text-muted">
+                Curation endpoint reached. Further buyer, legal and rights actions remain separate workflows.
+              </p>
+            )}
+          </article>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -709,7 +813,7 @@ function InviteForm() {
           onChange={(e) => setRole(e.target.value as (typeof INTERNAL_ROLES)[number])}
           className="mt-1 h-10 w-full rounded-xl border border-line bg-elevated px-3 text-sm text-fg focus:border-accent focus:outline-none"
         >
-          {INTERNAL_ROLES.map((r) => (
+          {INTERNAL_ROLES.filter((r) => r !== "super_admin").map((r) => (
             <option key={r} value={r}>
               {r.replaceAll("_", " ")}
             </option>
@@ -727,5 +831,107 @@ function InviteForm() {
         </Button>
       </div>
     </form>
+  );
+}
+
+
+function UserManagementPanel() {
+  const [query, setQuery] = useState("");
+  const usersQ = useQuery({
+    queryKey: ["bridge-authoritative-user-directory", query],
+    queryFn: () => listBridgeUsers({ data: { query, limit: 100, offset: 0 } }),
+    retry: false,
+  });
+
+  const users = usersQ.data?.users ?? [];
+  const verifiedCount = users.filter((user) => user.verificationStatus === "VERIFIED").length;
+  const reviewCount = users.filter((user) => user.verificationStatus !== "VERIFIED").length;
+
+  return (
+    <section id="user-directory" className="scroll-mt-28 space-y-4 rounded-2xl border border-line bg-surface p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-display text-2xl font-semibold text-fg">Super Admin · Unified User Directory</h2>
+          <p className="text-xs text-muted">
+            One read-only identity inventory for Bridge and LOOP. Crayons Bridge is the sole authority for internal roles.
+          </p>
+        </div>
+        <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">READ ONLY · AAL2</span>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="rounded-xl border border-line bg-elevated/40 p-3">
+          <p className="text-[10px] uppercase tracking-wider text-muted">Auth accounts</p>
+          <p className="mt-1 text-2xl font-semibold tabular-nums">{usersQ.data?.total ?? "—"}</p>
+        </div>
+        <div className="rounded-xl border border-line bg-elevated/40 p-3">
+          <p className="text-[10px] uppercase tracking-wider text-muted">Verified identities on page</p>
+          <p className="mt-1 text-2xl font-semibold tabular-nums">{verifiedCount}</p>
+        </div>
+        <div className="rounded-xl border border-line bg-elevated/40 p-3">
+          <p className="text-[10px] uppercase tracking-wider text-muted">Needs review on page</p>
+          <p className="mt-1 text-2xl font-semibold tabular-nums">{reviewCount}</p>
+        </div>
+      </div>
+      <label className="block text-xs font-semibold text-muted">
+        Search accounts
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Name, email or Auth / Bridge ID"
+          className="mt-1 h-10 w-full rounded-xl border border-line bg-elevated px-3 text-sm text-fg"
+        />
+      </label>
+      {usersQ.isPending ? <p className="text-sm text-muted">Loading authoritative Auth inventory…</p> : null}
+      {usersQ.isError ? <p role="alert" className="text-sm text-accent">User directory unavailable. Verify Super Admin MFA and the server database binding.</p> : null}
+      {usersQ.data ? (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1120px] text-left text-xs">
+            <thead>
+              <tr className="border-b border-line text-muted">
+                <th className="py-2 pr-3">Identity</th>
+                <th className="py-2 pr-3">Account type</th>
+                <th className="py-2 pr-3">Organization</th>
+                <th className="py-2 pr-3">Assigned role</th>
+                <th className="py-2 pr-3">Verification</th>
+                <th className="py-2 pr-3">Account status</th>
+                <th className="py-2">Last sign-in</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((user) => (
+                <tr key={user.authUserId} className="border-b border-line/70 align-top">
+                  <td className="py-3 pr-3">
+                    <div className="font-semibold text-fg">{user.displayName || "Unnamed account"}</div>
+                    <div className="text-muted">{user.email || "No email"}</div>
+                    <div className="mt-1 font-mono text-[10px] text-faint">Auth: {user.authUserId}</div>
+                    {user.userId !== user.authUserId ? <div className="font-mono text-[10px] text-faint">Bridge: {user.userId}</div> : null}
+                  </td>
+                  <td className="py-3 pr-3">{user.accountType.replaceAll("_", " ")}</td>
+                  <td className="py-3 pr-3">
+                    {user.organizationName || "No linked organization"}
+                    {user.membershipRole ? <div className="text-muted">{user.membershipRole} · {user.membershipStatus}</div> : null}
+                  </td>
+                  <td className="py-3 pr-3">{user.internalRole?.replaceAll("_", " ") || "No internal role"}</td>
+                  <td className="py-3 pr-3">
+                    <span className={user.verificationStatus === "VERIFIED" ? "text-emerald-500" : "text-amber-500"}>
+                      {user.verificationStatus.replaceAll("_", " ")}
+                    </span>
+                    <div className="text-muted">Auth email: {user.emailVerified ? "confirmed" : "unconfirmed"}</div>
+                  </td>
+                  <td className="py-3 pr-3">{user.suspended ? "Suspended" : "Not suspended"}</td>
+                  <td className="py-3 text-muted">{user.lastSignInAt ? new Date(user.lastSignInAt).toLocaleString() : "Never recorded"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-3 text-xs text-muted">
+            Showing {users.length} of {usersQ.data.total} Auth accounts. Unlinked accounts remain visible and are not assigned Bridge permissions.
+          </p>
+        </div>
+      ) : null}
+      <p className="border-t border-line pt-3 text-xs text-muted">
+        Read-only directory. Role grants, revocations, invitations, membership changes and account suspensions are disabled until authenticated role-isolation checks pass.
+      </p>
+    </section>
   );
 }
