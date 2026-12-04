@@ -31,7 +31,15 @@ async function requireStudioProducer(userId:string){
   if(!["owner","admin","producer"].includes(rows[0]?.membership_role??"")) throw new Error("Active Studio owner, admin or producer membership required");
   return actor;
 }
-async function lockOwnedTitle(tx:Sql,titleId:string,organizationId:string){
+async function lockOwnedTitle(tx:Sql,titleId:string,actor:Awaited<ReturnType<typeof requireVerifiedActor>>){
+  const member=await tx<{membership_role:string}>`
+    select membership_role from bridge_organization_memberships
+    where organization_id=${actor.organizationId}::uuid and user_id=${actor.userId} and status='active'
+    for update
+  `;
+  if(!["owner","admin","producer"].includes(member[0]?.membership_role??"")) {
+    throw new Error("Active Studio owner, admin or producer membership required");
+  }
   const rows=await tx<{id:string;submission_type:string|null}>`
     select id,submission_type from bridge_titles
     where id=${titleId} and owner_account_type='studio' and owner_organization_id=${organizationId}::uuid
