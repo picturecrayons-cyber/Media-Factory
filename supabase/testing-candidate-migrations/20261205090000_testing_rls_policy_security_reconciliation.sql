@@ -43,6 +43,26 @@ create policy bridge_buyer_title_access_self_select
     )
   );
 
+-- Testing has the verified role resolver but not Production's private helper.
+-- Recreate the same narrow helper contract locally, with a fixed search_path.
+create or replace function private.bridge_is_internal()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select coalesce(
+    private.bridge_claim_review_actor_role() = any (
+      array['viewer','qc_reviewer','legal_reviewer','finance','admin','super_admin']::text[]
+    ),
+    false
+  );
+$function$;
+
+revoke all privileges on function private.bridge_is_internal() from public, anon;
+grant execute on function private.bridge_is_internal() to authenticated, service_role;
+
 -- Match the verified Production internal-role helper.
 drop policy if exists bridge_delivery_jobs_internal_only on public.bridge_delivery_jobs;
 create policy bridge_delivery_jobs_internal_only
