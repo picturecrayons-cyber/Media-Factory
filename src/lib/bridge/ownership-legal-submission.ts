@@ -17,6 +17,9 @@ const payloadSchema = z.object({
   banner: z.string().trim().min(2).max(180),
   capacity: z.enum(["PRODUCER_AND_OWNER","AUTHORIZED_RIGHTSHOLDER","PRODUCER_ONLY","ASSIGNEE","OTHER"]),
   capacityDetails: z.string().trim().max(2000).default(""),
+  agreementDate: z.string().max(30).default(""),
+  signatoryCapacity: z.string().trim().min(3).max(200),
+  agreementTerms: z.string().trim().min(10).max(5000),
   ownershipHistory: z.array(z.object({
     holder: z.string().trim().min(2).max(180),
     event: z.enum(["ORIGINAL_CREATION","PRODUCTION","ASSIGNMENT","LICENSE","INHERITANCE","OTHER"]),
@@ -41,6 +44,8 @@ const payloadSchema = z.object({
     producer: z.string().trim().min(2).max(180),
     cast: z.array(z.string().trim().min(2).max(180)).max(100),
   }),
+  metadataConfirmed: z.boolean(),
+  assetsConfirmed: z.boolean(),
   evidenceDocumentIds: z.array(z.string().min(16).max(64)).max(100),
 }).superRefine((payload, ctx) => {
   const start = new Date(payload.rightsStart);
@@ -54,7 +59,7 @@ const payloadSchema = z.object({
     }
   }
 });
-const saveSchema = z.object({ titleId: z.string().min(8), payload: payloadSchema });
+const saveSchema = z.object({ titleId: z.string().min(8), payload: z.record(z.unknown()) });
 const submitSchema = z.object({
   titleId: z.string().min(8),
   signedName: z.string().trim().min(3).max(180),
@@ -135,8 +140,12 @@ function agreementText(payload: z.infer<typeof payloadSchema>, titleName: string
     "Claimant: " + payload.legalName,
     "Banner: " + payload.banner,
     "Declared capacity: " + payload.capacity + (payload.capacityDetails ? " — " + payload.capacityDetails : ""),
+    "Agreement date: " + payload.agreementDate,
+    "Signatory capacity: " + payload.signatoryCapacity,
+    "Agreement terms: " + payload.agreementTerms,
     "Contact: " + payload.contactEmail + " | " + payload.contactPhone,
     "Ownership history: " + JSON.stringify(payload.ownershipHistory),
+    "Metadata confirmation: " + payload.metadataConfirmed + " | Asset confirmation: " + payload.assetsConfirmed,
     "Rights requested/declarations: " + JSON.stringify({
       territories: payload.territories, rightsTypes: payload.rightsTypes,
       platforms: payload.platforms, languages: payload.languages,
@@ -197,7 +206,7 @@ export const saveMyOwnershipLegalDraft = createServerFn({ method: "POST" })
     if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) throw new Error("Creator account required");
     const sql = await getSql();
     await requireClaim(sql, data.titleId, actor.userId);
-    const docs = data.payload.evidenceDocumentIds;
+    const docs = z.array(z.string().min(16).max(64)).max(100).parse(data.payload.evidenceDocumentIds ?? []);
     if (docs.length) {
       const owned = await sql<{ id: string }>`
         select id from bridge_creator_documents
@@ -231,6 +240,9 @@ export const submitMyOwnershipLegalPackage = createServerFn({ method: "POST" })
       `;
       if (!drafts[0]) throw new Error("Save the complete legal and metadata draft before signing");
       const payload = payloadSchema.parse(drafts[0].payload);
+      if (!payload.metadataConfirmed || !payload.assetsConfirmed) {
+        throw new Error("Confirm the title metadata and asset information before final submission");
+      }
       if (data.signedName.toLocaleLowerCase() !== payload.legalName.toLocaleLowerCase()) throw new Error("The electronic signature name must match the declared legal name");
       const docs = payload.evidenceDocumentIds;
       if (docs.length) {
