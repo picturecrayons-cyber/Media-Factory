@@ -16,6 +16,7 @@ import { OwnerDistributionInterestDesk } from "@/components/bridge/distribution-
 import { TitleFinanceWorkspace } from "@/components/bridge/title-finance-workspace";
 import { StudioProductionTimeline } from "@/components/bridge/studio-production-timeline";
 import { StudioOperationsWorkspace } from "@/components/bridge/studio-operations-workspace";
+import { StudioProductionProjectsDesk } from "@/components/bridge/studio-production-projects-desk";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
@@ -118,6 +119,7 @@ function Studio() {
                 <h3 className="font-display text-xl font-semibold">Studio operations</h3>
                 <p className="mt-1 text-sm text-muted">The modules below define the intended Studio dashboard. Unimplemented data sources are explicitly marked; no synthetic members, productions or financial values are displayed.</p>
               </div>
+              <StudioProductionProjectsDesk />
               <StudioOperationsWorkspace />
               <StudioProductionTimeline />
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
