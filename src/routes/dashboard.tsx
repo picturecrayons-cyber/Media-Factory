@@ -5,6 +5,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listTitles } from "@/lib/bridge/titles";
 import { listBridgeAdminOwnerSubmissionQueue } from "@/lib/bridge/owner-submission-intake";
+import { listAdminProfiles, listAdminOrganizations } from "@/lib/bridge/profiles";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -51,6 +52,16 @@ function DashboardBody() {
     queryFn: () => listTitles(),
     retry: 1,
   });
+  const peopleQ = useQuery({
+    queryKey: ["bridge-founder-people"],
+    queryFn: () => listAdminProfiles(),
+    retry: 1,
+  });
+  const organizationsQ = useQuery({
+    queryKey: ["bridge-founder-organizations"],
+    queryFn: () => listAdminOrganizations(),
+    retry: 1,
+  });
   const submissionsQ = useQuery({
     queryKey: ["bridge-admin-owner-submission-queue"],
     queryFn: () => listBridgeAdminOwnerSubmissionQueue(),
@@ -63,8 +74,12 @@ function DashboardBody() {
   ).length;
   const titleCount = titlesQ.isSuccess ? String(titles.length) : "Not available";
   const reviewCount = titlesQ.isSuccess ? String(awaitingReview) : "Not available";
-  const peopleCount = "Not available";
-  const organizationCount = "Not available";
+  const peopleCount = peopleQ.isSuccess
+    ? String(peopleQ.data.profiles.filter((profile) => profile.emailVerified).length)
+    : "Not available";
+  const organizationCount = organizationsQ.isSuccess
+    ? String(organizationsQ.data.organizations.filter((organization) => organization.status === "active").length)
+    : "Not available";
   const submissions = submissionsQ.data?.submissions ?? [];
 
   const quickActions = [
@@ -125,8 +140,8 @@ function DashboardBody() {
       <section aria-label="Operational status" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Title Library" value={titleCount} note="Total titles returned by the title query" />
         <Stat label="QC & Rights" value={reviewCount} note="Titles awaiting review in these stages" />
-        <Stat label="People" value={peopleCount} note="Verified profiles · source not connected" />
-        <Stat label="Organizations" value={organizationCount} note="Active organizations · source not connected" />
+        <Stat label="People" value={peopleCount} note={peopleQ.isSuccess ? "Verified Bridge profiles returned (latest 200)" : "Verified profiles · source unavailable"} />
+        <Stat label="Organizations" value={organizationCount} note={organizationsQ.isSuccess ? "Active canonical Bridge organizations returned (latest 200)" : "Active organizations · source unavailable"} />
       </section>
 
       <section aria-labelledby="quick-actions-title" className="space-y-3">
