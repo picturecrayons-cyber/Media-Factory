@@ -363,6 +363,66 @@ export async function sealVerifiedObject(
   return verifyObject(destinationKey, undefined, targetBucket);
 }
 
+/** Read back a private PDF object, validate its file signature, exact size and SHA-256. */
+export async function verifyPdfObject(key: string, expectedByteSize: number, bucket?: string) {
+  if (!Number.isSafeInteger(expectedByteSize) || expectedByteSize <= 0 || expectedByteSize > 50 * 1024 * 1024) {
+    throw new Error("PDF size is outside the allowed range");
+  }
+  const cfg = config();
+  const targetBucket = bucket?.trim() || cfg.bucket;
+  const namespace = await resolveNamespace(cfg);
+  const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}/o/${encodedObjectName(key)}`;
+  const res = await signedFetch({ cfg, method: "GET", path, timeoutMs: 120_000 });
+  if (!res.ok || !res.body) throw new Error(`OCI PDF read-back failed (${res.status})`);
+  const contentType = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (contentType !== "application/pdf") {
+    await res.body.cancel();
+    throw new Error("Uploaded file is not a PDF");
+  }
+  const declaredSize = Number(res.headers.get("content-length") || 0);
+  if (declaredSize !== expectedByteSize) {
+    await res.body.cancel();
+    throw new Error("PDF size does not match the uploaded file");
+  }
+
+  const hash = createHash("sha256");
+  const prefix = Buffer.alloc(5);
+  let prefixLength = 0;
+  let byteSize = 0;
+  const reader = res.body.getReader();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      byteSize += value.byteLength;
+      if (byteSize > expectedByteSize) {
+        await reader.cancel();
+        throw new Error("PDF exceeded its declared size");
+      }
+      if (prefixLength < prefix.length) {
+        const take = Math.min(prefix.length - prefixLength, value.byteLength);
+        prefix.set(value.subarray(0, take), prefixLength);
+        prefixLength += take;
+      }
+      hash.update(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (byteSize !== expectedByteSize || prefixLength !== 5 || prefix.toString("ascii") !== "%PDF-") {
+    throw new Error("Uploaded file does not contain a valid PDF signature or size");
+  }
+  return {
+    key,
+    bucket: targetBucket,
+    byteSize,
+    contentType,
+    sha256: hash.digest("hex"),
+    etag: res.headers.get("etag")?.replaceAll('"', "") ?? null,
+    verified: true as const,
+  };
+}
+
 /** Stream an OCI object and verify its exact byte length and SHA-256 digest. */
 export async function verifyObjectSha256(
   key: string,
