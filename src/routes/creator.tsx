@@ -42,6 +42,7 @@ function Creator() {
 
 function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?: string | null; accountType: string; internalRole: string | null } }) {
   const [section, setSection] = useState<Section>("overview");
+  const [submissionPath, setSubmissionPath] = useState<"finished_film" | "story_concept">("finished_film");
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", actor.userId],
     queryFn: () => listTitles(),
@@ -78,7 +79,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
                 <h1 className="font-display text-2xl font-semibold tracking-tight">Overview</h1>
                 <p className="mt-1 text-sm text-muted">Your films and activity</p>
               </div>
-              <button type="button" onClick={() => setSection("add")} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-bg">+ Add film</button>
+              <button type="button" onClick={() => { setSubmissionPath("finished_film"); setSection("add"); }} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-bg">+ Add film</button>
             </header>
             {titlesQ.isPending ? <p className="text-sm text-muted">Loading films…</p> : null}
             {titlesQ.isError ? (
@@ -109,6 +110,24 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
                     </div>
                   ) : <p className="p-4 text-sm text-muted">No films yet.</p>}
                 </section>
+                <section className="space-y-3">
+                  <div>
+                    <h2 className="text-base font-semibold">Start a submission</h2>
+                    <p className="mt-1 text-sm text-muted">Choose the path that matches your project stage.</p>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <button type="button" onClick={() => { setSubmissionPath("finished_film"); setSection("add"); }} className="group rounded-xl border border-line bg-surface p-4 text-left transition hover:border-accent hover:shadow-sm">
+                      <span className="flex items-center justify-between gap-2 text-sm font-semibold">Finished Film <span className="text-accent">→</span></span>
+                      <span className="mt-2 block text-sm text-muted">For completed films and series ready for QC, rights review, licensing and distribution.</span>
+                      <span className="mt-3 inline-flex rounded-full bg-bg px-2.5 py-1 text-xs font-medium text-muted">Completed project</span>
+                    </button>
+                    <button type="button" onClick={() => { setSubmissionPath("story_concept"); setSection("add"); }} className="group rounded-xl border border-line bg-surface p-4 text-left transition hover:border-accent hover:shadow-sm">
+                      <span className="flex items-center justify-between gap-2 text-sm font-semibold">Story / Concept <span className="text-accent">→</span></span>
+                      <span className="mt-2 block text-sm text-muted">For scripts, story ideas and projects seeking curation, buyers or investors.</span>
+                      <span className="mt-3 inline-flex rounded-full bg-bg px-2.5 py-1 text-xs font-medium text-muted">Development project</span>
+                    </button>
+                  </div>
+                </section>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <QuickAction title="Documents" detail="Private film documents" onClick={() => setSection("documents")} />
                   <QuickAction title="Distribution" detail="Distribution requests" onClick={() => setSection("distribution")} />
@@ -120,7 +139,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
 
         {section === "add" ? (
           <Panel title="Add Film">
-            <NewSubmissionPanel />
+            <NewSubmissionPanel initialPath={submissionPath} />
             <details className="mt-3 rounded-lg border border-line p-3">
               <summary className="cursor-pointer text-sm font-medium">Story / concept submissions</summary>
               <div className="mt-3"><MyStoryConcepts userId={actor.userId} /></div>
