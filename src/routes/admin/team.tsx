@@ -13,7 +13,7 @@ export const Route = createFileRoute("/admin/team")({ component: TeamAccess });
 
 function TeamAccess() {
   return (
-    <RequireBridge allow="internal">
+    <RequireBridge allow="super_admin">
       {(actor) => {
         const canInvite = hasPermission(actor, "users.invite_internal");
         const roles = INTERNAL_ROLES.filter((role) => role !== "super_admin" && (actor.internalRole === "super_admin" || role !== "admin"));
