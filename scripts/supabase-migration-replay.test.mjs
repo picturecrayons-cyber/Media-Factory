@@ -25,7 +25,7 @@ test("core Bridge client policies are authenticated-only and identity/owner scop
   ]) {
     assert.ok(replaySource.includes(policy), `missing core policy: ${policy}`);
   }
-  assert.match(replaySource, /p\.polroles = ARRAY\[\(select oid from pg_roles where rolname = 'authenticated'\)\]/);
+  assert.match(replaySource, /p\.polroles = ARRAY\[(select oid from pg_roles where rolname = 'authenticated')\]/);
   assert.match(replaySource, /position\('auth\.uid\(\)' in coalesce\(pg_get_expr\(p\.polqual, p\.polrelid\), ''\)\) > 0/);
   assert.match(replaySource, /owner_scope_valid/);
   assert.match(replaySource, /authenticated_select/);
@@ -83,7 +83,7 @@ test("canonical Preview candidate replays CMS, legal acceptance and service work
 });
 
 test("homepage partner presentation uses the verified Loop logo and does not add unverified partner marks", () => {
-  assert.match(siteContentSource, /actor\\.internalRole !== "super_admin"/);
+  assert.match(siteContentSource, /actor\.internalRole !== "super_admin"/);
   assert.equal(homepageSource.includes("\\\\n            <Link"), false);
   assert.match(homepageSource, /Distribution & Technology Partners/);
   assert.ok(homepageSource.includes('src="/brand/crayons-loop-logo.png"'));
