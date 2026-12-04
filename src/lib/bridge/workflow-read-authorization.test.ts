@@ -93,7 +93,7 @@ function buildWorkflowHandler() {
       },
     },
     "./workflow-policy": policy,
-    "./env": { bridgeEnv: {} },
+    "./env": { bridgeEnv: { razorpayKeyId: () => null, razorpayKeySecret: () => null } },
     "./asset-roles": assetRoles,
   };
   const exports: Record<string, unknown> = {};
@@ -112,6 +112,7 @@ function buildWorkflowHandler() {
   );
   return {
     handler: exports.getTitleWorkflow as (args: { context: { userId: string }; data: { titleId: string } }) => Promise<unknown>,
+    revenueHandler: exports.getTitleRevenue as (args: { context: { userId: string }; data: { titleId: string } }) => Promise<unknown>,
     actors,
     queries,
   };
@@ -190,4 +191,57 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
   // Admin can inspect internal evidence, but its role does not grant review actions.
   assert.equal(rbac.hasPermission(admin, "title.rights_review"), false);
   assert.equal(rbac.hasPermission(admin, "title.qc_review"), false);
+});
+
+
+test("title revenue direct server API denies unrelated Creator/Studio/Buyer accounts before querying finance data", async () => {
+  const f = buildWorkflowHandler();
+  const owner = actor("creator-user", "independent_creator");
+  const unrelatedCreator = actor("unrelated-creator", "independent_creator");
+  const studioOwner = actor("studio-user", "studio", null, studioOrg);
+  const sameOrganizationStudioMember = actor("studio-member", "studio", null, studioOrg);
+  const otherOrganizationStudioMember = actor("studio-other", "studio", null, "22222222-2222-4222-8222-222222222222");
+  const buyer = actor("buyer-user", "buyer");
+  const finance = actor("finance-user", "independent_creator", "finance");
+  const viewer = actor("viewer-user", "independent_creator", "viewer");
+
+  for (const value of [owner, unrelatedCreator, studioOwner, sameOrganizationStudioMember, otherOrganizationStudioMember, buyer, finance, viewer]) {
+    f.actors.set(value.userId, value);
+  }
+
+  const allowed = [
+    [owner, "creator-title"],
+    [studioOwner, "studio-title"],
+    [sameOrganizationStudioMember, "studio-title"],
+    [finance, "creator-title"],
+  ] as const;
+  for (const [value, titleId] of allowed) {
+    const start = f.queries.length;
+    const result = await f.revenueHandler({ context: { userId: value.userId }, data: { titleId } }) as {
+      ledgerEntries: unknown[];
+      titleSettlements: unknown[];
+      statementStatus: string;
+    };
+    assert.equal(result.ledgerEntries.length, 0);
+    assert.equal(result.titleSettlements.length, 0);
+    assert.equal(result.statementStatus, "NO_VERIFIED_LEDGER_ENTRIES");
+    assert.ok(f.queries.slice(start).some((query) => /from public\.bridge_financial_ledger/i.test(query)));
+    assert.ok(f.queries.slice(start).some((query) => /from public\.bridge_title_settlements/i.test(query)));
+  }
+
+  const denied = [
+    [unrelatedCreator, "creator-title"],
+    [otherOrganizationStudioMember, "studio-title"],
+    [buyer, "creator-title"],
+    [viewer, "creator-title"],
+  ] as const;
+  for (const [value, titleId] of denied) {
+    const start = f.queries.length;
+    await assert.rejects(
+      f.revenueHandler({ context: { userId: value.userId }, data: { titleId } }),
+      /Forbidden/,
+      value.userId,
+    );
+    assert.equal(f.queries.length, start, "unauthorized direct API request must be denied before finance queries");
+  }
 });
