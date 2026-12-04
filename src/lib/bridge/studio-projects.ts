@@ -63,7 +63,8 @@ export const listStudioProductionProjects=createServerFn({method:"GET"})
       left join lateral (
         select t.id as title_id,t.name as title_name
         from bridge_production_title_links l join bridge_titles t on t.id=l.title_id
-        where l.production_project_id=p.id order by l.created_at asc limit 1
+        where l.production_project_id=p.id and t.owner_account_type='studio'
+          and t.owner_organization_id=p.organization_id order by l.created_at asc limit 1
       ) linked on true
       where p.organization_id=${actor.organizationId}::uuid
       order by p.created_at desc limit 200
