@@ -18,7 +18,7 @@ function Buyer() {
       {(actor) => (
         <BridgeShell actor={actor} title="Buyer dashboard">
           <p className="mb-6 max-w-2xl text-sm leading-relaxed text-muted">
-            Discover licensing-ready titles, open a listing, then license only after captured payment.
+            Discover licensing-ready titles and review rights scope. Commercial terms are negotiated per deal; checkout is not enabled.
           </p>
           <BuyerBody userId={actor.userId} />
         </BridgeShell>
