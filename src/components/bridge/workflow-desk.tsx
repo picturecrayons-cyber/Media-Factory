@@ -35,15 +35,18 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const qc = useQueryClient();
+  const canUseTitleOperations = Boolean(actor.internalRole) ||
+    title.ownerUserId === actor.userId ||
+    (actor.accountType === "studio" && Boolean(actor.organizationId) && title.ownerOrganizationId === actor.organizationId);
   const workflow = useQuery({
     queryKey: ["title-workflow", title.id],
     queryFn: () => getTitleWorkflow({ data: { titleId: title.id } }),
-    enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
+    enabled: (Boolean(actor.internalRole) || actor.accountType !== "buyer") && canUseTitleOperations,
   });
   const publication = useQuery({
     queryKey: ["loop-pub", title.id],
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
-    enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
+    enabled: (Boolean(actor.internalRole) || actor.accountType !== "buyer") && canUseTitleOperations,
   });
   const legalClaim = useQuery({
     queryKey: ["my-owner-legal-claim", title.id],
