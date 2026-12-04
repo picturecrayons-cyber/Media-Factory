@@ -114,7 +114,7 @@ create index if not exists bridge_title_relationship_events_history_idx
 
 -- Every relationship mutation is recorded; event rows are append-only.
 create or replace function public.bridge_audit_title_relationship_change()
-returns trigger language plpgsql set search_path = '' as $$$
+returns trigger language plpgsql set search_path = '' as $
 declare
   v_actor text;
   v_action text;
@@ -171,11 +171,11 @@ create trigger bridge_title_relationship_touch_updated_at
   for each row execute function public.bridge_touch_title_relationship_updated_at();
 
 create or replace function public.bridge_reject_title_relationship_event_mutation()
-returns trigger language plpgsql set search_path = '' as $$$
+returns trigger language plpgsql set search_path = '' as $
 begin
   raise exception 'Title relationship history is append-only';
 end;
-$$$;
+$;
 revoke all on function public.bridge_reject_title_relationship_event_mutation() from public, anon, authenticated;
 drop trigger if exists bridge_title_relationship_events_immutable on public.bridge_title_relationship_events;
 create trigger bridge_title_relationship_events_immutable
@@ -195,5 +195,56 @@ grant select, insert, update on public.bridge_title_investment_agreements to ser
 grant select, insert on public.bridge_title_relationship_events to service_role;
 revoke all on sequence public.bridge_title_relationship_events_id_seq from public, anon, authenticated;
 grant usage, select on sequence public.bridge_title_relationship_events_id_seq to service_role;
+
+
+-- Distributor is a separate external identity and organization class.
+alter table public.bridge_profiles
+  drop constraint if exists bridge_profiles_account_type_chk;
+alter table public.bridge_profiles
+  add constraint bridge_profiles_account_type_chk
+  check (account_type in ('independent_creator','studio','buyer','distributor','investor','platform_admin'));
+
+alter table public.bridge_organizations
+  drop constraint if exists bridge_organizations_type_check;
+alter table public.bridge_organizations
+  add constraint bridge_organizations_type_check
+  check (organization_type in ('creator','studio','buyer','distributor','internal'));
+
+alter table public.bridge_organization_memberships
+  drop constraint if exists bridge_organization_memberships_membership_role_check;
+alter table public.bridge_organization_memberships
+  add constraint bridge_organization_memberships_membership_role_check
+  check (membership_role in (
+    'owner','admin','member','producer','dit',
+    'distributor_acquisitions','distributor_licensing','distributor_finance'
+  ));
+
+create index if not exists bridge_organizations_type_status_idx
+  on public.bridge_organizations(organization_type,status);
+
+-- Relationship identity fields cannot be rewritten after submission. Changes
+-- must be represented by a new relationship claim or an explicit status event.
+create or replace function public.bridge_guard_title_relationship_identity()
+returns trigger language plpgsql set search_path = '' as $
+begin
+  if TG_OP = 'UPDATE' and (
+    NEW.title_id is distinct from OLD.title_id
+    or NEW.relationship_type is distinct from OLD.relationship_type
+    or NEW.party_user_id is distinct from OLD.party_user_id
+    or NEW.party_organization_id is distinct from OLD.party_organization_id
+    or NEW.party_legal_name is distinct from OLD.party_legal_name
+    or NEW.claimed_by is distinct from OLD.claimed_by
+  ) then
+    raise exception 'Submitted relationship identity is immutable; submit a new claim';
+  end if;
+  return NEW;
+end;
+$;
+revoke all on function public.bridge_guard_title_relationship_identity() from public,anon,authenticated;
+drop trigger if exists bridge_title_relationship_identity_immutable on public.bridge_title_relationships;
+create trigger bridge_title_relationship_identity_immutable
+  before update on public.bridge_title_relationships
+  for each row execute function public.bridge_guard_title_relationship_identity();
+
 
 commit;
