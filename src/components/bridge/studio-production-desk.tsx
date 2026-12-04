@@ -2,10 +2,10 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { listStudioProductionTitles } from "@/lib/bridge/studio-operations";
 import {
   createStudioProductionProject,
   createStudioScheduleEvent,
+  listStudioProductionTitles,
   listStudioProductionWorkspace,
   updateStudioProductionProjectStatus,
   updateStudioScheduleEventStatus,
@@ -136,6 +136,7 @@ export function StudioProductionDesk({ actor }: { actor: StudioActor }) {
   return (
     <div className="space-y-6">
       <section className="space-y-4 rounded-xl border border-line bg-surface p-4 sm:p-5">
+        {workspace.data && !workspace.data.canManage ? <p className="text-xs text-muted">Read-only access: project and schedule changes require an owner, admin or producer membership.</p> : null}
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h3 className="font-display text-xl font-semibold">Production projects</h3>
@@ -166,7 +167,7 @@ export function StudioProductionDesk({ actor }: { actor: StudioActor }) {
             <input className={inputClass} value={projectLocation} onChange={(event) => setProjectLocation(event.target.value)} maxLength={240} />
           </Field>
           <div className="sm:col-span-2 lg:col-span-3">
-            <Button type="submit" disabled={createProject.isPending || !projectName.trim()}>
+            <Button type="submit" disabled={createProject.isPending || !projectName.trim() || !workspace.data?.canManage}>
               {createProject.isPending ? "Creating…" : "Create production project"}
             </Button>
           </div>
@@ -197,7 +198,7 @@ export function StudioProductionDesk({ actor }: { actor: StudioActor }) {
                   <select
                     className={inputClass}
                     value={project.status}
-                    disabled={changeProjectStatus.isPending}
+                    disabled={changeProjectStatus.isPending || !workspace.data?.canManage}
                     onChange={(event) => changeProjectStatus.mutate({ projectId: project.id, status: event.target.value as (typeof projectStatuses)[number] })}
                   >
                     {projectStatuses.map((status) => <option key={status} value={status}>{pretty(status)}</option>)}
@@ -248,7 +249,7 @@ export function StudioProductionDesk({ actor }: { actor: StudioActor }) {
             </Field>
           </div>
           <div className="sm:col-span-2 lg:col-span-3">
-            <Button type="submit" disabled={createEvent.isPending || !eventTitleId || !eventName.trim() || !eventStart || !eventEnd}>
+            <Button type="submit" disabled={createEvent.isPending || !eventTitleId || !eventName.trim() || !eventStart || !eventEnd || !workspace.data?.canManage}>
               {createEvent.isPending ? "Scheduling…" : "Add schedule event"}
             </Button>
             {titlesQ.isError ? <p role="alert" className="mt-2 text-xs text-muted">Finished film options could not be loaded.</p> : null}
@@ -273,7 +274,7 @@ export function StudioProductionDesk({ actor }: { actor: StudioActor }) {
                   <select
                     className={inputClass}
                     value={event.status}
-                    disabled={changeEventStatus.isPending}
+                    disabled={changeEventStatus.isPending || !workspace.data?.canManage}
                     onChange={(change) => changeEventStatus.mutate({ eventId: event.id, status: change.target.value as (typeof scheduleStatuses)[number] })}
                   >
                     {scheduleStatuses.map((status) => <option key={status} value={status}>{pretty(status)}</option>)}
