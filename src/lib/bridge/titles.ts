@@ -27,7 +27,7 @@ type TitleRow = {
   status: string;
   synopsis: string;
   language: string;
-  master_language?: MasterLanguage | null;
+  original_language?: string | null;
   year: number | null;
   runtime_minutes: number | null;
   licensing_fee_paise: number;
@@ -58,7 +58,7 @@ export function mapTitle(r: TitleRow): BridgeTitle {
     status: r.status as TitleStatus,
     synopsis: r.synopsis,
     language: r.language,
-    masterLanguage: r.master_language ?? null,
+    masterLanguage: (r.original_language && MASTER_LANGUAGES.includes(r.original_language as MasterLanguage) ? r.original_language as MasterLanguage : null),
     year: r.year,
     runtimeMinutes: r.runtime_minutes,
     licensingFeePaise: Number(r.licensing_fee_paise ?? 0),
@@ -527,7 +527,7 @@ export const updateTitle = createServerFn({ method: "POST" })
         name_ml = ${data.nameMl ?? title.nameMl},
         synopsis = ${data.synopsis ?? title.synopsis},
         language = ${data.language ?? title.language},
-        master_language = ${data.masterLanguage === undefined ? title.masterLanguage ?? null : data.masterLanguage},
+        original_language = ${data.masterLanguage === undefined ? title.masterLanguage ?? title.language : data.masterLanguage},
         year = ${data.year === undefined ? title.year : data.year},
         runtime_minutes = ${data.runtimeMinutes === undefined ? title.runtimeMinutes : data.runtimeMinutes},
         licensing_fee_paise = ${data.licensingFeePaise ?? title.licensingFeePaise},
