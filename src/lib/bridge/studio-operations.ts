@@ -112,6 +112,54 @@ function iso(value: string | Date | null | undefined) {
   return value instanceof Date ? value.toISOString() : String(value);
 }
 
+export const listStudioProductionTitles = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const access = await requireStudioAccess(context.userId);
+    const classificationColumn = await access.sql<{ exists: boolean }>`
+      select exists (
+        select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'bridge_titles'
+          and column_name = 'record_classification'
+      ) as exists
+    `;
+    const rows = classificationColumn[0]?.exists
+      ? await access.sql<{ id: string; name: string }>`
+          select id, name from bridge_titles
+          where owner_account_type = 'studio'
+            and (
+              owner_organization_id = ${access.organizationId}
+              or (owner_organization_id is null and exists (
+                select 1 from bridge_profiles owner_profile
+                where owner_profile.user_id = bridge_titles.owner_user_id
+                  and owner_profile.account_type = 'studio'
+                  and owner_profile.organization_id = ${access.organizationId}
+              ))
+            )
+            and submission_type = 'finished_film'
+            and merged_into_title_id is null
+            and record_classification is distinct from 'TEST'
+          order by name
+        `
+      : await access.sql<{ id: string; name: string }>`
+          select id, name from bridge_titles
+          where owner_account_type = 'studio'
+            and (
+              owner_organization_id = ${access.organizationId}
+              or (owner_organization_id is null and exists (
+                select 1 from bridge_profiles owner_profile
+                where owner_profile.user_id = bridge_titles.owner_user_id
+                  and owner_profile.account_type = 'studio'
+                  and owner_profile.organization_id = ${access.organizationId}
+              ))
+            )
+            and submission_type = 'finished_film'
+            and merged_into_title_id is null
+          order by name
+        `;
+    return { titles: rows };
+  });
+
 export const listStudioProductionWorkspace = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
