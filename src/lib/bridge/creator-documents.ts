@@ -148,10 +148,24 @@ export const linkCreatorDocumentToTitle = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     assertCreatorOrStudio(actor);
     const title = await loadTitle(data.titleId);
-    if (!title || !canOperateOnTitle(actor, title, "title.update_own", "title.license")) {
+    if (!title) throw new Error("Title not found");
+    const sql = await getSql();
+    let claimScopedAccess = false;
+    if (!canOperateOnTitle(actor, title, "title.update_own", "title.license") &&
+        actor.accountType === "independent_creator" && !actor.internalRole) {
+      const claims = await sql<{ id: string }>`
+        select id from bridge_title_owner_submissions
+        where title_id=${title.id} and owner_user_id=${actor.userId}
+          and owner_organization_id is null
+          and submission_status in ('DRAFT','NEEDS_CORRECTION')
+          and details->>'mapping_type'='creator_workspace_ownership_claim'
+        order by package_version desc limit 1
+      `;
+      claimScopedAccess = Boolean(claims[0]);
+    }
+    if (!canOperateOnTitle(actor, title, "title.update_own", "title.license") && !claimScopedAccess) {
       throw new Error("Title not found");
     }
-    const sql = await getSql();
     const docs = await sql<{
       id: string; owner_user_id: string; owner_account_type: string;
       owner_organization_id: string | null; document_type: string; status: string;
@@ -189,9 +203,22 @@ export const listTitleDocumentEvidence = createServerFn({ method: "GET" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.titleId);
-    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
-    const reviewerAccess = canReadLinkedTitleEvidence(actor);
+    if (!title) throw new Error("Not found");
     const sql = await getSql();
+    let claimScopedAccess = false;
+    if (!canReadTitle(actor, title) && actor.accountType === "independent_creator" && !actor.internalRole) {
+      const claims = await sql<{ id: string }>`
+        select id from bridge_title_owner_submissions
+        where title_id=${title.id} and owner_user_id=${actor.userId}
+          and owner_organization_id is null
+          and submission_status in ('DRAFT','NEEDS_CORRECTION')
+          and details->>'mapping_type'='creator_workspace_ownership_claim'
+        order by package_version desc limit 1
+      `;
+      claimScopedAccess = Boolean(claims[0]);
+    }
+    if (!canReadTitle(actor, title) && !claimScopedAccess) throw new Error("Not found");
+    const reviewerAccess = canReadLinkedTitleEvidence(actor);
     const rows = await sql<{
       id: string; document_id: string; evidence_type: string; file_name: string;
       document_type: string; status: string; byte_size: number | null; created_at: string | Date;
