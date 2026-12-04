@@ -111,7 +111,7 @@ PR #1061 exact-head GitHub CI completed successfully. The workflow jobs reported
 
 The exact workflow log states that **70 Production-ledger migrations** replayed in a fresh local Supabase stack. The same job also restored several verified pre-ledger schema helpers locally. This is not evidence that all 89 Production migration-ledger records were replayed, and it does not replay the 174-entry Testing ledger or all feature candidates. Do not describe it as full Testing replay certification.
 
-Feature-by-feature replay remains blocked until the source files and dependency order are recovered and the version-mismatched files are resolved. The current 18 recovered/located files are not yet a safe, complete replay chain.
+Feature-by-feature replay remains blocked until the source files and dependency order are recovered and the version-mismatched files are resolved. The current 18 recovered/located files are not yet a safe, complete replay chain. Nine exact-version source files have now been staged under `supabase/testing-recovered-migrations/` and a local-only replay runner has been added to CI. It runs after the 70-migration Production baseline replay, uses a strict localhost-only connection check, wraps each recovered migration in its own transaction, records individual pass/fail outcomes and fails the job if any candidate fails. The expanded CI run for the latest PR #1065 commit has not yet been returned; therefore no feature replay result is claimed.
 
 The candidate security SQL in PR #1061 remains outside `supabase/migrations/`, unmerged and unapplied. Vercel Bridge and Media-Factory checks are successful for that commit. Authenticated role-isolation E2E and protected playback are not verified by these CI checks.
 
@@ -129,3 +129,19 @@ The candidate security SQL in PR #1061 remains outside `supabase/migrations/`, u
 ## 7. Non-effects
 
 This inventory did not apply SQL to either hosted database, copy Testing data, modify film/user/rights/QC/payment/entitlement records, merge PRs, or change publication eligibility. Production remains **HOLD / NOT CERTIFIED**.
+
+
+## 8. Current isolated feature replay candidate set
+
+Nine exact-version Testing source files are staged for local disposable replay:
+
+- Loop viewer profiles and watchlists (2)
+- Studio production project / DIT lifecycle (1)
+- DIT HDD verification and evidence retention (2)
+- Legal evidence vault and rights evidence binding (2)
+- Distribution interest requests (1)
+- Production operations schema parity (1)
+
+The runner is local-only and refuses any non-loopback host, non-standard port, or non-`/postgres` database path. It executes each file separately so one failed candidate does not prevent independent candidates from being tested. This replay uses the clean local Supabase stack in GitHub Actions; it does not create a hosted Supabase branch or incur Supabase branch compute charges.
+
+A successful result for these nine files would validate only these exact sources against the recovered local baseline. It would not certify the remaining 165 ledger entries, and it would not prove Production promotion safety.
