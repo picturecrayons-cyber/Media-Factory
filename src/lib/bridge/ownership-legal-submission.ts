@@ -8,6 +8,16 @@ import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { canEditOwnershipLegalClaim, canDecideOwnershipLegalPackage, canDecideOwnershipLegalIntake } from "./ownership-legal-submission-policy";
 
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+type JsonObject = { [key: string]: JsonValue };
+const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
+  z.union([
+    z.string(), z.number(), z.boolean(), z.null(),
+    z.array(jsonValueSchema),
+    z.record(z.string(), jsonValueSchema),
+  ])
+);
+
 const DECLARATION_VERSION = "CRAYONS-BRIDGE-OWNER-DECLARATION-1.1";
 const CONSENT_VERSION = "OWNER-LEGAL-CONSENT-1";
 const CONSENT_TEXT = "I confirm that the information and evidence in this ownership package is accurate to the best of my knowledge, that I am acting in the declared legal capacity, and that I authorize Crayons Bridge to process this package for Super Admin intake and independent Legal review. I understand this declaration is not, by itself, proof of copyright ownership or an executed rights grant.";
@@ -60,7 +70,7 @@ const payloadSchema = z.object({
     }
   }
 });
-const saveSchema = z.object({ titleId: z.string().min(8), payload: z.record(z.unknown()) });
+const saveSchema = z.object({ titleId: z.string().min(8), payload: z.record(z.string(), jsonValueSchema) });
 const submitSchema = z.object({
   titleId: z.string().min(8),
   signedName: z.string().trim().min(3).max(180),
@@ -171,7 +181,7 @@ export const listMyOwnershipLegalClaims = createServerFn({ method: "GET" })
       title_id: string; title_name: string; title_status: string; submission_status: string;
       package_status: string | null; intake_status: string | null; package_version: number | null;
       year: number | null; language: string | null; runtime_minutes: number | null; synopsis: string | null;
-      draft_payload: Record<string, unknown> | null;
+      draft_payload: JsonObject | null;
     }>`
       select distinct on (s.title_id) s.title_id,t.name as title_name,t.status as title_status,s.submission_status,
         coalesce(ev.to_status,p.status) as package_status,iev.to_status as intake_status,
@@ -235,9 +245,9 @@ export const submitMyOwnershipLegalPackage = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) throw new Error("Creator account required");
     const sql = await getSql();
-    return await sql.begin(async (tx) => {
+    return await sql.transaction(async (tx) => {
       const claim = await requireClaim(tx, data.titleId, actor.userId);
-      const drafts = await tx<{ payload: Record<string, unknown> }>`
+      const drafts = await tx<{ payload: JsonObject }>`
         select payload from bridge_owner_legal_drafts
         where title_id=${data.titleId} and claimant_user_id=${actor.userId} for update
       `;
@@ -319,7 +329,7 @@ export const listOwnershipLegalReviewQueue = createServerFn({ method: "GET" })
       id: string; title_id: string; title_name: string; claimant_user_id: string; claimant_name: string | null;
       claimant_email: string | null; canonical_owner_user_id: string; canonical_owner_name: string | null;
       canonical_owner_email: string | null; package_version: number;
-      payload: Record<string, unknown>; generated_agreement: string; agreement_sha256: string;
+      payload: JsonObject; generated_agreement: string; agreement_sha256: string;
       signed_name: string; declaration_version: string; signed_at: string | Date; submitted_at: string;
       status: string; intake_status: string; integrity_verified?: boolean;
     }>`
@@ -430,7 +440,7 @@ export const decideOwnershipLegalIntake = createServerFn({ method: "POST" })
     return await sql.begin(async (tx) => {
       const rows = await tx<{
         id:string;claimant_user_id:string;title_id:string;intake_status:string;package_version:number;
-        payload:Record<string,unknown>;generated_agreement:string;agreement_sha256:string;
+        payload:JsonObject;generated_agreement:string;agreement_sha256:string;
         signed_name:string;declaration_version:string;signed_at:string | Date;
       }>`
         select p.id,p.claimant_user_id,p.title_id,p.package_version,p.payload,p.generated_agreement,
@@ -478,7 +488,7 @@ export const requestOwnershipLegalEvidenceDownload = createServerFn({ method: "P
     }
     const sql = await getSql();
     const packages = await sql<{
-      payload: Record<string, unknown>; title_id: string; package_version: number;
+      payload: JsonObject; title_id: string; package_version: number;
       generated_agreement: string; agreement_sha256: string; signed_name: string;
       declaration_version: string; signed_at: string | Date;
     }>`
