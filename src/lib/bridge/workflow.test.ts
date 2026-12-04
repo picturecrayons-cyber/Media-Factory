@@ -108,6 +108,12 @@ async function fixture() {
     );
     await db.exec(`insert into bridge_titles(id,owner_user_id,status,master_key,poster_key,updated_at)
       values('title-123','owner','QC_REVIEW','sealed/master','sealed/poster',now());
+    insert into bridge_creator_documents(id,document_type,status) values
+      ('agreement-123','DISTRIBUTION_AGREEMENT','VERIFIED'),
+      ('ownership-123','OWNERSHIP_CHAIN_OF_TITLE','VERIFIED');
+    insert into bridge_title_document_links(id,title_id,document_id,evidence_type,linked_by) values
+      ('link-agreement','title-123','agreement-123','DISTRIBUTION_AGREEMENT','owner'),
+      ('link-ownership','title-123','ownership-123','OWNERSHIP_CHAIN_OF_TITLE','owner');
     insert into bridge_assets values
       ('master','title-123','master','sealed/master',100),
       ('legacy-poster','title-123','poster','older/unreferenced-poster',100),
