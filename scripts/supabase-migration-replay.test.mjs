@@ -72,7 +72,7 @@ test("Buyer inquiry migration is additive, consent-required, and server-only", (
   assert.ok(migration.includes("revoke all on table public.bridge_buyer_inquiries from public, anon, authenticated"));
   assert.ok(migration.includes("grant all on table public.bridge_buyer_inquiries to service_role"));
   assert.ok(migration.includes("create policy deny_client_access"));
-  assert.ok(replaySource.includes("EXPECTED_MIGRATIONS = 72"));
+  assert.ok(replaySource.includes("EXPECTED_MIGRATIONS = 73"));
   assert.ok(replaySource.includes("20261204140000_bridge_buyer_inquiry_intake.sql"));
 });
 
