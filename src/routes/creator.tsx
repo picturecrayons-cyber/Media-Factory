@@ -220,6 +220,13 @@ function CreatorDashboard({
         <ServiceCentre audience="Creator" userId={actor.userId}/>
       </section>
 
+      <section id="updates" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">
+        <p className="text-xs font-semibold uppercase tracking-widest text-accent">Stay informed</p>
+        <h2 className="mt-1 font-display text-2xl font-semibold">Film Updates</h2>
+        <p className="mt-2 text-sm text-muted">Recent film status changes appear in the title list and workspace timeline. Service notifications are available in Services.</p>
+        <a href="#my-titles" className="mt-3 inline-flex text-sm font-semibold text-accent hover:underline">Review my films →</a>
+      </section>
+
       <section id="statements" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <p className="text-xs font-semibold uppercase tracking-widest text-muted">Creator finance</p>
         <h2 className="mt-1 font-display text-2xl font-semibold">Statements</h2>
