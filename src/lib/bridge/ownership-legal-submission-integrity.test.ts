@@ -3,7 +3,7 @@ import testCase from "node:test";
 import { readFileSync } from "node:fs";
 
 const service = readFileSync(new URL("./ownership-legal-submission.ts", import.meta.url), "utf8");
-const migration = readFileSync(new URL("../../../supabase/migrations/20261204190000_bridge_creator_ownership_legal_submissions.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../../../supabase/migrations/20261204124917_bridge_creator_ownership_legal_submissions_testing.sql", import.meta.url), "utf8");
 
 testCase("ownership claim and Legal review never mutate canonical title ownership or rights grants", () => {
   assert.doesNotMatch(service, /update\s+bridge_titles/i);
