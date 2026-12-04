@@ -54,7 +54,7 @@ export function CreatorOwnershipLegalSubmission() {
   const [saved,setSaved]=useState(false);
   const [message,setMessage]=useState("");
   const claim=claims.find(c=>c.title_id===titleId)??claims[0];
-  const canEdit = Boolean(claim) &&
+  const canEdit = !!claim &&
     !["UNDER_LEGAL_REVIEW","APPROVED","REJECTED"].includes(claim.package_status??"") &&
     (claim.package_status == null || claim.package_status === "CORRECTIONS_REQUESTED" || claim.intake_status === "CORRECTIONS_REQUESTED");
   useEffect(()=>{
