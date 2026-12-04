@@ -94,6 +94,9 @@ export function CreatorOwnershipLegalSubmission() {
     `Title: ${claim?.title_name ?? payload.metadata.title} (${payload.metadata.year})`,
     `Claimant: ${payload.legalName} · ${payload.banner}`,
     `Capacity: ${payload.capacity} · ${payload.capacityDetails}`,
+    `Agreement date: ${payload.agreementDate}`,
+    `Signatory capacity: ${payload.signatoryCapacity}`,
+    `Agreement terms: ${payload.agreementTerms}`,
     `Ownership history: ${JSON.stringify(payload.ownershipHistory)}`,
     `Rights types: ${payload.rightsTypes.join(", ")}`,
     `Territories: ${payload.territories.join(", ")}`,
@@ -101,6 +104,7 @@ export function CreatorOwnershipLegalSubmission() {
     `Languages: ${payload.languages.join(", ")}`,
     `Window: ${payload.rightsStart} to ${payload.rightsEnd || "not specified"}`,
     `Exclusivity: ${payload.exclusivity} · Restrictions: ${payload.restrictions}`,
+    `Metadata confirmed: ${payload.metadataConfirmed} · Assets confirmed: ${payload.assetsConfirmed}`,
     `Electronic signature: ${signature}`,
     "This declaration is for independent Legal verification. It does not transfer copyright, create a rights grant, or change Bridge's canonical owner.",
   ].join("\\n");
