@@ -137,23 +137,30 @@ function CreatorDashboard({
         <InfoPanel eyebrow="Separate creative path" title="Story & Concept" description="Submit a concept separately from a finished-film catalogue record." action="Open Story & Concept" href="#add-title" />
       </section>
 
-      <section id="film-workspace" className="scroll-mt-20 space-y-3">
-        <div>
-          <h2 className="font-display text-2xl font-semibold">Verified artwork gallery</h2>
-          <p className="mt-1 text-sm text-muted">Only verified image assets from your server-authorized Creator catalogue are previewed.</p>
+      <section id="my-titles" className="scroll-mt-20 space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Your catalogue</p><h2 className="mt-1 font-display text-2xl font-semibold">My Films</h2><p className="mt-1 text-sm text-muted">Only films returned for your authorized Creator account.</p></div>
+          <a href="#add-title" className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg hover:opacity-90">+ Add a film</a>
         </div>
-        <TitleAssetGallery userId={actor.userId} scopeLabel="Creator" />
+        <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5"><TitleList cacheScope={actor.userId} empty="No film records are available for this signed-in account. Do not create a duplicate. Check that you are signed into the Creator or Studio account that owns the existing film, or ask Bridge Admin to verify access." /></div>
       </section>
 
-      <section id="creator-services" className="scroll-mt-20 space-y-3">
-        <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Help with your film</p><h2 className="font-display text-2xl font-semibold">Services</h2></div>
-        <ProductsServicesCatalogue audience="Creator" />
-        <ServiceCentre audience="Creator" userId={actor.userId} />
+      <section id="add-title" className="scroll-mt-20 grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.85fr)]">
+        <div className="space-y-3"><p className="text-xs font-semibold uppercase tracking-widest text-accent">Start here</p><h2 className="font-display text-2xl font-semibold">Add New Title</h2><p className="max-w-2xl text-sm leading-relaxed text-muted">Submit a finished film through the existing Bridge form. Submission creates a record; it does not approve QC, ownership, licensing or publication.</p><NewSubmissionPanel /></div>
+        <div className="space-y-3 rounded-2xl border border-line bg-surface p-5"><p className="text-xs font-semibold uppercase tracking-widest text-muted">Separate submission path</p><h3 className="font-display text-xl font-semibold">Story & Concept</h3><p className="text-sm leading-relaxed text-muted">Keep story concepts separate from finished-film title records.</p><MyStoryConcepts userId={actor.userId}/></div>
       </section>
-      <section id="film-legal-tools" className="scroll-mt-20 space-y-4">
-        <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Secure documents and rights</p><h2 className="font-display text-2xl font-semibold">Documents & Ownership</h2><p className="text-sm text-muted">Upload signed evidence once, link it to your film, then submit the ownership and legal package for review.</p></div>
-        <CreatorDocumentVault userId={actor.userId} />
-        <CreatorOwnershipLegalSubmission />
+
+      <section id="film-workspace" className="scroll-mt-20 space-y-4">
+        <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">One secure workspace per film</p><h2 className="font-display text-2xl font-semibold">Film Workspace</h2><p className="text-sm text-muted">Open a film to manage its metadata, files, production assets and operational workflow. Ownership evidence is grouped in Documents & Ownership.</p></div>
+        {titlesQ.isPending ? <p className="text-sm text-muted">Loading film workspaces…</p> : null}
+        {titlesQ.isError ? <div role="alert" className="rounded-xl border border-line p-4 text-sm">Film workspaces unavailable. Retry from Home; an error is not an empty catalogue.<button type="button" className="ml-2 font-semibold text-accent underline" onClick={()=>void titlesQ.refetch()}>Retry</button></div> : null}
+        {titlesQ.isSuccess ? <div className="rounded-2xl border border-line bg-surface p-4"><TitleList cacheScope={actor.userId} empty="No authorized film workspaces are available for this account."/></div> : null}
+        <div className="grid gap-3 md:grid-cols-2">
+          <InfoPanel eyebrow="Metadata & credits" title="Film information" description="Open the film to review editable metadata and credits." action="Choose a film" href="#my-titles"/>
+          <InfoPanel eyebrow="Secure media" title="Assets & uploads" description="Verified assets and upload history stay inside each film workspace." action="Choose a film" href="#my-titles"/>
+          <InfoPanel eyebrow="Review" title="QC & corrections" description="Track reviewer findings and respond to requested corrections. Creator accounts cannot approve QC or Legal decisions." action="Choose a film" href="#my-titles"/>
+          <InfoPanel eyebrow="Release" title="Delivery status" description="Delivery appears only after Bridge authorization and required release gates." action="Choose a film" href="#my-titles"/>
+        </div>
       </section>
 
       <section id="my-titles" className="scroll-mt-20 space-y-4">
