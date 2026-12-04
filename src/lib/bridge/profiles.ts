@@ -329,7 +329,7 @@ export const completeOnboarding = createServerFn({ method: "POST" })
             `;
             const organizationId = created[0]?.id;
             if (!organizationId) throw new Error("Organization creation failed");
-            const assigned = await tx`
+            await tx`
               update bridge_profiles
               set organization_id = ${organizationId}::uuid, updated_at = now()
               where user_id = ${bridgeUserId} and organization_id is null
@@ -342,16 +342,17 @@ export const completeOnboarding = createServerFn({ method: "POST" })
                 set membership_role = 'owner', status = 'active', updated_at = now()
             `;
           } else {
-            const membership = await tx<{ organization_id: string }>`
-              select organization_id::text
-              from bridge_organization_memberships
-              where organization_id = ${profileOrgId}::uuid
-                and user_id = ${bridgeUserId}
-                and status = 'active'
+            const membership = await tx<{ organization_id: string; organization_type: string }>`
+              select m.organization_id::text, o.organization_type
+              from bridge_organization_memberships m
+              join bridge_organizations o on o.id = m.organization_id
+              where m.organization_id = ${profileOrgId}::uuid
+                and m.user_id = ${bridgeUserId}
+                and m.status = 'active'
               limit 1
             `;
-            if (!membership[0]) {
-              throw new Error("Organization membership is missing; contact Bridge support.");
+            if (!membership[0] || membership[0].organization_type !== organizationType) {
+              throw new Error("Organization membership is missing or has the wrong account scope; contact Bridge support.");
             }
           }
         }
