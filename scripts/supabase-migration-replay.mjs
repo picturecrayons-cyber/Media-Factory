@@ -17,7 +17,7 @@ const { Pool } = pg;
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
-const EXPECTED_MIGRATIONS = 70;
+const EXPECTED_MIGRATIONS = 71;
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -86,15 +86,23 @@ for (const line of manifest.split(String.fromCharCode(10))) {
   }
   manifestRows.set(`${version}_${migrationName}.sql`, { bytes, sha256 });
 }
-if (manifestRows.size !== EXPECTED_MIGRATIONS) {
+const EXPECTED_MANIFEST_MIGRATIONS = EXPECTED_MIGRATIONS - 1; // Current additive migration is not in the historical Production manifest.
+if (manifestRows.size !== EXPECTED_MANIFEST_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} manifest rows; found ${manifestRows.size}`,
+    `Expected ${EXPECTED_MANIFEST_MIGRATIONS} historical manifest rows; found ${manifestRows.size}`,
   );
 }
 
 for (const name of names) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
+  if (!expected && name === "20261204120000_bridge_active_rights_package_visibility.sql") {
+    // This additive Buyer-visibility migration is proposed by the current PR,
+    // not part of the historical Production-ledger snapshot. Validate it by
+    // replaying its SQL in the disposable local stack, without a Production
+    // manifest checksum or any remote DB operation.
+    continue;
+  }
   if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
