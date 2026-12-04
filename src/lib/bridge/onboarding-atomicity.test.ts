@@ -72,7 +72,8 @@ test("shared SQL surface exposes real transaction boundaries for both backends",
 test("every public account type receives a generated organization and owner membership", () => {
   const src = readFileSync(new URL("./profiles.ts", import.meta.url), "utf8");
   assert.match(src, /if \(!internalRole\)/);
-  assert.match(src, /organizationType = data\.accountType/);
+  assert.match(src, /const organizationType = data\.accountType === "independent_creator" \? "creator" : data\.accountType/);
+  assert.match(src, /organizationType === "creator" \? data\.displayName\.trim\(\) : \(org \?\? ""\)\.trim\(\)/);
   assert.match(src, /organization_type, status/);
   assert.match(src, /bridge_organization_memberships/);
   assert.match(src, /set organization_id = .*where user_id = .*and organization_id is null/);

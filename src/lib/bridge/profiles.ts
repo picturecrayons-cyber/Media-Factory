@@ -303,7 +303,7 @@ export const completeOnboarding = createServerFn({ method: "POST" })
           // metadata only and are never used to infer membership or ownership.
           const organizationType = data.accountType === "independent_creator" ? "creator" : data.accountType;
           const organizationLegalName =
-            organizationType === "independent_creator" ? data.displayName.trim() : (org ?? "").trim();
+            organizationType === "creator" ? data.displayName.trim() : (org ?? "").trim();
           const normalizedOrgName = organizationLegalName
             .normalize("NFKC")
             .trim()
