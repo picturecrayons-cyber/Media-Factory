@@ -72,7 +72,7 @@ try {
     // Remove only the outer first/last wrapper so the runner can roll back a
     // failed migration atomically and continue testing independent candidates.
     const sql = file
-      .replace(/^\s*begin\s*;\s*/i, "")
+      .replace(/^(?:(?:\s*--[^\n]*(?:\n|$))|\s)*begin\s*;\s*/i, "")
       .replace(/\s*commit\s*;\s*$/i, "");
     try {
       await client.query("BEGIN");
