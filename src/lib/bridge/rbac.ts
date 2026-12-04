@@ -110,8 +110,8 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
  * Public onboarding and invitation endpoints enforce who may receive internal
  * roles. This resolver only validates the stored role/account representation.
  */
-export function isValidInternalRoleAssignment(_accountType: AccountType, _internalRole: InternalRole | null): boolean {
-  return true;
+export function isValidInternalRoleAssignment(_accountType: AccountType, internalRole: InternalRole | null): boolean {
+  return internalRole === null || Object.prototype.hasOwnProperty.call(INTERNAL_PERMISSIONS, internalRole);
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */

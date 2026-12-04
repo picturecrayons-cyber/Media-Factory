@@ -316,5 +316,6 @@ describe("server-side reviewer data isolation", () => {
     }
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
+    assert.equal(isValidInternalRoleAssignment("studio", "unknown_role" as never), false);
   });
 });
