@@ -10,6 +10,7 @@ import { TitleAssetGallery } from "@/components/bridge/title-asset-gallery";
 import { ProductsServicesCatalogue } from "@/components/bridge/products-services-catalogue";
 import { ServiceCentre } from "@/components/bridge/service-centre";
 import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault";
+import { CreatorOwnershipLegalSubmission } from "@/components/bridge/creator-ownership-legal-submission";
 import { listTitles } from "@/lib/bridge/titles";
 import { listMyOwnerSubmissionStatuses } from "@/lib/bridge/owner-submission-intake";
 
@@ -167,6 +168,10 @@ function CreatorDashboard({
       </section>
 
       <CreatorDocumentVault userId={actor.userId} />
+
+      <section id="ownership-legal-submission" className="scroll-mt-20">
+        <CreatorOwnershipLegalSubmission />
+      </section>
 
       <section id="my-titles" className="scroll-mt-20 space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
