@@ -22,6 +22,7 @@ import {
 } from "@/lib/bridge/assets";
 import { getLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeActor } from "@/lib/bridge/session";
+import type { BridgeTitle } from "@/lib/bridge/types";
 import { MASTER_LANGUAGES, type MasterLanguage } from "@/lib/bridge/types";
 import {
   OTT_INGEST_SPEC,
@@ -41,13 +42,15 @@ import {
   sessionStorageKey,
 } from "@/lib/bridge/multipart-upload";
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
+import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault";
+import { CreatorOwnershipLegalSubmission } from "@/components/bridge/creator-ownership-legal-submission";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
   component: TitlePage,
 });
 
-const WORKSPACE_TABS = ["Overview", "Files", "Production"] as const;
+const WORKSPACE_TABS = ["Overview", "Files", "Production", "Legal"] as const;
 type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
 
 function LaneStore({ titleId, stored, locked }: { titleId: string; stored: string; locked: boolean }) {
@@ -146,7 +149,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const activeTab: WorkspaceTab = buyerView
     ? "Overview"
     : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
-  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS;
+  const visibleTabs = buyerView ? (["Overview"] as const) : canSubmitOwnerPackage ? WORKSPACE_TABS : (["Overview", "Files", "Production"] as const);
 
   if (titleQ.isPending) return <p className="text-sm text-muted">Loading title workspace…</p>;
   if (titleQ.isError)
@@ -270,7 +273,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       </nav>
 
       {activeTab === "Overview" ? (
-        <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+        <section className="space-y-5 rounded-2xl border border-line bg-surface p-5 sm:p-6">
+          {!buyerView ? <TitleMetadataEditor title={title} actor={actor} /> : null}
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Metadata</p>
@@ -301,6 +305,16 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               </div>
             </>
           ) : null}
+        </section>
+      ) : activeTab === "Legal" && canSubmitOwnerPackage ? (
+        <section className="space-y-5">
+          <header className="rounded-2xl border border-line bg-surface p-5">
+            <p className="text-xs font-semibold uppercase tracking-widest text-accent">Title-specific legal workflow</p>
+            <h2 className="mt-1 font-display text-2xl font-semibold">Ownership & Legal Evidence</h2>
+            <p className="mt-2 text-sm text-muted">Upload signed evidence, link it to this film and submit the ownership declaration. This does not approve ownership, create a valid rights grant or publish the film.</p>
+          </header>
+          <CreatorDocumentVault userId={actor.userId} initialTitleId={id} />
+          <CreatorOwnershipLegalSubmission initialTitleId={id} />
         </section>
       ) : activeTab === "Files" && !buyerView ? (
         <FilesPanel
