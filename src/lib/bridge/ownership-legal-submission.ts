@@ -324,3 +324,40 @@ export const decideOwnershipLegalIntake = createServerFn({ method: "POST" })
       return {status:next};
     });
   });
+
+
+export const requestOwnershipLegalEvidenceDownload = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ packageId: z.string().uuid(), documentId: z.string().min(16).max(64) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (!["legal_reviewer","super_admin"].includes(actor.internalRole ?? "")) {
+      throw new Error("Confidential Legal Reviewer or Super Admin access required");
+    }
+    const sql = await getSql();
+    const packages = await sql<{ payload: Record<string, unknown>; title_id: string }>`
+      select payload,title_id from bridge_owner_legal_packages where id=${data.packageId}::uuid limit 1
+    `;
+    const item = packages[0];
+    const ids = Array.isArray(item?.payload?.evidenceDocumentIds) ? item.payload.evidenceDocumentIds : [];
+    if (!item || !ids.includes(data.documentId)) throw new Error("Evidence is not part of this legal package");
+    const docs = await sql<{ storage_key: string; file_name: string }>`
+      select d.storage_key,d.file_name
+      from bridge_creator_documents d
+      join bridge_title_document_links l on l.document_id=d.id and l.title_id=${item.title_id}
+      where d.id=${data.documentId} and d.status='VERIFIED'
+      limit 1
+    `;
+    if (!docs[0]) throw new Error("Verified linked evidence was not found");
+    const { signDownload } = await import("./oci-object-storage.server");
+    const signed = await signDownload({ key: docs[0].storage_key, expiresIn: 180 });
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "owner_legal_submission.evidence_download_signed",
+      entityType: "bridge_owner_legal_package",
+      entityId: data.packageId,
+      metadata: { titleId: item.title_id, documentId: data.documentId },
+    });
+    return { url: signed.url, fileName: docs[0].file_name, expiresIn: 180 };
+  });
