@@ -86,7 +86,7 @@ for (const line of manifest.split(String.fromCharCode(10))) {
   }
   manifestRows.set(`${version}_${migrationName}.sql`, { bytes, sha256 });
 }
-const EXPECTED_MANIFEST_MIGRATIONS = EXPECTED_MIGRATIONS - 1; // Current additive migration is not in the historical Production manifest.
+const EXPECTED_MANIFEST_MIGRATIONS = EXPECTED_MIGRATIONS - 2; // Current additive migration is not in the historical Production manifest.
 if (manifestRows.size !== EXPECTED_MANIFEST_MIGRATIONS) {
   throw new Error(
     `Expected ${EXPECTED_MANIFEST_MIGRATIONS} historical manifest rows; found ${manifestRows.size}`,
@@ -648,6 +648,7 @@ try {
     "private.bridge_inbound_mail_events",
     "public.bridge_production_assets",
     "public.bridge_delivery_jobs",
+    "public.bridge_buyer_inquiries",
   ];
   const tableCheck = await client.query(
     "select name, to_regclass(name) is not null as exists from unnest($1::text[]) as t(name)",
@@ -688,6 +689,15 @@ try {
         when c.relname = 'bridge_buyer_interest' then not exists (
           select 1 from pg_policy p where p.polrelid = c.oid
         )
+        when c.relname = 'bridge_buyer_inquiries' then exists (
+          select 1 from pg_policy p
+          where p.polrelid = c.oid
+            and p.polname = 'deny_client_access'
+            and p.polcmd = '*'
+            and p.polroles @> ARRAY[(select oid from pg_roles where rolname = 'anon'), (select oid from pg_roles where rolname = 'authenticated')]
+            and coalesce(pg_get_expr(p.polqual, p.polrelid), '') = 'false'
+            and coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') = 'false'
+        )
         when c.relname = 'bridge_delivery_jobs' then exists (
           select 1 from pg_policy p
           where p.polrelid = c.oid
@@ -715,9 +725,10 @@ try {
     "loop_media_migration_queue",
     "loop_parental_controls",
     "bridge_delivery_jobs",
+    "bridge_buyer_inquiries",
   ]]);
   if (
-    baselineRls.rows.length !== 6 ||
+    baselineRls.rows.length !== 7 ||
     baselineRls.rows.some((row) => !row.rls_enabled || !row.policy_state_valid)
   ) {
     throw new Error(
