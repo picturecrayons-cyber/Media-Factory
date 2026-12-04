@@ -1,52 +1,16 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
-import { Button } from "@/components/ui/button";
 import { getBearerToken } from "@/lib/auth/client";
 import { listTitles } from "@/lib/bridge/titles";
 import {
-  createLicenseOrder,
   listOwnEntitlements,
-  verifyLicensePayment,
 } from "@/lib/bridge/payments";
 
 export const Route = createFileRoute("/buyer")({ component: Buyer });
-
-type RzCtor = new (opts: {
-  key: string;
-  amount: number;
-  currency: string;
-  order_id: string;
-  handler: (res: {
-    razorpay_order_id: string;
-    razorpay_payment_id: string;
-    razorpay_signature: string;
-  }) => void;
-  modal?: { ondismiss: () => void };
-}) => { open: () => void };
-
-function loadRazorpay(): Promise<RzCtor> {
-  return new Promise((resolve, reject) => {
-    const w = window as unknown as { Razorpay?: RzCtor };
-    if (w.Razorpay) {
-      resolve(w.Razorpay);
-      return;
-    }
-    const s = document.createElement("script");
-    s.src = "https://checkout.razorpay.com/v1/checkout.js";
-    s.onload = () => {
-      const ctor = (window as unknown as { Razorpay?: RzCtor }).Razorpay;
-      if (ctor) resolve(ctor);
-      else reject(new Error("Razorpay checkout missing"));
-    };
-    s.onerror = () => reject(new Error("Razorpay checkout failed to load"));
-    document.head.appendChild(s);
-  });
-}
 
 function Buyer() {
   return (
@@ -152,78 +116,6 @@ async function withTimeout<T>(operation: Promise<T>, label: string, timeoutMs = 
 }
 
 function BuyerBody({ userId }: { userId: string }) {
-  const qc = useQueryClient();
-  const [tab, setTab] = useState<"discover" | "listing" | "licenses">("discover");
-  const [query, setQuery] = useState("");
-  const [galleryPage, setGalleryPage] = useState(0);
-  // Buyer-sensitive responses must never share a React Query cache entry across accounts.
-  const titlesKey = ["bridge-buyer-titles", userId] as const;
-  const entitlementsKey = ["bridge-buyer-entitlements", userId] as const;
-  const titlesQ = useQuery({
-    queryKey: titlesKey,
-    queryFn: () => withTimeout(listTitles(), "Buyer catalogue"),
-    retry: 1,
-  });
-  const titles = titlesQ.data?.titles ?? [];
-  const needle = query.trim().toLowerCase();
-  const visible = titles.filter((t) => !needle || `${t.name} ${t.language}`.toLowerCase().includes(needle));
-  const entQ = useQuery({
-    queryKey: entitlementsKey,
-    queryFn: () => withTimeout(listOwnEntitlements(), "Buyer licenses"),
-    retry: 1,
-  });
-  const entitled = new Set(entQ.data?.entitlements.map((e) => e.titleId));
-  const licensed = visible.filter((t) => entitled.has(t.id));
-  const galleryTitles = tab === "licenses" ? licensed : visible;
-  const pageCount = Math.max(1, Math.ceil(galleryTitles.length / BUYER_GALLERY_PAGE_SIZE));
-  const currentPage = Math.min(galleryPage, pageCount - 1);
-  const pageTitles = galleryTitles.slice(currentPage * BUYER_GALLERY_PAGE_SIZE, (currentPage + 1) * BUYER_GALLERY_PAGE_SIZE);
-  const posterTitleIds = pageTitles.map((title) => title.id);
-  const postersQ = useQuery({
-    queryKey: ["bridge-buyer-poster-artwork", userId, posterTitleIds],
-    queryFn: ({ signal }) => withTimeout(fetchBuyerPosterArtwork(posterTitleIds, signal), "Buyer artwork", 120_000),
-    enabled: posterTitleIds.length > 0,
-    retry: 1,
-  });
-  const order = useMutation({
-    mutationFn: async (titleId: string) => {
-      const created = await createLicenseOrder({
-        data: { titleId, idempotencyKey: `lic-${titleId}-${Date.now()}` },
-      });
-      const Razorpay = await loadRazorpay();
-      await new Promise<void>((resolve, reject) => {
-        const ck = new Razorpay({
-          key: created.keyId,
-          amount: created.amountPaise,
-          currency: created.currency,
-          order_id: created.orderId,
-          modal: {
-            ondismiss: () => reject(new Error("Checkout closed before payment verification. No license was granted.")),
-          },
-          handler: (res) => {
-            void verifyLicensePayment({
-              data: {
-                orderId: res.razorpay_order_id,
-                paymentId: res.razorpay_payment_id,
-                signature: res.razorpay_signature,
-              },
-            })
-              .then(() => resolve())
-              .catch(reject);
-          },
-        });
-        ck.open();
-      });
-    },
-    onSuccess: () => {
-      toast("Payment captured — entitlement recorded");
-      void qc.invalidateQueries({ queryKey: titlesKey });
-      void qc.invalidateQueries({ queryKey: entitlementsKey });
-      setTab("licenses");
-    },
-    onError: (err) => toast(err instanceof Error ? err.message : "Payment did not complete"),
-  });
-
   const artworkByTitle = postersQ.data ?? new Map<string, Blob>();
   if (titlesQ.isPending || entQ.isPending) {
     return <p role="status" aria-live="polite">Loading your Buyer catalogue and licenses…</p>;
@@ -266,7 +158,7 @@ function BuyerBody({ userId }: { userId: string }) {
         <BuyerEmptyState />
       ) : (
         <div className="space-y-4">
-          <TitleGallery titles={pageTitles} artworkByTitle={artworkByTitle} entitled={entitled} order={order} empty={tab === "licenses" ? "No licenses yet. Discover a title and complete payment." : "No titles match this search."} />
+          <TitleGallery titles={pageTitles} artworkByTitle={artworkByTitle} entitled={entitled} empty={tab === "licenses" ? "No licenses yet. Discover a title and complete payment." : "No titles match this search."} />
           {galleryTitles.length > BUYER_GALLERY_PAGE_SIZE ? (
             <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
               <button type="button" className="rounded-sm border border-line px-3 py-2 text-sm disabled:opacity-40" disabled={currentPage === 0} onClick={() => setGalleryPage((page) => Math.max(0, page - 1))}>Previous</button>
@@ -281,15 +173,6 @@ function BuyerBody({ userId }: { userId: string }) {
       ) : null}
     </div>
   );
-}
-
-function formatLicensingFeePaise(amountPaise: number): string {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amountPaise / 100);
 }
 
 function Stat({ label, value, note }: { label: string; value: string; note: string }) {
@@ -330,13 +213,11 @@ function TitleGallery({
   titles,
   artworkByTitle,
   entitled,
-  order,
   empty = "No titles match this search.",
 }: {
   titles: BuyerTitleCard[];
   artworkByTitle: Map<string, Blob>;
   entitled: Set<string>;
-  order: { isPending: boolean; mutate: (id: string) => void };
   empty?: string;
 }) {
   if (!titles.length) return <p className="text-sm text-muted">{empty}</p>;
@@ -369,20 +250,14 @@ function TitleGallery({
                 <p className="line-clamp-3 text-sm leading-relaxed text-muted">{title.synopsis}</p>
               ) : null}
               <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
-                <p className="text-sm font-medium">
-                  {title.licensingFeePaise > 0
-                    ? `${formatLicensingFeePaise(title.licensingFeePaise)} licensing fee`
-                    : "Commercial terms on request"}
-                </p>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold">Negotiated per-deal terms</p>
+                  <p className="mt-1 text-xs text-muted">Commission and rights scope are agreed for each title.</p>
+                </div>
                 {entitled.has(title.id) ? (
                   <span className="shrink-0 text-sm font-semibold text-accent">Licensed</span>
                 ) : (
-                  <Button
-                    disabled={order.isPending || title.licensingFeePaise <= 0}
-                    onClick={() => order.mutate(title.id)}
-                  >
-                    License
-                  </Button>
+                  <span className="shrink-0 rounded-full border border-line px-3 py-1.5 text-xs text-muted">Enquiry only</span>
                 )}
               </div>
             </div>
