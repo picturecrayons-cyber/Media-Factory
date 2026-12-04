@@ -14,6 +14,7 @@ create table if not exists public.bridge_distribution_interest_requests (
   status text not null default 'SUBMITTED'
     check (status in ('SUBMITTED','UNDER_REVIEW','NEEDS_INFORMATION','DISCUSSION','DECLINED','CLOSED')),
   owner_message text,
+  owner_response text,
   reviewer_note text,
   submitted_by text not null references public.bridge_profiles(user_id) on delete restrict,
   reviewed_by text references public.bridge_profiles(user_id) on delete restrict,
@@ -36,7 +37,7 @@ create table if not exists public.bridge_distribution_interest_events (
   id bigserial primary key,
   request_id uuid not null references public.bridge_distribution_interest_requests(id) on delete restrict,
   actor_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
-  action text not null check (action in ('SUBMITTED','REVIEW_STARTED','INFORMATION_REQUESTED','DISCUSSION_OPENED','DECLINED','CLOSED')),
+  action text not null check (action in ('SUBMITTED','REVIEW_STARTED','INFORMATION_REQUESTED','OWNER_INFORMATION_PROVIDED','DISCUSSION_OPENED','DECLINED','CLOSED')),
   from_status text,
   to_status text not null check (to_status in ('SUBMITTED','UNDER_REVIEW','NEEDS_INFORMATION','DISCUSSION','DECLINED','CLOSED')),
   note text,
