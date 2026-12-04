@@ -109,12 +109,12 @@ test("canonical Preview candidate replays finance, reconciliation and Story Conc
 });
 
 
-const ownerPackageMigration = readFileSync(new URL("../supabase/migrations/20261204170000_bridge_immutable_owner_submission_packages.sql", import.meta.url), "utf8");
+const ownerPackageMigration = readFileSync(new URL("../supabase/migrations/20261204121155_bridge_immutable_owner_submission_packages_testing.sql", import.meta.url), "utf8");
 const ownerSubmissionSource = readFileSync(new URL("../src/lib/bridge/owner-submission-intake.ts", import.meta.url), "utf8");
 const creatorEvidenceSource = readFileSync(new URL("../src/lib/bridge/creator-documents.ts", import.meta.url), "utf8");
 
 test("owner submissions are immutable versioned packages with append-only review events", () => {
-  assert.ok(replaySource.includes("20261204170000_bridge_immutable_owner_submission_packages.sql"));
+  assert.ok(replaySource.includes("20261204121155_bridge_immutable_owner_submission_packages_testing.sql"));
   assert.match(ownerPackageMigration, /drop constraint if exists bridge_title_owner_submissions_title_id_key/i);
   assert.match(ownerPackageMigration, /unique index if not exists bridge_title_owner_submissions_title_version_uidx/i);
   assert.match(ownerPackageMigration, /package_snapshot jsonb/i);
