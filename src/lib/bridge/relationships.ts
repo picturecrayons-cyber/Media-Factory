@@ -42,7 +42,7 @@ async function assertClaimAuthority(tx: Sql, actor: Actor, data: z.infer<typeof 
 
   const ownerClaim = ["PRODUCER", "PRODUCTION_BANNER", "COPYRIGHT_OWNER", "CURRENT_RIGHTS_HOLDER", "AUTHORIZED_SIGNATORY"].includes(data.relationshipType);
   if (ownerClaim) {
-    if (actor.accountType !== "independent_creator" && actor.accountType !== "studio") throw new Error("Only the title owner may submit ownership claims");
+    if (actor.internalRole || (actor.accountType !== "independent_creator" && actor.accountType !== "studio")) throw new Error("Only the title owner may submit ownership claims");
     if (!canMutateTitle(actor, {
       ownerUserId: row.owner_user_id,
       ownerAccountType: row.owner_account_type as "independent_creator" | "studio" | "buyer" | "distributor" | "investor",
@@ -53,7 +53,7 @@ async function assertClaimAuthority(tx: Sql, actor: Actor, data: z.infer<typeof 
 
   const expected = data.relationshipType === "BUYER" ? "buyer" : data.relationshipType === "DISTRIBUTOR" ? "distributor" : "investor";
   if (!organizationPermission(actor, expected)) throw new Error("An active organization membership of the matching account type is required");
-  const memberships = await tx<{ id: string }>`select m.id
+  const memberships = await tx<{ id: string; membership_role: string; legal_name: string }>`select m.id,m.membership_role,o.legal_name
     from bridge_organization_memberships m
     join bridge_organizations o on o.id=m.organization_id
     where m.organization_id=${actor.organizationId}::uuid
@@ -62,7 +62,14 @@ async function assertClaimAuthority(tx: Sql, actor: Actor, data: z.infer<typeof 
       and o.status='active'
       and o.organization_type=${expected}
     limit 1`;
-  if (!memberships[0]) throw new Error("Active organization membership required");
+  const membership = memberships[0];
+  if (!membership) throw new Error("Active organization membership required");
+  const allowedRoles = expected === "distributor"
+    ? ["owner", "admin", "distributor_acquisitions", "distributor_licensing"]
+    : ["owner", "admin"];
+  if (!allowedRoles.includes(membership.membership_role)) throw new Error("Your organization role cannot submit this relationship type");
+  const normalize = (value: string) => value.normalize("NFKC").trim().replace(/\\s+/g, " ").toLocaleLowerCase();
+  if (normalize(data.partyLegalName) !== normalize(membership.legal_name)) throw new Error("Party legal name must match the registered organization legal name");
   return { partyUserId: actor.userId, partyOrganizationId: actor.organizationId! };
 }
 
