@@ -114,6 +114,7 @@ function Studio() {
                 <h3 className="font-display text-xl font-semibold">Studio operations</h3>
                 <p className="mt-1 text-sm text-muted">The modules below define the intended Studio dashboard. Unimplemented data sources are explicitly marked; no synthetic members, productions or financial values are displayed.</p>
               </div>
+              <StudioProductionTimeline />
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {studioModules.map(([name, description, status]) => (
                   <article key={name} className="rounded-sm border border-line p-4">
