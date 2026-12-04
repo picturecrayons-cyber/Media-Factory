@@ -416,6 +416,8 @@ export const listOwnershipLegalReviewQueue = createServerFn({ method: "GET" })
           or
           (${actor.internalRole === "legal_reviewer"} and coalesce(iev.to_status,'SUBMITTED')='ACCEPTED_INTAKE'
             and coalesce(ev.to_status,p.status) in ('SUBMITTED','UNDER_LEGAL_REVIEW'))
+          or
+          (${actor.internalRole === "admin"})
         )
       order by p.submitted_at asc
     `;
