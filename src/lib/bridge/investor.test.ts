@@ -138,3 +138,89 @@ test("rejects assignments for a missing title without writing an audit event", a
     await f.pg.close();
   }
 });
+
+import { runInNewContext } from "node:vm";
+import { randomUUID } from "node:crypto";
+import { transpileModule, ModuleKind } from "typescript";
+import { z } from "zod";
+import * as rbac from "./rbac.ts";
+
+test("Investor Management server functions reject every non-Super-Admin role before database access", async () => {
+  const candidates = [
+    { userId: "creator-123", accountType: "independent_creator", internalRole: null },
+    { userId: "studio-123", accountType: "studio", internalRole: null },
+    { userId: "buyer-123", accountType: "buyer", internalRole: null },
+    { userId: "investor-123", accountType: "investor", internalRole: null },
+    { userId: "finance-123", accountType: "independent_creator", internalRole: "finance" },
+    { userId: "legal-123", accountType: "independent_creator", internalRole: "legal_reviewer" },
+    { userId: "qc-123", accountType: "independent_creator", internalRole: "qc_reviewer" },
+    { userId: "admin-123", accountType: "independent_creator", internalRole: "admin" },
+    { userId: "viewer-123", accountType: "independent_creator", internalRole: "viewer" },
+    { userId: "unverified-super-123", accountType: "independent_creator", internalRole: "super_admin", emailVerified: false },
+  ] as const;
+  let databaseCalls = 0;
+  const modules: Record<string, unknown> = {
+    "@tanstack/react-start": {
+      createServerFn: () => {
+        const chain = {
+          middleware: () => chain,
+          validator: () => chain,
+          handler: (fn: unknown) => fn,
+        };
+        return chain;
+      },
+    },
+    zod: { z },
+    "@/lib/auth/middleware": { authMiddleware: {} },
+    "@/lib/db": { getSql: async () => { databaseCalls += 1; throw new Error("database must not be reached"); } },
+    "./guards": { assertNotDevUser: () => undefined },
+    "./session": {
+      requireVerifiedActor: async (userId: string) => {
+        const candidate = candidates.find((item) => item.userId === userId);
+        if (!candidate) throw new Error("Unknown test actor");
+        return { ...candidate, emailVerified: "emailVerified" in candidate ? candidate.emailVerified : true };
+      },
+    },
+    "./titles": { loadTitle: async () => { databaseCalls += 1; return null; } },
+    "./rbac": rbac,
+    "./audit": { writeAudit: async () => undefined },
+  };
+  const exports: Record<string, (...args: never[]) => unknown> = {};
+  const source = (await import("node:fs")).readFileSync(
+    new URL("./investor.ts", import.meta.url),
+    "utf8",
+  );
+  runInNewContext(
+    transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS } }).outputText,
+    { exports, crypto: { randomUUID }, require: (name: string) => {
+      assert.ok(name in modules, `unexpected module: ${name}`);
+      return modules[name];
+    } },
+  );
+  const data = {
+    titleId: "title-123456",
+    investorName: "Test Investor",
+    investorUserId: null,
+    investedAmountPaise: 10000,
+    currency: "INR",
+    participationPercent: 10,
+  };
+  for (const candidate of candidates) {
+    for (const name of ["listAdminInvestorInvestments", "listVerifiedInvestorAccounts"]) {
+      await assert.rejects(
+        Promise.resolve((exports[name] as (args: unknown) => unknown)({ context: { userId: candidate.userId } })),
+        /Forbidden|Email verification/,
+        `${candidate.internalRole ?? candidate.accountType} must not call ${name}`,
+      );
+    }
+    await assert.rejects(
+      Promise.resolve((exports.createInvestorInvestment as (args: unknown) => unknown)({
+        context: { userId: candidate.userId },
+        data,
+      })),
+      /Forbidden|Email verification/,
+      `${candidate.internalRole ?? candidate.accountType} must not create an investor record`,
+    );
+  }
+  assert.equal(databaseCalls, 0, "unauthorized endpoint calls must be rejected before database access");
+});
