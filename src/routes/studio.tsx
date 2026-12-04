@@ -21,7 +21,7 @@ export const Route = createFileRoute("/studio")({ component: Studio });
 const studioModules = [
   ["Organization", "Studio profile and organization workspace.", "Organization data is shown only when the verified organization mapping is available."],
   ["Members & Roles", "Manage approved studio members and access roles.", "Membership management is not enabled in this dashboard yet."],
-  ["Productions", "Track projects, production stages and title ownership.", "Production project tracking is not connected yet."],
+  ["Productions", "Track title lifecycle activity for this verified Studio organization.", "Live title events are shown in Production tracking & activity below."],
   ["QC & Rights", "Follow quality-control and rights-review progress.", "Use the status shown on each title; separate review approvals remain authoritative."],
   ["Deliveries", "Track approved delivery packages.", "Open the current Deliveries workspace for available records."],
   ["Schedule", "Coordinate production and delivery milestones.", "A shared studio schedule is not connected yet."],
