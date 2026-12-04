@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   confirmCreatorDocumentUpload,
@@ -34,6 +34,8 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
   const [evidenceType, setEvidenceType] = useState<DocumentType>("FINISHED_FILM_AGREEMENT");
   const [notice, setNotice] = useState("");
   const [errorText, setErrorText] = useState("");
+
+  useEffect(() => { if (initialTitleId) setSelectedTitle(initialTitleId); }, [initialTitleId]);
 
   const documentsQ = useQuery({
     queryKey: ["bridge-creator-documents", userId],
