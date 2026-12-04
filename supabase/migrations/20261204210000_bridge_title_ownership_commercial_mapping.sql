@@ -21,6 +21,7 @@ create table if not exists public.bridge_title_relationships (
   party_organization_id uuid references public.bridge_organizations(id) on delete restrict,
   party_legal_name text not null check (length(trim(party_legal_name)) between 2 and 240),
   claimed_by text not null references public.bridge_profiles(user_id) on delete restrict,
+  status_changed_by text not null references public.bridge_profiles(user_id) on delete restrict,
   relationship_status text not null default 'CLAIMED'
     check (relationship_status in ('CLAIMED','UNDER_LEGAL_REVIEW','LEGALLY_VERIFIED','REJECTED','REVOKED','DISPUTED')),
   evidence_document_ids text[] not null default '{}',
@@ -124,7 +125,7 @@ begin
     raise exception 'Title relationship records cannot be deleted; revoke them instead';
   end if;
   if TG_OP = 'INSERT' then
-    v_actor := NEW.claimed_by;
+    v_actor := NEW.status_changed_by;
     v_action := 'CLAIMED';
     v_from := null;
     v_to := NEW.relationship_status;
@@ -135,7 +136,7 @@ begin
     return NEW;
   end if;
   if NEW.relationship_status is distinct from OLD.relationship_status then
-    v_actor := coalesce(NEW.verified_by,NEW.revoked_by,NEW.claimed_by);
+    v_actor := NEW.status_changed_by;
     v_action := case NEW.relationship_status
       when 'LEGALLY_VERIFIED' then 'LEGALLY_VERIFIED'
       when 'REJECTED' then 'REJECTED'
@@ -148,15 +149,26 @@ begin
     values (NEW.id,NEW.title_id,v_actor,v_action,OLD.relationship_status,NEW.relationship_status,
       coalesce(NEW.revocation_reason,NEW.verification_notes));
   end if;
+  return NEW;
+end;
+$;
+create or replace function public.bridge_touch_title_relationship_updated_at()
+returns trigger language plpgsql set search_path = '' as $
+begin
   NEW.updated_at := now();
   return NEW;
 end;
-$$;
+$;
 revoke all on function public.bridge_audit_title_relationship_change() from public, anon, authenticated;
+revoke all on function public.bridge_touch_title_relationship_updated_at() from public, anon, authenticated;
 drop trigger if exists bridge_title_relationship_audit on public.bridge_title_relationships;
 create trigger bridge_title_relationship_audit
-  before insert or update or delete on public.bridge_title_relationships
+  after insert or update or delete on public.bridge_title_relationships
   for each row execute function public.bridge_audit_title_relationship_change();
+drop trigger if exists bridge_title_relationship_touch_updated_at on public.bridge_title_relationships;
+create trigger bridge_title_relationship_touch_updated_at
+  before update on public.bridge_title_relationships
+  for each row execute function public.bridge_touch_title_relationship_updated_at();
 
 create or replace function public.bridge_reject_title_relationship_event_mutation()
 returns trigger language plpgsql set search_path = '' as $$
