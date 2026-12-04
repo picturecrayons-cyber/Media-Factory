@@ -13,13 +13,23 @@ create table if not exists public.bridge_production_projects (
   planned_start_date date,
   planned_end_date date,
   primary_location text,
+  constraint bridge_production_projects_check check (
+    planned_start_date is null or planned_end_date is null or planned_end_date>=planned_start_date
+  ),
   created_by text not null references public.bridge_profiles(user_id) on delete restrict,
   updated_by text not null references public.bridge_profiles(user_id) on delete restrict,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-create index if not exists bridge_production_projects_org_status_idx
-  on public.bridge_production_projects(organization_id,status,created_at desc);
+create index if not exists bridge_production_projects_created_by_idx
+  on public.bridge_production_projects(created_by);
+create index if not exists bridge_production_projects_org_code_uidx
+  on public.bridge_production_projects(organization_id,lower(project_code))
+  where project_code is not null and length(trim(project_code))>0;
+create index if not exists bridge_production_projects_org_updated_idx
+  on public.bridge_production_projects(organization_id,updated_at desc);
+create index if not exists bridge_production_projects_updated_by_idx
+  on public.bridge_production_projects(updated_by);
 
 create table if not exists public.bridge_production_title_links (
   id uuid primary key default gen_random_uuid(),
@@ -29,10 +39,14 @@ create table if not exists public.bridge_production_title_links (
   created_by text not null references public.bridge_profiles(user_id) on delete restrict,
   created_at timestamptz not null default now()
 );
-create index if not exists bridge_production_title_links_project_idx
-  on public.bridge_production_title_links(production_project_id,created_at);
+create index if not exists bridge_production_title_links_created_by_idx
+  on public.bridge_production_title_links(created_by);
+create unique index if not exists bridge_production_title_links_one_project_per_output_uidx
+  on public.bridge_production_title_links(title_id) where link_type='FINISHED_FILM_OUTPUT';
+create unique index if not exists bridge_production_title_links_production_project_id_title_i_key
+  on public.bridge_production_title_links(production_project_id,title_id,link_type);
 create index if not exists bridge_production_title_links_title_idx
-  on public.bridge_production_title_links(title_id,created_at);
+  on public.bridge_production_title_links(title_id);
 
 create table if not exists public.bridge_production_shoot_days (
   id uuid primary key default gen_random_uuid(),
@@ -45,10 +59,15 @@ create table if not exists public.bridge_production_shoot_days (
   updated_by text not null references public.bridge_profiles(user_id) on delete restrict,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique(id,project_id)
+  unique(id,project_id),
+  unique(project_id,shoot_date)
 );
+create index if not exists bridge_production_shoot_days_created_by_idx
+  on public.bridge_production_shoot_days(created_by);
 create index if not exists bridge_production_shoot_days_project_date_idx
   on public.bridge_production_shoot_days(project_id,shoot_date);
+create index if not exists bridge_production_shoot_days_updated_by_idx
+  on public.bridge_production_shoot_days(updated_by);
 
 create table if not exists public.bridge_production_schedule_events (
   id uuid primary key default gen_random_uuid(),
@@ -57,7 +76,7 @@ create table if not exists public.bridge_production_schedule_events (
   event_type text not null check (event_type in ('PRE_PRODUCTION','SHOOT_DAY','WRAP','DIT_HANDOFF','POST_PRODUCTION','DELIVERY','OTHER')),
   event_name text not null check (length(trim(event_name)) between 1 and 180),
   starts_at timestamptz not null,
-  ends_at timestamptz not null,
+  ends_at timestamptz not null check (ends_at>starts_at),
   location text check (location is null or length(location)<=240),
   notes text check (notes is null or length(notes)<=4000),
   status text not null default 'SCHEDULED'
@@ -67,9 +86,9 @@ create table if not exists public.bridge_production_schedule_events (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-create index if not exists bridge_production_schedule_events_org_start_idx
+create index if not exists bridge_production_schedule_org_start_idx
   on public.bridge_production_schedule_events(organization_id,starts_at);
-create index if not exists bridge_production_schedule_events_title_idx
+create index if not exists bridge_production_schedule_title_start_idx
   on public.bridge_production_schedule_events(title_id,starts_at);
 
 alter table public.bridge_production_projects enable row level security;
