@@ -337,6 +337,12 @@ function Onboarding() {
     }
   }
 
+  const organizationLabel = accountType === "distributor"
+    ? "Distributor legal name *"
+    : accountType === "buyer"
+      ? "Buyer / platform legal name *"
+      : "Studio / company name *";
+
   return (
     <main className="min-h-screen bg-bg p-5 sm:p-8">
       <form onSubmit={(e) => void onSubmit(e)} className="mx-auto max-w-4xl space-y-6 rounded-2xl border border-line bg-surface p-6 sm:p-8">
@@ -372,7 +378,8 @@ function Onboarding() {
             </label>
           </div>
           {accountType !== "independent_creator" ? (
-            <label className="block text-sm font-medium">{accountType === "distributor" ? "Distributor legal name *" : accountType === "buyer" ? "Buyer / platform legal name *" : "Studio / company name *"}
+            <label className="block text-sm font-medium">
+              {organizationLabel}
               <input required value={organizationName} onChange={(e) => setOrganizationName(e.target.value)} className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5" />
             </label>
           ) : null}
