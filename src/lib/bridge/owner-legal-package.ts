@@ -104,7 +104,7 @@ function canonicalJson(value: unknown): string {
     const record = value as Record<string, unknown>;
     return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(",")}}`;
   }
-  return JSON.stringify(value);
+  return JSON.stringify(value) ?? "null";
 }
 
 export const getMyOwnerLegalClaim = createServerFn({ method: "GET" })
@@ -366,7 +366,10 @@ export const getOwnerLegalPackageForReview = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "legal_reviewer") throw new Error("Independent Legal Reviewer access required");
     const sql = await getSql();
-    const rows = await sql`
+    const rows = await sql<{
+      id: string; title_id: string; claimant_user_id: string; package_version: number;
+      package_snapshot: JsonValue; package_sha256: string; submitted_by: string; submitted_at: string | Date;
+    }>`
       select p.id,p.title_id,p.claimant_user_id,p.package_version,p.package_snapshot,p.package_sha256,p.submitted_by,p.submitted_at
       from bridge_owner_legal_packages p
       join lateral (
