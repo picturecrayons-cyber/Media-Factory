@@ -433,3 +433,66 @@ test("OCI SHA-256 read-back rejects a byte-for-byte mismatch", async () => {
     }
   }
 });
+
+
+test("OCI private PDF read-back validates PDF signature, exact size and SHA-256", async () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const values = {
+    OCI_TENANCY_OCID: "test-tenancy",
+    OCI_USER_OCID: "test-user",
+    OCI_PRIVATE_KEY: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    OCI_FINGERPRINT: "test-fingerprint",
+    OCI_REGION: "ap-mumbai-1",
+    OCI_NAMESPACE: "test-namespace",
+    OCI_BUCKET_NAME: "private-vault",
+  };
+  const saved = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  const originalFetch = globalThis.fetch;
+  Object.assign(process.env, values);
+  const pdf = Buffer.from("%PDF-1.7\nBridge test PDF");
+  try {
+    globalThis.fetch = async (_input, init) => {
+      assert.equal(init?.method, "GET");
+      return new Response(pdf, {
+        status: 200,
+        headers: {
+          "content-length": String(pdf.byteLength),
+          "content-type": "application/pdf",
+          etag: '"pdf-etag"',
+        },
+      });
+    };
+    const { verifyPdfObject } = await import("./oci-object-storage.server.ts");
+    const result = await verifyPdfObject("private-document", pdf.byteLength);
+    assert.equal(result.byteSize, pdf.byteLength);
+    assert.equal(result.contentType, "application/pdf");
+    assert.equal(result.etag, "pdf-etag");
+    assert.equal(result.sha256, createHash("sha256").update(pdf).digest("hex"));
+    assert.equal(result.verified, true);
+
+    const invalidPdf = Buffer.from("not a PDF file");
+    globalThis.fetch = async () => new Response(invalidPdf, {
+      status: 200,
+      headers: {
+        "content-length": String(invalidPdf.byteLength),
+        "content-type": "application/pdf",
+      },
+    });
+    await assert.rejects(verifyPdfObject("invalid-document", invalidPdf.byteLength), /PDF signature or size/);
+
+    globalThis.fetch = async () => new Response(pdf, {
+      status: 200,
+      headers: {
+        "content-length": String(pdf.byteLength),
+        "content-type": "application/octet-stream",
+      },
+    });
+    await assert.rejects(verifyPdfObject("wrong-mime", pdf.byteLength), /not a PDF/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
