@@ -796,68 +796,33 @@ function InviteForm() {
   const qc = useQueryClient();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<(typeof INTERNAL_ROLES)[number]>("viewer");
-
   const mut = useMutation({
     mutationFn: () => inviteInternalRole({ data: { email, role } }),
     onSuccess: () => {
-      toast.success("Internal role invite sent");
+      toast.success("Internal role invitation sent");
       setEmail("");
       void qc.invalidateQueries({ queryKey: ["bridge-audit"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Invite failed"),
   });
-
-  function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    mut.mutate();
-  }
-
+  function onSubmit(e: FormEvent) { e.preventDefault(); mut.mutate(); }
   return (
-    <form
-      onSubmit={onSubmit}
-      className="grid gap-4 rounded-2xl border border-line bg-surface p-5 sm:grid-cols-3"
-    >
-      <div className="sm:col-span-3">
-        <h3 className="font-display text-lg font-semibold text-fg">Team & Permissions</h3>
-        <p className="text-xs text-muted">Invite a distinct internal reviewer. For the Testing workflow, choose <strong>legal reviewer</strong>, not Admin or Super Admin. Use a dedicated work email that is not shared with the Creator or Super Admin test identity. Invite expires in seven days.</p>
+    <form onSubmit={onSubmit} className="rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-4">
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-widest text-accent">Testing · role setup</p>
+        <h3 className="mt-1 font-display text-xl font-semibold text-fg">Invite an independent Legal Reviewer</h3>
+        <p className="mt-2 text-sm text-muted">Use a separate work email from the Creator/Studio and Super Admin accounts. Select <strong>legal reviewer</strong>, then send the invitation. The role has only its explicit Legal permissions; it cannot act as Super Admin.</p>
       </div>
-
-      <label className="text-xs font-semibold text-muted sm:col-span-2">
-        Team member email
-        <input
-          required
-          type="email"
-          placeholder="colleague@crayonspictures.com"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className="mt-1 h-10 w-full rounded-xl border border-line bg-elevated px-3 text-sm text-fg placeholder:text-faint focus:border-accent focus:outline-none"
-        />
+      <label className="block text-sm font-medium">Legal Reviewer email
+        <input required type="email" value={email} onChange={(e)=>setEmail(e.target.value)} placeholder="legal.reviewer@example.com" className="mt-1 h-11 w-full rounded-xl border border-line bg-elevated px-3"/>
       </label>
-
-      <label className="text-xs font-semibold text-muted">
-        Internal Role
-        <select
-          value={role}
-          onChange={(e) => setRole(e.target.value as (typeof INTERNAL_ROLES)[number])}
-          className="mt-1 h-10 w-full rounded-xl border border-line bg-elevated px-3 text-sm text-fg focus:border-accent focus:outline-none"
-        >
-          {INTERNAL_ROLES.map((r) => (
-            <option key={r} value={r}>
-              {r.replaceAll("_", " ")}
-            </option>
-          ))}
+      <label className="block text-sm font-medium">Internal role
+        <select value={role} onChange={(e)=>setRole(e.target.value as (typeof INTERNAL_ROLES)[number])} className="mt-1 h-11 w-full rounded-xl border border-line bg-elevated px-3">
+          {INTERNAL_ROLES.map((r)=><option key={r} value={r}>{r.replaceAll("_"," ")}</option>)}
         </select>
       </label>
-
-      <div className="sm:col-span-3">
-        <Button
-          type="submit"
-          disabled={mut.isPending}
-          className="rounded-full px-5 text-xs font-semibold"
-        >
-          {mut.isPending ? "Sending invite…" : "Send internal invitation"}
-        </Button>
-      </div>
+      {role!=="legal_reviewer"?<p className="rounded-lg border border-line p-3 text-sm text-muted">For independent Legal E2E, change this selection to “legal reviewer”. Do not use Admin or Super Admin for this test identity.</p>:<p className="rounded-lg border border-line p-3 text-sm text-muted">Correct role selected. The reviewer will receive an invitation link by email. The invitation expires in seven days.</p>}
+      <Button type="submit" disabled={mut.isPending || role!=="legal_reviewer" || !email.trim()} className="rounded-full px-5">{mut.isPending?"Sending invitation…":"Send Legal Reviewer invitation"}</Button>
     </form>
   );
 }
