@@ -20,6 +20,7 @@ import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
 import { decideBridgeOwnerSubmission, listBridgeAdminOwnerSubmissionQueue } from "@/lib/bridge/owner-submission-intake";
 import { OwnershipLegalReviewQueue } from "@/components/bridge/creator-ownership-legal-submission";
+import { DistributionInterestReviewQueue } from "@/components/bridge/distribution-interest-desk";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
 
