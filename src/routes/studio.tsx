@@ -49,7 +49,7 @@ function Studio() {
               <a href="#studio-dit" className="rounded-sm border border-line p-4 hover:border-accent"><strong>DIT Agent</strong><p className="mt-1 text-sm text-muted">Camera-card manifest, checksum evidence and sign-off</p></a>
             </section>
 
-            <StudioOwnerSubmissionStatus />
+            <StudioOwnerSubmissionStatus userId={actor.userId} organizationId={actor.organizationId ?? null} />
 
             <section id="studio-artwork" className="space-y-3">
               <div>
@@ -124,9 +124,9 @@ function Studio() {
 }
 
 
-function StudioOwnerSubmissionStatus() {
+function StudioOwnerSubmissionStatus({ userId, organizationId }: { userId: string; organizationId: string | null }) {
   const statusQ = useQuery({
-    queryKey: ["my-owner-submission-status"],
+    queryKey: ["my-owner-submission-status", "studio", userId, organizationId],
     queryFn: () => listMyOwnerSubmissionStatuses(),
     retry: false,
   });
@@ -136,7 +136,12 @@ function StudioOwnerSubmissionStatus() {
       <h2 id="studio-owner-submission-status-title" className="font-display text-xl font-semibold">Bridge Admin Submission Status</h2>
       <p className="mt-1 text-sm text-muted">Only submissions belonging to your verified Studio organization are shown. Admin decisions and internal notes are not exposed.</p>
       {statusQ.isPending ? <p className="mt-3 text-sm text-muted">Loading your submission status…</p> : null}
-      {statusQ.isError ? <p role="alert" className="mt-3 text-sm text-muted">Your submission status is not available right now.</p> : null}
+      {statusQ.isError ? (
+        <div role="alert" className="mt-3 text-sm text-muted">
+          <p>Your submission status is not available right now.</p>
+          <button type="button" onClick={() => void statusQ.refetch()} className="mt-2 font-semibold text-accent underline">Retry</button>
+        </div>
+      ) : null}
       {statusQ.isSuccess && rows.length === 0 ? <p className="mt-3 text-sm text-muted">No owner submissions yet.</p> : null}
       {statusQ.isSuccess && rows.length > 0 ? (
         <ul className="mt-3 divide-y divide-line">
