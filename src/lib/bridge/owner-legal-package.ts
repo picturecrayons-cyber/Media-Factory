@@ -19,7 +19,7 @@ const legalPackageSchema = z.object({
   }),
   producerAgreement: z.object({
     templateVersion: z.string().min(1).max(40),
-    agreementDate: z.string().max(40),
+    agreementDate: z.string().min(1).max(40),
     parties: z.array(z.string().min(2).max(200)).min(1).max(20),
     commercialTerms: z.string().min(10).max(5000),
     signatoryName: z.string().min(2).max(200),
@@ -136,10 +136,26 @@ export const getMyOwnerLegalClaim = createServerFn({ method: "GET" })
     };
   });
 
+export const getOwnerLegalPackageDraft = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    const claim = await requireClaimantClaim(data.titleId, actor, sql);
+    const rows = await sql<{ package_data: Record<string, unknown>; draft_version: number }>`
+      select package_data,draft_version from bridge_owner_legal_drafts
+      where claim_submission_id=${claim.id} and claimant_user_id=${actor.userId}
+      limit 1
+    `;
+    return { draft: rows[0]?.package_data ?? {}, draftVersion: rows[0]?.draft_version ?? 0 };
+  });
+
 /** Claimant may edit only the draft tied to their own existing title-scoped claim. */
 export const saveOwnerLegalPackageDraft = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(z.object({ titleId: z.string().min(8), packageData: legalPackageSchema.partial() }))
+  .validator(z.object({ titleId: z.string().min(8), packageData: z.record(z.unknown()) }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
@@ -190,6 +206,13 @@ export const submitOwnerLegalPackage = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    if (data.packageData.claimant.email.toLowerCase() !== actor.email.toLowerCase()) {
+      throw new Error("Claimant contact email must match the authenticated, verified Creator account");
+    }
+    if (data.signerName.trim() !== data.packageData.producerAgreement.signatoryName.trim() ||
+        data.signerCapacity.trim() !== data.packageData.producerAgreement.signatoryCapacity.trim()) {
+      throw new Error("Final signer identity and capacity must match the generated agreement signatory");
+    }
     const windowStart = new Date(data.packageData.rights.windowStart);
     const windowEnd = new Date(data.packageData.rights.windowEnd);
     if (!Number.isFinite(windowStart.getTime()) || !Number.isFinite(windowEnd.getTime()) || windowEnd <= windowStart) {
