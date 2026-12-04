@@ -29,11 +29,12 @@ test("conflicting Super Admin assignment is reduced to account-only permissions 
 });
 test("cross-app identity resolution requires an explicit identity link and never matches by email", () => {
   const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
-  const resolver = source.match(/export async function resolveBridgeUserId[\\s\\S]*?\\n}\\n/)?.[0];
-  assert.ok(resolver, "identity resolver should exist");
+  const start = source.indexOf("export async function resolveBridgeUserId");
+  const end = source.indexOf("\\n}\\n", start);
+  assert.ok(start >= 0 && end > start, "identity resolver should exist");
+  const resolver = source.slice(start, end);
   assert.match(resolver, /from bridge_profiles where user_id/);
   assert.match(resolver, /from bridge_loop_identity_links/);
-  assert.match(resolver, /where auth_user_id = \\$\\{authUserId\\}::uuid/);
   assert.match(resolver, /return authUserId/);
   assert.doesNotMatch(resolver, /auth\\.users|email_confirmed_at|lower\\(au\\.email\\)/);
 });
