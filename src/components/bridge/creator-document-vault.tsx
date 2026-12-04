@@ -49,7 +49,7 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
     retry: 1,
   });
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles-for-document-vault", userId],
+    queryKey: ["bridge-titles", userId],
     queryFn: () => listTitles(),
     retry: 1,
   });
@@ -64,7 +64,9 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
   const uploadMutation = useMutation({
     mutationFn: async () => {
       if (!selectedFile) throw new Error("Choose a PDF document first.");
-      if (selectedFile.type !== "application/pdf") throw new Error("Only PDF documents are accepted.");
+      if (selectedFile.type !== "application/pdf" && !selectedFile.name.toLowerCase().endsWith(".pdf")) {
+        throw new Error("Choose a PDF document.");
+      }
       if (selectedFile.size <= 0 || selectedFile.size > 50 * 1024 * 1024) {
         throw new Error("The PDF must be smaller than or equal to 50 MB.");
       }
@@ -132,10 +134,17 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
 
   async function download(documentId: string) {
     setErrorText("");
+    const opened = window.open("about:blank", "_blank");
+    if (!opened) {
+      setErrorText("Allow pop-ups for this site, then try the secure download again.");
+      return;
+    }
+    opened.opener = null;
     try {
       const result = await requestCreatorDocumentDownload({ data: { documentId } });
-      window.open(result.url, "_blank", "noopener,noreferrer");
+      opened.location.href = result.url;
     } catch (error) {
+      opened.close();
       setErrorText(message(error));
     }
   }
