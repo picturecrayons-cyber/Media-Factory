@@ -1,8 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
+import { writeAudit } from "./audit";
+import { studioMemberChangeBlockReason } from "./studio-members-policy";
 
 export type StudioMember = {
   userId: string;
@@ -17,7 +20,7 @@ export type StudioMember = {
 /** Read-only roster, restricted to verified Studio owners/admins in their own organization. */
 export const listStudioMembers = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }): Promise<{ members: StudioMember[] }> => {
+  .handler(async ({ context }): Promise<{ members: StudioMember[]; managerRole: "owner" | "admin" }> => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole || actor.accountType !== "studio") {
@@ -59,6 +62,7 @@ export const listStudioMembers = createServerFn({ method: "GET" })
         when 'dit' then 3 else 4 end, p.display_name, p.email
     `;
     return {
+      managerRole,
       members: rows.map((row) => ({
         userId: row.user_id,
         displayName: row.display_name,
