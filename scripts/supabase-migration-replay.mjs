@@ -65,6 +65,7 @@ const candidateMigrations = new Set([
   "20261123220000_bridge_owner_submission_intake_only.sql",
   "20261204113643_harden_dit_trigger_search_path.sql",
   "20261204170000_bridge_immutable_owner_submission_packages.sql",
+  "20261204210000_bridge_title_ownership_commercial_mapping.sql",
 ]);
 const candidateNames = allMigrationNames.filter((name) => candidateMigrations.has(name));
 const names = allMigrationNames.filter((name) => !candidateMigrations.has(name));
