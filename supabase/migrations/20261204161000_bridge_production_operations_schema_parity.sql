@@ -33,7 +33,7 @@ create index if not exists bridge_production_projects_updated_by_idx
 
 create table if not exists public.bridge_production_title_links (
   id uuid primary key default gen_random_uuid(),
-  production_project_id uuid not null references public.bridge_production_projects(id) on delete cascade,
+  production_project_id uuid not null references public.bridge_production_projects(id) on delete restrict,
   title_id text not null references public.bridge_titles(id) on delete restrict,
   link_type text not null check (link_type in ('STORY_CONCEPT_SOURCE','FINISHED_FILM_OUTPUT')),
   created_by text not null references public.bridge_profiles(user_id) on delete restrict,
