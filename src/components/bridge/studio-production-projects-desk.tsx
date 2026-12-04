@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { listTitles } from "@/lib/bridge/titles";
-import { createStudioProductionProject, listStudioProductionProjects, updateStudioProductionProject } from "@/lib/bridge/studio-projects";
+
+import { createStudioProductionProject, listStudioProductionProjects, listStudioProjectEligibleTitles, updateStudioProductionProject } from "@/lib/bridge/studio-projects";
 import { toast } from "sonner";
 
 const types=["FEATURE","SHORT","SERIES","DOCUMENTARY","OTHER"] as const;
@@ -9,7 +9,7 @@ const statuses=["PRE_PRODUCTION","IN_PRODUCTION","WRAP","POST_PRODUCTION","COMPL
 
 export function StudioProductionProjectsDesk(){
   const qc=useQueryClient();
-  const titlesQ=useQuery({queryKey:["bridge-titles","studio-projects"],queryFn:()=>listTitles(),retry:false});
+  const titlesQ=useQuery({queryKey:["bridge-titles","studio-projects"],queryFn:()=>listStudioProjectEligibleTitles(),retry:false});
   const projectsQ=useQuery({queryKey:["studio-production-projects"],queryFn:()=>listStudioProductionProjects(),retry:false});
   const [draft,setDraft]=useState({titleId:"",name:"",projectCode:"",productionType:"" as string,status:"PRE_PRODUCTION" as string,plannedStartDate:"",plannedEndDate:"",primaryLocation:""});
   const create=useMutation({
@@ -22,10 +22,10 @@ export function StudioProductionProjectsDesk(){
     onSuccess:async()=>{toast.success("Production status updated");await qc.invalidateQueries({queryKey:["studio-production-projects"]});},
     onError:e=>toast.error(e instanceof Error?e.message:"Production status update failed"),
   });
-  const titles=(titlesQ.data?.titles??[]).filter(t=>t.ownerAccountType==="studio");
+  const titles=titlesQ.data?.titles??[];
   const projects=projectsQ.data?.projects??[];
   return <section className="space-y-4 rounded-xl border border-line bg-surface p-5">
-    <div><h3 className="font-display text-xl font-semibold">Studio production projects</h3><p className="mt-1 text-sm text-muted">Create a project against an authorized Studio title. Projects and title links use the existing Bridge production tables.</p></div>
+    <div><h3 className="font-display text-xl font-semibold">Studio production projects</h3><p className="mt-1 text-sm text-muted">Create a project against an authorized Production-classified Studio title. Test, legacy and unclassified records are excluded. Projects and title links use existing Bridge production tables.</p></div>
     <form className="grid gap-3 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();create.mutate();}}>
       <label className="text-sm sm:col-span-2">Linked Studio title<select required value={draft.titleId} onChange={e=>setDraft(s=>({...s,titleId:e.target.value}))} className="mt-1 h-11 w-full rounded-lg border border-line bg-elevated px-3"><option value="">Select title</option>{titles.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
       <label className="text-sm sm:col-span-2">Project name<input required minLength={2} maxLength={160} value={draft.name} onChange={e=>setDraft(s=>({...s,name:e.target.value}))} className="mt-1 h-11 w-full rounded-lg border border-line bg-elevated px-3"/></label>
