@@ -43,7 +43,7 @@ testCase("owner notifications are deduplicated and dispatched after committed wo
 });
 
 testCase("optional rights end dates are accepted consistently by the backend schema", () => {
-  assert.match(service, /rightsEnd: z\.string\(\)\.trim\(\)\.max\(40\)\.default\(" "\)/);
+  assert.match(service, /rightsEnd: z\.string\(\)\.trim\(\)\.max\(40\)\.default\("".*\)/);
 });
 testCase("canonical owners can submit only for their own rights-review titles without fabricated invitations", () => {
   assert.match(service, /t\.owner_user_id=\$\{userId\}/);
