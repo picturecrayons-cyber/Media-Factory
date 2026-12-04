@@ -107,7 +107,7 @@ export function CreatorOwnershipLegalSubmission() {
     `Metadata confirmed: ${payload.metadataConfirmed} · Assets confirmed: ${payload.assetsConfirmed}`,
     `Electronic signature: ${signature}`,
     "This declaration is for independent Legal verification. It does not transfer copyright, create a rights grant, or change Bridge's canonical owner.",
-  ].join("\\n");
+  ].join("\n");
   if(claimsQ.isPending)return <p className="text-sm text-muted">Loading ownership claims…</p>;
   if(claimsQ.isError)return <p role="alert" className="text-sm text-red-500">Ownership claim data unavailable: {claimsQ.error.message}</p>;
   if(!claim)return <section className="rounded-2xl border border-line p-5"><h2 className="font-display text-xl font-semibold">Creator Ownership & Legal Submission</h2><p className="mt-2 text-sm text-muted">No ownership-claim invitation is linked to this Creator account. Bridge will not infer or create a title ownership claim automatically.</p></section>;
