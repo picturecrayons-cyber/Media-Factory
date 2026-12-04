@@ -10,6 +10,8 @@ testCase("ownership claim and Legal review never mutate canonical title ownershi
   assert.doesNotMatch(service, /insert\s+into\s+bridge_rights_grants/i);
   assert.doesNotMatch(service, /update\s+bridge_rights_grants/i);
   assert.match(service, /title_status/);
+  assert.match(service, /details->>'mapping_type'='creator_workspace_ownership_claim'/);
+  assert.doesNotMatch(service, /title_status\\s*!==\\s*["']PREPARING/);
   assert.match(service, /canonical owner/i);
 });
 
@@ -25,6 +27,7 @@ testCase("submitted signature is bound to authenticated signer, explicit consent
   assert.match(service, /signerUserId: actor\.userId/);
   assert.match(service, /signerEmail: actor\.email/);
   assert.match(service, /CONSENT_TEXT/);
+  assert.match(service, /CONSENT_VERSION/);
   assert.match(service, /ownershipPackageDigest/);
   assert.match(service, /calculatedDigest !== item\.agreement_sha256/);
 });
