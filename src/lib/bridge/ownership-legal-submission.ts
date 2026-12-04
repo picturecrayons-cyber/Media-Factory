@@ -18,7 +18,7 @@ const payloadSchema = z.object({
   banner: z.string().trim().min(2).max(180),
   capacity: z.enum(["PRODUCER_AND_OWNER","AUTHORIZED_RIGHTSHOLDER","PRODUCER_ONLY","ASSIGNEE","OTHER"]),
   capacityDetails: z.string().trim().max(2000).default(""),
-  agreementDate: z.string().max(30).default(""),
+  agreementDate: z.string().trim().min(1).max(30),
   signatoryCapacity: z.string().trim().min(3).max(200),
   agreementTerms: z.string().trim().min(10).max(5000),
   ownershipHistory: z.array(z.object({
@@ -26,7 +26,7 @@ const payloadSchema = z.object({
     event: z.enum(["ORIGINAL_CREATION","PRODUCTION","ASSIGNMENT","LICENSE","INHERITANCE","OTHER"]),
     effectiveDate: z.string().max(30),
     reference: z.string().trim().max(500).default(""),
-  })).max(30),
+  })).min(1).max(30),
   territories: z.array(z.string().trim().min(2).max(80)).min(1).max(100),
   rightsTypes: z.array(z.enum(["THEATRICAL","TV_SATELLITE","TVOD","SVOD","AVOD","FVOD","AIRLINE","ANCILLARY","OVERSEAS","OTHER"])).min(1).max(30),
   platforms: z.array(z.enum(["TVOD","SVOD","AVOD","FVOD","SATELLITE","THEATRICAL","AIRLINE","OTHER"])).min(1),
