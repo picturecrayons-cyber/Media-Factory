@@ -315,7 +315,7 @@ describe("Buyer inquiry authorization", () => {
   it("allows only verified external Buyer accounts to submit enquiries", () => {
     assert.equal(canSubmitBuyerInquiry(buyer()), true);
     assert.equal(canSubmitBuyerInquiry(actor("unverified-buyer", "buyer", null, false)), false);
-    for (const other of [creator(), studio(), investor(), admin(), superAdmin(), qc, legal, finance, viewer]) {
+    for (const other of [creator(), studio(), investor(), admin(), superAdmin(), qc, legal, finance, viewer()]) {
       assert.equal(canSubmitBuyerInquiry(other), false);
     }
   });
@@ -323,7 +323,7 @@ describe("Buyer inquiry authorization", () => {
   it("limits private enquiry review to verified Admin and Super Admin", () => {
     assert.equal(canReviewBuyerInquiries(admin()), true);
     assert.equal(canReviewBuyerInquiries(superAdmin()), true);
-    for (const other of [creator(), studio(), buyer(), investor(), qc, legal, finance, viewer,
+    for (const other of [creator(), studio(), buyer(), investor(), qc, legal, finance, viewer(),
       actor("unverified-admin", "independent_creator", "admin", false)]) {
       assert.equal(canReviewBuyerInquiries(other), false);
     }
