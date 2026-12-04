@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import type { Sql } from "../db";
-import { persistInvestorInvestment } from "./investor";
+import { persistInvestorInvestment } from "./investor.ts";
 
 function adapter(run: (text: string, params: unknown[]) => Promise<unknown[]>, transaction?: <T>(fn: (tx: Sql) => Promise<T>) => Promise<T>): Sql {
   const sql = (async <T>(strings: TemplateStringsArray, ...values: unknown[]) => {
