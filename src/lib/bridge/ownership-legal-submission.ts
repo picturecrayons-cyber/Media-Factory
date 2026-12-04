@@ -471,7 +471,7 @@ export const decideOwnershipLegalIntake = createServerFn({ method: "POST" })
       if(!canDecideOwnershipLegalIntake({ actorRole: actor.internalRole, actorUserId: actor.userId, claimantUserId: item.claimant_user_id })) {
         throw new Error("Super Admin intake authority is required; self-intake is prohibited");
       }
-      if(!["SUBMITTED","CORRECTIONS_REQUESTED"].includes(item.intake_status)) throw new Error("Package is not awaiting Super Admin intake");
+      if(item.intake_status !== "SUBMITTED") throw new Error("Package is not awaiting Super Admin intake");
       if(data.decision==="REQUEST_CORRECTIONS" && data.reason.length<8) throw new Error("A detailed correction reason is required");
       const next=data.decision==="ACCEPT_INTAKE"?"ACCEPTED_INTAKE":data.decision==="REQUEST_CORRECTIONS"?"CORRECTIONS_REQUESTED":"REJECTED";
       const action=data.decision==="ACCEPT_INTAKE"?"ACCEPTED_INTAKE":data.decision==="REQUEST_CORRECTIONS"?"REQUEST_CORRECTIONS":"REJECTED";
