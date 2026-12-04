@@ -129,7 +129,7 @@ export const listCreatorDocuments = createServerFn({ method: "GET" })
         and (
           (owner_account_type='independent_creator' and owner_user_id=${actor.userId})
           or (owner_account_type='studio' and owner_organization_id=${actor.organizationId ?? null}
-              and ${actor.accountType}='studio' and ${actor.organizationId ?? null}::uuid is not null)
+              and ${actor.accountType}='studio' and ${actor.organizationId ?? null}::text is not null)
         )
       order by created_at desc limit 200
     `;
