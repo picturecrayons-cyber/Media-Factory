@@ -298,10 +298,10 @@ function BuyerBody({ userId }: { userId: string }) {
             </div>
           ) : null}
         </div>
-      )}
+      )) : null}
       {tab !== "deals" && tab !== "licenses" && postersQ.isError && titles.length > 0 ? (
         <p role="status" className="text-xs text-muted">Poster artwork is temporarily unavailable. You can still open title details.</p>
-      ) : null)}
+      ) : null}
     </div>
   );
 }
