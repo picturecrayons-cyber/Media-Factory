@@ -279,7 +279,7 @@ export const submitOwnerLegalPackage = createServerFn({ method: "POST" })
             `Commercial terms: ${data.packageData.producerAgreement.commercialTerms}`,
             `Restrictions: ${data.packageData.rights.restrictions}`,
             "This is a claimant-supplied structured declaration for independent Legal review. It is not proof of copyright ownership, a legal opinion, or an executed rights grant.",
-          ].join("\\n"),
+          ].join("\n"),
         },
         evidence: evidenceRows.map((item) => ({
           documentId: item.document_id, evidenceType: item.evidence_type,
