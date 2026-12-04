@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listTitles } from "@/lib/bridge/titles";
-import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault";
 import { listCreatorDocuments } from "@/lib/bridge/creator-documents";
 import {
   createBridgeServiceRequest,
@@ -104,7 +103,7 @@ async function loadRazorpayCheckout() {
 
 export function ServiceCentre({ audience, userId }: { audience: Audience; userId: string }) {
   const client = useQueryClient();
-  const titlesQuery = useQuery({ queryKey: ["service-centre-titles", userId], queryFn: () => listTitles() });
+  const titlesQuery = useQuery({ queryKey: ["bridge-titles", userId], queryFn: () => listTitles() });
   const requestsQuery = useQuery({
     queryKey: ["my-bridge-service-requests", userId],
     queryFn: () => listMyBridgeServiceRequests(),
@@ -113,7 +112,7 @@ export function ServiceCentre({ audience, userId }: { audience: Audience; userId
   const [category, setCategory] = useState(CATEGORIES[0].value);
   const [description, setDescription] = useState("");
   const [documentIds, setDocumentIds] = useState<string[]>([]);
-  const documentsQuery = useQuery({ queryKey: ["service-centre-documents", userId], queryFn: () => listCreatorDocuments() });
+  const documentsQuery = useQuery({ queryKey: ["bridge-creator-documents", userId], queryFn: () => listCreatorDocuments() });
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const refresh = async () => {
@@ -213,12 +212,6 @@ export function ServiceCentre({ audience, userId }: { audience: Audience; userId
         <h3 className="font-semibold">Products & Services</h3>
         <p className="mt-1 text-sm text-muted">Film production, editing, quality checks, rights support, distribution opportunities, subtitles, accessibility, finishing, marketing and secure archiving. Availability and prices are confirmed only after Super Admin review.</p>
       </section>
-
-      <details className="rounded-xl border border-line p-4">
-        <summary className="cursor-pointer font-semibold">Secure service attachments · upload & verify</summary>
-        <p className="mt-2 text-sm text-muted">Upload supporting PDFs to the existing private Document Vault, where Bridge verifies the stored object. Only verified documents can be attached to a service request. This does not grant rights approval.</p>
-        <div className="mt-3"><CreatorDocumentVault userId={userId} /></div>
-      </details>
 
       <section id="service-request-a-service" className="scroll-mt-24 rounded-xl border border-line p-4">
         <h3 className="font-semibold">Request a Service</h3>
