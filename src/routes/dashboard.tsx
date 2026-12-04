@@ -12,6 +12,18 @@ export const Route = createFileRoute("/dashboard")({
   component: Dashboard,
 });
 
+const PRODUCTION_TITLE_IDS = new Set([
+  "cb8c141dc72d727a53a4f35d8851e100",
+  "f15e0a5385aaf8365f6ad730de747da0",
+  "858f0ec5a11bc9acd2e9c20266541a3a",
+]);
+
+const ACTION_GUIDANCE: Record<string, string> = {
+  QC_REVIEW: "QC review pending",
+  RIGHTS_REVIEW: "Rights review pending",
+  LICENSING_READY: "Licensing decision pending",
+};
+
 function Dashboard() {
   return (
     <RequireBridge allow="super_admin">
