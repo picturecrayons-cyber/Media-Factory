@@ -409,7 +409,7 @@ export const getTitle = createServerFn({ method: "GET" })
     const title = await loadTitle(data.id);
     if (!title) throw new Error("Not found");
     const sql = await getSql();
-    const buyerView = actor.accountType === "buyer" && !actor.internalRole;
+    const buyerView = (actor.accountType === "buyer" || actor.accountType === "distributor") && !actor.internalRole;
     if (buyerView) {
       // A published status alone is not enough: re-check every publication gate
       // on direct listing access, not only when the catalogue is queried.
