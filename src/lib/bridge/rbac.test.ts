@@ -299,3 +299,16 @@ it("reserves final approval, duplicate merge, and Loop publication to Super Admi
   assert.equal(hasPermission(qc, "title.rights_review"), false);
   assert.equal(hasPermission(legal, "title.qc_review"), false);
 });
+
+
+it("Super Admin includes Legal Reviewer rights-review capabilities without changing its canonical role", () => {
+  const privileged = superAdmin();
+  assert.equal(privileged.internalRole, "super_admin");
+  assert.equal(hasPermission(privileged, "title.read_catalog"), true);
+  assert.equal(hasPermission(privileged, "title.rights_review"), true);
+  assert.equal(hasStaffPermission(privileged, "title.rights_review"), true);
+  assert.equal(permissionForTransition("RIGHTS_REVIEW", "LICENSING_READY"), "title.rights_review");
+  assert.equal(hasPermission(legal, "title.rights_review"), true);
+  assert.equal(hasPermission(legal, "users.invite_internal"), false);
+  assert.equal(hasPermission(privileged, "users.invite_internal"), true);
+});
