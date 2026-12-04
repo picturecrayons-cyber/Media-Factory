@@ -66,6 +66,10 @@ async function assertClaimAuthority(tx: Sql, actor: Actor, data: z.infer<typeof 
   }
 
   const expected = data.relationshipType === "BUYER" ? "buyer" : data.relationshipType === "DISTRIBUTOR" ? "distributor" : "investor";
+  if (expected === "investor") {
+    if (actor.internalRole || actor.accountType !== "investor") throw new Error("Only an external Investor account may submit an investor relationship claim");
+    return { partyUserId: actor.userId, partyOrganizationId: null };
+  }
   if (!organizationPermission(actor, expected)) throw new Error("An active organization membership of the matching account type is required");
   const memberships = await tx<{ id: string; membership_role: string; legal_name: string }>`select m.id,m.membership_role,o.legal_name
     from bridge_organization_memberships m
