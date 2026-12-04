@@ -142,6 +142,28 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
       `;
   }
 
+  // A claimant may see only the title for which they have an existing,
+  // title-scoped ownership claim. This does not confer canonical ownership or
+  // general title mutation rights; the getTitle handler separately redacts keys.
+  if (!orgId) {
+    const claimRows = await sql<TitleRow>`
+      select t.* from bridge_titles t
+      join bridge_title_owner_submissions s on s.title_id=t.id
+      where s.owner_user_id=${userId}
+        and s.owner_organization_id is null
+        and s.submission_status in ('DRAFT','NEEDS_CORRECTION')
+        and s.details->>'mapping_type'='creator_workspace_ownership_claim'
+        and t.submission_type='finished_film'
+        and not exists (
+          select 1 from bridge_title_owner_submissions newer
+          where newer.title_id=s.title_id and newer.package_version>s.package_version
+        )
+      order by t.updated_at desc limit 100
+    `;
+    const seen = new Set(rows.map((row) => row.id));
+    rows = [...rows, ...claimRows.filter((row) => !seen.has(row.id))];
+  }
+
   // Fail-safe against legacy/misclassified concepts: a title linked to a
   // concept submission must never also appear in the Finished Films catalogue.
   if (!rows.length) return rows;
@@ -410,6 +432,17 @@ export const getTitle = createServerFn({ method: "GET" })
     if (!title) throw new Error("Not found");
     const sql = await getSql();
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
+    const claimantRows = !actor.internalRole && actor.accountType === "independent_creator"
+      ? await sql<{ id: string }>`
+          select id from bridge_title_owner_submissions
+          where title_id=${title.id} and owner_user_id=${actor.userId}
+            and owner_organization_id is null
+            and submission_status in ('DRAFT','NEEDS_CORRECTION')
+            and details->>'mapping_type'='creator_workspace_ownership_claim'
+          order by package_version desc limit 1
+        `
+      : [];
+    const claimOnlyAccess = claimantRows.length > 0 && title.ownerUserId !== actor.userId;
     if (buyerView) {
       // A published status alone is not enough: re-check every publication gate
       // on direct listing access, not only when the catalogue is queried.
@@ -418,7 +451,7 @@ export const getTitle = createServerFn({ method: "GET" })
       const assigned = await sql<{ id: string }>
         `select id from bridge_title_investors where title_id = ${title.id} and investor_user_id = ${actor.userId} limit 1`;
       if (!assigned[0]) throw new Error("Not found");
-    } else if (!canReadTitle(actor, title)) {
+    } else if (!claimOnlyAccess && !canReadTitle(actor, title)) {
       throw new Error("Not found");
     }
     // Buyer listings are not an operational workspace. Do not return internal
@@ -434,10 +467,10 @@ export const getTitle = createServerFn({ method: "GET" })
       from bridge_title_events where title_id = ${title.id} order by created_at asc
     `;
     return {
-      title: buyerView
+      title: buyerView || claimOnlyAccess
         ? { ...title, ownerUserId: "", ownerOrganizationId: null, posterKey: null, masterKey: null }
         : title,
-      events: events.map((e) => ({
+      events: (buyerView || claimOnlyAccess ? [] : events).map((e) => ({
         from: e.from_status,
         to: e.to_status,
         actorUserId: e.actor_user_id,
