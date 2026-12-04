@@ -120,6 +120,8 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
         </details>
       </section>
 
+      <section id="distribution-interest" className="scroll-mt-20"><OwnerDistributionInterestDesk /></section>
+
       <section id="services" className="scroll-mt-20 space-y-4">
         <div><h2 className="font-display text-xl font-semibold">Services</h2><p className="text-sm text-muted">Request help with production, editing, QC, legal documents or distribution.</p></div>
         <ProductsServicesCatalogue audience="Creator" />
