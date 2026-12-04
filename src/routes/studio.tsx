@@ -51,6 +51,9 @@ function Studio() {
               <a href="#studio-operations" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Production & DIT</strong><p className="mt-1 text-sm text-muted">Production operations and media handover</p></a>
               <Link to="/account" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Account</strong><p className="mt-1 text-sm text-muted">Studio account profile</p></Link>
               <a href="#studio-dit" className="rounded-sm border border-line p-4 hover:border-accent"><strong>DIT Agent</strong><p className="mt-1 text-sm text-muted">Camera-card manifest, checksum evidence and sign-off</p></a>
+              <a href="#distribution-interest" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Distribution</strong><p className="mt-1 text-sm text-muted">Submit a distribution interest request</p></a>
+              <a href="#studio-finance" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Statements</strong><p className="mt-1 text-sm text-muted">Verified licensing statements</p></a>
+              <a href="#studio-operations" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Schedule & Insights</strong><p className="mt-1 text-sm text-muted">Production milestones and portfolio activity</p></a>
             </section>
 
             <StudioOwnerSubmissionStatus userId={actor.userId} organizationId={actor.organizationId ?? null} />
