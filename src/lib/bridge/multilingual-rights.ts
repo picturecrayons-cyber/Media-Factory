@@ -336,10 +336,6 @@ export const authorizeLanguagePackage = createServerFn({ method: "POST" })
     });
     return { ...authorizedAssets, deliveryStatus: "AUTHORIZED" };
   });
-    return { packageId: pkg.id, titleId: pkg.title_id, deliveryStatus: "AUTHORIZED", assetVersionIds: [...new Set(selectedAssetIds)] };
-  });
-
-
 /** Legal review is a separate decision; creating a right never validates it. */
 export const approveLanguageRight = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
