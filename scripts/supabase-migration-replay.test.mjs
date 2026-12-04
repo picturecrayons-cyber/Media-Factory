@@ -133,3 +133,11 @@ test("linked legal evidence is restricted to Legal Reviewer, Super Admin, and th
   assert.match(creatorEvidenceSource, /d\.owner_user_id=\$\{actor\.userId\}/);
   assert.match(creatorEvidenceSource, /d\.owner_organization_id=\$\{actor\.organizationId \?\? null\}/);
 });
+
+
+test("package snapshot history is available only through the reviewer-scoped endpoint", () => {
+  assert.match(ownerSubmissionSource, /listOwnerSubmissionPackageHistory/);
+  assert.match(ownerSubmissionSource, /actor\.internalRole !== "super_admin" && actor\.internalRole !== "legal_reviewer"/);
+  assert.match(ownerSubmissionSource, /where s\.title_id = \$\{title\.id\}/);
+  assert.match(ownerSubmissionSource, /package_snapshot/);
+});
