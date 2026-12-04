@@ -126,19 +126,20 @@ export const createInvestorInvestment = createServerFn({ method: "POST" })
     assertPermission(actor, "finance.configure");
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Title not found or not accessible");
-    if (data.investorUserId) {
-      const sql = await getSql();
-      const profiles = await sql<{ user_id: string }>`
-        select user_id from bridge_profiles
-        where user_id = ${data.investorUserId}
-          and account_type = 'investor' and internal_role is null and email_verified = true
-        limit 1
-      `;
-      if (!profiles[0]) throw new Error("Select a verified Investor account. Buyer accounts cannot be assigned as investors.");
-    }
     const sql = await getSql();
     const id = crypto.randomUUID();
     await sql.transaction(async (tx) => {
+      // Lock and validate the investor identity in the same transaction as the assignment.
+      // This prevents a profile being downgraded or unverified between validation and insert.
+      if (data.investorUserId) {
+        const profiles = await tx<{ user_id: string }>`
+          select user_id from bridge_profiles
+          where user_id = ${data.investorUserId}
+            and account_type = 'investor' and internal_role is null and email_verified = true
+          for share
+        `;
+        if (!profiles[0]) throw new Error("Select a verified Investor account. Buyer accounts cannot be assigned as investors.");
+      }
       const locked = await tx<{ id: string }>`select id from bridge_titles where id = ${data.titleId} for update`;
       if (!locked[0]) throw new Error("Title not found");
       const totals = await tx<{ participation: number | string }>`
