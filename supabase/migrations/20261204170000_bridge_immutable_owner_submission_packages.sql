@@ -54,12 +54,22 @@ alter table public.bridge_owner_submission_events
   add column if not exists submission_id text,
   add column if not exists package_version integer;
 
+-- Temporarily remove the append-only trigger only inside this transaction so
+-- legacy events can be linked to their reconstructed v1 package. Recreate it
+-- immediately after the one-time backfill; rollback restores it on failure.
+drop trigger if exists bridge_owner_submission_events_immutable
+  on public.bridge_owner_submission_events;
+
 update public.bridge_owner_submission_events e
 set submission_id = s.id,
     package_version = s.package_version
 from public.bridge_title_owner_submissions s
 where e.title_id = s.title_id
   and e.submission_id is null;
+
+create trigger bridge_owner_submission_events_immutable
+before update or delete on public.bridge_owner_submission_events
+for each row execute function public.bridge_reject_owner_submission_event_mutation();
 
 alter table public.bridge_owner_submission_events
   add constraint bridge_owner_submission_events_submission_fk
