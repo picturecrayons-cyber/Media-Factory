@@ -23,7 +23,7 @@ async function withTimeout<T>(operation: Promise<T>, timeoutMs = 15_000): Promis
   }
 }
 
-export function TitleList({ empty, query = "", cacheScope }: { empty: string; query?: string; cacheScope: string }) {
+export function TitleList({ empty, query = "", cacheScope, submissionType, hideTestRecords = false }: { empty: string; query?: string; cacheScope: string; submissionType?: string; hideTestRecords?: boolean }) {
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", cacheScope],
     queryFn: () => withTimeout(listTitles()),
@@ -33,7 +33,9 @@ export function TitleList({ empty, query = "", cacheScope }: { empty: string; qu
     retry: 1,
   });
   const titles = (titlesQ.data?.titles ?? []).filter((t) =>
-    !query || `${t.name} ${t.language} ${t.year ?? ""}`.toLowerCase().includes(query.toLowerCase())
+    (!submissionType || t.submissionType === submissionType) &&
+    (!hideTestRecords || t.recordClassification !== "TEST") &&
+    (!query || `${t.name} ${t.language} ${t.year ?? ""}`.toLowerCase().includes(query.toLowerCase()))
   );
   if (titlesQ.isPending) return <p className="text-sm text-muted">Loading gallery…</p>;
   if (titlesQ.isError) {
