@@ -14,7 +14,7 @@ import type { BridgeTitle } from "@/lib/bridge/types";
 
 type Payload = {
   legalName:string; contactEmail:string; contactPhone:string; banner:string;
-  capacity:"PRODUCER_AND_OWNER"|"AUTHORIZED_RIGHTSHOLDER"|"PRODUCER_ONLY"|"ASSIGNEE"|"OTHER";
+  capacity:""|"PRODUCER_AND_OWNER"|"AUTHORIZED_RIGHTSHOLDER"|"PRODUCER_ONLY"|"ASSIGNEE"|"OTHER";
   capacityDetails:string;
   agreementDate:string; signatoryCapacity:string; agreementTerms:string;
   metadataConfirmed:boolean; assetsConfirmed:boolean;
@@ -28,7 +28,7 @@ type Payload = {
   evidenceDocumentIds:string[];
 };
 const blank:Payload={
-  legalName:"",contactEmail:"",contactPhone:"",banner:"",capacity:"OTHER",capacityDetails:"",
+  legalName:"",contactEmail:"",contactPhone:"",banner:"",capacity:"",capacityDetails:"",
   agreementDate:"",signatoryCapacity:"",agreementTerms:"",
   metadataConfirmed:false,assetsConfirmed:false,
   ownershipHistory:[{holder:"",event:"ORIGINAL_CREATION",effectiveDate:"",reference:""}],
@@ -121,7 +121,7 @@ export function CreatorOwnershipLegalSubmission({ initialTitleId, initialTitle }
     {!canEdit?<p className="rounded-lg border border-line p-3 text-sm text-muted">This package is locked while Super Admin intake or independent Legal review is pending or complete. It can be edited only after a correction request.</p>:null}
     {claims.length>1?<label className="block text-sm">Claimed title<select className={inputClass} value={claim.title_id} onChange={e=>setTitleId(e.target.value)}>{claims.map(c=><option key={c.title_id} value={c.title_id}>{c.title_name}</option>)}</select></label>:null}
     <div className="grid gap-3 sm:grid-cols-2"><Field label="Legal name" value={payload.legalName} onChange={v=>update("legalName",v)}/><Field label="Banner / production company" value={payload.banner} onChange={v=>update("banner",v)}/><Field label="Contact email" value={payload.contactEmail} onChange={v=>update("contactEmail",v)}/><Field label="Contact phone" value={payload.contactPhone} onChange={v=>update("contactPhone",v)}/></div>
-    <label className="block text-sm">Declared capacity<select className={inputClass} value={payload.capacity} onChange={e=>update("capacity",e.target.value as Payload["capacity"])}><option value="PRODUCER_AND_OWNER">Producer and owner</option><option value="AUTHORIZED_RIGHTSHOLDER">Authorized rightsholder</option><option value="PRODUCER_ONLY">Producer only</option><option value="ASSIGNEE">Assignee</option><option value="OTHER">Other</option></select></label>
+    <label className="block text-sm">Your legal capacity<select required className={inputClass} value={payload.capacity} onChange={e=>update("capacity",e.target.value as Payload["capacity"])}><option value="">Select your legal capacity</option><option value="PRODUCER_AND_OWNER">Producer and owner</option><option value="AUTHORIZED_RIGHTSHOLDER">Authorized rightsholder</option><option value="PRODUCER_ONLY">Producer only</option><option value="ASSIGNEE">Assignee</option><option value="OTHER">Other</option></select></label>
     <Area label="Explain authority / capacity (if needed)" value={payload.capacityDetails} onChange={v=>update("capacityDetails",v)}/>
     <div className="space-y-3 rounded-xl border border-line p-3">
       <h3 className="font-semibold">Chain of title</h3>
@@ -143,7 +143,7 @@ export function CreatorOwnershipLegalSubmission({ initialTitleId, initialTitle }
     {payload.evidenceDocumentIds.length===0?<p className="text-xs text-muted">At least one verified ownership, chain-of-title or producer-agreement document is required before final submission. Upload it in the Creator Document Vault, wait for verification, then select it above.</p>:null}
     <div className="space-y-2 rounded-xl border border-line p-3"><h3 className="font-semibold">Producer agreement & electronic signature</h3><p className="text-sm text-muted">Review the generated declaration below. Signing attests to this complete package and its SHA-256 digest; it is not independent proof of copyright or a substitute for a qualified e-signature provider where one is legally required.</p><div className="grid gap-3 sm:grid-cols-2"><Field label="Agreement date" type="date" value={payload.agreementDate} onChange={v=>update("agreementDate",v)}/><Field label="Signatory legal capacity" value={payload.signatoryCapacity} onChange={v=>update("signatoryCapacity",v)}/></div><Area label="Producer agreement terms, consideration, obligations and warranties" value={payload.agreementTerms} onChange={v=>update("agreementTerms",v)}/><details className="rounded-lg border border-line p-3"><summary className="cursor-pointer text-sm font-semibold">Preview generated agreement</summary><pre className="mt-2 whitespace-pre-wrap text-xs">{agreementPreview}</pre></details><Field label="Type your full legal name to sign" value={signature} onChange={setSignature}/><p className="text-xs text-muted">By submitting, you confirm the information is accurate, you are authorized to make this declaration, and you consent to electronic signature capture.</p></div>
     {message?<p role="status" className="rounded-lg border border-line p-3 text-sm">{message}</p>:null}
-    <div className="flex flex-wrap gap-2"><button type="button" disabled={!canEdit||save.isPending} onClick={()=>{setSaved(false);save.mutate();}} className="rounded-full border border-line px-4 py-2 text-sm font-semibold">{save.isPending?"Saving…":"Save draft"}</button><button type="button" disabled={!canEdit||!saved||!payload.legalName||!payload.agreementDate||!payload.rightsStart||payload.evidenceDocumentIds.length===0||payload.agreementTerms.trim().length<10||!payload.metadataConfirmed||!payload.assetsConfirmed||signature.trim().toLowerCase()!==payload.legalName.trim().toLowerCase()||submit.isPending} onClick={()=>submit.mutate()} className="rounded-full bg-fg px-4 py-2 text-sm font-semibold text-bg disabled:opacity-40">{submit.isPending?"Submitting…":"Sign & submit to Bridge Legal"}</button></div>
+    <div className="flex flex-wrap gap-2"><button type="button" disabled={!canEdit||save.isPending} onClick={()=>{setSaved(false);save.mutate();}} className="rounded-full border border-line px-4 py-2 text-sm font-semibold">{save.isPending?"Saving…":"Save draft"}</button><button type="button" disabled={!canEdit||!saved||!payload.legalName||!payload.capacity||!payload.agreementDate||!payload.rightsStart||payload.evidenceDocumentIds.length===0||payload.agreementTerms.trim().length<10||!payload.metadataConfirmed||!payload.assetsConfirmed||signature.trim().toLowerCase()!==payload.legalName.trim().toLowerCase()||submit.isPending} onClick={()=>submit.mutate()} className="rounded-full bg-fg px-4 py-2 text-sm font-semibold text-bg disabled:opacity-40">{submit.isPending?"Submitting…":"Sign & submit to Bridge Legal"}</button></div>
     <p className="text-xs text-muted">Submission does not transfer canonical ownership, create a rights grant, approve QC, or authorize Loop publication.</p>
   </section>;
 }
