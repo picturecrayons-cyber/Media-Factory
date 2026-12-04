@@ -21,6 +21,7 @@ const SECTIONS = [
   ["Home", "#home"],
   ["My Films", "#my-films"],
   ["Add Film", "#add-film"],
+  ["Distribution", "#distribution-interest"],
   ["Services", "#services"],
   ["Finance", "#finance"],
 ] as const;
