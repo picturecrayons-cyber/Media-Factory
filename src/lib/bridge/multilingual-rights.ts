@@ -102,46 +102,51 @@ export const createLanguageRight = createServerFn({ method: "POST" })
     if (start && end && end <= start) throw new Error("Rights window end must be after start");
 
     const sql = await getSql();
-    const existing = await sql<LanguageRightRow>`
-      select id, title_id, language, right_type, territories, media, window_start, window_end,
-             exclusivity, asking_price_paise, evidence, status
-      from bridge_language_rights
-      where title_id = ${data.titleId} and status = 'VALID'
-    `;
-
-    const conflict = existing.find((r) => {
-      if (r.language.trim().toUpperCase() !== data.language.trim().toUpperCase()) return false;
-      if (r.right_type !== data.rightType) return false;
-      if (r.exclusivity !== "EXCLUSIVE" && data.exclusivity !== "EXCLUSIVE") return false;
-      const territoryOverlap = data.territories.some((t) => setIncludes(r.territories, [t]));
-      const mediaOverlap = data.media.some((m) => setIncludes(r.media, [m]));
-      return territoryOverlap && mediaOverlap && overlaps(
-        r.window_start ? new Date(r.window_start) : null,
-        r.window_end ? new Date(r.window_end) : null,
-        start,
-        end,
-      );
-    });
-    if (conflict) throw new Error("RIGHTS_CONFLICT: an overlapping exclusive language right already exists");
-
     const id = crypto.randomUUID();
-    await sql`
-      insert into bridge_language_rights (
-        id, title_id, language, right_type, territories, media, window_start, window_end,
-        exclusivity, asking_price_paise, evidence, status, created_by
-      ) values (
-        ${id}, ${data.titleId}, ${data.language.trim()}, ${data.rightType},
-        ${JSON.stringify(data.territories)}, ${JSON.stringify(data.media)},
-        ${start}, ${end}, ${data.exclusivity}, ${data.askingPricePaise},
-        ${JSON.stringify(data.evidence)}, ${"DRAFT"}, ${actor.userId}
-      )
-    `;
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "rights.language_created",
-      entityType: "bridge_language_right",
-      entityId: id,
-      metadata: { titleId: data.titleId, language: data.language, rightType: data.rightType },
+    await sql.transaction(async (tx) => {
+      // Serialize all rights/package mutations for this title before conflict checks.
+      const locked = await tx<{ id: string }>`select id from bridge_titles where id = ${data.titleId} for update`;
+      if (!locked[0]) throw new Error("Title not found");
+
+      const existing = await tx<LanguageRightRow>`
+        select id, title_id, language, right_type, territories, media, window_start, window_end,
+               exclusivity, asking_price_paise, evidence, status
+        from bridge_language_rights
+        where title_id = ${data.titleId} and status = 'VALID'
+      `;
+      const conflict = existing.find((r) => {
+        if (r.language.trim().toUpperCase() !== data.language.trim().toUpperCase()) return false;
+        if (r.right_type !== data.rightType) return false;
+        if (r.exclusivity !== "EXCLUSIVE" && data.exclusivity !== "EXCLUSIVE") return false;
+        const territoryOverlap = data.territories.some((t) => setIncludes(r.territories, [t]));
+        const mediaOverlap = data.media.some((m) => setIncludes(r.media, [m]));
+        return territoryOverlap && mediaOverlap && overlaps(
+          r.window_start ? new Date(r.window_start) : null,
+          r.window_end ? new Date(r.window_end) : null,
+          start,
+          end,
+        );
+      });
+      if (conflict) throw new Error("RIGHTS_CONFLICT: an overlapping exclusive language right already exists");
+
+      await tx`
+        insert into bridge_language_rights (
+          id, title_id, language, right_type, territories, media, window_start, window_end,
+          exclusivity, asking_price_paise, evidence, status, created_by
+        ) values (
+          ${id}, ${data.titleId}, ${data.language.trim()}, ${data.rightType},
+          ${JSON.stringify(data.territories)}, ${JSON.stringify(data.media)},
+          ${start}, ${end}, ${data.exclusivity}, ${data.askingPricePaise},
+          ${JSON.stringify(data.evidence)}, 'DRAFT', ${actor.userId}
+        )
+      `;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "rights.language_created",
+        entityType: "bridge_language_right",
+        entityId: id,
+        metadata: { titleId: data.titleId, language: data.language, rightType: data.rightType },
+      }, tx);
     });
     return { right: { id } };
   });
@@ -172,44 +177,48 @@ export const createLicensePackage = createServerFn({ method: "POST" })
     if (start && end && end <= start) throw new Error("Package window end must be after start");
 
     const sql = await getSql();
-    const rights = await sql<LanguageRightRow>`
-      select id, title_id, language, right_type, territories, media, window_start, window_end,
-             exclusivity, asking_price_paise, evidence, status
-      from bridge_language_rights
-      where id = any(${data.languageRightIds}::uuid[]) and title_id = ${data.titleId}
-    `;
-    if (rights.length !== data.languageRightIds.length) throw new Error("Every selected language right must belong to this title");
-    for (const r of rights) {
-      if (r.status !== "VALID") throw new Error("Only VALID language rights can be packaged");
-      if (!setIncludes(r.territories, data.territories)) throw new Error(`Rights do not cover territory for ${r.language}`);
-      if (!setIncludes(r.media, data.media)) throw new Error(`Rights do not cover media for ${r.language}`);
-      if (!overlaps(r.window_start ? new Date(r.window_start) : null, r.window_end ? new Date(r.window_end) : null, start, end)) {
-        throw new Error(`Rights window does not cover package window for ${r.language}`);
-      }
-      if (r.exclusivity === "EXCLUSIVE" && data.exclusivity === "NON_EXCLUSIVE") continue;
-      if (r.exclusivity !== data.exclusivity && data.exclusivity === "EXCLUSIVE") {
-        throw new Error(`Package exclusivity exceeds the licensed right for ${r.language}`);
-      }
-    }
-
     const id = crypto.randomUUID();
-    await sql`
-      insert into bridge_license_packages (
-        id, title_id, name, language_right_ids, territories, media, window_start, window_end,
-        exclusivity, price_paise, status, delivery_status, asset_version_ids, created_by
-      ) values (
-        ${id}, ${data.titleId}, ${data.name}, ${JSON.stringify(data.languageRightIds)},
-        ${JSON.stringify(data.territories)}, ${JSON.stringify(data.media)}, ${start}, ${end},
-        ${data.exclusivity}, ${data.pricePaise}, ${"READY"}, ${"HOLD"},
-        ${JSON.stringify(data.assetVersionIds)}, ${actor.userId}
-      )
-    `;
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "licensing.language_package_created",
-      entityType: "bridge_license_package",
-      entityId: id,
-      metadata: { titleId: data.titleId, languageRightIds: data.languageRightIds, pricePaise: data.pricePaise },
+    await sql.transaction(async (tx) => {
+      // Lock the title to serialize rights validation with new rights and packages.
+      const locked = await tx<{ id: string }>`select id from bridge_titles where id = ${data.titleId} for update`;
+      if (!locked[0]) throw new Error("Title not found");
+      const rights = await tx<LanguageRightRow>`
+        select id, title_id, language, right_type, territories, media, window_start, window_end,
+               exclusivity, asking_price_paise, evidence, status
+        from bridge_language_rights
+        where id = any(${data.languageRightIds}::uuid[]) and title_id = ${data.titleId}
+        for update
+      `;
+      if (rights.length !== data.languageRightIds.length) throw new Error("Every selected language right must belong to this title");
+      for (const r of rights) {
+        if (r.status !== "VALID") throw new Error("Only VALID language rights can be packaged");
+        if (!setIncludes(r.territories, data.territories)) throw new Error(`Rights do not cover territory for ${r.language}`);
+        if (!setIncludes(r.media, data.media)) throw new Error(`Rights do not cover media for ${r.language}`);
+        if (!overlaps(r.window_start ? new Date(r.window_start) : null, r.window_end ? new Date(r.window_end) : null, start, end)) {
+          throw new Error(`Rights window does not cover package window for ${r.language}`);
+        }
+        if (r.exclusivity !== "EXCLUSIVE" && data.exclusivity === "EXCLUSIVE") {
+          throw new Error(`Package exclusivity exceeds the licensed right for ${r.language}`);
+        }
+      }
+      await tx`
+        insert into bridge_license_packages (
+          id, title_id, name, language_right_ids, territories, media, window_start, window_end,
+          exclusivity, price_paise, status, delivery_status, asset_version_ids, created_by
+        ) values (
+          ${id}, ${data.titleId}, ${data.name}, ${JSON.stringify(data.languageRightIds)},
+          ${JSON.stringify(data.territories)}, ${JSON.stringify(data.media)}, ${start}, ${end},
+          ${data.exclusivity}, ${data.pricePaise}, 'READY', 'HOLD',
+          ${JSON.stringify(data.assetVersionIds)}, ${actor.userId}
+        )
+      `;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "licensing.language_package_created",
+        entityType: "bridge_license_package",
+        entityId: id,
+        metadata: { titleId: data.titleId, languageRightIds: data.languageRightIds, pricePaise: data.pricePaise },
+      }, tx);
     });
     return { packageId: id };
   });
