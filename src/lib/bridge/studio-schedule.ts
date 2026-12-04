@@ -1,24 +1,25 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { getSql } from "@/lib/db";
+import { getSql, type Sql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
-import { loadTitle } from "./titles";
 import { writeAudit } from "./audit";
 
+const eventTypes=["PRE_PRODUCTION","SHOOT_DAY","WRAP","DIT_HANDOFF","POST_PRODUCTION","DELIVERY","OTHER"] as const;
+const eventStatuses=["SCHEDULED","IN_PROGRESS","COMPLETED","CANCELLED"] as const;
 const createInput=z.object({
   titleId:z.string().min(8),
-  label:z.string().trim().min(2).max(120),
-  details:z.string().trim().max(2000).default(""),
-  dueAt:z.string().datetime(),
+  eventType:z.enum(eventTypes),
+  eventName:z.string().trim().min(1).max(180),
+  startsAt:z.string().datetime(),
+  endsAt:z.string().datetime(),
+  location:z.string().trim().max(240).optional(),
+  notes:z.string().trim().max(4000).optional(),
 });
 const updateInput=z.object({
-  milestoneId:z.string().uuid(),
-  label:z.string().trim().min(2).max(120).optional(),
-  details:z.string().trim().max(2000).optional(),
-  dueAt:z.string().datetime().optional(),
-  status:z.enum(["PLANNED","IN_PROGRESS","COMPLETED","CANCELLED"]).optional(),
+  eventId:z.string().uuid(),
+  status:z.enum(eventStatuses),
 });
 
 async function requireStudioPlanner(userId:string) {
@@ -39,6 +40,17 @@ async function requireStudioPlanner(userId:string) {
   return actor;
 }
 
+async function lockStudioTitle(tx:Sql,titleId:string,actor:Awaited<ReturnType<typeof requireVerifiedActor>>) {
+  const rows=await tx<{id:string;owner_account_type:string;owner_organization_id:string|null}>`
+    select id,owner_account_type,owner_organization_id from bridge_titles where id=${titleId} for update
+  `;
+  const title=rows[0];
+  if(!title || title.owner_account_type!=="studio" || title.owner_organization_id!==actor.organizationId) {
+    throw new Error("Select a title owned by your verified Studio organization");
+  }
+  return title;
+}
+
 export const listStudioMilestones=createServerFn({method:"GET"})
   .middleware([authMiddleware])
   .handler(async({context})=>{
@@ -54,15 +66,22 @@ export const listStudioMilestones=createServerFn({method:"GET"})
     `;
     if(!membership[0]?.active) throw new Error("Active Studio membership required");
     const rows=await sql<{
-      id:string;title_id:string;title_name:string;label:string;details:string;
-      due_at:string|Date;status:string;created_by:string;updated_at:string|Date;
+      id:string;title_id:string;title_name:string;event_type:string;event_name:string;
+      starts_at:string|Date;ends_at:string|Date;location:string|null;notes:string|null;status:string;
     }>`
-      select m.id,m.title_id,t.name as title_name,m.label,m.details,m.due_at,m.status,m.created_by,m.updated_at
-      from bridge_studio_milestones m join bridge_titles t on t.id=m.title_id
-      where m.organization_id=${actor.organizationId}::uuid
-      order by m.due_at asc limit 300
+      select e.id,e.title_id,t.name as title_name,e.event_type,e.event_name,
+        e.starts_at,e.ends_at,e.location,e.notes,e.status
+      from bridge_production_schedule_events e
+      join bridge_titles t on t.id=e.title_id
+      where e.organization_id=${actor.organizationId}::uuid
+      order by e.starts_at asc limit 300
     `;
-    return {milestones:rows.map(r=>({...r,due_at:r.due_at instanceof Date?r.due_at.toISOString():String(r.due_at),updated_at:r.updated_at instanceof Date?r.updated_at.toISOString():String(r.updated_at)}))};
+    return {milestones:rows.map(r=>({
+      id:r.id,title_id:r.title_id,title_name:r.title_name,event_type:r.event_type,event_name:r.event_name,
+      starts_at:r.starts_at instanceof Date?r.starts_at.toISOString():String(r.starts_at),
+      ends_at:r.ends_at instanceof Date?r.ends_at.toISOString():String(r.ends_at),
+      location:r.location,notes:r.notes,status:r.status,
+    }))};
   });
 
 export const createStudioMilestone=createServerFn({method:"POST"})
@@ -71,27 +90,21 @@ export const createStudioMilestone=createServerFn({method:"POST"})
   .handler(async({context,data})=>{
     assertNotDevUser(context.userId);
     const actor=await requireStudioPlanner(context.userId);
-    const title=await loadTitle(data.titleId);
-    if(!title || title.ownerAccountType!=="studio" || title.ownerOrganizationId!==actor.organizationId) {
-      throw new Error("Select a title owned by your verified Studio organization");
-    }
+    if(new Date(data.endsAt)<=new Date(data.startsAt)) throw new Error("Event end must be after its start");
     const sql=await getSql();
     return sql.transaction(async tx=>{
+      const title=await lockStudioTitle(tx,data.titleId,actor);
       const rows=await tx<{id:string}>`
-        insert into bridge_studio_milestones
-          (organization_id,title_id,label,details,due_at,created_by,updated_by)
-        values (${actor.organizationId}::uuid,${title.id},${data.label},${data.details},${data.dueAt},${actor.userId},${actor.userId})
+        insert into bridge_production_schedule_events
+          (organization_id,title_id,event_type,event_name,starts_at,ends_at,location,notes,created_by,updated_by)
+        values (${actor.organizationId}::uuid,${title.id},${data.eventType},${data.eventName},
+          ${data.startsAt},${data.endsAt},${data.location??null},${data.notes??null},${actor.userId},${actor.userId})
         returning id
       `;
       const id=rows[0]?.id;
-      if(!id) throw new Error("Unable to create Studio milestone");
-      await tx`
-        insert into bridge_studio_milestone_events
-          (milestone_id,organization_id,actor_user_id,action,from_status,to_status,note)
-        values (${id}::uuid,${actor.organizationId}::uuid,${actor.userId},'CREATED',null,'PLANNED',${data.label})
-      `;
-      await writeAudit({actorUserId:actor.userId,action:"studio.milestone.created",entityType:"bridge_studio_milestone",entityId:id,metadata:{titleId:title.id,dueAt:data.dueAt}},tx);
-      return {id,status:"PLANNED" as const};
+      if(!id) throw new Error("Unable to create Studio schedule event");
+      await writeAudit({actorUserId:actor.userId,action:"studio.schedule_event.created",entityType:"bridge_production_schedule_event",entityId:id,metadata:{titleId:title.id,eventType:data.eventType,startsAt:data.startsAt,endsAt:data.endsAt}},tx);
+      return {id,status:"SCHEDULED" as const};
     });
   });
 
@@ -101,40 +114,27 @@ export const updateStudioMilestone=createServerFn({method:"POST"})
   .handler(async({context,data})=>{
     assertNotDevUser(context.userId);
     const actor=await requireStudioPlanner(context.userId);
-    if(!data.label && data.details===undefined && !data.dueAt && !data.status) {
-      throw new Error("Provide at least one milestone change");
-    }
     const sql=await getSql();
     return sql.transaction(async tx=>{
       const rows=await tx<{id:string;title_id:string;status:string}>`
-        select id,title_id,status from bridge_studio_milestones
-        where id=${data.milestoneId}::uuid and organization_id=${actor.organizationId}::uuid for update
+        select id,title_id,status from bridge_production_schedule_events
+        where id=${data.eventId}::uuid and organization_id=${actor.organizationId}::uuid for update
       `;
       const current=rows[0];
-      if(!current) throw new Error("Studio milestone not found");
-      const nextStatus=data.status??current.status;
-      if (data.status && data.status!==current.status) {
-        const allowed =
-          (current.status==="PLANNED" && ["IN_PROGRESS","CANCELLED"].includes(data.status)) ||
-          (current.status==="IN_PROGRESS" && ["COMPLETED","CANCELLED"].includes(data.status));
-        if (!allowed) throw new Error(`Invalid milestone transition: ${current.status} → ${data.status}`);
+      if(!current) throw new Error("Studio schedule event not found");
+      const allowed=
+        (current.status==="SCHEDULED" && ["IN_PROGRESS","COMPLETED","CANCELLED"].includes(data.status)) ||
+        (current.status==="IN_PROGRESS" && ["COMPLETED","CANCELLED"].includes(data.status));
+      if(data.status!==current.status && !allowed) {
+        throw new Error("This schedule event cannot move from "+current.status+" to "+data.status);
       }
-      await tx`
-        update bridge_studio_milestones set
-          label=coalesce(${data.label??null},label),
-          details=coalesce(${data.details??null},details),
-          due_at=coalesce(${data.dueAt??null}::timestamptz,due_at),
-          status=${nextStatus},updated_by=${actor.userId},updated_at=now()
-        where id=${current.id}::uuid and organization_id=${actor.organizationId}::uuid
-      `;
-      await tx`
-        insert into bridge_studio_milestone_events
-          (milestone_id,organization_id,actor_user_id,action,from_status,to_status,note)
-        values (${current.id}::uuid,${actor.organizationId}::uuid,${actor.userId},
-          ${data.status && data.status!==current.status?"STATUS_CHANGED":"UPDATED"},
-          ${current.status},${nextStatus},${data.label??data.details??null})
-      `;
-      await writeAudit({actorUserId:actor.userId,action:"studio.milestone.updated",entityType:"bridge_studio_milestone",entityId:current.id,metadata:{fromStatus:current.status,toStatus:nextStatus}},tx);
-      return {updated:true as const,status:nextStatus};
+      if(data.status!==current.status) {
+        await tx`
+          update bridge_production_schedule_events set status=${data.status},updated_by=${actor.userId},updated_at=now()
+          where id=${current.id}::uuid and organization_id=${actor.organizationId}::uuid
+        `;
+        await writeAudit({actorUserId:actor.userId,action:"studio.schedule_event.status_changed",entityType:"bridge_production_schedule_event",entityId:current.id,metadata:{titleId:current.title_id,fromStatus:current.status,toStatus:data.status}},tx);
+      }
+      return {updated:true as const,status:data.status};
     });
   });
