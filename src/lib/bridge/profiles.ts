@@ -331,7 +331,7 @@ export const completeOnboarding = createServerFn({ method: "POST" })
           `;
         }
 
-        if (data.accountType === "studio" && !internalRole) {
+        if (["studio", "buyer", "distributor"].includes(data.accountType) && !internalRole) {
           // Create a canonical organization for this new Studio identity. The
           // display name is metadata only; it is never used to join memberships.
           const normalizedOrgName = (org ?? "")
@@ -348,8 +348,8 @@ export const completeOnboarding = createServerFn({ method: "POST" })
           const profileOrgId = profileRows[0]?.organization_id ?? null;
           if (!profileOrgId) {
             const created = await tx<{ id: string }>`
-              insert into bridge_organizations (legal_name, normalized_name, status)
-              values (${org}, ${normalizedOrgName}, 'active')
+              insert into bridge_organizations (legal_name, normalized_name, organization_type, status)
+              values (${org}, ${normalizedOrgName}, ${data.accountType}, 'active')
               returning id::text as id
             `;
             const organizationId = created[0]?.id;
