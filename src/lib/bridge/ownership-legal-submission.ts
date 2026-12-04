@@ -7,6 +7,9 @@ import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+type JsonObject = { [key: string]: JsonValue };
+
 const DECLARATION_VERSION = "CRAYONS-BRIDGE-OWNER-DECLARATION-1.0";
 const payloadSchema = z.object({
   legalName: z.string().trim().min(3).max(180),
@@ -157,7 +160,7 @@ export const submitMyOwnershipLegalPackage = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) throw new Error("Creator account required");
     const sql = await getSql();
-    return await sql.begin(async (tx) => {
+    return await sql.transaction(async (tx) => {
       const claim = await requireClaim(tx, data.titleId, actor.userId);
       const drafts = await tx<{ payload: Record<string, unknown> }>`
         select payload from bridge_owner_legal_drafts
@@ -220,7 +223,7 @@ export const listOwnershipLegalReviewQueue = createServerFn({ method: "GET" })
     const sql = await getSql();
     const rows = await sql<{
       id: string; title_id: string; title_name: string; claimant_user_id: string; package_version: number;
-      payload: Record<string, unknown>; generated_agreement: string; agreement_sha256: string;
+      payload: JsonObject; generated_agreement: string; agreement_sha256: string;
       signed_name: string; signed_at: string; submitted_at: string; status: string; intake_status: string;
     }>`
       select p.id,p.title_id,t.name as title_name,p.claimant_user_id,p.package_version,p.payload,
@@ -336,7 +339,7 @@ export const requestOwnershipLegalEvidenceDownload = createServerFn({ method: "P
       throw new Error("Confidential Legal Reviewer or Super Admin access required");
     }
     const sql = await getSql();
-    const packages = await sql<{ payload: Record<string, unknown>; title_id: string }>`
+    const packages = await sql<{ payload: JsonObject; title_id: string }>`
       select payload,title_id from bridge_owner_legal_packages where id=${data.packageId}::uuid limit 1
     `;
     const item = packages[0];
