@@ -146,9 +146,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const assets = assetsQ.data?.assets ?? [];
   const productionAssets = productionAssetsQ.data?.assets ?? [];
   const pub = pubQ.data?.publication;
-  const activeTab: WorkspaceTab = buyerView
-    ? "Overview"
-    : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
+  const activeTab: WorkspaceTab = buyerView ? "Overview" : chosenTab ?? "Overview";
   const visibleTabs = buyerView ? (["Overview"] as const) : canSubmitOwnerPackage ? WORKSPACE_TABS : (["Overview", "Files", "Production"] as const);
 
   if (titleQ.isPending) return <p className="text-sm text-muted">Loading title workspace…</p>;
@@ -313,8 +311,13 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             <h2 className="mt-1 font-display text-2xl font-semibold">Ownership & Legal Evidence</h2>
             <p className="mt-2 text-sm text-muted">Upload signed evidence, link it to this film and submit the ownership declaration. This does not approve ownership, create a valid rights grant or publish the film.</p>
           </header>
-          <CreatorDocumentVault userId={actor.userId} initialTitleId={id} />
-          <CreatorOwnershipLegalSubmission initialTitleId={id} />
+          <details className="rounded-2xl border border-line bg-surface p-4">
+            <summary className="cursor-pointer font-semibold">Upload or link supporting documents</summary>
+            <div className="mt-4">
+              <CreatorDocumentVault userId={actor.userId} initialTitleId={id} />
+            </div>
+          </details>
+          <CreatorOwnershipLegalSubmission initialTitleId={id} initialTitle={title} />
         </section>
       ) : activeTab === "Files" && !buyerView ? (
         <FilesPanel
