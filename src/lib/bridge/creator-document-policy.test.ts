@@ -114,6 +114,22 @@ test("Creator and Studio users can download only their own documents, never anot
   }, doc), false);
 });
 
+test("internal roles must use the linked reviewer route; role alone never authorizes an unlinked document download", () => {
+  const doc = {
+    owner_user_id: "creator-1",
+    owner_account_type: "independent_creator",
+    owner_organization_id: null,
+  };
+  assert.equal(canDownloadCreatorDocument({
+    emailVerified: true, userId: "legal-1", accountType: "independent_creator",
+    internalRole: "legal_reviewer",
+  }, doc), false);
+  assert.equal(canDownloadCreatorDocument({
+    emailVerified: true, userId: "admin-1", accountType: "independent_creator",
+    internalRole: "admin",
+  }, doc), false);
+});
+
 test("internal non-reviewer roles cannot download creator legal documents", () => {
   const doc = {
     owner_user_id: "creator-1",

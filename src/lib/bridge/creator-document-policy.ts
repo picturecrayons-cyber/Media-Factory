@@ -42,6 +42,6 @@ export function canDownloadCreatorDocument(
   },
 ): boolean {
   if (!actor.emailVerified) return false;
-  if (actor.internalRole) return canReadLinkedTitleEvidence(actor);
+  if (actor.internalRole) return false;
   return sameOwner(actor, doc);
 }

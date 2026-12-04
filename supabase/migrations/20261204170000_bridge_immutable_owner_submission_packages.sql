@@ -15,7 +15,8 @@ set package_snapshot = jsonb_build_object(
   'title', jsonb_build_object(
     'id', t.id, 'slug', t.slug, 'name', t.name, 'nameMl', t.name_ml,
     'statusAtMigration', t.status, 'masterKey', t.master_key, 'posterKey', t.poster_key,
-    'ownerUserId', s.owner_user_id, 'ownerOrganizationId', s.owner_organization_id
+    'ownerUserId', s.owner_user_id, 'ownerAccountType', t.owner_account_type,
+    'ownerOrganizationId', s.owner_organization_id
   ),
   'assets', coalesce((
     select jsonb_agg(jsonb_build_object(

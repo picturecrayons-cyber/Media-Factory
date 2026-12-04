@@ -23,8 +23,8 @@ const DOCUMENT_TYPES = [
 const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024;
 const MIME_TYPES = new Set(["application/pdf"]);
 
-function assertCreatorOrStudio(actor: { accountType: string }) {
-  if (actor.accountType !== "independent_creator" && actor.accountType !== "studio") {
+function assertCreatorOrStudio(actor: { accountType: string; internalRole?: string | null }) {
+  if (actor.internalRole || (actor.accountType !== "independent_creator" && actor.accountType !== "studio")) {
     throw new Error("Creator or Studio account required");
   }
 }
