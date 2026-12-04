@@ -368,7 +368,7 @@ export const listTitles = createServerFn({ method: "GET" })
     let rows: TitleRow[] = [];
     if (actor.internalRole && hasPermission(actor, "title.read_catalog")) {
       rows = await listCatalog(sql);
-    } else if (actor.accountType === "buyer") {
+    } else if (actor.accountType === "buyer" || actor.accountType === "distributor") {
       assertPermission(actor, "title.read_catalog");
       if (await hasTitleMergeColumn(sql)) {
         rows = await sql<TitleRow>`
