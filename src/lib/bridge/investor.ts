@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { getSql } from "@/lib/db";
+import { getSql, type Sql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
 import { loadTitle } from "./titles";
@@ -68,6 +68,60 @@ const investorAssignmentSchema = z.object({
   notes: z.string().trim().max(2000).nullable().optional(),
 });
 
+/** Persist the investor register entry atomically; caller must authorize the actor first. */
+export async function persistInvestorInvestment(
+  sql: Sql,
+  actorUserId: string,
+  data: z.infer<typeof investorAssignmentSchema>,
+) {
+  const id = crypto.randomUUID();
+  await sql.transaction(async (tx) => {
+    // Lock and validate the investor identity in the same transaction as the assignment.
+    // This prevents a profile being downgraded or unverified between validation and insert.
+    if (data.investorUserId) {
+      const profiles = await tx<{ user_id: string }>`
+        select user_id from bridge_profiles
+        where user_id = ${data.investorUserId}
+          and account_type = 'investor' and internal_role is null and email_verified = true
+        for share
+      `;
+      if (!profiles[0]) throw new Error("Select a verified Investor account. Buyer accounts cannot be assigned as investors.");
+    }
+    const locked = await tx<{ id: string }>`select id from bridge_titles where id = ${data.titleId} for update`;
+    if (!locked[0]) throw new Error("Title not found");
+    const totals = await tx<{ participation: number | string }>`
+      select coalesce(sum(participation_percent), 0) as participation
+      from bridge_title_investors where title_id = ${data.titleId}
+    `;
+    const current = Number(totals[0]?.participation ?? 0);
+    if (current + data.participationPercent > 100.0000) {
+      throw new Error("Total recorded investor participation cannot exceed 100%.");
+    }
+    await tx`
+      insert into bridge_title_investors (
+        id, title_id, investor_name, investor_user_id, investment_reference,
+        invested_amount_paise, currency, participation_percent, notes, created_by
+      ) values (
+        ${id}, ${data.titleId}, ${data.investorName}, ${data.investorUserId ?? null},
+        ${data.investmentReference ?? null}, ${data.investedAmountPaise},
+        ${data.currency}, ${data.participationPercent}, ${data.notes ?? null}, ${actorUserId}
+      )
+    `;
+    await writeAudit({
+      actorUserId,
+      action: "finance.investor_assignment_created",
+      entityType: "bridge_title_investor",
+      entityId: id,
+      metadata: {
+        titleId: data.titleId, investorUserId: data.investorUserId ?? null,
+        investedAmountPaise: data.investedAmountPaise, currency: data.currency,
+        participationPercent: data.participationPercent,
+      },
+    }, tx);
+  });
+  return { investmentId: id, titleId: data.titleId, entitlementGranted: false, ownershipChanged: false };
+}
+
 /** Internal investor register. finance.configure is restricted to Super Admin. */
 export const listAdminInvestorInvestments = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
@@ -127,50 +181,5 @@ export const createInvestorInvestment = createServerFn({ method: "POST" })
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Title not found or not accessible");
     const sql = await getSql();
-    const id = crypto.randomUUID();
-    await sql.transaction(async (tx) => {
-      // Lock and validate the investor identity in the same transaction as the assignment.
-      // This prevents a profile being downgraded or unverified between validation and insert.
-      if (data.investorUserId) {
-        const profiles = await tx<{ user_id: string }>`
-          select user_id from bridge_profiles
-          where user_id = ${data.investorUserId}
-            and account_type = 'investor' and internal_role is null and email_verified = true
-          for share
-        `;
-        if (!profiles[0]) throw new Error("Select a verified Investor account. Buyer accounts cannot be assigned as investors.");
-      }
-      const locked = await tx<{ id: string }>`select id from bridge_titles where id = ${data.titleId} for update`;
-      if (!locked[0]) throw new Error("Title not found");
-      const totals = await tx<{ participation: number | string }>`
-        select coalesce(sum(participation_percent), 0) as participation
-        from bridge_title_investors where title_id = ${data.titleId}
-      `;
-      const current = Number(totals[0]?.participation ?? 0);
-      if (current + data.participationPercent > 100.0000) {
-        throw new Error("Total recorded investor participation cannot exceed 100%.");
-      }
-      await tx`
-        insert into bridge_title_investors (
-          id, title_id, investor_name, investor_user_id, investment_reference,
-          invested_amount_paise, currency, participation_percent, notes, created_by
-        ) values (
-          ${id}, ${data.titleId}, ${data.investorName}, ${data.investorUserId ?? null},
-          ${data.investmentReference ?? null}, ${data.investedAmountPaise},
-          ${data.currency}, ${data.participationPercent}, ${data.notes ?? null}, ${actor.userId}
-        )
-      `;
-      await writeAudit({
-        actorUserId: actor.userId,
-        action: "finance.investor_assignment_created",
-        entityType: "bridge_title_investor",
-        entityId: id,
-        metadata: {
-          titleId: data.titleId, investorUserId: data.investorUserId ?? null,
-          investedAmountPaise: data.investedAmountPaise, currency: data.currency,
-          participationPercent: data.participationPercent,
-        },
-      }, tx);
-    });
-    return { investmentId: id, titleId: data.titleId, entitlementGranted: false, ownershipChanged: false };
+    return persistInvestorInvestment(sql, actor.userId, data);
   });
