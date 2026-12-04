@@ -10,7 +10,7 @@ function Investor() {
   return (
     <RequireBridge allow="investor">
       {(actor) => (
-        <BridgeShell actor={actor} title="Investor desk">
+        <BridgeShell actor={actor} title="Investor desk" compact>
           <InvestorBody userId={actor.userId} />
         </BridgeShell>
       )}
@@ -27,7 +27,7 @@ function InvestorBody({ userId }: { userId: string }) {
   const totalCapital = rows.reduce((sum, row) => sum + Number(row.investedAmountPaise ?? 0), 0);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6">\n      <header className="border-b border-line pb-4"><h1 className="font-display text-2xl font-semibold tracking-tight">Investor desk</h1><p className="mt-1 text-sm text-muted">Your assigned investment records and participation.</p></header>
       {investmentsQ.isPending ? <p className="text-sm text-muted">Loading your assigned investment records…</p> : null}
       {investmentsQ.isError ? (
         <p role="alert" className="rounded-sm border border-line p-4 text-sm text-muted">
