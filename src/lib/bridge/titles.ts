@@ -232,7 +232,7 @@ export const createTitle = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "title.create");
     const id = randomBytes(16).toString("hex");
@@ -357,7 +357,7 @@ export const listTitles = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertInternalAal2(actor, context.bearerToken);
     const sql = await getSql();
     let rows: TitleRow[] = [];
@@ -400,7 +400,7 @@ export const getTitle = createServerFn({ method: "GET" })
   .validator(z.object({ id: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertInternalAal2(actor, context.bearerToken);
     const title = await loadTitle(data.id);
     if (!title) throw new Error("Not found");
@@ -463,7 +463,7 @@ export const updateTitle = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertInternalAal2(actor, context.bearerToken);
     const title = await loadTitle(data.id);
     if (!title) throw new Error("Not found");
@@ -618,7 +618,7 @@ export const advanceTitle = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertInternalAal2(actor, context.bearerToken);
     const title = await loadTitle(data.id);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
@@ -677,7 +677,7 @@ export const advanceTitle = createServerFn({ method: "POST" })
 export const listAuditLogs = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "audit.read");
     const sql = await getSql();
