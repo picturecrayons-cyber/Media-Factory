@@ -40,9 +40,11 @@ async function lockOwnedTitle(tx:Sql,titleId:string,actor:Awaited<ReturnType<typ
   if(!["owner","admin","producer"].includes(member[0]?.membership_role??"")) {
     throw new Error("Active Studio owner, admin or producer membership required");
   }
-  const rows=await tx<{id:string;submission_type:string|null}>`
-    select id,submission_type from bridge_titles
-    where id=${titleId} and owner_account_type='studio' and owner_organization_id=${actor.organizationId}::uuid
+  const rows=await tx<{id:string;submission_type:string|null;record_classification:string}>`
+    select id,submission_type,record_classification from bridge_titles
+    where id=${titleId} and owner_account_type='studio'
+      and owner_organization_id=${actor.organizationId}::uuid
+      and record_classification='PRODUCTION' and merged_into_title_id is null
     for update
   `;
   if(!rows[0]) throw new Error("Select a title owned by your verified Studio organization");
@@ -72,12 +74,65 @@ export const listStudioProductionProjects=createServerFn({method:"GET"})
         select t.id as title_id,t.name as title_name
         from bridge_production_title_links l join bridge_titles t on t.id=l.title_id
         where l.production_project_id=p.id and t.owner_account_type='studio'
-          and t.owner_organization_id=p.organization_id order by l.created_at asc limit 1
+          and t.owner_organization_id=p.organization_id and t.record_classification='PRODUCTION'
+          and t.merged_into_title_id is null order by l.created_at asc limit 1
       ) linked on true
       where p.organization_id=${actor.organizationId}::uuid
+        and exists(select 1 from bridge_production_title_links l join bridge_titles t on t.id=l.title_id
+          where l.production_project_id=p.id and t.owner_account_type='studio'
+            and t.owner_organization_id=p.organization_id and t.record_classification='PRODUCTION'
+            and t.merged_into_title_id is null)
       order by p.created_at desc limit 200
     `;
     return {projects:rows};
+  });
+
+export const listStudioProjectEligibleTitles=createServerFn({method:"GET"})
+  .middleware([authMiddleware])
+  .handler(async({context})=>{
+    assertNotDevUser(context.userId);
+    const actor=await requireVerifiedActor(context.userId);
+    if(actor.internalRole || actor.accountType!=="studio" || !actor.organizationId) throw new Error("Verified Studio organization access required");
+    const sql=await getSql();
+    const member=await sql<{active:boolean}>`
+      select exists(select 1 from bridge_organization_memberships where organization_id=${actor.organizationId}::uuid and user_id=${actor.userId} and status='active') as active
+    `;
+    if(!member[0]?.active) throw new Error("Active Studio membership required");
+    const rows=await sql<{id:string;name:string;submission_type:string|null}>`
+      select id,name,submission_type from bridge_titles
+      where owner_account_type='studio' and owner_organization_id=${actor.organizationId}::uuid
+        and record_classification='PRODUCTION' and merged_into_title_id is null
+      order by updated_at desc limit 200
+    `;
+    return {titles:rows};
+  });
+
+export const getStudioPortfolioInsights=createServerFn({method:"GET"})
+  .middleware([authMiddleware])
+  .handler(async({context})=>{
+    assertNotDevUser(context.userId);
+    const actor=await requireVerifiedActor(context.userId);
+    if(actor.internalRole || actor.accountType!=="studio" || !actor.organizationId) throw new Error("Verified Studio organization access required");
+    const sql=await getSql();
+    const member=await sql<{active:boolean}>`
+      select exists(select 1 from bridge_organization_memberships where organization_id=${actor.organizationId}::uuid and user_id=${actor.userId} and status='active') as active
+    `;
+    if(!member[0]?.active) throw new Error("Active Studio membership required");
+    const rows=await sql<{
+      total:number;active:number;qc_review:number;rights_review:number;
+      licensing_ready:number;live_or_licensed:number;
+    }>`
+      select count(*)::int as total,
+        count(*) filter(where status not in ('DRAFT','DELIVERED'))::int as active,
+        count(*) filter(where status='QC_REVIEW')::int as qc_review,
+        count(*) filter(where status='RIGHTS_REVIEW')::int as rights_review,
+        count(*) filter(where status='LICENSING_READY')::int as licensing_ready,
+        count(*) filter(where status in ('LIVE_FOR_BUYERS','LICENSED'))::int as live_or_licensed
+      from bridge_titles
+      where owner_account_type='studio' and owner_organization_id=${actor.organizationId}::uuid
+        and record_classification='PRODUCTION' and merged_into_title_id is null
+    `;
+    return rows[0]??{total:0,active:0,qc_review:0,rights_review:0,licensing_ready:0,live_or_licensed:0};
   });
 
 export const createStudioProductionProject=createServerFn({method:"POST"})
