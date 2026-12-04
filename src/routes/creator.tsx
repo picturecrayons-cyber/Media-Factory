@@ -174,6 +174,16 @@ function CreatorDashboard({
         <a href="#creator-services" className="ml-4 mt-3 inline-flex text-sm font-semibold text-accent hover:underline">Open service updates →</a>
       </section>
 
+      <section id="next-actions" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">
+        <p className="text-xs font-semibold uppercase tracking-widest text-accent">Guided workflow</p>
+        <h2 className="mt-1 font-display text-2xl font-semibold">Next actions</h2>
+        <p className="mt-2 text-sm text-muted">Bridge only shows tasks supported by the authorized title data currently returned for this account.</p>
+        {titlesQ.isPending ? <p className="mt-3 text-sm text-muted">Checking your workflow…</p> : null}
+        {titlesQ.isError ? <p role="alert" className="mt-3 text-sm text-muted">Next actions are unavailable until your film list loads.</p> : null}
+        {titlesQ.isSuccess && titles.length===0 ? <p className="mt-3 text-sm text-muted">No authorized film tasks are visible. Verify the owning Creator/Studio account before creating a new record.</p> : null}
+        {titlesQ.isSuccess && titles.length>0 ? <ul className="mt-3 divide-y divide-line">{[...titles].sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt)).slice(0,5).map(t=><li key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-medium">{t.name}</p><p className="text-xs text-muted">{t.status.replaceAll("_"," ")} · {t.status==="DRAFT"?"Complete film details and prepare files":t.status==="UPLOADING"?"Finish secure media upload":t.status==="PREPARING"?"Complete preparation and submit for QC":t.status==="QC_REVIEW"?"Await QC reviewer outcome":t.status==="RIGHTS_REVIEW"?"Complete ownership evidence and track Legal review":t.status==="LICENSING_READY"?"Await authorized licensing":t.status==="LIVE_FOR_BUYERS"?"Track buyer interest":t.status==="IN_NEGOTIATION"?"Track negotiation":"Track delivery and releases"}</p></div><Link to="/title/$id" params={{id:t.id}} className="text-sm font-semibold text-accent hover:underline">Open workspace →</Link></li>)}</ul> : null}
+      </section>
+
       <section id="statements" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <p className="text-xs font-semibold uppercase tracking-widest text-muted">Creator finance</p>
         <h2 className="mt-1 font-display text-2xl font-semibold">Statements</h2>
