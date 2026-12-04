@@ -74,12 +74,14 @@ async function requireClaimantClaim(titleId: string, actor: Awaited<ReturnType<t
   })) throw new Error("Verified claimant Creator account required");
   const sql = tx ?? await getSql();
   const rows = await sql<{
-    id: string; title_id: string; owner_user_id: string; submission_status: string;
+    id: string; title_id: string; owner_user_id: string; owner_organization_id: string | null; submission_status: string;
     details: Record<string, unknown> | null;
   }>`
     select id,title_id,owner_user_id,submission_status,details
     from bridge_title_owner_submissions
     where title_id = ${titleId} and owner_user_id = ${actor.userId}
+      and owner_organization_id is null
+      and details->>'mapping_type'='creator_workspace_ownership_claim'
     order by package_version desc limit 1
   `;
   const claim = rows[0];
@@ -333,7 +335,7 @@ export const getOwnerLegalPackageForReview = createServerFn({ method: "GET" })
     if (actor.internalRole !== "legal_reviewer") throw new Error("Independent Legal Reviewer access required");
     const sql = await getSql();
     const rows = await sql`
-      select p.id,p.title_id,p.package_version,p.package_snapshot,p.package_sha256,p.submitted_by,p.submitted_at
+      select p.id,p.title_id,p.claimant_user_id,p.package_version,p.package_snapshot,p.package_sha256,p.submitted_by,p.submitted_at
       from bridge_owner_legal_packages p
       join lateral (
         select to_status from bridge_owner_legal_events
