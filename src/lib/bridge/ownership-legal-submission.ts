@@ -42,6 +42,17 @@ const payloadSchema = z.object({
     cast: z.array(z.string().trim().min(2).max(180)).max(100),
   }),
   evidenceDocumentIds: z.array(z.string().min(16).max(64)).max(100),
+}).superRefine((payload, ctx) => {
+  const start = new Date(payload.rightsStart);
+  if (!Number.isFinite(start.getTime())) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["rightsStart"], message: "Rights start date is invalid" });
+  }
+  if (payload.rightsEnd) {
+    const end = new Date(payload.rightsEnd);
+    if (!Number.isFinite(end.getTime()) || end <= start) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["rightsEnd"], message: "Rights end date must be valid and later than the start date" });
+    }
+  }
 });
 const saveSchema = z.object({ titleId: z.string().min(8), payload: payloadSchema });
 const submitSchema = z.object({
