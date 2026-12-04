@@ -282,7 +282,7 @@ export const listMyOwnershipLegalClaims = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) throw new Error("Creator account required");
+    if (actor.internalRole || (actor.accountType !== "independent_creator" && actor.accountType !== "studio")) throw new Error("Creator account required");
     const sql = await getSql();
     const rows = await sql<{
       title_id: string; title_name: string; title_status: string; submission_status: string;
@@ -338,7 +338,7 @@ export const saveMyOwnershipLegalDraft = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) throw new Error("Creator account required");
+    if (actor.internalRole || (actor.accountType !== "independent_creator" && actor.accountType !== "studio")) throw new Error("Creator account required");
     const sql = await getSql();
     await requireClaim(sql, data.titleId, actor.userId, actor.accountType);
     const docs = z.array(z.string().min(16).max(64)).max(100).parse(data.payload.evidenceDocumentIds ?? []);
@@ -365,7 +365,7 @@ export const submitMyOwnershipLegalPackage = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) throw new Error("Creator account required");
+    if (actor.internalRole || (actor.accountType !== "independent_creator" && actor.accountType !== "studio")) throw new Error("Creator account required");
     const sql = await getSql();
     const result = await sql.transaction(async (tx) => {
       const claim = await requireClaim(tx, data.titleId, actor.userId, actor.accountType);
