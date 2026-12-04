@@ -238,15 +238,30 @@ export const submitMyOwnershipLegalPackage = createServerFn({ method: "POST" })
       `;
       const version = Number(previous[0]?.version ?? 0) + 1;
       const signedAt = new Date().toISOString();
+      const signature = {
+        signerUserId: actor.userId,
+        signerEmail: actor.email,
+        signedName: data.signedName,
+        declarationVersion: DECLARATION_VERSION,
+        consentText: CONSENT_TEXT,
+        consentAcceptedAt: signedAt,
+        confirmTruth: data.confirmTruth,
+        confirmAuthority: data.confirmAuthority,
+        confirmElectronicSignature: data.confirmElectronicSignature,
+      };
+      const signedPayload = { ...payload, signature };
       const agreement = agreementText(payload, claim.title_name, data.signedName, signedAt);
-      const digest = createHash("sha256").update(agreement, "utf8").digest("hex");
+      const digest = ownershipPackageDigest({
+        titleId: data.titleId, packageVersion: version, payload: signedPayload,
+        agreement, signedName: data.signedName, declarationVersion: DECLARATION_VERSION, signedAt,
+      });
       const packageId = randomUUID();
       await tx`
         insert into bridge_owner_legal_packages
           (id,title_id,claimant_user_id,package_version,payload,generated_agreement,agreement_sha256,
            signed_name,declaration_version,signed_at,submitted_at,status)
         values (${packageId}::uuid,${data.titleId},${actor.userId},${version},
-          ${JSON.stringify(payload)}::jsonb,${agreement},${digest},${data.signedName},
+          ${JSON.stringify(signedPayload)}::jsonb,${agreement},${digest},${data.signedName},
           ${DECLARATION_VERSION},${signedAt}::timestamptz,now(),'SUBMITTED')
       `;
       await tx`
@@ -257,7 +272,7 @@ export const submitMyOwnershipLegalPackage = createServerFn({ method: "POST" })
         insert into bridge_owner_legal_intake_events(package_id,actor_user_id,action,from_status,to_status)
         values(${packageId}::uuid,${actor.userId},'SUBMITTED',null,'SUBMITTED')
       `;
-      await writeAudit({actorUserId:actor.userId,action:"owner_legal_submission.package_submitted",entityType:"bridge_owner_legal_package",entityId:packageId,metadata:{titleId:data.titleId,version,agreementSha256:digest}},tx);
+      await writeAudit({actorUserId:actor.userId,action:"owner_legal_submission.package_submitted",entityType:"bridge_owner_legal_package",entityId:packageId,metadata:{titleId:data.titleId,version,packageSha256:digest}},tx);
       return { submitted:true as const, packageId, packageVersion:version, titleStatus:claim.title_status };
     });
   });
