@@ -45,13 +45,13 @@ export function CreatorOwnershipLegalSubmission() {
   const [message,setMessage]=useState("");
   const claim=claims.find(c=>c.title_id===titleId)??claims[0];
   useEffect(()=>{
-    if(claim && !titleId){setTitleId(claim.title_id);setPayload(p=>({...p,metadata:{...p.metadata,title:claim.title_name,year:claim.year??2014,language:claim.language??"Malayalam",runtimeMinutes:claim.runtime_minutes??129,synopsis:claim.synopsis??p.metadata.synopsis}}));}
-  },[claim,titleId]);
+    if(claim){setTitleId(claim.title_id);setSaved(false);setPayload(p=>({...blank,legalName:p.legalName,contactEmail:p.contactEmail,contactPhone:p.contactPhone,metadata:{...blank.metadata,title:claim.title_name,year:claim.year??2014,language:claim.language??"Malayalam",runtimeMinutes:claim.runtime_minutes??129,synopsis:claim.synopsis??""}}));setSignature("");}
+  },[claim?.title_id]);
   const docs=docsQ.data?.documents??[];
   const save=useMutation({mutationFn:()=>saveMyOwnershipLegalDraft({data:{titleId:claim!.title_id,payload}}),onSuccess:async()=>{setSaved(true);setMessage("Draft saved securely. Review the agreement before signing.");await qc.invalidateQueries({queryKey:["my-ownership-legal-claims"]});},onError:e=>setMessage(e instanceof Error?e.message:"Draft could not be saved.")});
   const submit=useMutation({mutationFn:()=>submitMyOwnershipLegalPackage({data:{titleId:claim!.title_id,signedName:signature,confirmTruth:true,confirmAuthority:true,confirmElectronicSignature:true}}),onSuccess:async r=>{setMessage("Submitted to Bridge Legal review as package version "+r.packageVersion+". Canonical ownership is unchanged.");await qc.invalidateQueries({queryKey:["my-ownership-legal-claims"]});},onError:e=>setMessage(e instanceof Error?e.message:"Submission failed.")});
-  const update=<K extends keyof Payload>(key:K,value:Payload[K])=>setPayload(p=>({...p,[key]:value}));
-  const updateMeta=(key:keyof Payload["metadata"],value:string)=>setPayload(p=>({...p,metadata:{...p.metadata,[key]:key==="year"||key==="runtimeMinutes"?Number(value):key==="cast"?value.split(",").map(x=>x.trim()).filter(Boolean):value} as Payload["metadata"]}));
+  const update=<K extends keyof Payload>(key:K,value:Payload[K])=>{setSaved(false);setPayload(p=>({...p,[key]:value}));};
+  const updateMeta=(key:keyof Payload["metadata"],value:string)=>{setSaved(false);setPayload(p=>({...p,metadata:{...p.metadata,[key]:key==="year"||key==="runtimeMinutes"?Number(value):key==="cast"?value.split(",").map(x=>x.trim()).filter(Boolean):value} as Payload["metadata"]}));};
   if(claimsQ.isPending)return <p className="text-sm text-muted">Loading ownership claims…</p>;
   if(claimsQ.isError)return <p role="alert" className="text-sm text-red-500">Ownership claim data unavailable: {claimsQ.error.message}</p>;
   if(!claim)return <section className="rounded-2xl border border-line p-5"><h2 className="font-display text-xl font-semibold">Creator Ownership & Legal Submission</h2><p className="mt-2 text-sm text-muted">No ownership-claim invitation is linked to this Creator account. Bridge will not infer or create a title ownership claim automatically.</p></section>;
