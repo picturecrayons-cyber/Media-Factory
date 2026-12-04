@@ -51,11 +51,17 @@ function InternalBody({
   canPublish,
   canRevoke,
   canManageOwnerSubmission,
+  canReviewLegal,
+  canDecideLegal,
+  canIntakeLegal,
 }: {
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
   canManageOwnerSubmission: boolean;
+  canReviewLegal: boolean;
+  canDecideLegal: boolean;
+  canIntakeLegal: boolean;
 }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
