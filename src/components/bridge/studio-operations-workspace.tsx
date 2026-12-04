@@ -34,6 +34,7 @@ export function StudioOperationsWorkspace() {
   return <div className="space-y-5">
     <section className="space-y-3 rounded-xl border border-line bg-surface p-5">
       <div><h3 className="font-display text-xl font-semibold">Studio schedule</h3><p className="mt-1 text-sm text-muted">Create and track real production and delivery events using the existing Bridge production schedule. Only active Studio owners, admins and producers can schedule or update events.</p></div>
+      {titlesQ.isSuccess&&studioTitles.length===0?<p className="rounded-lg border border-line p-3 text-sm text-muted">No Production-classified Studio titles are available for scheduling yet. Test, legacy and unclassified records are excluded.</p>:null}
       <form className="grid gap-3 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();create.mutate();}}>
         <label className="text-sm sm:col-span-2">Studio title<select required value={titleId} onChange={e=>setTitleId(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line bg-elevated px-3"><option value="">Select title</option>{studioTitles.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
         <label className="text-sm">Event type<select value={eventType} onChange={e=>setEventType(e.target.value as (typeof eventTypes)[number])} className="mt-1 h-11 w-full rounded-lg border border-line bg-elevated px-3">{eventTypes.map(v=><option key={v} value={v}>{v.replaceAll("_"," ")}</option>)}</select></label>
