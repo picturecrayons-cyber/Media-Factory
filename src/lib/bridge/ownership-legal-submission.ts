@@ -42,7 +42,7 @@ const payloadSchema = z.object({
   platforms: z.array(z.enum(["TVOD","SVOD","AVOD","FVOD","SATELLITE","THEATRICAL","AIRLINE","OTHER"])).min(1),
   languages: z.array(z.string().trim().min(2).max(80)).min(1).max(30),
   rightsStart: z.string().min(10).max(40),
-  rightsEnd: z.string().trim().min(1).max(40),
+  rightsEnd: z.string().trim().max(40).default(""),
   exclusivity: z.enum(["EXCLUSIVE","NON_EXCLUSIVE","NOT_GRANTED"]),
   restrictions: z.string().trim().max(4000).default(""),
   metadata: z.object({
