@@ -21,5 +21,5 @@ export function assertInternalAal2(
   actor: { internalRole?: string | null },
   token?: string,
 ): void {
-  if (actor.internalRole) assertAal2BearerToken(token);
+  if (actor.internalRole === "super_admin") assertAal2BearerToken(token);
 }
