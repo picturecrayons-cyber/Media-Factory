@@ -15,6 +15,7 @@ import { listMyOwnerSubmissionStatuses } from "@/lib/bridge/owner-submission-int
 import { OwnerDistributionInterestDesk } from "@/components/bridge/distribution-interest-desk";
 import { TitleFinanceWorkspace } from "@/components/bridge/title-finance-workspace";
 import { StudioProductionTimeline } from "@/components/bridge/studio-production-timeline";
+import { StudioOperationsWorkspace } from "@/components/bridge/studio-operations-workspace";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
@@ -26,7 +27,7 @@ const studioModules = [
   ["Deliveries", "Track approved delivery packages.", "Open the current Deliveries workspace for available records."],
   ["Schedule", "Coordinate future production and delivery milestones.", "A shared scheduling backend is not connected; no placeholder dates are shown."],
   ["Statements", "Review verified licensing allocations and statement status.", "See verified title earnings & statements above; no estimated values are shown."],
-  ["Insights", "Review verified studio portfolio activity.", "Studio analytics are not connected yet."],
+  ["Insights", "Review title pipeline counts for your organization.", "Live portfolio counts are available in Studio operations below; no estimated revenue is included."],
   ["Help", "Get help with studio onboarding and production workflows.", "Use the existing Bridge support channel."],
 ] as const;
 
@@ -114,6 +115,7 @@ function Studio() {
                 <h3 className="font-display text-xl font-semibold">Studio operations</h3>
                 <p className="mt-1 text-sm text-muted">The modules below define the intended Studio dashboard. Unimplemented data sources are explicitly marked; no synthetic members, productions or financial values are displayed.</p>
               </div>
+              <StudioOperationsWorkspace />
               <StudioProductionTimeline />
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {studioModules.map(([name, description, status]) => (
