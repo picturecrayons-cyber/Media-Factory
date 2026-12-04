@@ -125,6 +125,14 @@ export const updateStudioMilestone=createServerFn({method:"POST"})
     const actor=await requireStudioPlanner(context.userId);
     const sql=await getSql();
     return sql.transaction(async tx=>{
+      const member=await tx<{membership_role:string}>`
+        select membership_role from bridge_organization_memberships
+        where organization_id=${actor.organizationId}::uuid and user_id=${actor.userId} and status='active'
+        for update
+      `;
+      if(!["owner","admin","producer"].includes(member[0]?.membership_role??"")) {
+        throw new Error("Active Studio owner, admin or producer membership required");
+      }
       const rows=await tx<{id:string;title_id:string;status:string}>`
         select e.id,e.title_id,e.status from bridge_production_schedule_events e
         join bridge_titles t on t.id=e.title_id
