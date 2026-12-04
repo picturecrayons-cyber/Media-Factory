@@ -12,17 +12,19 @@ export function TitleList({
   query = "",
   showSubmissionFilters = false,
   allowDraftDelete = false,
+  cacheScope = "default",
 }: {
   empty: string;
   query?: string;
   showSubmissionFilters?: boolean;
   allowDraftDelete?: boolean;
+  cacheScope?: string;
 }) {
   const [sourceFilter, setSourceFilter] = useState<"all" | "independent_creator" | "studio">("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles"],
+    queryKey: ["bridge-titles", cacheScope],
     queryFn: () => listTitles(),
     staleTime: 30_000,
     gcTime: 5 * 60_000,
