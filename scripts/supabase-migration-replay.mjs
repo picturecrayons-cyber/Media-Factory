@@ -17,7 +17,16 @@ const { Pool } = pg;
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
-const EXPECTED_MIGRATIONS = 70;
+const EXPECTED_MIGRATIONS = 71;
+const EXPECTED_MANIFEST_MIGRATIONS = 70;
+// Additive release migrations are integrity-pinned separately from the
+// immutable 70-row recovered Production source manifest.
+const RELEASE_MIGRATIONS = new Map([
+  ["20261205010000_bridge_audit_logs_append_only.sql", {
+    bytes: 1204,
+    sha256: "1001c08ab7fdf0ab98d565374fc5848e1a12ad537908e19c82118d74378dd7bf",
+  }],
+]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -86,16 +95,16 @@ for (const line of manifest.split(String.fromCharCode(10))) {
   }
   manifestRows.set(`${version}_${migrationName}.sql`, { bytes, sha256 });
 }
-if (manifestRows.size !== EXPECTED_MIGRATIONS) {
+if (manifestRows.size !== EXPECTED_MANIFEST_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} manifest rows; found ${manifestRows.size}`,
+    `Expected ${EXPECTED_MANIFEST_MIGRATIONS} manifest rows; found ${manifestRows.size}`,
   );
 }
 
 for (const name of names) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
-  const expected = manifestRows.get(name);
-  if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
+  const expected = manifestRows.get(name) ?? RELEASE_MIGRATIONS.get(name);
+  if (!expected) throw new Error(`Migration missing from source manifest or release allowlist: ${name}`);
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
   if (actualBytes !== expected.bytes || actualSha256 !== expected.sha256) {
