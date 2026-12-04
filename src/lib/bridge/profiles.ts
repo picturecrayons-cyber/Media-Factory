@@ -549,3 +549,49 @@ export const inviteInternalRole = createServerFn({ method: "POST" })
     });
     return { sent: true };
   });
+
+
+/**
+ * Read-only Founder Centre organization inventory.
+ * Only verified Bridge administrators may access this register. The query
+ * uses canonical organization IDs and active memberships; it never infers
+ * membership from organization_name or imports legacy candidates.
+ */
+export const listAdminOrganizations = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "admin" && actor.internalRole !== "super_admin") {
+      throw new Error("Admin access required");
+    }
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string;
+      legal_name: string;
+      status: string;
+      active_member_count: number;
+      created_at: string | Date;
+    }>`
+      select
+        o.id::text as id,
+        o.legal_name,
+        o.status,
+        count(m.user_id) filter (where m.status = 'active')::int as active_member_count,
+        o.created_at
+      from bridge_organizations o
+      left join bridge_organization_memberships m on m.organization_id = o.id
+      group by o.id, o.legal_name, o.status, o.created_at
+      order by o.created_at desc
+      limit 200
+    `;
+    return {
+      organizations: rows.map((row) => ({
+        id: row.id,
+        legalName: row.legal_name,
+        status: row.status,
+        activeMemberCount: Number(row.active_member_count),
+        createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+      })),
+    };
+  });
