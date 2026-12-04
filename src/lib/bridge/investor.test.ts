@@ -260,7 +260,7 @@ test("Investor self-service returns only rows bound to the authenticated Investo
     assert.deepEqual(second.investments.map((row) => row.id), ["investment-b"]);
     assert.equal(queries.length, 2);
     for (const query of queries) {
-      assert.match(query.text, /where i\\.investor_user_id = \\$1/i);
+      assert.ok(query.text.includes("where i.investor_user_id = $1"));
     }
     assert.deepEqual(queries.map((query) => query.params), [["investor-123"], ["investor-456"]]);
   } finally {
