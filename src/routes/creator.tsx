@@ -168,9 +168,10 @@ function CreatorDashboard({
 
       <section id="updates" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <p className="text-xs font-semibold uppercase tracking-widest text-accent">Stay informed</p>
-        <h2 className="mt-1 font-display text-2xl font-semibold">Film Updates</h2>
-        <p className="mt-2 text-sm text-muted">Recent film status changes appear in the title list and workspace timeline. Service notifications are available in Services.</p>
+        <h2 className="mt-1 font-display text-2xl font-semibold">Film Updates & Notifications</h2>
+        <p className="mt-2 text-sm text-muted">Title status, reviewer feedback and delivery updates are shown inside each film's workspace. Service request notifications, quote changes and service progress remain in Services.</p>
         <a href="#my-titles" className="mt-3 inline-flex text-sm font-semibold text-accent hover:underline">Review my films →</a>
+        <a href="#creator-services" className="ml-4 mt-3 inline-flex text-sm font-semibold text-accent hover:underline">Open service updates →</a>
       </section>
 
       <section id="statements" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">
