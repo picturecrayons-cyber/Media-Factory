@@ -8,7 +8,7 @@ import { requireVerifiedActor } from "./session";
 import { loadTitle } from "./titles";
 import { canReadTitle, canOperateOnTitle } from "./rbac";
 import { writeAudit } from "./audit";
-import { sameOwner } from "./creator-document-policy";
+import { canDownloadCreatorDocument, canReadLinkedTitleEvidence, sameOwner } from "./creator-document-policy";
 
 const DOCUMENT_TYPES = [
   "FINISHED_FILM_AGREEMENT",
@@ -190,6 +190,7 @@ export const listTitleDocumentEvidence = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (!canReadLinkedTitleEvidence(actor)) throw new Error("Forbidden");
     const sql = await getSql();
     const rows = await sql<{
       id: string; document_id: string; evidence_type: string; file_name: string;
@@ -220,20 +221,28 @@ export const requestCreatorDocumentDownload = createServerFn({ method: "POST" })
     `;
     const doc = rows[0];
     if (!doc || doc.status !== "VERIFIED") throw new Error("Document not found");
-    const ownerAccess = sameOwner(actor, doc);
-    const titleAccess = await sql<{ allowed: boolean }>`
-      select exists (
-        select 1 from bridge_title_document_links l
+    const ownerAccess = canDownloadCreatorDocument(actor, doc);
+    let reviewerAccess = false;
+    if (canReadLinkedTitleEvidence(actor)) {
+      const linkedTitles = await sql<{
+        owner_user_id: string;
+        owner_account_type: string;
+        owner_organization_id: string | null;
+        status: string;
+      }>`
+        select t.owner_user_id,t.owner_account_type,t.owner_organization_id,t.status
+        from bridge_title_document_links l
         join bridge_titles t on t.id=l.title_id
         where l.document_id=${doc.id}
-          and (t.owner_user_id=${actor.userId}
-            or (t.owner_account_type='studio' and t.owner_organization_id=${actor.organizationId ?? null}
-                and ${actor.accountType}='studio' and ${actor.organizationId ?? null} is not null))
-      ) as allowed
-    `;
-    if (!ownerAccess && !titleAccess[0]?.allowed && actor.internalRole !== "super_admin" && actor.internalRole !== "legal_reviewer") {
-      throw new Error("Forbidden");
+      `;
+      reviewerAccess = linkedTitles.some((linked) => canReadTitle(actor, {
+        ownerUserId: linked.owner_user_id,
+        ownerAccountType: linked.owner_account_type as "independent_creator" | "studio" | "buyer" | "investor",
+        ownerOrganizationId: linked.owner_organization_id,
+        status: linked.status as never,
+      }));
     }
+    if (!ownerAccess && !reviewerAccess) throw new Error("Forbidden");
     const { signDownload } = await import("./oci-object-storage.server");
     const signed = await signDownload({ key: doc.storage_key, expiresIn: 180 });
     await writeAudit({

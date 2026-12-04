@@ -139,39 +139,87 @@ export const submitTitleToBridgeAdmin = createServerFn({ method: "POST" })
       if (!assetState.masterVerified) throw new Error("BLOCKED: canonical verified master is not ready");
       if (!assetState.artworkVerified) throw new Error("BLOCKED: canonical verified poster artwork is not ready");
 
-      const existing = await tx<{ submission_status: string }>`
-        select submission_status from bridge_title_owner_submissions
-        where title_id = ${row.id} for update
+      const latest = await tx<{ submission_status: string | null; package_version: number | null }>`
+        select
+          coalesce((
+            select e.to_status from bridge_owner_submission_events e
+            where e.title_id = ${row.id}
+            order by e.created_at desc, e.id desc limit 1
+          ), (
+            select s.submission_status from bridge_title_owner_submissions s
+            where s.title_id = ${row.id}
+            order by s.package_version desc limit 1
+          )) as submission_status,
+          (select max(s.package_version) from bridge_title_owner_submissions s
+           where s.title_id = ${row.id}) as package_version
       `;
-      const current = existing[0]?.submission_status;
+      const current = latest[0]?.submission_status ?? null;
       if (!canResubmitOwnerAdminSubmission(current)) {
         throw new Error("This title already has an active or completed Admin submission");
       }
+      const packageVersion = Number(latest[0]?.package_version ?? 0) + 1;
       const action = current === "NEEDS_CORRECTION" ? "RESUBMITTED" : "SUBMITTED";
+
+      const assets = await tx<{
+        id: string; kind: string; byte_size: number | null;
+        storage_business_state: string | null; restore_state: string | null;
+      }>`
+        select id,kind,byte_size,storage_business_state,restore_state
+        from bridge_assets where title_id = ${row.id}
+        order by created_at asc, id asc
+      `;
+      const evidence = await tx<{
+        document_id: string; evidence_type: string; file_name: string;
+        document_type: string; content_type: string; byte_size: number | null;
+        status: string; created_at: string | Date;
+      }>`
+        select l.document_id,l.evidence_type,d.file_name,d.document_type,
+          d.content_type,d.byte_size,d.status,l.created_at
+        from bridge_title_document_links l
+        join bridge_creator_documents d on d.id=l.document_id
+        where l.title_id = ${row.id}
+        order by l.created_at asc, l.document_id asc
+      `;
+      const packageSnapshot = {
+        schemaVersion: 1,
+        title: {
+          id: row.id, slug: row.slug, name: row.name, nameMl: row.name_ml,
+          status: row.status, masterKey: row.master_key, posterKey: row.poster_key,
+          ownerUserId: row.owner_user_id, ownerAccountType: row.owner_account_type,
+          ownerOrganizationId: row.owner_organization_id,
+        },
+        assets: assets.map((asset) => ({
+          id: asset.id, kind: asset.kind, byteSize: asset.byte_size,
+          storageState: asset.storage_business_state, restoreState: asset.restore_state,
+        })),
+        evidence: evidence.map((item) => ({
+          documentId: item.document_id, evidenceType: item.evidence_type,
+          fileName: item.file_name, documentType: item.document_type,
+          contentType: item.content_type, byteSize: item.byte_size,
+          status: item.status, linkedAt: item.created_at,
+        })),
+        submittedBy: actor.userId,
+      };
       const saved = await tx<{ id: string }>`
         insert into bridge_title_owner_submissions
-          (id, title_id, owner_user_id, owner_organization_id, details, submission_status,
-           submitted_at, submitted_by, updated_by, updated_at)
+          (id, title_id, owner_user_id, owner_organization_id, details, package_version,
+           package_snapshot, submission_status, submitted_at, submitted_by, updated_by, updated_at)
         values (
           md5(random()::text || clock_timestamp()::text), ${row.id}, ${row.owner_user_id},
-          ${row.owner_organization_id}, '{}'::jsonb, 'SUBMITTED', now(), ${actor.userId},
+          ${row.owner_organization_id}, '{}'::jsonb, ${packageVersion},
+          ${JSON.stringify(packageSnapshot)}::jsonb, 'SUBMITTED', now(), ${actor.userId},
           ${actor.userId}, now()
         )
-        on conflict (title_id) do update set
-          submission_status = 'SUBMITTED',
-          submitted_at = now(),
-          submitted_by = excluded.submitted_by,
-          updated_by = excluded.updated_by,
-          updated_at = now()
-        where bridge_title_owner_submissions.submission_status in ('DRAFT', 'NEEDS_CORRECTION')
         returning id
       `;
-      if (!saved[0]) throw new Error("Duplicate submission blocked; refresh the title workspace");
+      if (!saved[0]) throw new Error("Unable to create immutable submission package");
 
       await tx`
         insert into bridge_owner_submission_events
-          (title_id, submission_kind, action, from_status, to_status, actor_user_id)
-        values (${row.id}, 'finished_film', ${action}, ${current ?? "DRAFT"}, 'SUBMITTED', ${actor.userId})
+          (title_id, submission_id, package_version, submission_kind, action,
+           from_status, to_status, actor_user_id)
+        values (${row.id}, ${saved[0].id}, ${packageVersion}, 'finished_film',
+          ${action}, ${current ?? "DRAFT"}, 'SUBMITTED', ${actor.userId})
       `;
       await writeAudit({
         actorUserId: actor.userId,
@@ -215,7 +263,15 @@ export const listBridgeAdminOwnerSubmissionQueue = createServerFn({ method: "GET
       join bridge_titles t on t.id = s.title_id
       left join bridge_profiles p on p.user_id = s.owner_user_id
       left join bridge_organizations o on o.id = s.owner_organization_id
-      where s.submission_status = 'SUBMITTED'
+      where s.package_version = (
+        select max(latest.package_version) from bridge_title_owner_submissions latest
+        where latest.title_id = s.title_id
+      )
+      and coalesce((
+        select e.to_status from bridge_owner_submission_events e
+        where e.submission_id = s.id
+        order by e.created_at desc, e.id desc limit 1
+      ), s.submission_status) = 'SUBMITTED'
       order by s.submitted_at asc nulls last
       limit 200
     `;
@@ -252,14 +308,23 @@ export const decideBridgeOwnerSubmission = createServerFn({ method: "POST" })
         submitted_by: string | null;
         submission_status: string;
       }>`
-        select id, title_id, owner_user_id, owner_organization_id, submitted_by, submission_status
+        select id, title_id, owner_user_id, owner_organization_id, submitted_by,
+          submission_status, package_version
         from bridge_title_owner_submissions
         where title_id = ${data.titleId}
+        order by package_version desc
+        limit 1
         for update
       `;
       const submission = rows[0];
       if (!submission) throw new Error("Owner submission not found");
-      if (submission.submission_status !== "SUBMITTED") {
+      const latestEvent = await tx<{ to_status: string }>`
+        select to_status from bridge_owner_submission_events
+        where submission_id = ${submission.id}
+        order by created_at desc, id desc limit 1
+      `;
+      const currentStatus = latestEvent[0]?.to_status ?? submission.submission_status;
+      if (currentStatus !== "SUBMITTED") {
         throw new Error("Only a pending SUBMITTED owner package can receive an Admin decision");
       }
 
@@ -285,27 +350,15 @@ export const decideBridgeOwnerSubmission = createServerFn({ method: "POST" })
         throw new Error("A Super Admin cannot decide an owner submission they submitted, own, or actively belong to");
       }
 
-      const updated = await tx<{ id: string }>`
-        update bridge_title_owner_submissions
-        set submission_status = ${nextStatus},
-            updated_by = ${actor.userId},
-            updated_at = now()
-        where id = ${submission.id}
-          and submission_status = 'SUBMITTED'
-        returning id
-      `;
-      if (!updated[0]) throw new Error("Submission changed during review; refresh and retry");
-
       await tx`
         insert into bridge_owner_submission_events
-          (title_id, submission_kind, action, from_status, to_status, actor_user_id, reason)
+          (title_id, submission_id, package_version, submission_kind, action,
+           from_status, to_status, actor_user_id, reason)
         values (
-          ${submission.title_id},
+          ${submission.title_id}, ${submission.id}, ${submission.package_version},
           'finished_film',
           ${data.decision === "ACCEPT" ? "ACCEPTED_INTAKE" : "REQUEST_CHANGES"},
-          'SUBMITTED',
-          ${nextStatus},
-          ${actor.userId},
+          'SUBMITTED', ${nextStatus}, ${actor.userId},
           ${data.decision === "REQUEST_CORRECTIONS" ? reason : null}
         )
       `;
@@ -347,10 +400,19 @@ export const listMyOwnerSubmissionStatuses = createServerFn({ method: "GET" })
       submitted_at: string | Date | null;
       updated_at: string | Date;
     }>`
-      select s.title_id, t.name as title_name, s.submission_status,
-        s.submitted_at, s.updated_at
+      select s.title_id, t.name as title_name,
+        coalesce((
+          select e.to_status from bridge_owner_submission_events e
+          where e.submission_id = s.id
+          order by e.created_at desc, e.id desc limit 1
+        ), s.submission_status) as submission_status,
+        s.submitted_at, s.updated_at, s.package_version
       from bridge_title_owner_submissions s
       join bridge_titles t on t.id = s.title_id
+      where s.package_version = (
+        select max(latest.package_version) from bridge_title_owner_submissions latest
+        where latest.title_id = s.title_id
+      )
       where (
         (s.owner_user_id = ${actor.userId} and s.owner_organization_id is null)
         or (
