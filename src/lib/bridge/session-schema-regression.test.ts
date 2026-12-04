@@ -27,6 +27,6 @@ test("explicit Super Admin role is not downgraded by a Studio account classifica
   assert.match(source, /workspaceHome\(actor\)/);
   const rbac = readFileSync(new URL("./rbac.ts", import.meta.url), "utf8");
   assert.match(rbac, /Internal roles are explicit authorization grants and are independent of the/);
-  assert.match(rbac, /return true;/);
+  assert.match(rbac, /Object\.prototype\.hasOwnProperty\.call\(INTERNAL_PERMISSIONS, internalRole\)/);
   assert.doesNotMatch(source, /update bridge_profiles|delete from bridge_profiles/i);
 });
