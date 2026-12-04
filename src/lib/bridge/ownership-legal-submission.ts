@@ -466,11 +466,24 @@ export const requestOwnershipLegalEvidenceDownload = createServerFn({ method: "P
       throw new Error("Confidential Legal Reviewer or Super Admin access required");
     }
     const sql = await getSql();
-    const packages = await sql<{ payload: Record<string, unknown>; title_id: string }>`
-      select payload,title_id from bridge_owner_legal_packages where id=${data.packageId}::uuid limit 1
+    const packages = await sql<{
+      payload: Record<string, unknown>; title_id: string; package_version: number;
+      generated_agreement: string; agreement_sha256: string; signed_name: string;
+      declaration_version: string; signed_at: string | Date;
+    }>`
+      select payload,title_id,package_version,generated_agreement,agreement_sha256,
+        signed_name,declaration_version,signed_at
+      from bridge_owner_legal_packages where id=${data.packageId}::uuid limit 1
     `;
     const item = packages[0];
-    const ids = Array.isArray(item?.payload?.evidenceDocumentIds) ? item.payload.evidenceDocumentIds : [];
+    if (!item) throw new Error("Legal package not found");
+    const calculatedDigest = ownershipPackageDigest({
+      titleId: item.title_id, packageVersion: item.package_version, payload: item.payload,
+      agreement: item.generated_agreement, signedName: item.signed_name,
+      declarationVersion: item.declaration_version, signedAt: item.signed_at,
+    });
+    if (calculatedDigest !== item.agreement_sha256) throw new Error("Ownership package integrity check failed; evidence download blocked");
+    const ids = Array.isArray(item.payload?.evidenceDocumentIds) ? item.payload.evidenceDocumentIds : [];
     if (!item || !ids.includes(data.documentId)) throw new Error("Evidence is not part of this legal package");
     const docs = await sql<{ storage_key: string; file_name: string }>`
       select d.storage_key,d.file_name
