@@ -314,15 +314,22 @@ export const listOwnershipLegalReviewQueue = createServerFn({ method: "GET" })
     if (!["super_admin","legal_reviewer"].includes(actor.internalRole ?? "")) throw new Error("Legal Reviewer or Super Admin access required");
     const sql = await getSql();
     const rows = await sql<{
-      id: string; title_id: string; title_name: string; claimant_user_id: string; package_version: number;
+      id: string; title_id: string; title_name: string; claimant_user_id: string; claimant_name: string | null;
+      claimant_email: string | null; canonical_owner_user_id: string; canonical_owner_name: string | null;
+      canonical_owner_email: string | null; package_version: number;
       payload: Record<string, unknown>; generated_agreement: string; agreement_sha256: string;
       signed_name: string; declaration_version: string; signed_at: string | Date; submitted_at: string;
       status: string; intake_status: string; integrity_verified?: boolean;
     }>`
-      select p.id,p.title_id,t.name as title_name,p.claimant_user_id,p.package_version,p.payload,
+      select p.id,p.title_id,t.name as title_name,p.claimant_user_id,
+        claimant.display_name as claimant_name,claimant.email as claimant_email,
+        t.owner_user_id as canonical_owner_user_id,canonical.display_name as canonical_owner_name,
+        canonical.email as canonical_owner_email,p.package_version,p.payload,
         p.generated_agreement,p.agreement_sha256,p.signed_name,p.declaration_version,p.signed_at,p.submitted_at,
         coalesce(ev.to_status,p.status) as status,coalesce(iev.to_status,'SUBMITTED') as intake_status
       from bridge_owner_legal_packages p join bridge_titles t on t.id=p.title_id
+      left join bridge_profiles claimant on claimant.user_id=p.claimant_user_id
+      left join bridge_profiles canonical on canonical.user_id=t.owner_user_id
       left join lateral (
         select to_status from bridge_owner_legal_package_events
         where package_id=p.id order by created_at desc,id desc limit 1
