@@ -62,17 +62,14 @@ function StudioWorkspace({ actor }: { actor: BridgeActor }) {
           </div>
         </section>
 
-        <nav role="tablist" aria-label="Studio workspace sections" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        <nav aria-label="Studio workspace sections" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
           {studioTabs.map((tab) => {
             const selected = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
-                role="tab"
-                id={`studio-tab-${tab.id}`}
-                aria-selected={selected}
-                aria-controls={`studio-panel-${tab.id}`}
+                aria-pressed={selected}
                 onClick={() => setActiveTab(tab.id)}
                 className={`min-h-16 rounded-sm border p-3 text-left transition-colors ${selected ? "border-accent bg-accent/10" : "border-line hover:border-accent"}`}
               >
@@ -84,9 +81,6 @@ function StudioWorkspace({ actor }: { actor: BridgeActor }) {
         </nav>
 
         <section
-          role="tabpanel"
-          id={`studio-panel-${activeTab}`}
-          aria-labelledby={`studio-tab-${activeTab}`}
           className="min-h-64 space-y-6"
         >
           {activeTab === "overview" ? (
