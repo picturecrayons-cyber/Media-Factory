@@ -65,7 +65,7 @@ export const submitBuyerInquiry = createServerFn({ method: "POST" })
         insert into public.bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
         values (
           ${actor.userId},'buyer.inquiry.submitted','bridge_buyer_inquiry',${created.id},
-          ${JSON.stringify({ requestType: data.requestType, titleId: data.titleId, titleName, consentVersion: CONSENT_VERSION })}::jsonb
+          ${JSON.stringify({ requestType: data.requestType, titleId: data.titleId, titleName, consentVersion: CONSENT_VERSION })}
         )
       `;
       return { id: created.id, status: created.status, createdAt: new Date(created.created_at).toISOString() };
