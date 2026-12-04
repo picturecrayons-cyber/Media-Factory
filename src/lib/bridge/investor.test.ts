@@ -40,9 +40,10 @@ async function fixture() {
       values ('investor-123','investor',null,true), ('buyer-123','buyer',null,true),
              ('unverified-123','investor',null,false);
   `);
-  const make = (query: (text: string, params: unknown[]) => Promise<unknown[]>) =>
-    adapter(query, async <T>(fn: (tx: Sql) => Promise<T>) =>
+  function make(query: (text: string, params: unknown[]) => Promise<unknown[]>): Sql {
+    return adapter(query, async <T>(fn: (tx: Sql) => Promise<T>) =>
       pg.transaction(async (tx) => fn(make(async (text, params) => (await tx.query(text, params)).rows))));
+  }
   const sql = make(async (text, params) => (await pg.query(text, params)).rows);
   return { pg, sql };
 }
