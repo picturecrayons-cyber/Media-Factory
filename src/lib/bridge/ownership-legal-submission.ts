@@ -1,4 +1,4 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
@@ -78,6 +78,78 @@ const submitSchema = z.object({
   confirmAuthority: z.literal(true),
   confirmElectronicSignature: z.literal(true),
 });
+
+const loadBridgeMail = createServerOnlyFn(() => import("./mail.server"));
+
+function escapeEmailHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[character] ?? character);
+}
+
+async function enqueueOwnerNotification(
+  db: Awaited<ReturnType<typeof getSql>>,
+  input: { userId: string; eventKey: string; title: string; status: string; detail: string },
+): Promise<string | null> {
+  const recipients = await db<{ email: string }>`
+    select email from bridge_profiles
+    where user_id = ${input.userId} and email_verified = true and email is not null
+    limit 1
+  `;
+  if (!recipients[0]?.email) return null;
+  await db`
+    insert into bridge_notification_outbox(event_key,recipient_email,subject,text_body)
+    values(
+      ${input.eventKey},${recipients[0].email},
+      ${`Crayons Bridge ownership update: ${input.title}`},
+      ${`Your ownership submission for "${input.title}" is now: ${input.status}. ${input.detail} Sign in to Crayons Bridge to view the confidential review status.`}
+    )
+    on conflict (event_key) do nothing
+  `;
+  return input.eventKey;
+}
+
+async function dispatchOwnerNotification(eventKey: string | null): Promise<void> {
+  if (!eventKey) return;
+  const sql = await getSql();
+  const claimed = await sql<{ id: string; recipient_email: string; subject: string; text_body: string }>`
+    update bridge_notification_outbox
+    set status='sending',attempts=attempts+1,processing_started_at=now(),updated_at=now()
+    where event_key=${eventKey} and next_attempt_at<=now()
+      and (status in ('pending','failed') or (status='sending' and processing_started_at < now()-interval '10 minutes'))
+    returning id,recipient_email,subject,text_body
+  `;
+  const message = claimed[0];
+  if (!message) return;
+  try {
+    const { formatBrandedEmailHtml, sendTransactionalEmail } = await loadBridgeMail();
+    const title = message.subject.replace("Crayons Bridge ownership update: ", "");
+    const detail = message.text_body.replace(/^Your ownership submission for "[\s\S]*?" is now: /, "");
+    const html = formatBrandedEmailHtml(
+      message.subject,
+      `<p>Your ownership submission for <strong>${escapeEmailHtml(title)}</strong> has a workflow update.</p><p>${escapeEmailHtml(detail)}</p>`,
+      { label: "Open Crayons Bridge", url: "https://bridge.crayonspictures.in/dashboard" },
+    );
+    const sent = await sendTransactionalEmail({
+      to: message.recipient_email, subject: message.subject, text: message.text_body,
+      html, category: "bridge_owner_legal_review",
+    });
+    await sql`
+      update bridge_notification_outbox set status='sent',sent_at=now(),
+        provider_message_id=${sent.messageId ?? null},last_error=null,processing_started_at=null,updated_at=now()
+      where id=${message.id}::uuid
+    `;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "mail_delivery_failed";
+    await sql`
+      update bridge_notification_outbox set status='failed',last_error=${reason.slice(0,500)},
+        next_attempt_at=now()+make_interval(mins=>least(60,greatest(1,power(2,least(attempts,6))::int))),
+        processing_started_at=null,updated_at=now()
+      where id=${message.id}::uuid
+    `;
+    console.warn("Bridge owner notification queued for retry", { eventKey, error: reason });
+  }
+}
 
 async function requireClaim(sql: Awaited<ReturnType<typeof getSql>>, titleId: string, userId: string) {
   const rows = await sql<{
@@ -245,7 +317,7 @@ export const submitMyOwnershipLegalPackage = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) throw new Error("Creator account required");
     const sql = await getSql();
-    return await sql.transaction(async (tx) => {
+    const result = await sql.transaction(async (tx) => {
       const claim = await requireClaim(tx, data.titleId, actor.userId);
       const drafts = await tx<{ payload: JsonObject }>`
         select payload from bridge_owner_legal_drafts
@@ -313,9 +385,18 @@ export const submitMyOwnershipLegalPackage = createServerFn({ method: "POST" })
         insert into bridge_owner_legal_intake_events(package_id,actor_user_id,action,from_status,to_status)
         values(${packageId}::uuid,${actor.userId},'SUBMITTED',null,'SUBMITTED')
       `;
+      const notificationEventKey = await enqueueOwnerNotification(tx, {
+        userId: actor.userId,
+        eventKey: `owner-legal-package:${packageId}:submitted`,
+        title: claim.title_name,
+        status: "Submitted to Super Admin intake",
+        detail: "Your signed declaration is recorded. This is intake only, not ownership approval or a rights grant.",
+      });
       await writeAudit({actorUserId:actor.userId,action:"owner_legal_submission.package_submitted",entityType:"bridge_owner_legal_package",entityId:packageId,metadata:{titleId:data.titleId,version,packageSha256:digest}},tx);
-      return { submitted:true as const, packageId, packageVersion:version, titleStatus:claim.title_status };
+      return { submitted:true as const, packageId, packageVersion:version, titleStatus:claim.title_status, notificationEventKey };
     });
+    await dispatchOwnerNotification(result.notificationEventKey);
+    return { submitted: result.submitted, packageId: result.packageId, packageVersion: result.packageVersion, titleStatus: result.titleStatus };
   });
 
 export const listOwnershipLegalReviewQueue = createServerFn({ method: "GET" })
@@ -386,23 +467,29 @@ export const decideOwnershipLegalPackage = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "legal_reviewer") throw new Error("Independent Legal Reviewer role required");
     const sql = await getSql();
-    return await sql.transaction(async (tx) => {
+    const result = await sql.transaction(async (tx) => {
       const rows = await tx<{
-        id:string; claimant_user_id:string; status:string; title_id:string; package_version:number;
+        id:string; claimant_user_id:string; status:string; intake_status:string; title_id:string; package_version:number;
         payload: JsonObject; generated_agreement:string; agreement_sha256:string;
         signed_name:string; declaration_version:string; signed_at:string | Date;
       }>`
         select p.id,p.claimant_user_id,p.title_id,p.package_version,p.payload,p.generated_agreement,
-          p.agreement_sha256,p.signed_name,p.declaration_version,p.signed_at,coalesce(ev.to_status,p.status) as status
+          p.agreement_sha256,p.signed_name,p.declaration_version,p.signed_at,
+          coalesce(ev.to_status,p.status) as status,coalesce(iev.to_status,'SUBMITTED') as intake_status
         from bridge_owner_legal_packages p
         left join lateral (
           select to_status from bridge_owner_legal_package_events
           where package_id=p.id order by created_at desc,id desc limit 1
         ) ev on true
+        left join lateral (
+          select to_status from bridge_owner_legal_intake_events
+          where package_id=p.id order by created_at desc,id desc limit 1
+        ) iev on true
         where p.id=${data.packageId}::uuid for update of p
       `;
       const item = rows[0];
       if (!item) throw new Error("Package not found");
+      if (item.intake_status !== "ACCEPTED_INTAKE") throw new Error("Super Admin must accept intake before independent Legal review");
       const calculatedDigest = ownershipPackageDigest({
         titleId: item.title_id, packageVersion: item.package_version, payload: item.payload,
         agreement: item.generated_agreement, signedName: item.signed_name,
@@ -419,16 +506,28 @@ export const decideOwnershipLegalPackage = createServerFn({ method: "POST" })
         REJECT: "REJECTED",
       }[data.decision];
       if (data.decision === "REQUEST_CORRECTIONS" && data.reason.length < 8) throw new Error("A detailed correction reason is required");
+      if (data.decision === "START_REVIEW" && item.status !== "SUBMITTED") throw new Error("Legal review has already started or this package needs a new version");
+      if (data.decision === "REQUEST_CORRECTIONS" && item.status !== "UNDER_LEGAL_REVIEW") throw new Error("Start Legal review before requesting corrections");
       if (["APPROVE","REJECT"].includes(data.decision) && item.status !== "UNDER_LEGAL_REVIEW") throw new Error("Start Legal review before making a final decision");
-      if (!["SUBMITTED","UNDER_LEGAL_REVIEW","CORRECTIONS_REQUESTED"].includes(item.status)) throw new Error("Package is not in a reviewable state");
+      if (!["SUBMITTED","UNDER_LEGAL_REVIEW"].includes(item.status)) throw new Error("Package is not in a reviewable state");
       const action = data.decision === "START_REVIEW" ? "LEGAL_REVIEW_STARTED" : data.decision === "REQUEST_CORRECTIONS" ? "CORRECTIONS_REQUESTED" : data.decision;
       await tx`
         insert into bridge_owner_legal_package_events(package_id,actor_user_id,action,from_status,to_status,reason)
         values(${item.id}::uuid,${actor.userId},${action},${item.status},${next},${data.reason || null})
       `;
+      const titleRows = await tx<{ name: string }>`select name from bridge_titles where id=${item.title_id} limit 1`;
+      const notificationEventKey = await enqueueOwnerNotification(tx, {
+        userId: item.claimant_user_id,
+        eventKey: `owner-legal-package:${item.id}:legal:${next}`,
+        title: titleRows[0]?.name ?? "your film",
+        status: next.replaceAll("_", " "),
+        detail: data.reason || "The independent Legal Reviewer recorded a decision. Review the next steps in your Creator workspace.",
+      });
       await writeAudit({actorUserId:actor.userId,action:"owner_legal_submission.legal_decision",entityType:"bridge_owner_legal_package",entityId:item.id,metadata:{titleId:item.title_id,decision:data.decision,toStatus:next}},tx);
-      return { status:next };
+      return { status:next, notificationEventKey };
     });
+    await dispatchOwnerNotification(result.notificationEventKey);
+    return { status: result.status };
   });
 
 
@@ -444,16 +543,17 @@ export const decideOwnershipLegalIntake = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "super_admin") throw new Error("Super Admin intake authority required");
     const sql = await getSql();
-    return await sql.transaction(async (tx) => {
+    const result = await sql.transaction(async (tx) => {
       const rows = await tx<{
-        id:string;claimant_user_id:string;title_id:string;intake_status:string;package_version:number;
+        id:string;claimant_user_id:string;title_id:string;title_name:string;intake_status:string;package_version:number;
         payload:JsonObject;generated_agreement:string;agreement_sha256:string;
         signed_name:string;declaration_version:string;signed_at:string | Date;
       }>`
-        select p.id,p.claimant_user_id,p.title_id,p.package_version,p.payload,p.generated_agreement,
+        select p.id,p.claimant_user_id,p.title_id,t.name as title_name,p.package_version,p.payload,p.generated_agreement,
           p.agreement_sha256,p.signed_name,p.declaration_version,p.signed_at,
           coalesce(ev.to_status,'SUBMITTED') as intake_status
         from bridge_owner_legal_packages p
+        join bridge_titles t on t.id=p.title_id
         left join lateral (
           select to_status from bridge_owner_legal_intake_events
           where package_id=p.id order by created_at desc,id desc limit 1
@@ -479,9 +579,18 @@ export const decideOwnershipLegalIntake = createServerFn({ method: "POST" })
         insert into bridge_owner_legal_intake_events(package_id,actor_user_id,action,from_status,to_status,reason)
         values(${item.id}::uuid,${actor.userId},${action},${item.intake_status},${next},${data.reason||null})
       `;
+      const notificationEventKey = await enqueueOwnerNotification(tx, {
+        userId: item.claimant_user_id,
+        eventKey: `owner-legal-package:${item.id}:intake:${next}`,
+        title: item.title_name,
+        status: next.replaceAll("_", " "),
+        detail: data.reason || "Super Admin intake has been recorded. Independent Legal review remains a separate approval gate.",
+      });
       await writeAudit({actorUserId:actor.userId,action:"owner_legal_submission.super_admin_intake_decision",entityType:"bridge_owner_legal_package",entityId:item.id,metadata:{titleId:item.title_id,decision:data.decision,toStatus:next}},tx);
-      return {status:next};
+      return {status:next, notificationEventKey};
     });
+    await dispatchOwnerNotification(result.notificationEventKey);
+    return { status: result.status };
   });
 
 
