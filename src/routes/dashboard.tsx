@@ -90,7 +90,27 @@ function DashboardBody() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto grid max-w-7xl gap-4 lg:grid-cols-[190px_minmax(0,1fr)]">
+      <aside className="lg:sticky lg:top-24 lg:self-start">
+        <nav aria-label="Founder workspace" className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1 lg:block lg:space-y-1">
+          {[
+            ["/dashboard", "Overview"],
+            ["/workspace", "Title Library"],
+            ["/admin/workstations", "QC & Rights"],
+            ["/admin/buyers", "Buyers"],
+            ["/admin/users", "People & Organizations"],
+            ["/admin/submissions", "Submissions"],
+            ["/admin/services", "Services"],
+            ["/admin/audit", "Audit & Security"],
+            ["/admin/integrations", "Integrations"],
+            ["/cms", "Loop Gateway"],
+            ["/account", "Account"],
+          ].map(([to, label]) => (
+            <Link key={to} to={to} className="block shrink-0 rounded-lg px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg" activeProps={{ className: "block shrink-0 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-bg" }}>{label}</Link>
+          ))}
+        </nav>
+      </aside>
+      <div className="min-w-0 space-y-6">
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-7">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">
           Crayons Bridge · Super Admin
@@ -165,6 +185,7 @@ function DashboardBody() {
       <p className="text-xs text-muted">
         Counts are shown only when their source query succeeds. “Not available” means the data source is not connected or did not respond; it is not a zero count.
       </p>
+      </div>
     </div>
   );
 }
