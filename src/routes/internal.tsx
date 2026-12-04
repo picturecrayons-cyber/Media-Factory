@@ -85,6 +85,7 @@ function InternalBody({
       {canManageOwnerSubmission ? <OwnerSubmissionQueue /> : null}
 
       {canReviewLegal ? <OwnershipLegalReviewQueue canDecide={canDecideLegal} canIntake={canIntakeLegal} /> : null}
+      {canReviewDistribution ? <DistributionInterestReviewQueue /> : null}
 
       {/* 3. Catalog Queue */}
       <section className="space-y-4">
