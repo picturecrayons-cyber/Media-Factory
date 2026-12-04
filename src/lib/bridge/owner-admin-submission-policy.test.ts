@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   canResubmitOwnerAdminSubmission,
   evaluateOwnerAdminSubmissionReadiness,
+  isOwnerSubmissionReviewer,
 } from "./owner-admin-submission-policy.ts";
 
 const ready = {
@@ -40,4 +41,40 @@ test("prevents duplicate pending submissions but allows a first or correction re
   assert.equal(canResubmitOwnerAdminSubmission("DRAFT"), true);
   assert.equal(canResubmitOwnerAdminSubmission("NEEDS_CORRECTION"), true);
   assert.equal(canResubmitOwnerAdminSubmission("SUBMITTED"), false);
+});
+
+test("blocks a Super Admin who originally submitted the title", () => {
+  assert.equal(isOwnerSubmissionReviewer({
+    actorUserId: "user-1",
+    submittedBy: "user-1",
+    ownerUserId: "owner-2",
+    activeStudioMembership: false,
+  }), true);
+});
+
+test("blocks a Super Admin who is the individual title owner", () => {
+  assert.equal(isOwnerSubmissionReviewer({
+    actorUserId: "owner-1",
+    submittedBy: "submitter-2",
+    ownerUserId: "owner-1",
+    activeStudioMembership: false,
+  }), true);
+});
+
+test("blocks a Super Admin who is an active member of the owning Studio", () => {
+  assert.equal(isOwnerSubmissionReviewer({
+    actorUserId: "studio-member-1",
+    submittedBy: "studio-member-2",
+    ownerUserId: "studio-owner-1",
+    activeStudioMembership: true,
+  }), true);
+});
+
+test("allows an unrelated Super Admin to decide another owner's submission", () => {
+  assert.equal(isOwnerSubmissionReviewer({
+    actorUserId: "admin-1",
+    submittedBy: "submitter-1",
+    ownerUserId: "owner-1",
+    activeStudioMembership: false,
+  }), false);
 });
