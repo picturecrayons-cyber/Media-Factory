@@ -8,6 +8,7 @@ import {
   getOwnerLegalPackageForReview,
   listOwnerLegalReviewQueue,
 } from "@/lib/bridge/owner-legal-package";
+import { requestCreatorDocumentDownload } from "@/lib/bridge/creator-documents";
 
 export const Route = createFileRoute("/legal-review")({ component: LegalReviewPage });
 
@@ -39,6 +40,18 @@ function LegalReviewDesk() {
     queryFn: () => getOwnerLegalPackageForReview({ data: { packageId: selected! } }),
     enabled: Boolean(selected),
   });
+  const snapshot = detail.data?.package?.package_snapshot as {
+    evidence?: Array<{ documentId: string; fileName: string; documentType: string; evidenceType: string }>;
+    generatedAgreement?: { text: string; templateVersion: string; documentVersion: number };
+  } | undefined;
+  async function downloadEvidence(documentId: string) {
+    try {
+      const result = await requestCreatorDocumentDownload({ data: { documentId } });
+      window.open(result.url, "_blank", "noopener,noreferrer");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Secure evidence download failed");
+    }
+  }
   const decision = useMutation({
     mutationFn: (input: { decision: "APPROVE" | "REQUEST_CORRECTIONS" | "REJECT" }) =>
       decideOwnerLegalPackage({ data: { packageId: selected!, decision: input.decision, reason } }),
@@ -82,7 +95,25 @@ function LegalReviewDesk() {
                   <h3 className="font-display text-xl font-semibold">Package v{detail.data.package.package_version}</h3>
                   <span className="text-xs text-muted">Digest verified at submission: {detail.data.package.package_sha256}</span>
                 </div>
-                <pre className="max-h-[520px] overflow-auto rounded-lg bg-elevated p-3 text-xs">{JSON.stringify(detail.data.package.package_snapshot, null, 2)}</pre>
+                {snapshot?.generatedAgreement ? (
+                  <details open className="rounded-lg border border-line p-3">
+                    <summary className="cursor-pointer text-sm font-semibold">Generated agreement · {snapshot.generatedAgreement.templateVersion} · v{snapshot.generatedAgreement.documentVersion}</summary>
+                    <pre className="mt-3 whitespace-pre-wrap text-xs">{snapshot.generatedAgreement.text}</pre>
+                  </details>
+                ) : null}
+                <div className="space-y-2 rounded-lg border border-line p-3">
+                  <h4 className="text-sm font-semibold">Linked legal evidence</h4>
+                  {(snapshot?.evidence ?? []).length ? (snapshot?.evidence ?? []).map((item) => (
+                    <div key={item.documentId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <span>{item.fileName} · {item.evidenceType}</span>
+                      <button type="button" onClick={() => void downloadEvidence(item.documentId)} className="font-semibold text-accent hover:underline">Secure download</button>
+                    </div>
+                  )) : <p className="text-xs text-muted">No linked evidence was captured in this package version.</p>}
+                </div>
+                <details className="rounded-lg border border-line p-3">
+                  <summary className="cursor-pointer text-sm font-semibold">Full immutable package snapshot</summary>
+                  <pre className="mt-3 max-h-[520px] overflow-auto rounded-lg bg-elevated p-3 text-xs">{JSON.stringify(detail.data.package.package_snapshot, null, 2)}</pre>
+                </details>
                 <label className="grid gap-1 text-sm"><span>Decision reason (required for corrections or rejection)</span><textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} className="rounded-lg border border-line bg-elevated p-2" /></label>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" disabled={decision.isPending} onClick={() => decision.mutate({ decision: "APPROVE" })} className="rounded-lg bg-fg px-4 py-2 text-sm text-bg">Approve legal evidence</button>
