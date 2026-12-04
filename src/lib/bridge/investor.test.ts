@@ -11,7 +11,7 @@ import { z } from "zod";
 import * as rbac from "./rbac.ts";
 
 type TestActor = { userId: string; accountType: string; internalRole: string | null; emailVerified?: boolean };
-function loadInvestorModule(candidates: readonly TestActor[]) {
+function loadInvestorModule(candidates: readonly TestActor[], sqlOverride?: Sql) {
   let databaseCalls = 0;
   const modules: Record<string, unknown> = {
     "@tanstack/react-start": {
@@ -22,7 +22,7 @@ function loadInvestorModule(candidates: readonly TestActor[]) {
     },
     zod: { z },
     "@/lib/auth/middleware": { authMiddleware: {} },
-    "@/lib/db": { getSql: async () => { databaseCalls += 1; throw new Error("database must not be reached"); } },
+    "@/lib/db": { getSql: async () => { databaseCalls += 1; if (sqlOverride) return sqlOverride; throw new Error("database must not be reached"); } },
     "./guards": { assertNotDevUser: () => undefined },
     "./session": {
       requireVerifiedActor: async (userId: string) => {
@@ -231,3 +231,40 @@ test("Investor Management server functions reject every non-Super-Admin role bef
   }
   assert.equal(getDatabaseCalls(), 0, "unauthorized endpoint calls must be rejected before database access");
 });
+
+test("Investor self-service returns only rows bound to the authenticated Investor identity", async () => {
+  const f = await fixture();
+  try {
+    await f.pg.exec(`
+      insert into bridge_profiles(user_id,account_type,internal_role,email_verified)
+        values ('investor-456','investor',null,true);
+      insert into bridge_title_investors
+        (id,title_id,investor_name,investor_user_id,investment_reference,invested_amount_paise,currency,participation_percent,notes,created_by)
+      values
+        ('investment-a','title-123456','Investor A','investor-123','A-001',10000,'INR',10,null,'super-admin'),
+        ('investment-b','title-123456','Investor B','investor-456','B-001',20000,'INR',20,null,'super-admin');
+    `);
+    const queries: Array<{ text: string; params: unknown[] }> = [];
+    const scopedSql = adapter(async (text, params) => {
+      queries.push({ text, params });
+      return await f.sql.query(text, params);
+    });
+    const { exports } = loadInvestorModule([
+      { userId: "investor-123", accountType: "investor", internalRole: null },
+      { userId: "investor-456", accountType: "investor", internalRole: null },
+    ], scopedSql);
+    const list = exports.listInvestorInvestments as (args: unknown) => Promise<{ investments: Array<{ id: string }> }>;
+    const first = await list({ context: { userId: "investor-123" } });
+    const second = await list({ context: { userId: "investor-456" } });
+    assert.deepEqual(first.investments.map((row) => row.id), ["investment-a"]);
+    assert.deepEqual(second.investments.map((row) => row.id), ["investment-b"]);
+    assert.equal(queries.length, 2);
+    for (const query of queries) {
+      assert.match(query.text, /where i\\.investor_user_id = \\$1/i);
+    }
+    assert.deepEqual(queries.map((query) => query.params), [["investor-123"], ["investor-456"]]);
+  } finally {
+    await f.pg.close();
+  }
+});
+
