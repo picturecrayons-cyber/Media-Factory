@@ -309,7 +309,11 @@ export const listOwnerLegalReviewQueue = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "legal_reviewer") throw new Error("Independent Legal Reviewer access required");
     const sql = await getSql();
-    const rows = await sql`
+    const rows = await sql<{
+      package_id: string; title_id: string; title_name: string; claimant_user_id: string;
+      claimant_name: string; claimant_email: string; package_version: number;
+      package_sha256: string; submitted_at: string | Date; submitter_user_id: string;
+    }>`
       select p.id as package_id,p.title_id,t.name as title_name,p.claimant_user_id,
         bp.display_name as claimant_name,bp.email as claimant_email,p.package_version,
         p.package_sha256,p.submitted_at,e.actor_user_id as submitter_user_id
