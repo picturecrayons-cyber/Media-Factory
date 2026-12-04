@@ -48,6 +48,10 @@ export type BridgeTitle = {
   ownerAccountType: AccountType;
   /** Canonical organization UUID used for Studio authorization. */
   ownerOrganizationId?: string | null;
+  /** Canonical Bridge submission workflow type; never infer from title text. */
+  submissionType?: string | null;
+  /** Explicit TEST records are hidden from ordinary customer workspaces. */
+  recordClassification?: string | null;
   status: TitleStatus;
   synopsis: string;
   language: string;
