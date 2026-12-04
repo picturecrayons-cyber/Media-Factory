@@ -109,6 +109,18 @@ test("canonical Preview candidate replays finance, reconciliation and Story Conc
 });
 
 
+const relationshipMigration = readFileSync(new URL("../supabase/migrations/20261204140000_unified_title_relationship_register.sql", import.meta.url), "utf8");
+
+test("unified title relationship candidate replays against an empty, server-only legal-evidence baseline", () => {
+  assert.ok(replaySource.includes("20261204140000_unified_title_relationship_register.sql"));
+  assert.match(replaySource, /create table if not exists public\.bridge_legal_evidence_documents/);
+  assert.match(replaySource, /deny_browser_access/);
+  assert.match(relationshipMigration, /bridge_title_relationships_guard/);
+  assert.match(relationshipMigration, /Only an independent Legal Reviewer may decide another party relationship claim/);
+  assert.match(relationshipMigration, /bridge_title_relationship_events_immutable/);
+  assert.match(relationshipMigration, /No existing title owner is rewritten/);
+});
+
 const ownerPackageMigration = readFileSync(new URL("../supabase/migrations/20261204170000_bridge_immutable_owner_submission_packages.sql", import.meta.url), "utf8");
 const ownerSubmissionSource = readFileSync(new URL("../src/lib/bridge/owner-submission-intake.ts", import.meta.url), "utf8");
 const creatorEvidenceSource = readFileSync(new URL("../src/lib/bridge/creator-documents.ts", import.meta.url), "utf8");
