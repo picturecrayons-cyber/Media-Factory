@@ -489,6 +489,11 @@ export const updateTitle = createServerFn({ method: "POST" })
       runtimeMinutes: z.number().int().min(1).max(600).nullable().optional(),
       licensingFeePaise: z.number().int().min(0).max(2_000_000_000).optional(),
       contentType: z.string().min(1).max(80).optional(),
+      countryOfOrigin: z.string().max(80).nullable().optional(),
+      releaseDate: z.string().max(40).nullable().optional(),
+      director: z.string().max(160).optional(),
+      producer: z.string().max(200).optional(),
+      cast: z.array(z.string().min(1).max(160)).max(100).optional(),
     }),
   )
   .handler(async ({ context, data }) => {
@@ -507,6 +512,14 @@ export const updateTitle = createServerFn({ method: "POST" })
     ) {
       throw new Error("Title is locked after prepare");
     }
+    const credits = data.director !== undefined || data.producer !== undefined || data.cast !== undefined
+      ? [
+          ...title.credits.filter((credit) => !["Director", "Producer", "Cast"].includes(credit.role)),
+          ...(data.director?.trim() ? [{ role: "Director", name: data.director.trim() }] : []),
+          ...(data.producer?.trim() ? [{ role: "Producer", name: data.producer.trim() }] : []),
+          ...(data.cast ?? []).map((name) => ({ role: "Cast", name })),
+        ]
+      : title.credits;
     const sql = await getSql();
     await sql`
       update bridge_titles set
@@ -519,6 +532,9 @@ export const updateTitle = createServerFn({ method: "POST" })
         runtime_minutes = ${data.runtimeMinutes === undefined ? title.runtimeMinutes : data.runtimeMinutes},
         licensing_fee_paise = ${data.licensingFeePaise ?? title.licensingFeePaise},
         content_type = ${data.contentType ? loopStageType(data.contentType) : title.contentType},
+        country_of_origin = ${data.countryOfOrigin === undefined ? title.countryOfOrigin : data.countryOfOrigin},
+        release_date = ${data.releaseDate === undefined ? title.releaseDate : data.releaseDate},
+        credits = ${JSON.stringify(credits)}::jsonb,
         updated_at = now()
       where id = ${title.id}
     `;
