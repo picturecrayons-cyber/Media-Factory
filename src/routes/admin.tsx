@@ -5,7 +5,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
 import { listTitles, listAuditLogs } from "@/lib/bridge/titles";
 import { listLoopPublicationReadiness } from "@/lib/bridge/loop-publication";
-import { listAdminProfiles } from "@/lib/bridge/profiles";
+import { listAdminProfiles, listAdminOrganizations } from "@/lib/bridge/profiles";
 import { StreamVistaOrders } from "@/components/bridge/streamvista-orders";
 import { TitleFinanceWorkspace } from "@/components/bridge/title-finance-workspace";
 
@@ -40,16 +40,26 @@ function AdminBody({ actor }: { actor: any }) {
   const auditQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
   const distQ = useQuery({ queryKey: ["loop-publication-readiness"], queryFn: () => listLoopPublicationReadiness() });
   const profilesQ = useQuery({ queryKey: ["bridge-admin-profiles"], queryFn: () => listAdminProfiles() });
+  const organizationsQ = useQuery({ queryKey: ["bridge-admin-organizations"], queryFn: () => listAdminOrganizations() });
 
   const titles = titlesQ.data?.titles ?? [];
   const distribution = distQ.data?.titles ?? [];
   const profiles = profilesQ.data?.profiles ?? [];
-  const organizations = new Set(profiles.map((profile) => profile.organizationName).filter(Boolean));
+  const organizations = organizationsQ.data?.organizations ?? [];
   const qcQueue = titles.filter((title) => title.status === "PREPARING" || title.status === "QC_REVIEW").length;
   const rightsQueue = titles.filter((title) => title.status === "RIGHTS_REVIEW").length;
   const buyerReady = titles.filter((title) => ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED"].includes(title.status)).length;
   const live = distribution.filter((title) => title.publication?.published).length;
   const attention = titles.filter((title) => ["PREPARING", "QC_REVIEW", "RIGHTS_REVIEW", "LICENSING_READY"].includes(title.status)).slice(0, 5);
+  const titleCount = titlesQ.isPending ? "—" : titlesQ.isSuccess ? String(titles.length) : "Not available";
+  const qcQueueCount = titlesQ.isPending ? "—" : titlesQ.isSuccess ? String(qcQueue) : "Not available";
+  const rightsQueueCount = titlesQ.isPending ? "—" : titlesQ.isSuccess ? String(rightsQueue) : "Not available";
+  const buyerReadyCount = titlesQ.isPending ? "—" : titlesQ.isSuccess ? String(buyerReady) : "Not available";
+  const liveCount = distQ.isPending ? "—" : distQ.isSuccess ? String(live) : "Not available";
+  const profileCount = profilesQ.isPending ? "—" : profilesQ.isSuccess ? String(profiles.length) : "Not available";
+  const organizationCount = organizationsQ.isPending ? "—" : organizationsQ.isSuccess
+    ? String(organizations.filter((organization) => organization.status === "active").length)
+    : "Not available";
   const loading = titlesQ.isPending;
 
   return (
@@ -71,21 +81,23 @@ function AdminBody({ actor }: { actor: any }) {
         </section>
 
         <section aria-label="Title overview" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <Metric label="All titles" value={loading ? "—" : String(titles.length)} detail="Canonical catalog" />
-          <Metric label="QC / intake" value={loading ? "—" : String(qcQueue)} detail="Awaiting review" />
-          <Metric label="Rights review" value={loading ? "—" : String(rightsQueue)} detail="Clearance queue" />
-          <Metric label="Buyer-ready" value={loading ? "—" : String(buyerReady)} detail="Licensing stages" />
+          <Metric label="All titles" value={titleCount} detail="Canonical catalog" />
+          <Metric label="QC / intake" value={qcQueueCount} detail="Awaiting review" />
+          <Metric label="Rights review" value={rightsQueueCount} detail="Clearance queue" />
+          <Metric label="Buyer-ready" value={buyerReadyCount} detail="Licensing stages" />
         </section>
 
+        {distQ.isError ? <p role="alert" className="text-sm text-muted">Loop publication readiness is unavailable. The publication count is not assumed to be zero.</p> : null}
+        {organizationsQ.isError ? <p role="alert" className="text-sm text-muted">Organization records could not be loaded.</p> : null}
         <section className="rounded-2xl border border-line bg-surface p-4">
           <div className="mb-3 flex items-center justify-between gap-3">
             <h3 className="font-semibold">Workspace snapshot</h3>
             <span className="text-xs text-muted">Live records</span>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
-            <CompactMetric label="Loop publications" value={distQ.isPending ? "—" : String(live)} />
-            <CompactMetric label="Bridge profiles" value={profilesQ.isPending ? "—" : String(profiles.length)} />
-            <CompactMetric label="Organizations" value={profilesQ.isPending ? "—" : String(organizations.size)} />
+            <CompactMetric label="Loop publications" value={liveCount} />
+            <CompactMetric label="Bridge profiles" value={profileCount} />
+            <CompactMetric label="Organizations" value={organizationCount} />
           </div>
         </section>
 
@@ -111,13 +123,13 @@ function AdminBody({ actor }: { actor: any }) {
             ))}
             {loading ? <p className="py-5 text-sm text-muted">Loading title queue…</p> : null}
             {titlesQ.isError ? <p role="alert" className="py-5 text-sm text-muted">Could not load titles. Refresh to retry.</p> : null}
-            {!loading && !titlesQ.isError && attention.length === 0 ? <p className="py-5 text-sm text-muted">Nothing needs attention in these stages.</p> : null}
+            {!loading && titlesQ.isSuccess && attention.length === 0 ? <p className="py-5 text-sm text-muted">Nothing needs attention in these stages.</p> : null}
           </div>
         </section>
 
         <section className="grid gap-3 lg:grid-cols-2">
           <details className="min-w-0 rounded-2xl border border-line bg-surface p-4">
-            <summary className="cursor-pointer list-none font-semibold">Users & organizations <span className="ml-1 text-sm font-normal text-muted">({profiles.length})</span></summary>
+            <summary className="cursor-pointer list-none font-semibold">Users & organizations <span className="ml-1 text-sm font-normal text-muted">({profileCount})</span></summary>
             <p className="mt-2 text-sm text-muted">Read-only Bridge profile view. Role changes remain controlled by the invitation and onboarding flow.</p>
             {profilesQ.isError ? <p role="alert" className="mt-3 text-sm text-muted">Profiles could not be loaded.</p> : null}
             <div className="mt-3 max-h-80 overflow-auto">
