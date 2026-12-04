@@ -1,8 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
+import { loadTitle } from "./titles";
+import { canReadTitle, assertPermission } from "./rbac";
+import { writeAudit } from "./audit";
 
 export type InvestorInvestment = {
   id: string;
@@ -52,11 +56,6 @@ export const listInvestorInvestments = createServerFn({ method: "GET" })
     })) };
   });
 
-
-import { z } from "zod";
-import { loadTitle } from "./titles";
-import { canReadTitle, assertPermission } from "./rbac";
-import { writeAudit } from "./audit";
 
 const investorAssignmentSchema = z.object({
   titleId: z.string().min(8).max(128),
