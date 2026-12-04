@@ -53,10 +53,11 @@ export function CreatorOwnershipLegalSubmission({ initialTitleId }: { initialTit
   const [signature,setSignature]=useState("");
   const [saved,setSaved]=useState(false);
   const [message,setMessage]=useState("");
-  const claim=claims.find(c=>c.title_id===titleId)??claims[0];
+  const claim=claims.find(c=>c.title_id===titleId)??(initialTitleId?undefined:claims[0]);
   const canEdit = !!claim &&
     !["UNDER_LEGAL_REVIEW","APPROVED","REJECTED"].includes(claim.package_status??"") &&
     (claim.package_status == null || claim.package_status === "CORRECTIONS_REQUESTED" || claim.intake_status === "CORRECTIONS_REQUESTED");
+  useEffect(()=>{ if(initialTitleId) setTitleId(initialTitleId); },[initialTitleId]);
   useEffect(()=>{
     if(claim){
       const savedDraft = claim.draft_payload as Partial<Payload> | null;
