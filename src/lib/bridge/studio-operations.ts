@@ -28,8 +28,7 @@ export const listStudioProductionTimeline = createServerFn({ method: "GET" })
       select e.title_id,t.name as title_name,e.from_status,e.to_status,e.created_at
       from bridge_title_events e
       join bridge_titles t on t.id=e.title_id
-      where e.organization_id=${actor.organizationId}::uuid
-        and t.owner_account_type='studio'
+      where t.owner_account_type='studio'
         and t.owner_organization_id=${actor.organizationId}::uuid
         and t.record_classification='PRODUCTION' and t.merged_into_title_id is null
       order by e.created_at desc limit 150
