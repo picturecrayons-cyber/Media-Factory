@@ -51,7 +51,8 @@ export const listBridgeUsers = createServerFn({ method: "GET" })
     const sql = await getSql();
     const term = data.query ? `%${data.query.toLowerCase()}%` : null;
     const rows = await sql<{
-      user_id: string;
+      auth_user_id: string;
+      bridge_user_id: string | null;
       email: string;
       display_name: string;
       account_type: string;
@@ -59,25 +60,49 @@ export const listBridgeUsers = createServerFn({ method: "GET" })
       internal_role: string | null;
       organization_id: string | null;
       organization_name: string | null;
-      profile_organization_name: string | null;
       membership_role: string | null;
       membership_status: string | null;
-      auth_user_id: string | null;
+      linked_auth_identity: boolean;
+      verification_status: string;
       banned_until: string | null;
-      created_at: string;
-      updated_at: string;
+      last_sign_in_at: string | null;
     }>`
-      select bp.user_id, bp.email, bp.display_name, bp.account_type,
-             bp.email_verified, bp.internal_role,
-             coalesce(o.id, bp.organization_id)::text as organization_id,
-             coalesce(o.legal_name, bp.organization_name) as organization_name,
-             bp.organization_name as profile_organization_name,
-             m.membership_role, m.status as membership_status,
-             l.auth_user_id::text as auth_user_id, au.banned_until,
-             bp.created_at, bp.updated_at
-      from bridge_profiles bp
+      select
+        au.id::text as auth_user_id,
+        bp.user_id::text as bridge_user_id,
+        coalesce(au.email, bp.email, '') as email,
+        coalesce(bp.display_name, au.raw_user_meta_data->>'name', au.raw_user_meta_data->>'full_name', '') as display_name,
+        coalesce(bp.account_type, 'loop_viewer') as account_type,
+        (au.email_confirmed_at is not null) as email_verified,
+        bp.internal_role,
+        coalesce(o.id, bp.organization_id)::text as organization_id,
+        coalesce(o.legal_name, bp.organization_name) as organization_name,
+        m.membership_role,
+        m.membership_status,
+        (
+          l.auth_user_id is not null
+          and l.verified_at is not null
+          and bp.email_verified is true
+          and lower(coalesce(bp.email, '')) = lower(coalesce(au.email, ''))
+          and au.email_confirmed_at is not null
+        ) as linked_auth_identity,
+        case
+          when au.email_confirmed_at is null then 'AUTH_EMAIL_UNVERIFIED'
+          when bp.user_id is null then 'AUTH_ONLY_UNLINKED'
+          when l.auth_user_id is null then 'PROFILE_UNLINKED'
+          when l.verified_at is null
+            or bp.email_verified is not true
+            or lower(coalesce(bp.email, '')) <> lower(coalesce(au.email, ''))
+            then 'REVIEW_REQUIRED'
+          else 'VERIFIED'
+        end as verification_status,
+        au.banned_until,
+        au.last_sign_in_at
+      from auth.users au
+      left join bridge_loop_identity_links l on l.auth_user_id = au.id
+      left join bridge_profiles bp on bp.user_id = coalesce(l.bridge_user_id, au.id)
       left join lateral (
-        select membership.membership_role, membership.status, membership.organization_id
+        select membership.membership_role, membership.status as membership_status, membership.organization_id
         from bridge_organization_memberships membership
         where membership.user_id = bp.user_id
           and membership.status in ('active','suspended','invited')
@@ -88,43 +113,48 @@ export const listBridgeUsers = createServerFn({ method: "GET" })
         limit 1
       ) m on true
       left join bridge_organizations o on o.id = m.organization_id
-      left join bridge_loop_identity_links l on l.bridge_user_id = bp.user_id
-      left join auth.users au on au.id = l.auth_user_id
       where (${term}::text is null
-        or lower(bp.email) like ${term}
-        or lower(bp.display_name) like ${term}
-        or bp.user_id ilike ${term})
-      order by bp.created_at desc
+        or lower(coalesce(au.email, bp.email, '')) like ${term}
+        or lower(coalesce(bp.display_name, au.raw_user_meta_data->>'name', '')) like ${term}
+        or au.id::text ilike ${term}
+        or bp.user_id::text ilike ${term})
+      order by au.created_at desc, au.id
       limit ${data.limit} offset ${data.offset}
     `;
     const countRows = await sql<{ total: number }>`
-      select count(*)::int as total from bridge_profiles bp
+      select count(*)::int as total
+      from auth.users au
+      left join bridge_loop_identity_links l on l.auth_user_id = au.id
+      left join bridge_profiles bp on bp.user_id = coalesce(l.bridge_user_id, au.id)
       where (${term}::text is null
-        or lower(bp.email) like ${term}
-        or lower(bp.display_name) like ${term}
-        or bp.user_id ilike ${term})
+        or lower(coalesce(au.email, bp.email, '')) like ${term}
+        or lower(coalesce(bp.display_name, au.raw_user_meta_data->>'name', '')) like ${term}
+        or au.id::text ilike ${term}
+        or bp.user_id::text ilike ${term})
     `;
     return {
       users: rows.map((r) => ({
-        userId: r.user_id,
+        userId: r.bridge_user_id ?? r.auth_user_id,
+        authUserId: r.auth_user_id,
         email: r.email,
         displayName: r.display_name,
         accountType: r.account_type,
         emailVerified: r.email_verified,
+        verificationStatus: r.verification_status,
         internalRole: r.internal_role,
-        canBeSuperAdmin: isProtectedSuperAdmin({ user_id: r.user_id, email: r.email, email_verified: r.email_verified }),
         organizationId: r.organization_id,
         organizationName: r.organization_name,
         membershipRole: r.membership_role,
         membershipStatus: r.membership_status,
-        linkedAuthIdentity: Boolean(r.auth_user_id),
+        linkedAuthIdentity: r.linked_auth_identity,
         suspended: Boolean(r.banned_until && new Date(r.banned_until).getTime() > Date.now()),
-        createdAt: r.created_at,
-        updatedAt: r.updated_at,
+        lastSignInAt: r.last_sign_in_at,
       })),
       total: countRows[0]?.total ?? 0,
       limit: data.limit,
       offset: data.offset,
+      authority: "CRAYONS_BRIDGE",
+      readOnly: true,
     };
   });
 
