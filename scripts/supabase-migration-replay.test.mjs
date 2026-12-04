@@ -25,8 +25,8 @@ test("core Bridge client policies are authenticated-only and identity/owner scop
   ]) {
     assert.ok(replaySource.includes(policy), `missing core policy: ${policy}`);
   }
-  assert.match(replaySource, /p\.polroles = ARRAY\[(select oid from pg_roles where rolname = 'authenticated')\]/);
-  assert.match(replaySource, /position\('auth\.uid\(\)' in coalesce\(pg_get_expr\(p\.polqual, p\.polrelid\), ''\)\) > 0/);
+  assert.ok(replaySource.includes("p.polroles = ARRAY[(select oid from pg_roles where rolname = 'authenticated')]"));
+  assert.ok(replaySource.includes("position('auth.uid()' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0"));
   assert.match(replaySource, /owner_scope_valid/);
   assert.match(replaySource, /authenticated_select/);
   assert.match(replaySource, /anon_select/);
