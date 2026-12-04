@@ -23,7 +23,14 @@ const DOCUMENT_TYPES = [
 type DocumentType = (typeof DOCUMENT_TYPES)[number][0];
 
 function message(error: unknown) {
-  return error instanceof Error ? error.message : "The request could not be completed.";
+  const detail = error instanceof Error ? error.message : "";
+  if (/OCI|Object Storage|storage upload|pre-authenticated|namespace|bucket|credential|PEM|fingerprint/i.test(detail)) {
+    return "Document storage is temporarily unavailable. Please try again later.";
+  }
+  if (/forbidden|not found|not available to your account/i.test(detail)) {
+    return "This document or film is not available to your account.";
+  }
+  return detail || "The request could not be completed. Please try again.";
 }
 
 export function CreatorDocumentVault({ userId, initialTitleId }: { userId: string; initialTitleId?: string }) {
@@ -31,7 +38,6 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
   const [documentType, setDocumentType] = useState<DocumentType>("FINISHED_FILM_AGREEMENT");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedTitle, setSelectedTitle] = useState(initialTitleId ?? "");
-  const [evidenceType, setEvidenceType] = useState<DocumentType>("FINISHED_FILM_AGREEMENT");
   const [notice, setNotice] = useState("");
   const [errorText, setErrorText] = useState("");
 
@@ -78,9 +84,10 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
       if (!uploaded.ok) throw new Error(`Private storage upload failed (HTTP ${uploaded.status}).`);
       return confirmCreatorDocumentUpload({ data: { documentId: signed.documentId } });
     },
-    onSuccess: async () => {
+    onSuccess: async (result) => {
       setSelectedFile(null);
-      setNotice("Document uploaded and verified. It can now be linked to an eligible title.");
+      setSelectedDocumentId(result.documentId);
+      setNotice("Document uploaded and verified. Select your film below to attach it.");
       setErrorText("");
       await queryClient.invalidateQueries({ queryKey: ["bridge-creator-documents", userId] });
     },
@@ -93,9 +100,16 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
   const linkMutation = useMutation({
     mutationFn: () => {
       if (!selectedTitle) throw new Error("Choose a title.");
-      if (!selectedDocumentId) throw new Error("Choose a verified document.");
+      const document = (documentsQ.data?.documents ?? []).find(
+        (item) => item.id === selectedDocumentId && item.status === "VERIFIED",
+      );
+      if (!document) throw new Error("Choose a verified document.");
       return linkCreatorDocumentToTitle({
-        data: { titleId: selectedTitle, documentId: selectedDocumentId, evidenceType },
+        data: {
+          titleId: selectedTitle,
+          documentId: selectedDocumentId,
+          evidenceType: document.document_type as DocumentType,
+        },
       });
     },
     onSuccess: async () => {
@@ -129,82 +143,93 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
   return (
     <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-5">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-widest text-accent">Private legal evidence</p>
-        <h2 className="mt-1 font-display text-2xl font-semibold">Creator / Studio Document Vault</h2>
+        <p className="text-xs font-semibold uppercase tracking-widest text-accent">Private documents</p>
+        <h2 className="mt-1 font-display text-2xl font-semibold">Document Vault</h2>
         <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">
-          Upload signed PDF agreements once, then link verified copies to titles you own. Documents stay private;
-          uploading or linking evidence does not approve rights or publish a title.
+          Upload a PDF, let Bridge verify it, then attach it to one of your authorized films. Your documents remain private.
+          Uploading or linking a document does not approve rights or publish a title.
         </p>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-line p-4 space-y-3">
-          <h3 className="font-semibold">Upload a document</h3>
-          <label className="block text-sm">
-            <span className="mb-1 block text-muted">Document type</span>
-            <select value={documentType} onChange={(event) => setDocumentType(event.target.value as DocumentType)}
-              className="w-full rounded-lg border border-line bg-bg px-3 py-2">
-              {DOCUMENT_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1 block text-muted">PDF file · maximum 50 MB</span>
-            <input type="file" accept="application/pdf,.pdf" onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
-              className="block w-full text-sm file:mr-3 file:rounded-full file:border-0 file:bg-accent/10 file:px-3 file:py-2 file:font-semibold" />
-          </label>
-          {selectedFile ? <p className="text-xs text-muted">{selectedFile.name} · {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB</p> : null}
-          <button type="button" disabled={!selectedFile || uploadMutation.isPending}
-            onClick={() => uploadMutation.mutate()}
-            className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg disabled:opacity-50">
-            {uploadMutation.isPending ? "Uploading and verifying…" : "Upload & verify"}
-          </button>
-          <p className="text-xs text-muted">Bridge authorizes the private upload, verifies the stored PDF server-side, and only then makes it available for linking. If the list fails, use Retry; upload success alone is not proof that the evidence list loaded.</p>
-        </div>
+      <ol className="grid gap-3 sm:grid-cols-3" aria-label="Document upload steps">
+        <li className="rounded-xl border border-line p-3">
+          <p className="text-xs font-semibold text-accent">STEP 1</p>
+          <p className="mt-1 font-semibold">Choose document</p>
+          <p className="mt-1 text-xs text-muted">Select its category and PDF.</p>
+        </li>
+        <li className="rounded-xl border border-line p-3">
+          <p className="text-xs font-semibold text-accent">STEP 2</p>
+          <p className="mt-1 font-semibold">Upload & verify</p>
+          <p className="mt-1 text-xs text-muted">Bridge secures and checks it automatically.</p>
+        </li>
+        <li className="rounded-xl border border-line p-3">
+          <p className="text-xs font-semibold text-accent">STEP 3</p>
+          <p className="mt-1 font-semibold">Attach to a film</p>
+          <p className="mt-1 text-xs text-muted">Choose an authorized film and verified document.</p>
+        </li>
+      </ol>
 
-        <div className="rounded-xl border border-line p-4 space-y-3">
-          <h3 className="font-semibold">Link evidence to a title</h3>
-          {initialTitleId ? (
-            <p className="text-sm"><span className="mb-1 block text-muted">Evidence will be linked to</span><strong>{titles.find((title) => title.id === initialTitleId)?.name ?? "This film"}</strong></p>
-          ) : (
-            <label className="block text-sm">
-              <span className="mb-1 block text-muted">Your title</span>
-              <select value={selectedTitle} onChange={(event) => setSelectedTitle(event.target.value)}
-                className="w-full rounded-lg border border-line bg-bg px-3 py-2">
-                <option value="">Select a title</option>
-                {titles.map((title) => <option key={title.id} value={title.id}>{title.name}</option>)}
-              </select>
-            </label>
-          )}
+      <div className="rounded-xl border border-line p-4 space-y-3">
+        <h3 className="font-semibold">1. Choose your document</h3>
+        <label className="block text-sm">
+          <span className="mb-1 block text-muted">Document category</span>
+          <select value={documentType} onChange={(event) => setDocumentType(event.target.value as DocumentType)}
+            className="w-full rounded-lg border border-line bg-bg px-3 py-2">
+            {DOCUMENT_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <label className="block text-sm">
+          <span className="mb-1 block text-muted">PDF file · maximum 50 MB</span>
+          <input type="file" accept="application/pdf,.pdf" onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
+            className="block w-full text-sm file:mr-3 file:rounded-full file:border-0 file:bg-accent/10 file:px-3 file:py-2 file:font-semibold" />
+        </label>
+        {selectedFile ? <p className="text-xs text-muted">{selectedFile.name} · {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB</p> : null}
+        <button type="button" disabled={!selectedFile || uploadMutation.isPending}
+          onClick={() => uploadMutation.mutate()}
+          className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg disabled:opacity-50">
+          {uploadMutation.isPending ? "Uploading and verifying…" : "2. Upload & verify"}
+        </button>
+        <p className="text-xs text-muted">Bridge checks the PDF and verifies the stored copy before it becomes available to attach.</p>
+      </div>
+
+      <div className="rounded-xl border border-line p-4 space-y-3">
+        <h3 className="font-semibold">3. Attach to your film</h3>
+        {initialTitleId ? (
+          <p className="text-sm"><span className="mb-1 block text-muted">Selected film</span><strong>{titles.find((title) => title.id === initialTitleId)?.name ?? "This film"}</strong></p>
+        ) : (
           <label className="block text-sm">
-            <span className="mb-1 block text-muted">Verified document</span>
-            <select value={selectedDocumentId} onChange={(event) => setSelectedDocumentId(event.target.value)}
+            <span className="mb-1 block text-muted">Your authorized film</span>
+            <select value={selectedTitle} onChange={(event) => setSelectedTitle(event.target.value)}
               className="w-full rounded-lg border border-line bg-bg px-3 py-2">
-              <option value="">Select a verified document</option>
-              {verifiedDocuments.map((doc) => <option key={doc.id} value={doc.id}>{doc.file_name}</option>)}
+              <option value="">Select a film</option>
+              {titles.map((title) => <option key={title.id} value={title.id}>{title.name}</option>)}
             </select>
           </label>
-          <label className="block text-sm">
-            <span className="mb-1 block text-muted">Evidence category (must match document)</span>
-            <select value={evidenceType} onChange={(event) => setEvidenceType(event.target.value as DocumentType)}
-              className="w-full rounded-lg border border-line bg-bg px-3 py-2">
-              {DOCUMENT_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
-          <button type="button" disabled={!selectedTitle || !selectedDocumentId || linkMutation.isPending}
-            onClick={() => linkMutation.mutate()}
-            className="rounded-full border border-line-strong px-4 py-2 text-sm font-semibold disabled:opacity-50">
-            {linkMutation.isPending ? "Linking…" : "Link evidence"}
-          </button>
-        </div>
+        )}
+        <label className="block text-sm">
+          <span className="mb-1 block text-muted">Verified document</span>
+          <select value={selectedDocumentId} onChange={(event) => setSelectedDocumentId(event.target.value)}
+            className="w-full rounded-lg border border-line bg-bg px-3 py-2">
+            <option value="">Select a verified document</option>
+            {verifiedDocuments.map((doc) => <option key={doc.id} value={doc.id}>{doc.file_name}</option>)}
+          </select>
+        </label>
+        <button type="button" disabled={!selectedTitle || !selectedDocumentId || linkMutation.isPending}
+          onClick={() => linkMutation.mutate()}
+          className="rounded-full border border-line-strong px-4 py-2 text-sm font-semibold disabled:opacity-50">
+          {linkMutation.isPending ? "Attaching…" : "Attach document to film"}
+        </button>
+        {titlesQ.isPending ? <p className="text-xs text-muted">Loading your authorized films…</p> : null}
+        {titlesQ.isError ? <p className="text-xs text-muted">Your film list could not be loaded. Refresh the page and try again.</p> : null}
       </div>
 
       {errorText ? <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/5 p-3 text-sm">{errorText}</p> : null}
       {notice ? <p role="status" className="rounded-lg border border-line bg-bg p-3 text-sm">{notice}</p> : null}
 
-      <div className="space-y-2">
+      <div className="space-y-2 border-t border-line pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">Your documents</h3>
-          <span className="text-xs text-muted">Only your Creator account or Studio organization documents</span>
+          <span className="text-xs text-muted">Private to your Creator account or Studio organization</span>
         </div>
         {documentsQ.isPending ? <p className="text-sm text-muted">Loading documents…</p> : null}
         {documentsQ.isError ? (
@@ -217,13 +242,13 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
           </div>
         ) : null}
         {!documentsQ.isPending && !documentsQ.isError && !documentsQ.data?.documents.length
-          ? <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">No documents uploaded yet.</p>
+          ? <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">No documents yet. Upload your first PDF above.</p>
           : null}
         {(documentsQ.data?.documents ?? []).map((doc) => (
           <div key={doc.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line p-3">
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{doc.file_name}</p>
-              <p className="mt-1 text-xs text-muted">{doc.document_type.replaceAll("_", " ")} · {doc.status} · {doc.byte_size ? `${(Number(doc.byte_size) / (1024 * 1024)).toFixed(2)} MB` : "size unavailable"}</p>
+              <p className="mt-1 text-xs text-muted">{doc.document_type.replaceAll("_", " ")} · {doc.status} · {doc.byte_size ? (Number(doc.byte_size) / (1024 * 1024)).toFixed(2) + " MB" : "size unavailable"}</p>
             </div>
             {doc.status === "VERIFIED" ? <button type="button" onClick={() => void download(doc.id)} className="text-sm font-semibold text-accent hover:underline">Secure download</button> : null}
           </div>
@@ -232,17 +257,17 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
 
       {selectedTitle ? (
         <div className="space-y-2 border-t border-line pt-4">
-          <h3 className="font-semibold">Evidence linked to selected title</h3>
-          {evidenceQ.isPending ? <p className="text-sm text-muted">Loading linked evidence…</p> : null}
-          {evidenceQ.isError ? <p className="text-sm text-muted">Linked evidence could not be loaded.</p> : null}
+          <h3 className="font-semibold">Documents attached to this film</h3>
+          {evidenceQ.isPending ? <p className="text-sm text-muted">Loading attached documents…</p> : null}
+          {evidenceQ.isError ? <p className="text-sm text-muted">Attached documents could not be loaded.</p> : null}
           {(evidenceQ.data?.evidence ?? []).map((item) => (
             <div key={item.id} className="rounded-lg border border-line p-3 text-sm">
               <p className="font-medium">{item.file_name}</p>
-              <p className="mt-1 text-xs text-muted">{item.evidence_type.replaceAll("_", " ")} · verified evidence reference</p>
+              <p className="mt-1 text-xs text-muted">{item.evidence_type.replaceAll("_", " ")} · verified</p>
             </div>
           ))}
           {!evidenceQ.isPending && !evidenceQ.isError && !evidenceQ.data?.evidence.length
-            ? <p className="text-sm text-muted">No verified evidence linked to this title yet.</p>
+            ? <p className="text-sm text-muted">No verified documents attached yet.</p>
             : null}
         </div>
       ) : null}
