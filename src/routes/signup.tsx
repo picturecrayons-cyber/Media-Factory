@@ -13,7 +13,7 @@ export const Route = createFileRoute("/signup")({
   component: Signup,
 });
 
-type AccountChoice = "independent_creator" | "studio" | "buyer";
+type AccountChoice = "independent_creator" | "studio" | "buyer" | "distributor";
 
 function Signup() {
   const search = Route.useSearch();
@@ -279,11 +279,12 @@ function Signup() {
             <p id="account-type-help" className="text-xs text-muted">
               Choose the workspace that matches your role. Access is restricted by permissions after sign-in.
             </p>
-            <div role="radiogroup" aria-describedby="account-type-help" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div role="radiogroup" aria-describedby="account-type-help" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {[
                 { id: "independent_creator" as const, label: "Creator / Filmmaker", detail: "Submit and manage your own titles" },
                 { id: "studio" as const, label: "Studio / Production", detail: "Manage a company slate" },
                 { id: "buyer" as const, label: "Buyer / Platform", detail: "Review cleared titles and licensing" },
+                { id: "distributor" as const, label: "Distributor", detail: "Manage distribution mandates and territory rights" },
               ].map((opt) => (
                 <label
                   key={opt.id}
