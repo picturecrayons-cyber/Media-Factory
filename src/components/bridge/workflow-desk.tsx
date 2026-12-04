@@ -22,6 +22,8 @@ import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
+import { OwnerLegalPackagePanel } from "@/components/bridge/owner-legal-package-panel";
+import { getMyOwnerLegalClaim } from "@/lib/bridge/owner-legal-package";
 
 const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
 export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
@@ -42,6 +44,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     queryKey: ["loop-pub", title.id],
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
+  });
+  const legalClaim = useQuery({
+    queryKey: ["my-owner-legal-claim", title.id],
+    queryFn: () => getMyOwnerLegalClaim({ data: { titleId: title.id } }),
+    enabled: !actor.internalRole && actor.accountType === "independent_creator",
   });
   const ownerSubmission = useQuery({
     queryKey: ["owner-submission-readiness", title.id],
@@ -210,7 +217,16 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   <p className="text-sm text-muted">
                     Submission is an intake request only. It does not approve QC, Rights, Legal, Licensing or Marketplace publication.
                   </p>
-                  {ownerSubmission.isPending ? <p className="text-sm">Verifying required assets…</p> : null}
+                  {legalClaim.data?.eligible ? (
+                <OwnerLegalPackagePanel
+                  titleId={title.id}
+                  titleName={title.name}
+                  year={title.year}
+                  language={title.language}
+                  runtimeMinutes={title.runtimeMinutes}
+                />
+              ) : null}
+              {ownerSubmission.isPending ? <p className="text-sm">Verifying required assets…</p> : null}
                   {ownerSubmission.isError ? (
                     <p role="alert" className="text-sm text-red-500">
                       Submission readiness could not be verified: {ownerSubmission.error.message}
