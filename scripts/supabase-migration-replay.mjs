@@ -21,6 +21,13 @@ const HISTORICAL_MIGRATIONS = 70;
 const PR_ONLY_MIGRATIONS = new Set([
   "20261202100000_bridge_founder_super_admin_identity_preflight.sql",
   "20261203000000_bridge_studio_title_fixture_classification.sql",
+  "20261205010000_bridge_audit_logs_append_only.sql",
+]);
+const PR_ONLY_MIGRATION_HASHES = new Map([
+  ["20261205010000_bridge_audit_logs_append_only.sql", {
+    bytes: 1204,
+    sha256: "1001c08ab7fdf0ab98d565374fc5848e1a12ad537908e19c82118d74378dd7bf",
+  }],
 ]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
@@ -70,6 +77,15 @@ if (historicalNames.length !== HISTORICAL_MIGRATIONS) {
 }
 for (const name of PR_ONLY_MIGRATIONS) {
   if (!names.includes(name)) throw new Error(`Required PR-only migration missing: ${name}`);
+}
+for (const [name, expected] of PR_ONLY_MIGRATION_HASHES) {
+  if (!PR_ONLY_MIGRATIONS.has(name)) throw new Error(`Pinned PR-only migration is not allowlisted: ${name}`);
+  const contents = await readFile(join(MIGRATIONS_DIR, name));
+  const actualBytes = contents.byteLength;
+  const actualSha256 = createHash("sha256").update(contents).digest("hex");
+  if (actualBytes !== expected.bytes || actualSha256 !== expected.sha256) {
+    throw new Error(`PR-only migration integrity mismatch for ${name}: ${actualBytes} bytes / ${actualSha256}`);
+  }
 }
 if (new Set(names).size !== names.length) {
   throw new Error("Duplicate migration filenames detected");
