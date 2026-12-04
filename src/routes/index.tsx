@@ -110,25 +110,30 @@ function Home() {
 
               <section aria-labelledby="our-buyers-heading" className="mx-auto mt-10 max-w-5xl border-t border-line pt-7">
                 <div className="flex items-center justify-between gap-3">
-                  <h2 id="our-buyers-heading" className="text-xs font-semibold uppercase tracking-[0.2em] text-muted">Our Buyers</h2>
+                  <h2 id="our-buyers-heading" className="text-xs font-semibold uppercase tracking-[0.2em] text-muted">Distribution & Technology Partners</h2>
                   <div className="flex gap-2">
-                    <button type="button" aria-label="Previous buyer slide" onClick={() => buyersTrackRef.current?.scrollBy({ left: -260, behavior: "smooth" })} className="grid h-8 w-8 place-items-center rounded-full border border-line text-sm text-muted hover:border-accent hover:text-fg">←</button>
-                    <button type="button" aria-label="Next buyer slide" onClick={() => buyersTrackRef.current?.scrollBy({ left: 260, behavior: "smooth" })} className="grid h-8 w-8 place-items-center rounded-full border border-line text-sm text-muted hover:border-accent hover:text-fg">→</button>
+                    <button type="button" aria-label="Previous partner slide" onClick={() => buyersTrackRef.current?.scrollBy({ left: -260, behavior: "smooth" })} className="grid h-8 w-8 place-items-center rounded-full border border-line text-sm text-muted hover:border-accent hover:text-fg">←</button>
+                    <button type="button" aria-label="Next partner slide" onClick={() => buyersTrackRef.current?.scrollBy({ left: 260, behavior: "smooth" })} className="grid h-8 w-8 place-items-center rounded-full border border-line text-sm text-muted hover:border-accent hover:text-fg">→</button>
                   </div>
                 </div>
-                <div ref={buyersTrackRef} role="region" aria-roledescription="carousel" aria-label="Buyer and distribution partners" className="mt-4 flex snap-x gap-3 overflow-x-auto scroll-smooth pb-2 text-left">
+                <div ref={buyersTrackRef} role="region" aria-roledescription="carousel" aria-label="Distribution destinations and technology partners" className="mt-4 flex snap-x gap-3 overflow-x-auto scroll-smooth pb-2 text-left">
                   <article className="flex min-w-[250px] snap-start items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
-                    
+                    <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" aria-label="Visit Crayons Loop" className="flex h-16 w-28 shrink-0 items-center justify-center">
+                      <img src="/brand/crayons-loop-logo.png" alt="Crayons Loop" className="max-h-14 max-w-28 object-contain" loading="lazy" />
+                    </a>
                     <div>
                       <p className="font-display text-xl font-semibold tracking-tight text-fg">Crayons Loop</p>
                       <p className="mt-1 text-xs text-muted">Consumer streaming destination</p>
                       <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">Visit Loop ↗</a>
                     </div>
                   </article>
-                  <article className="flex min-w-[230px] snap-start items-center rounded-2xl border border-dashed border-line px-5 py-4">
+                  <article className="flex min-w-[250px] snap-start items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
+                    <div className="flex h-16 w-28 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-3">
+                      <span className="text-xl font-semibold tracking-tight text-fg">Muvi</span>
+                    </div>
                     <div>
-                      <p className="font-semibold text-fg">Buyer & distribution partners</p>
-                      <p className="mt-1 text-xs leading-5 text-muted">Official partner marks will appear after approved logo assets are supplied and verified.</p>
+                      <p className="font-semibold text-fg">Muvi</p>
+                      <p className="mt-1 text-xs text-muted">Streaming Technology Partner</p>
                     </div>
                   </article>
                 </div>
