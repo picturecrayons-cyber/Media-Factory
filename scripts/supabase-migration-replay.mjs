@@ -21,6 +21,7 @@ const HISTORICAL_MIGRATIONS = 70;
 const PR_ONLY_MIGRATIONS = new Set([
   "20261202100000_bridge_founder_super_admin_identity_preflight.sql",
   "20261203000000_bridge_studio_title_fixture_classification.sql",
+  "20261205010000_bridge_audit_logs_append_only.sql",
 ]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
