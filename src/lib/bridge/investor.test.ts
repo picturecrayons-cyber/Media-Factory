@@ -69,7 +69,7 @@ async function fixture() {
   const pg = new PGlite();
   await pg.waitReady;
   await pg.exec(`
-    create table bridge_titles(id text primary key);
+    create table bridge_titles(id text primary key, name text not null, created_at timestamptz not null default now());
     create table bridge_profiles(
       user_id text primary key, account_type text not null,
       internal_role text, email_verified boolean not null
@@ -85,7 +85,7 @@ async function fixture() {
       actor_user_id text not null, action text not null, entity_type text not null,
       entity_id text, metadata text not null
     );
-    insert into bridge_titles(id) values ('title-123456');
+    insert into bridge_titles(id, name) values ('title-123456', 'Isolation Test Title');
     insert into bridge_profiles(user_id,account_type,internal_role,email_verified)
       values ('investor-123','investor',null,true), ('buyer-123','buyer',null,true),
              ('unverified-123','investor',null,false);
