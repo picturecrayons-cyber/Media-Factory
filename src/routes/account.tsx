@@ -24,7 +24,7 @@ function Account() {
                     <span className="text-sm font-medium">{actor.email}</span>
                   </div>
                   <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
-                    <span className="text-sm text-muted">Account</span>
+                    <span className="text-sm text-muted">Account type</span>
                     <span className="text-sm font-medium">{actor.accountType.replaceAll("_", " ")}</span>
                   </div>
                   <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
