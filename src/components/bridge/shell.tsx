@@ -50,6 +50,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
       { to: "/deliveries", label: "Deliveries" },
     ],
     buyer: [{ to: "/buyer", label: "Buyer Desk" }],
+    distributor: [{ to: "/distributor", label: "Distribution Desk" }],
     investor: [{ to: "/investor", label: "Portfolio" }],
   };
 
