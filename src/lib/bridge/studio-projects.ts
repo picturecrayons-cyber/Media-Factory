@@ -92,6 +92,11 @@ export const createStudioProductionProject=createServerFn({method:"POST"})
       const id=rows[0]?.id;
       if(!id) throw new Error("Unable to create Studio production project");
       const linkType=title.submission_type==="story_concept"?"STORY_CONCEPT_SOURCE":"FINISHED_FILM_OUTPUT";
+      const existingLink=await tx<{id:string}>`
+        select id from bridge_production_title_links
+        where title_id=${title.id} and link_type=${linkType} limit 1
+      `;
+      if(existingLink.length) throw new Error("This title is already linked to a Studio production project");
       await tx`
         insert into bridge_production_title_links(production_project_id,title_id,link_type,created_by)
         values (${id}::uuid,${title.id},${linkType},${actor.userId})
