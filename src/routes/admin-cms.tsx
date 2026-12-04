@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
+import { SuperAdminOwnerSubmissionQueue } from "@/components/bridge/super-admin-owner-submission-queue";
 import { getPublicSiteContent, updateHomepageCarousel, updateHomepageContent } from "@/lib/bridge/site-content";
 
 type Slide = { imageUrl: string; alt: string; caption: string };
@@ -31,6 +32,7 @@ function BridgeCms() {
 }
 
 function CmsEditor({ canEditCarousel }: { canEditCarousel: boolean }) {
+  const [activeTab, setActiveTab] = useState<"website" | "submissions">("website");
   const contentQ = useQuery({ queryKey: ["bridge-site-content"], queryFn: () => getPublicSiteContent() });
   const [form, setForm] = useState({
     heroTitle: "", heroBody: "", workflowHeading: "", audienceHeading: "", finalCtaHeading: "",
@@ -83,8 +85,18 @@ function CmsEditor({ canEditCarousel }: { canEditCarousel: boolean }) {
     }
   }
 
-  if (contentQ.isPending) return <p className="text-sm text-muted">Loading website content…</p>;
-  if (contentQ.isError) return <p role="alert" className="text-sm text-accent">Website CMS is unavailable. Check the configured database target and CMS migration status.</p>;
+  const tabs = canEditCarousel ? (
+    <nav aria-label="Super Admin CMS sections" className="flex flex-wrap gap-2 border-b border-line pb-3">
+      <button type="button" aria-current={activeTab === "website" ? "page" : undefined} onClick={() => setActiveTab("website")} className={`rounded-full border px-4 py-2 text-sm font-semibold ${activeTab === "website" ? "border-fg bg-fg text-bg" : "border-line text-muted"}`}>Website CMS</button>
+      <button type="button" aria-current={activeTab === "submissions" ? "page" : undefined} onClick={() => setActiveTab("submissions")} className={`rounded-full border px-4 py-2 text-sm font-semibold ${activeTab === "submissions" ? "border-fg bg-fg text-bg" : "border-line text-muted"}`}>New Submissions</button>
+    </nav>
+  ) : null;
+
+  if (canEditCarousel && activeTab === "submissions") {
+    return <div className="space-y-6">{tabs}<SuperAdminOwnerSubmissionQueue /></div>;
+  }
+  if (contentQ.isPending) return <div className="space-y-6">{tabs}<p className="text-sm text-muted">Loading website content…</p></div>;
+  if (contentQ.isError) return <div className="space-y-6">{tabs}<p role="alert" className="text-sm text-accent">Website CMS is unavailable. Check the configured database target and CMS migration status.</p></div>;
 
   const fields = [
     ["heroTitle", "Hero title", 120],
@@ -95,7 +107,9 @@ function CmsEditor({ canEditCarousel }: { canEditCarousel: boolean }) {
   ] as const;
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(360px,.9fr)]">
+    <div className="space-y-6">
+      {tabs}
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(360px,.9fr)]">
       <form onSubmit={(e) => void saveCopy(e)} className="rounded-3xl border border-line bg-surface p-6 sm:p-8">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Public website</p>
         <h2 className="mt-1 font-display text-3xl font-semibold">Homepage copy</h2>
@@ -159,6 +173,7 @@ function CmsEditor({ canEditCarousel }: { canEditCarousel: boolean }) {
         {slideStatus ? <p role="status" className="mt-4 text-sm text-muted">{slideStatus}</p> : null}
         <p className="mt-4 text-xs text-muted">No file is uploaded by this form. It stores image references only; no Storage bucket, object or production asset is changed.</p>
       </form>
+      </div>
     </div>
   );
 }
