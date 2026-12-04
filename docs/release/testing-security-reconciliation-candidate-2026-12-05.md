@@ -31,7 +31,7 @@ The candidate SQL in `supabase/testing-candidate-migrations/20261205090000_testi
 ## Required validation before applying to Testing
 
 1. Replay this exact SQL on a disposable database based on the verified Testing schema.
-2. Run Supabase security/performance advisors and confirm the five Multiple Permissive Policy findings are gone.
+2. Confirm the Testing role resolver is available; the candidate creates the Production-compatible `private.bridge_is_internal()` wrapper using the verified `private.bridge_claim_review_actor_role()` helper. Run Supabase security/performance advisors and confirm the five Multiple Permissive Policy findings are gone.
 3. Verify the effective predicates and table grants by catalog read-back.
 4. Run authenticated Creator, Studio, Legal Reviewer, Admin and Super Admin E2E, especially profile reads, buyer access reads, delivery job access, title claims and watch-progress ownership.
 5. Confirm existing trigger execution still succeeds after direct EXECUTE revocation.
