@@ -175,9 +175,9 @@ test("Studio operations schema is server-only and reconciles Testing project, sc
     assert.match(migration, new RegExp("alter table public\\.%I enable row level security"));
   }
   assert.match(migration, /force row level security/);
-  assert.match(migration, /revoke all on table public\\.%I from public, anon, authenticated/);
+  assert.match(migration, /revoke all on table public\.%I from public, anon, authenticated/);
   assert.match(migration, /deny_browser_access/);
-  assert.match(migration, /token_hash char\\(64\\) not null unique/);
-  assert.match(migration, /membership_role in \\('admin','producer','dit','member'\\)/);
+  assert.match(migration, /token_hash char\(64\) not null unique/);
+  assert.match(migration, /membership_role in \('admin','producer','dit','member'\)/);
   assert.match(migration, /ends_at > starts_at/);
 });
