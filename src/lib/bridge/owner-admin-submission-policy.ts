@@ -18,6 +18,21 @@ export function evaluateOwnerAdminSubmissionReadiness(input: OwnerAdminSubmissio
   };
 }
 
+/**
+ * A Super Admin may administer intake, but may not decide a package they
+ * submitted, own, or actively belong to through its Studio organization.
+ */
+export function isOwnerSubmissionReviewer(input: {
+  actorUserId: string;
+  submittedBy: string | null;
+  ownerUserId: string;
+  activeStudioMembership: boolean;
+}): boolean {
+  return input.actorUserId === input.submittedBy ||
+    input.actorUserId === input.ownerUserId ||
+    input.activeStudioMembership;
+}
+
 export function canResubmitOwnerAdminSubmission(status: string | null | undefined): boolean {
   return status == null || status === "DRAFT" || status === "NEEDS_CORRECTION";
 }
