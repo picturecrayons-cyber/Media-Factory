@@ -118,8 +118,10 @@ export const updateStudioMilestone=createServerFn({method:"POST"})
     const sql=await getSql();
     return sql.transaction(async tx=>{
       const rows=await tx<{id:string;title_id:string;status:string}>`
-        select id,title_id,status from bridge_production_schedule_events
-        where id=${data.eventId}::uuid and organization_id=${actor.organizationId}::uuid for update
+        select e.id,e.title_id,e.status from bridge_production_schedule_events e
+        join bridge_titles t on t.id=e.title_id
+        where e.id=${data.eventId}::uuid and e.organization_id=${actor.organizationId}::uuid
+          and t.owner_account_type='studio' and t.owner_organization_id=e.organization_id for update of e
       `;
       const current=rows[0];
       if(!current) throw new Error("Studio schedule event not found");
