@@ -82,10 +82,14 @@ test("canonical Preview candidate replays CMS, legal acceptance and service work
   assert.match(serviceMigration, /deny_browser_access/);
 });
 
-test("homepage carousel is Super Admin controlled and has no unverified logo placeholder", () => {
-  assert.match(siteContentSource, /actor\.internalRole !== "super_admin"/);
-  assert.equal(homepageSource.includes("\\n            <Link"), false);
-  assert.doesNotMatch(homepageSource, /crayons-loop-logo\.png/);
+test("homepage partner presentation uses the verified Loop logo and does not add unverified partner marks", () => {
+  assert.match(siteContentSource, /actor\\.internalRole !== "super_admin"/);
+  assert.equal(homepageSource.includes("\\\\n            <Link"), false);
+  assert.match(homepageSource, /Distribution & Technology Partners/);
+  assert.match(homepageSource, /src="\\/brand\\/crayons-loop-logo\\.png"/);
+  assert.match(homepageSource, /alt="Crayons Loop"/);
+  assert.match(homepageSource, /Streaming Technology Partner/);
+  assert.doesNotMatch(homepageSource, /official partner marks will appear/i);
 });
 
 const financeMigration = readFileSync(new URL("../supabase/migrations/20261123200000_bridge_title_finance_and_reconciliation.sql", import.meta.url), "utf8");
