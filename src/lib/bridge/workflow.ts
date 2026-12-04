@@ -65,7 +65,7 @@ export const submitLoopLicense = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(loopLicenseInput)
   .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertInternalAal2(actor, context.bearerToken);
     return (await getSql()).transaction((tx) => saveLoopLicense(tx, actor, data));
   });
@@ -142,7 +142,7 @@ export const reviewTitleWorkflow = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(reviewInput)
   .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertInternalAal2(actor, context.bearerToken);
     return (await getSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
   });
@@ -157,7 +157,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertInternalAal2(actor, context.bearerToken);
     const title = await loadTitle(data.titleId);
     if (
@@ -227,7 +227,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertInternalAal2(actor, context.bearerToken);
     const title = await loadTitle(data.titleId);
     if (!title || !canOperateOnTitle(actor, title, "title.read_own", "finance.read"))
@@ -382,7 +382,7 @@ export const recordSettlementEvidence = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "finance.record_settlement");
     const title = await loadTitle(data.titleId);
