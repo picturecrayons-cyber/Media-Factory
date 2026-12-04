@@ -7,7 +7,8 @@ import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 
-const DECLARATION_VERSION = "CRAYONS-BRIDGE-OWNER-DECLARATION-1.0";
+const DECLARATION_VERSION = "CRAYONS-BRIDGE-OWNER-DECLARATION-1.1";
+const CONSENT_TEXT = "I confirm that the information and evidence in this ownership package is accurate to the best of my knowledge, that I am acting in the declared legal capacity, and that I authorize Crayons Bridge to process this package for Super Admin intake and independent Legal review. I understand this declaration is not, by itself, proof of copyright ownership or an executed rights grant.";
 const payloadSchema = z.object({
   legalName: z.string().trim().min(3).max(180),
   contactEmail: z.string().trim().email().max(254),
@@ -22,7 +23,9 @@ const payloadSchema = z.object({
     reference: z.string().trim().max(500).default(""),
   })).max(30),
   territories: z.array(z.string().trim().min(2).max(80)).min(1).max(100),
+  rightsTypes: z.array(z.enum(["THEATRICAL","TV_SATELLITE","TVOD","SVOD","AVOD","FVOD","AIRLINE","ANCILLARY","OVERSEAS","OTHER"])).min(1).max(30),
   platforms: z.array(z.enum(["TVOD","SVOD","AVOD","FVOD","SATELLITE","THEATRICAL","AIRLINE","OTHER"])).min(1),
+  languages: z.array(z.string().trim().min(2).max(80)).min(1).max(30),
   rightsStart: z.string().min(10).max(40),
   rightsEnd: z.string().max(40).default(""),
   exclusivity: z.enum(["EXCLUSIVE","NON_EXCLUSIVE","NOT_GRANTED"]),
@@ -49,25 +52,63 @@ const submitSchema = z.object({
 });
 
 async function requireClaim(sql: Awaited<ReturnType<typeof getSql>>, titleId: string, userId: string) {
-  const rows = await sql<{ title_id: string; title_name: string; title_status: string; claimant_user_id: string; legal_status: string | null }>`
-    select s.title_id, t.name as title_name, t.status as title_status, s.owner_user_id as claimant_user_id,
-      ev.to_status as legal_status
+  const rows = await sql<{
+    title_id: string; title_name: string; title_status: string; claimant_user_id: string;
+    legal_status: string | null; intake_status: string | null;
+  }>`
+    select s.title_id,t.name as title_name,t.status as title_status,
+      s.owner_user_id as claimant_user_id,ev.to_status as legal_status,iev.to_status as intake_status
     from bridge_title_owner_submissions s
-    join bridge_titles t on t.id = s.title_id
+    join bridge_titles t on t.id=s.title_id
     left join lateral (
       select e.to_status from bridge_owner_legal_packages p
       join bridge_owner_legal_package_events e on e.package_id=p.id
       where p.title_id=s.title_id and p.claimant_user_id=s.owner_user_id
       order by p.package_version desc,e.created_at desc,e.id desc limit 1
     ) ev on true
-    where s.title_id = ${titleId} and s.owner_user_id = ${userId}
+    left join lateral (
+      select e.to_status from bridge_owner_legal_packages p
+      join bridge_owner_legal_intake_events e on e.package_id=p.id
+      where p.title_id=s.title_id and p.claimant_user_id=s.owner_user_id
+      order by p.package_version desc,e.created_at desc,e.id desc limit 1
+    ) iev on true
+    where s.title_id=${titleId} and s.owner_user_id=${userId}
+      and s.submission_status in ('DRAFT','NEEDS_CORRECTION')
+      and s.details->>'mapping_type'='creator_workspace_ownership_claim'
     order by s.package_version desc nulls last limit 1
   `;
-  if (!rows[0]) throw new Error("No ownership-claim invitation exists for this Creator account and title");
-  if (["SUBMITTED","UNDER_LEGAL_REVIEW","APPROVED","REJECTED"].includes(rows[0].legal_status ?? "")) {
-    throw new Error("This ownership package is already submitted or has a final Legal decision");
+  const claim = rows[0];
+  if (!claim) throw new Error("No ownership-claim invitation exists for this Creator account and title");
+  if (["UNDER_LEGAL_REVIEW","APPROVED","REJECTED"].includes(claim.legal_status ?? "") ||
+      claim.intake_status === "REJECTED" ||
+      (claim.legal_status === "SUBMITTED" && claim.intake_status !== "CORRECTIONS_REQUESTED")) {
+    throw new Error("This ownership package is submitted or decided. Only a requested-corrections package can be edited.");
   }
-  return rows[0];
+  return claim;
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+function ownershipPackageDigest(input: {
+  titleId: string; packageVersion: number; payload: unknown; agreement: string;
+  signedName: string; declarationVersion: string; signedAt: string | Date;
+}): string {
+  return createHash("sha256").update(canonicalJson({
+    titleId: input.titleId,
+    packageVersion: input.packageVersion,
+    payload: input.payload,
+    generatedAgreement: input.agreement,
+    signedName: input.signedName,
+    declarationVersion: input.declarationVersion,
+    signedAt: input.signedAt instanceof Date ? input.signedAt.toISOString() : String(input.signedAt),
+  }), "utf8").digest("hex");
 }
 
 function agreementText(payload: z.infer<typeof payloadSchema>, titleName: string, signedName: string, signedAt: string) {
@@ -82,7 +123,8 @@ function agreementText(payload: z.infer<typeof payloadSchema>, titleName: string
     "Contact: " + payload.contactEmail + " | " + payload.contactPhone,
     "Ownership history: " + JSON.stringify(payload.ownershipHistory),
     "Rights requested/declarations: " + JSON.stringify({
-      territories: payload.territories, platforms: payload.platforms,
+      territories: payload.territories, rightsTypes: payload.rightsTypes,
+      platforms: payload.platforms, languages: payload.languages,
       start: payload.rightsStart, end: payload.rightsEnd,
       exclusivity: payload.exclusivity, restrictions: payload.restrictions,
     }),
