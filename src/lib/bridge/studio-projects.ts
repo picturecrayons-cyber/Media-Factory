@@ -89,7 +89,7 @@ export const createStudioProductionProject=createServerFn({method:"POST"})
     if(data.plannedStartDate && data.plannedEndDate && data.plannedEndDate<data.plannedStartDate) throw new Error("Planned end date must be on or after the start date");
     const sql=await getSql();
     return sql.transaction(async tx=>{
-      const title=await lockOwnedTitle(tx,data.titleId,actor.organizationId!);
+      const title=await lockOwnedTitle(tx,data.titleId,actor);
       const rows=await tx<{id:string}>`
         insert into bridge_production_projects
           (organization_id,name,project_code,production_type,status,planned_start_date,planned_end_date,primary_location,created_by,updated_by)
