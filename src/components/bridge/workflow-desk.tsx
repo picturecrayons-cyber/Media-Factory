@@ -349,7 +349,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 return (
                   <section key={reference} className="space-y-3 rounded-xl border border-line p-3">
                     <div>
-                      <h3 className="font-medium">Agreement: {reference}</h3>
+                      <h3 className="font-medium">Agreement: {linkedEvidence.find((doc) => doc.document_id === reference)?.file_name ?? "Linked verified document"}</h3>
                       <p className="text-xs text-muted">
                         {agreementGrants.length} license records · Select one record to review
                       </p>
@@ -431,8 +431,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                   ))}
                                 </ul>
                                 <div className="grid gap-1 border-t border-line pt-2 text-xs text-muted sm:grid-cols-2">
-                                  <p>Ownership ref: {evidence?.ownershipReference || "Not recorded"}</p>
-                                  <p>Agreement ref: {evidence?.agreementReference || "Not recorded"}</p>
+                                  <p>Ownership evidence: {linkedEvidence.find((doc) => doc.document_id === evidence?.ownershipReference)?.file_name ?? (evidence?.ownershipReference ? "Linked document" : "Not recorded")}</p>
+                                  <p>Agreement evidence: {linkedEvidence.find((doc) => doc.document_id === evidence?.agreementReference)?.file_name ?? (evidence?.agreementReference ? "Linked document" : "Not recorded")}</p>
                                   <p>Rights owner share: {typeof ownerShare === "number" && Number.isInteger(ownerShare) ? `${ownerShare}%` : "Not recorded"}</p>
                                   <p>Distributor share: {typeof distributorShare === "number" && Number.isInteger(distributorShare) ? `${distributorShare}%` : "Not recorded"}</p>
                                 </div>
