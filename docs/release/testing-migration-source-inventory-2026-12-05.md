@@ -36,7 +36,11 @@ The following is an exclusive first-pass classification by migration name. Cross
 
 This table is a classification aid, not an approval list. Each migration still needs exact source provenance, checksums, dependency ordering, schema compatibility, and security review.
 
-## 3. Recovered source locations confirmed on Git branches
+## 3. Source-recovery status and confirmed source locations
+
+The companion CSV `docs/release/testing-174-migration-source-manifest-2026-12-05.csv` contains all 174 ledger rows. At this checkpoint, 9 source files have exact ledger-version matches, 9 additional files have been located on known PR branches but their filenames/version prefixes differ from the ledger, and 156 source files remain unverified or unrecovered. Git blob IDs are recorded for the 18 located files; these are Git object identifiers, not SHA-256 content checksums. Do not treat a version-mismatched file as the canonical source until its original migration provenance and SQL equivalence are established.
+
+
 
 These files were located and read from their exact PR branch or commit. They are not automatically part of the active Production migration stream.
 
@@ -105,7 +109,9 @@ PR #1061 exact-head GitHub CI completed successfully. The workflow jobs reported
 - `workflow-postgres`: success.
 - `supabase-migration-replay`: success.
 
-Important limitation: the CI replay step explicitly replays the recovered **Production-ledger** migrations in an isolated local Supabase stack. It does not replay the complete 174-entry Testing ledger or every feature candidate listed above. It must not be described as full Testing replay certification.
+The exact workflow log states that **70 Production-ledger migrations** replayed in a fresh local Supabase stack. The same job also restored several verified pre-ledger schema helpers locally. This is not evidence that all 89 Production migration-ledger records were replayed, and it does not replay the 174-entry Testing ledger or all feature candidates. Do not describe it as full Testing replay certification.
+
+Feature-by-feature replay remains blocked until the source files and dependency order are recovered and the version-mismatched files are resolved. The current 18 recovered/located files are not yet a safe, complete replay chain.
 
 The candidate security SQL in PR #1061 remains outside `supabase/migrations/`, unmerged and unapplied. Vercel Bridge and Media-Factory checks are successful for that commit. Authenticated role-isolation E2E and protected playback are not verified by these CI checks.
 
