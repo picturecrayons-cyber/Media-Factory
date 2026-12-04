@@ -113,36 +113,30 @@ function CreatorDashboard({
         ))}
       </nav>
 
-      <section className="space-y-4" aria-label="Creator title overview">
+      <section className="space-y-4" aria-label="Creator overview">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-2xl font-semibold">Overview</h2>
-          <span className="text-xs text-muted">Authenticated account scope · up to 200 returned records</span>
+          <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Your workspace</p><h2 className="font-display text-2xl font-semibold">Your films at a glance</h2></div>
+          <span className="text-xs text-muted">Only records authorized for your signed-in account</span>
         </div>
-        {titlesQ.isPending ? (
-          <p className="text-sm text-muted">Loading your title records…</p>
-        ) : null}
-        {titlesQ.isError ? (
-          <div role="alert" className="rounded-xl border border-line bg-surface p-4 text-sm">
-            <p>Title records could not be loaded. Dashboard totals are hidden until the data source responds.</p>
-            <button
-              type="button"
-              onClick={() => void titlesQ.refetch()}
-              className="mt-3 font-semibold text-accent underline"
-            >
-              Retry
-            </button>
-          </div>
-        ) : !titlesQ.isPending ? (
+        {titlesQ.isPending ? <p className="text-sm text-muted">Loading your films and next actions…</p> : null}
+        {titlesQ.isError ? <div role="alert" className="rounded-xl border border-line bg-surface p-4 text-sm"><p>Your film list could not be loaded. No empty state or zero totals are assumed.</p><button type="button" onClick={() => void titlesQ.refetch()} className="mt-3 font-semibold text-accent underline">Retry</button></div> : null}
+        {titlesQ.isSuccess ? <>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Metric label="My titles" value={titles.length} note="Records returned for your Creator account" />
-            <Metric label="In progress" value={inProgress.length} note="Upload, preparation, QC or rights review" />
-            <Metric label="Licensing ready" value={licensingReady.length} note="Titles in the licensing-ready stage" />
-            <Metric label="Live / licensed" value={live.length} note="Buyer-facing or licensed lifecycle records" />
+            <Metric label="My films" value={titles.length} note="Authorized film records" />
+            <Metric label="In progress" value={inProgress.length} note="Preparation, QC or rights review" />
+            <Metric label="Licensing ready" value={licensingReady.length} note="Passed Bridge release gates" />
+            <Metric label="Live / licensed" value={live.length} note="Buyer or licensed lifecycle" />
           </div>
-        ) : null}
+          <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Continue your latest film</h3><p className="text-sm text-muted">Open your most recently updated authorized title.</p></div>{recent[0] ? <Link to="/title/$id" params={{id:recent[0].id}} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg">Continue →</Link> : <a href="#add-title" className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg">Add your first film</a>}</div>
+            {recent[0] ? <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3"><div><p className="font-medium">{recent[0].name}</p><p className="text-xs text-muted">{recent[0].status.replaceAll("_"," ")} · Updated {formatDate(recent[0].updatedAt)}</p></div><StatusChip status={recent[0].status}/></div> : null}
+          </div>
+        </> : null}
       </section>
-
-      <OwnerSubmissionStatus userId={actor.userId} />
+      <section className="grid gap-3 lg:grid-cols-2">
+        <InfoPanel eyebrow="Start a submission" title="Add a finished film" description="Create a film record once. Your secure title workspace guides metadata, files, evidence and review." action="Submit a new film" href="#add-title" />
+        <InfoPanel eyebrow="Separate creative path" title="Story & Concept" description="Submit a concept separately from a finished-film catalogue record." action="Open Story & Concept" href="#add-title" />
+      </section>
 
       <section id="film-workspace" className="scroll-mt-20 space-y-3">
         <div>
@@ -153,14 +147,13 @@ function CreatorDashboard({
       </section>
 
       <section id="creator-services" className="scroll-mt-20 space-y-3">
-        <h2 className="font-display text-2xl font-semibold">Products & Services</h2>
+        <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Help with your film</p><h2 className="font-display text-2xl font-semibold">Services</h2></div>
         <ProductsServicesCatalogue audience="Creator" />
-      <ServiceCentre audience="Creator" userId={actor.userId} />
+        <ServiceCentre audience="Creator" userId={actor.userId} />
       </section>
-
-      <CreatorDocumentVault userId={actor.userId} />
-
-      <section id="ownership-legal-submission" className="scroll-mt-20">
+      <section id="film-legal-tools" className="scroll-mt-20 space-y-4">
+        <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Secure documents and rights</p><h2 className="font-display text-2xl font-semibold">Documents & Ownership</h2><p className="text-sm text-muted">Upload signed evidence once, link it to your film, then submit the ownership and legal package for review.</p></div>
+        <CreatorDocumentVault userId={actor.userId} />
         <CreatorOwnershipLegalSubmission />
       </section>
 
@@ -178,7 +171,7 @@ function CreatorDashboard({
           </a>
         </div>
         <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-          <TitleList cacheScope={actor.userId} empty="No titles are available for this account yet. Start a submission to add your first title." />
+          <TitleList cacheScope={actor.userId} empty="No film records are available for this account. Do not create a duplicate. Check that you are signed into the Creator or Studio account that owns the existing film, or ask Bridge Admin to verify access." />
         </div>
       </section>
 
