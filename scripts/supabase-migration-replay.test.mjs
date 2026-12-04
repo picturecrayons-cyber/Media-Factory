@@ -86,7 +86,7 @@ test("homepage partner presentation uses the verified Loop logo and does not add
   assert.match(siteContentSource, /actor\\.internalRole !== "super_admin"/);
   assert.equal(homepageSource.includes("\\\\n            <Link"), false);
   assert.match(homepageSource, /Distribution & Technology Partners/);
-  assert.match(homepageSource, /src="\\/brand\\/crayons-loop-logo\\.png"/);
+  assert.ok(homepageSource.includes('src="/brand/crayons-loop-logo.png"'));
   assert.match(homepageSource, /alt="Crayons Loop"/);
   assert.match(homepageSource, /Streaming Technology Partner/);
   assert.doesNotMatch(homepageSource, /official partner marks will appear/i);
