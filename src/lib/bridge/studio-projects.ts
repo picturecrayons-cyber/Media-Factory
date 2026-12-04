@@ -122,6 +122,14 @@ export const updateStudioProductionProject=createServerFn({method:"POST"})
     const actor=await requireStudioProducer(context.userId);
     const sql=await getSql();
     return sql.transaction(async tx=>{
+      const member=await tx<{membership_role:string}>`
+        select membership_role from bridge_organization_memberships
+        where organization_id=${actor.organizationId}::uuid and user_id=${actor.userId} and status='active'
+        for update
+      `;
+      if(!["owner","admin","producer"].includes(member[0]?.membership_role??"")) {
+        throw new Error("Active Studio owner, admin or producer membership required");
+      }
       const rows=await tx<{id:string;status:string}>`
         select id,status from bridge_production_projects
         where id=${data.projectId}::uuid and organization_id=${actor.organizationId}::uuid for update
