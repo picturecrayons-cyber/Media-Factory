@@ -79,7 +79,7 @@ async function fixture() {
       investor_name text not null, investor_user_id text references bridge_profiles(user_id),
       investment_reference text, invested_amount_paise bigint not null,
       currency text not null, participation_percent numeric(7,4) not null,
-      notes text, created_by text not null
+      notes text, created_by text not null, created_at timestamptz not null default now()
     );
     create table bridge_audit_logs(
       actor_user_id text not null, action text not null, entity_type text not null,
