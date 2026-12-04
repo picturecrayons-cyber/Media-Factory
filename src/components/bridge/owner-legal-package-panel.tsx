@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
-import { saveOwnerLegalPackageDraft, submitOwnerLegalPackage } from "@/lib/bridge/owner-legal-package";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { getOwnerLegalPackageDraft, saveOwnerLegalPackageDraft, submitOwnerLegalPackage } from "@/lib/bridge/owner-legal-package";
 
 type Props = { titleId: string; titleName: string; year: number | null; language: string; runtimeMinutes: number | null };
 const split = (value: string) => value.split(",").map((item) => item.trim()).filter(Boolean);
@@ -40,6 +40,56 @@ export function OwnerLegalPackagePanel({ titleId, titleName, year, language, run
   const [signerCapacity, setSignerCapacity] = useState("");
   const [consent, setConsent] = useState(false);
   const [notice, setNotice] = useState("");
+  const draft = useQuery({
+    queryKey: ["owner-legal-package-draft", titleId],
+    queryFn: () => getOwnerLegalPackageDraft({ data: { titleId } }),
+  });
+  useEffect(() => {
+    const saved = draft.data?.draft as {
+      claimant?: { legalName?: string; email?: string; phone?: string; banner?: string; capacity?: typeof capacity; capacityDetails?: string };
+      producerAgreement?: { agreementDate?: string; parties?: string[]; commercialTerms?: string; signatoryName?: string; signatoryCapacity?: string; agreementReference?: string };
+      chainOfTitle?: { origin?: string; predecessors?: Array<{ party: string }>; disputesOrEncumbrances?: string };
+      rights?: { rightsBasis?: typeof rightsBasis; rightsTypes?: string[]; platforms?: string[]; territories?: string[]; languages?: string[]; windowStart?: string; windowEnd?: string; exclusivity?: typeof exclusivity; holdbacks?: string[]; restrictions?: string; sublicensing?: typeof sublicensing };
+      metadataConfirmation?: { creditsConfirmed?: boolean; assetsConfirmed?: boolean; corrections?: string };
+    } | undefined;
+    if (!saved) return;
+    if (saved.claimant) {
+      setLegalName(saved.claimant.legalName ?? ""); setEmail(saved.claimant.email ?? "");
+      setPhone(saved.claimant.phone ?? ""); setBanner(saved.claimant.banner ?? "");
+      if (saved.claimant.capacity) setCapacity(saved.claimant.capacity);
+      setCapacityDetails(saved.claimant.capacityDetails ?? "");
+    }
+    if (saved.producerAgreement) {
+      setAgreementDate(saved.producerAgreement.agreementDate ?? "");
+      setParties((saved.producerAgreement.parties ?? []).join(", "));
+      setCommercialTerms(saved.producerAgreement.commercialTerms ?? "");
+      setSignatoryName(saved.producerAgreement.signatoryName ?? "");
+      setSignatoryCapacity(saved.producerAgreement.signatoryCapacity ?? "");
+      setAgreementReference(saved.producerAgreement.agreementReference ?? "");
+    }
+    if (saved.chainOfTitle) {
+      setChainOrigin(saved.chainOfTitle.origin ?? "");
+      setPredecessors((saved.chainOfTitle.predecessors ?? []).map((item) => item.party).join(", "));
+      setDisputes(saved.chainOfTitle.disputesOrEncumbrances ?? "");
+    }
+    if (saved.rights) {
+      if (saved.rights.rightsBasis) setRightsBasis(saved.rights.rightsBasis);
+      setRightsTypes((saved.rights.rightsTypes ?? []).join(", "));
+      setPlatforms((saved.rights.platforms ?? []).join(", "));
+      setTerritories((saved.rights.territories ?? []).join(", "));
+      setLanguages((saved.rights.languages ?? []).join(", "));
+      setWindowStart(saved.rights.windowStart ?? ""); setWindowEnd(saved.rights.windowEnd ?? "");
+      if (saved.rights.exclusivity) setExclusivity(saved.rights.exclusivity);
+      setHoldbacks((saved.rights.holdbacks ?? []).join(", "));
+      setRestrictions(saved.rights.restrictions ?? "");
+      if (saved.rights.sublicensing) setSublicensing(saved.rights.sublicensing);
+    }
+    if (saved.metadataConfirmation) {
+      setCreditsConfirmed(Boolean(saved.metadataConfirmation.creditsConfirmed));
+      setAssetsConfirmed(Boolean(saved.metadataConfirmation.assetsConfirmed));
+      setCorrections(saved.metadataConfirmation.corrections ?? "");
+    }
+  }, [draft.data]);
   const packageData = {
     claimant: { legalName, email, phone, banner, capacity, capacityDetails },
     producerAgreement: {
@@ -92,7 +142,8 @@ export function OwnerLegalPackagePanel({ titleId, titleName, year, language, run
     <section className="space-y-4 rounded-xl border border-line p-4">
       <div>
         <h3 className="font-semibold">Ownership claim and Legal package</h3>
-        <p className="text-sm text-muted">This claim is reviewed independently. Submitting it does not change the canonical owner, create a rights grant, approve QC, or publish the title.</p>
+        <p className="text-sm text-muted">This claim is reviewed independently. Submitting it does not change the canonical owner, create a rights grant, approve QC, or publish the title. Upload signed agreements and chain-of-title evidence in the Creator Document Vault and link them to this title before submission; linked verified evidence is snapshotted into the legal package.</p>
+        {draft.isFetching ? <p className="text-xs text-muted">Loading your saved private draft…</p> : null}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         {field("Legal name of claimant", legalName, setLegalName)}
