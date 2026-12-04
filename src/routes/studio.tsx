@@ -13,6 +13,7 @@ import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 import { listMyOwnerSubmissionStatuses } from "@/lib/bridge/owner-submission-intake";
+import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
@@ -27,13 +28,6 @@ const studioTabs = [
 
 type StudioTab = (typeof studioTabs)[number]["id"];
 
-type StudioActor = {
-  userId: string;
-  organizationId?: string | null;
-  organizationName?: string | null;
-  displayName: string;
-};
-
 function Studio() {
   return (
     <RequireBridge allow="studio">
@@ -42,7 +36,7 @@ function Studio() {
   );
 }
 
-function StudioWorkspace({ actor }: { actor: StudioActor }) {
+function StudioWorkspace({ actor }: { actor: BridgeActor }) {
   const [activeTab, setActiveTab] = useState<StudioTab>("overview");
 
   return (
@@ -68,7 +62,7 @@ function StudioWorkspace({ actor }: { actor: StudioActor }) {
           </div>
         </section>
 
-        <nav aria-label="Studio workspace sections" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        <nav role="tablist" aria-label="Studio workspace sections" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
           {studioTabs.map((tab) => {
             const selected = activeTab === tab.id;
             return (
