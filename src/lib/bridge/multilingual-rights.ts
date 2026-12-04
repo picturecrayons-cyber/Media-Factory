@@ -274,60 +274,68 @@ export const authorizeLanguagePackage = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "title.deliver");
     const sql = await getSql();
-    const packages = await sql<{
-      id: string; title_id: string; language_right_ids: unknown; status: string;
-    }>`
-      select id, title_id, language_right_ids, status
-      from bridge_license_packages where id = ${data.packageId} limit 1
-    `;
-    const pkg = packages[0];
-    if (!pkg || pkg.status !== "LICENSED") throw new Error("Only paid language packages can be authorized");
-    const title = await loadTitle(pkg.title_id);
-    if (!title) throw new Error("Title not found");
+    const authorizedAssets = await sql.transaction(async (tx) => {
+      const packages = await tx<{
+        id: string; title_id: string; language_right_ids: unknown; status: string;
+      }>`
+        select id, title_id, language_right_ids, status
+        from bridge_license_packages where id = ${data.packageId}::uuid
+        for update
+      `;
+      const pkg = packages[0];
+      if (!pkg || pkg.status !== "LICENSED") throw new Error("Only paid language packages can be authorized");
 
-    const rightIds = Array.isArray(pkg.language_right_ids) ? pkg.language_right_ids.map(String) : [];
-    if (!rightIds.length) throw new Error("Package has no language rights");
-    const rights = await sql<{ id: string; language: string; right_type: string; status: string }>`
-      select id, language, right_type, status
-      from bridge_language_rights
-      where id = any(${rightIds}::uuid[]) and title_id = ${pkg.title_id}
-    `;
-    if (rights.length !== rightIds.length || rights.some((r) => r.status !== "VALID")) {
-      throw new Error("Package contains invalid language rights");
-    }
-
-    const assets = await sql<{
-      id: string; asset_group: string; language: string | null; processing_state: string;
-    }>`
-      select id, asset_group, language, processing_state
-      from bridge_asset_versions
-      where title_id = ${pkg.title_id} and processing_state = 'PASSED'
-    `;
-    const master = assets.find((a) => a.asset_group === "VIDEO");
-    if (!master) throw new Error("LOOP_DELIVERY_HOLD: a passed video master is required");
-    const selectedAssetIds = [master.id];
-
-    for (const right of rights) {
-      const group = right.right_type === "SUBTITLING" ? "SUBTITLE" : right.right_type === "DUBBING" ? "AUDIO" : "VIDEO";
-      const match = assets.find((a) => a.asset_group === group && a.language?.trim().toUpperCase() === right.language.trim().toUpperCase());
-      if (!match) throw new Error("LOOP_DELIVERY_HOLD: passed " + right.right_type.toLowerCase() + " asset missing for " + right.language);
-      selectedAssetIds.push(match.id);
-    }
-
-    await sql`
-      update bridge_license_packages
-      set delivery_status = 'AUTHORIZED',
-          asset_version_ids = ${JSON.stringify([...new Set(selectedAssetIds)])},
-          updated_at = now()
-      where id = ${pkg.id}
-    `;
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "delivery.language_package_authorized",
-      entityType: "bridge_license_package",
-      entityId: pkg.id,
-      metadata: { titleId: pkg.title_id, assetVersionIds: [...new Set(selectedAssetIds)], destination: "CRAYONS_LOOP" },
+      // Recheck Bridge rights and passed media while holding the title lock.
+      const lockedTitle = await tx<{ id: string }>`select id from bridge_titles where id = ${pkg.title_id} for update`;
+      if (!lockedTitle[0]) throw new Error("Title not found");
+      const rightIds = Array.isArray(pkg.language_right_ids) ? pkg.language_right_ids.map(String) : [];
+      if (!rightIds.length) throw new Error("Package has no language rights");
+      const rights = await tx<{ id: string; language: string; right_type: string; status: string }>`
+        select id, language, right_type, status
+        from bridge_language_rights
+        where id = any(${rightIds}::uuid[]) and title_id = ${pkg.title_id}
+        for update
+      `;
+      if (rights.length !== rightIds.length || rights.some((r) => r.status !== "VALID")) {
+        throw new Error("Package contains invalid language rights");
+      }
+      const assets = await tx<{
+        id: string; asset_group: string; language: string | null; processing_state: string;
+      }>`
+        select id, asset_group, language, processing_state
+        from bridge_asset_versions
+        where title_id = ${pkg.title_id} and processing_state = 'PASSED'
+      `;
+      const master = assets.find((asset) => asset.asset_group === "VIDEO");
+      if (!master) throw new Error("LOOP_DELIVERY_HOLD: a passed video master is required");
+      const selectedAssetIds = [master.id];
+      for (const right of rights) {
+        const group = right.right_type === "SUBTITLING" ? "SUBTITLE" : right.right_type === "DUBBING" ? "AUDIO" : "VIDEO";
+        const match = assets.find((asset) => asset.asset_group === group && asset.language?.trim().toUpperCase() === right.language.trim().toUpperCase());
+        if (!match) throw new Error("LOOP_DELIVERY_HOLD: passed " + right.right_type.toLowerCase() + " asset missing for " + right.language);
+        selectedAssetIds.push(match.id);
+      }
+      const uniqueAssetIds = [...new Set(selectedAssetIds)];
+      const updated = await tx<{ id: string }>`
+        update bridge_license_packages
+        set delivery_status = 'AUTHORIZED',
+            asset_version_ids = ${JSON.stringify(uniqueAssetIds)},
+            updated_at = now()
+        where id = ${pkg.id} and status = 'LICENSED' and delivery_status <> 'AUTHORIZED'
+        returning id
+      `;
+      if (!updated[0]) throw new Error("Package authorization is already complete or its status changed.");
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "delivery.language_package_authorized",
+        entityType: "bridge_license_package",
+        entityId: pkg.id,
+        metadata: { titleId: pkg.title_id, assetVersionIds: uniqueAssetIds, destination: "CRAYONS_LOOP" },
+      }, tx);
+      return { packageId: pkg.id, titleId: pkg.title_id, assetVersionIds: uniqueAssetIds };
     });
+    return { ...authorizedAssets, deliveryStatus: "AUTHORIZED" };
+  });
     return { packageId: pkg.id, titleId: pkg.title_id, deliveryStatus: "AUTHORIZED", assetVersionIds: [...new Set(selectedAssetIds)] };
   });
 
@@ -357,10 +365,12 @@ export const approveLanguageRight = createServerFn({ method: "POST" })
       throw new Error("Not found");
     }
     await sql.transaction(async (tx) => {
-      await tx`
+      const updated = await tx<{ id: string }>`
         update bridge_language_rights set status = 'VALID', updated_at = now()
         where id = ${data.rightId}::uuid and status = 'DRAFT'
+        returning id
       `;
+      if (!updated[0]) throw new Error("Language right was already reviewed or changed.");
       await writeAudit({
         actorUserId: actor.userId,
         action: "rights.language_validated",
