@@ -86,7 +86,7 @@ async function assertClaimAuthority(tx: Sql, actor: Actor, data: z.infer<typeof 
     ? ["owner", "admin", "distributor_acquisitions", "distributor_licensing"]
     : ["owner", "admin"];
   if (!allowedRoles.includes(membership.membership_role)) throw new Error("Your organization role cannot submit this relationship type");
-  const normalize = (value: string) => value.normalize("NFKC").trim().replace(/\\s+/g, " ").toLocaleLowerCase();
+  const normalize = (value: string) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
   if (normalize(data.partyLegalName) !== normalize(membership.legal_name)) throw new Error("Party legal name must match the registered organization legal name");
   return { partyUserId: actor.userId, partyOrganizationId: actor.organizationId! };
 }
