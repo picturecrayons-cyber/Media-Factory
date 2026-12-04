@@ -20,16 +20,11 @@ const LIVE = new Set(["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERE
 const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"]);
 
 const SECTIONS = [
-  ["Overview", "#overview"],
-  ["My Titles", "#my-titles"],
-  ["Add New Title", "#add-title"],
-  ["Metadata & Credits", "#metadata"],
-  ["Rights & Ownership", "#rights"],
-  ["Ownership & Legal Submission", "#ownership-legal-submission"],
-  ["My Assets", "#assets"],
-  ["Review & Corrections", "#review"],
-  ["Delivery Status", "#delivery"],
-  ["Statements", "#statements"],
+  ["Home", "#overview"],
+  ["My Films", "#my-titles"],
+  ["Film Workspace", "#film-workspace"],
+  ["Services", "#creator-services"],
+  ["Finance", "#statements"],
 ] as const;
 
 function Creator() {
@@ -92,19 +87,14 @@ function CreatorDashboard({
             Account & access <span aria-hidden="true" className="ml-2">↗</span>
           </Link>
         </div>
-        <div className="relative mt-7 grid gap-2 sm:grid-cols-4">
-          {[
-            ["01", "Submit", "Create your title record"],
-            ["02", "Prepare", "Add metadata and assets"],
-            ["03", "Review", "Track QC and rights feedback"],
-            ["04", "Deliver", "Follow authorized delivery"],
-          ].map(([number, label, description]) => (
-            <div key={number} className="rounded-xl border border-line bg-bg/70 p-3">
-              <p className="text-[11px] font-semibold tracking-widest text-accent">{number}</p>
-              <p className="mt-1 text-sm font-semibold">{label}</p>
-              <p className="mt-1 text-xs text-muted">{description}</p>
-            </div>
-          ))}
+        <div className="relative mt-6 flex flex-wrap items-center gap-3">
+          <a href="#my-titles" className="inline-flex min-h-10 items-center rounded-full bg-accent px-5 py-2 text-sm font-semibold text-bg hover:opacity-90">
+            Open My Films
+          </a>
+          <a href="#add-title" className="inline-flex min-h-10 items-center rounded-full border border-line-strong px-5 py-2 text-sm font-semibold hover:border-accent">
+            Submit a new film
+          </a>
+          <p className="text-xs text-muted">Your film workspace brings preparation, documents, review and delivery together.</p>
         </div>
       </header>
 
@@ -154,7 +144,7 @@ function CreatorDashboard({
 
       <OwnerSubmissionStatus userId={actor.userId} />
 
-      <section id="creator-artwork" className="scroll-mt-20 space-y-3">
+      <section id="film-workspace" className="scroll-mt-20 space-y-3">
         <div>
           <h2 className="font-display text-2xl font-semibold">Verified artwork gallery</h2>
           <p className="mt-1 text-sm text-muted">Only verified image assets from your server-authorized Creator catalogue are previewed.</p>
