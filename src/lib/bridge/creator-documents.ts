@@ -190,7 +190,7 @@ export const listTitleDocumentEvidence = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
-    if (!canReadLinkedTitleEvidence(actor)) throw new Error("Forbidden");
+    const reviewerAccess = canReadLinkedTitleEvidence(actor);
     const sql = await getSql();
     const rows = await sql<{
       id: string; document_id: string; evidence_type: string; file_name: string;
@@ -200,6 +200,22 @@ export const listTitleDocumentEvidence = createServerFn({ method: "GET" })
       from bridge_title_document_links l
       join bridge_creator_documents d on d.id=l.document_id
       where l.title_id=${title.id} and d.status='VERIFIED'
+        and (
+          ${reviewerAccess}
+          or (
+            ${actor.internalRole === null}
+            and d.owner_account_type='independent_creator'
+            and d.owner_user_id=${actor.userId}
+            and ${actor.accountType === "independent_creator"}
+          )
+          or (
+            ${actor.internalRole === null}
+            and d.owner_account_type='studio'
+            and d.owner_organization_id=${actor.organizationId ?? null}
+            and ${actor.accountType === "studio"}
+            and ${actor.organizationId ?? null} is not null
+          )
+        )
       order by l.created_at desc
     `;
     return { evidence: rows.map((row) => ({ ...row, byteSize: Number(row.byte_size ?? 0) })) };

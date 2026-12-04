@@ -307,6 +307,7 @@ export const decideBridgeOwnerSubmission = createServerFn({ method: "POST" })
         owner_organization_id: string | null;
         submitted_by: string | null;
         submission_status: string;
+        package_version: number;
       }>`
         select id, title_id, owner_user_id, owner_organization_id, submitted_by,
           submission_status, package_version
@@ -399,6 +400,7 @@ export const listMyOwnerSubmissionStatuses = createServerFn({ method: "GET" })
       submission_status: string;
       submitted_at: string | Date | null;
       updated_at: string | Date;
+      package_version: number;
     }>`
       select s.title_id, t.name as title_name,
         coalesce((
@@ -413,7 +415,7 @@ export const listMyOwnerSubmissionStatuses = createServerFn({ method: "GET" })
         select max(latest.package_version) from bridge_title_owner_submissions latest
         where latest.title_id = s.title_id
       )
-      where (
+      and (
         (s.owner_user_id = ${actor.userId} and s.owner_organization_id is null)
         or (
           ${actor.accountType === "studio" && Boolean(actor.organizationId)}
