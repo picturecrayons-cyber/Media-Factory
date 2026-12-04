@@ -309,3 +309,31 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
   });
 });
+
+
+describe("Investor Management authorization boundary", () => {
+  it("grants finance.configure only to verified Super Admin, never Investor, Buyer, Creator, Studio, Finance, Legal, QC, Viewer or Admin", () => {
+    const allowed = superAdmin();
+    assert.equal(hasPermission(allowed, "finance.configure"), true);
+    const denied = [
+      creator(), studio(), buyer(), investor(), finance, legal, qc, viewer(), admin(),
+      actor("unverified-super", "independent_creator", "super_admin", false),
+    ];
+    for (const candidate of denied) {
+      assert.equal(
+        hasPermission(candidate, "finance.configure"),
+        false,
+        `${candidate.internalRole ?? candidate.accountType} must not manage investor records`,
+      );
+      assert.throws(() => assertPermission(candidate, "finance.configure"), /Forbidden|Email verification/);
+    }
+  });
+
+  it("does not let Investor or Buyer account permissions access internal finance records", () => {
+    for (const candidate of [investor(), buyer()]) {
+      assert.equal(hasPermission(candidate, "finance.read"), false);
+      assert.equal(hasPermission(candidate, "finance.record_settlement"), false);
+      assert.equal(hasPermission(candidate, "finance.configure"), false);
+    }
+  });
+});
