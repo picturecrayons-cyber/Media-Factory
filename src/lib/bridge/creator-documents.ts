@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { randomBytes } from "node:crypto";
+import { bridgeEnv } from "./env";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
@@ -46,7 +47,17 @@ export const requestCreatorDocumentUpload = createServerFn({ method: "POST" })
     }
     const id = randomBytes(16).toString("hex");
     const safeName = data.fileName.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 100);
-    const key = `bridge-private/creator-documents/${actor.userId}/${id}/${safeName}`;
+    const uploadPrefix = bridgeEnv.ociDocumentUploadPrefix();
+    const verifiedPrefix = bridgeEnv.ociDocumentVerifiedPrefix();
+    const validPrefix = (value: string) =>
+      value.length <= 160 &&
+      !value.startsWith("/") &&
+      !value.includes("..") &&
+      /^[a-zA-Z0-9/_-]+\/$/.test(value);
+    if (!validPrefix(uploadPrefix) || !validPrefix(verifiedPrefix) || uploadPrefix === verifiedPrefix) {
+      throw new Error("Document storage prefixes are not configured safely");
+    }
+    const key = `${uploadPrefix}${actor.userId}/${id}/${safeName}`;
     const { signUpload } = await import("./oci-object-storage.server");
     const signed = await signUpload({ key, contentType: data.contentType, expiresIn: 900 });
     const sql = await getSql();
@@ -92,7 +103,14 @@ export const confirmCreatorDocumentUpload = createServerFn({ method: "POST" })
     const { verifyPdfObject, sealVerifiedObject } = await import("./oci-object-storage.server");
     const uploaded = await verifyPdfObject(doc.storage_key, Number(doc.byte_size));
     if (!uploaded.etag) throw new Error("Uploaded document integrity metadata is missing");
-    const sealedKey = `${doc.storage_key}.verified/${doc.id}`;
+    const verifiedPrefix = bridgeEnv.ociDocumentVerifiedPrefix();
+    const relativeKey = doc.storage_key.startsWith(bridgeEnv.ociDocumentUploadPrefix())
+      ? doc.storage_key.slice(bridgeEnv.ociDocumentUploadPrefix().length)
+      : null;
+    if (!relativeKey || relativeKey.includes("..")) {
+      throw new Error("Document storage key is outside the authorized upload prefix");
+    }
+    const sealedKey = `${verifiedPrefix}${relativeKey}`;
     const sealed = await sealVerifiedObject(doc.storage_key, sealedKey, uploaded.etag);
     if (sealed.byteSize !== Number(doc.byte_size)) throw new Error("Verified document copy size mismatch");
     const sealedReadBack = await verifyPdfObject(sealedKey, Number(doc.byte_size));
