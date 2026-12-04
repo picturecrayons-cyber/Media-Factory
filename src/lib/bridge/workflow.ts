@@ -119,10 +119,28 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       status: string;
       window_end: string;
       created_by: string;
-    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
+      evidence: Array<{ agreementReference?: string; ownershipReference?: string }>;
+    }>`select status,window_end,created_by,evidence from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
     if (grant.created_by === actor.userId)
       throw new Error("Another legal reviewer must approve this license");
+    const licenseEvidence = grant.evidence?.[0];
+    const currentEvidence = await tx<{ document_id: string; document_type: string }>`
+      select d.id as document_id,d.document_type
+      from bridge_title_document_links l
+      join bridge_creator_documents d on d.id=l.document_id
+      where l.title_id=${data.titleId} and d.status='VERIFIED'
+        and (
+          (d.id=${licenseEvidence?.agreementReference ?? ""} and d.document_type='DISTRIBUTION_AGREEMENT')
+          or (d.id=${licenseEvidence?.ownershipReference ?? ""} and d.document_type in ('OWNERSHIP_CHAIN_OF_TITLE','AUTHOR_ASSIGNMENT'))
+        )
+    `;
+    if (!currentEvidence.some((doc) => doc.document_id === licenseEvidence?.agreementReference && doc.document_type === "DISTRIBUTION_AGREEMENT")) {
+      throw new Error("Legal approval blocked: linked Distribution Agreement is no longer verified");
+    }
+    if (!currentEvidence.some((doc) => doc.document_id === licenseEvidence?.ownershipReference && ["OWNERSHIP_CHAIN_OF_TITLE", "AUTHOR_ASSIGNMENT"].includes(doc.document_type))) {
+      throw new Error("Legal approval blocked: linked ownership evidence is no longer verified");
+    }
     if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
       throw new Error("License has expired");
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
