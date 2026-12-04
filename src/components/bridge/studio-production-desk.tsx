@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { listTitles } from "@/lib/bridge/titles";
+import { listStudioProductionTitles } from "@/lib/bridge/studio-operations";
 import {
   createStudioProductionProject,
   createStudioScheduleEvent,
@@ -21,7 +21,7 @@ function pretty(value: string) {
   return value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="block space-y-1 text-xs font-medium text-muted">
       <span>{label}</span>
@@ -44,13 +44,11 @@ export function StudioProductionDesk({ actor }: { actor: StudioActor }) {
   });
   const titlesQ = useQuery({
     queryKey: ["studio-production-title-options", actor.userId, actor.organizationId],
-    queryFn: () => listTitles(),
+    queryFn: () => listStudioProductionTitles(),
     staleTime: 30_000,
     retry: 1,
   });
-  const studioTitles = (titlesQ.data?.titles ?? [])
-    .filter((title) => title.ownerAccountType === "studio" && !title.mergedIntoTitleId)
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const studioTitles = titlesQ.data?.titles ?? [];
 
   const [projectName, setProjectName] = useState("");
   const [projectCode, setProjectCode] = useState("");
