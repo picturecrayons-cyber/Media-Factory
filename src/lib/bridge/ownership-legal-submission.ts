@@ -144,6 +144,8 @@ function agreementText(payload: z.infer<typeof payloadSchema>, titleName: string
     "Signatory capacity: " + payload.signatoryCapacity,
     "Agreement terms: " + payload.agreementTerms,
     "Contact: " + payload.contactEmail + " | " + payload.contactPhone,
+    "Film metadata: " + JSON.stringify(payload.metadata),
+    "Verified evidence document IDs: " + payload.evidenceDocumentIds.join(", "),
     "Ownership history: " + JSON.stringify(payload.ownershipHistory),
     "Metadata confirmation: " + payload.metadataConfirmed + " | Asset confirmation: " + payload.assetsConfirmed,
     "Rights requested/declarations: " + JSON.stringify({
