@@ -366,9 +366,10 @@ export const submitMyOwnershipLegalPackage = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole || (actor.accountType !== "independent_creator" && actor.accountType !== "studio")) throw new Error("Creator account required");
+    const accountType = actor.accountType;
     const sql = await getSql();
     const result = await sql.transaction(async (tx) => {
-      const claim = await requireClaim(tx, data.titleId, actor.userId, actor.accountType);
+      const claim = await requireClaim(tx, data.titleId, actor.userId, accountType);
       const drafts = await tx<{ payload: JsonObject }>`
         select payload from bridge_owner_legal_drafts
         where title_id=${data.titleId} and claimant_user_id=${actor.userId} for update
