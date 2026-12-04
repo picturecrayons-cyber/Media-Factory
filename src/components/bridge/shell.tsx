@@ -53,8 +53,13 @@ function navigationFor(actor: BridgeActor): NavItem[] {
       { to: "/workspace", label: "Titles" },
       { to: "/deliveries", label: "Deliveries" },
     ],
-    buyer: [{ to: "/buyer", label: "Buyer Desk" }],
-    investor: [{ to: "/investor", label: "Portfolio" }],
+    buyer: [
+      { to: "/buyer", label: "Discover & Licensing" },
+      { to: "/workspace", label: "Title Records" },
+    ],
+    investor: [
+      { to: "/investor", label: "Portfolio" },
+    ],
   };
 
   return [...accountNavigation[actor.accountType], { to: "/account", label: "Account" }];
@@ -93,18 +98,18 @@ export function BridgeShell({ actor, title, children, compact = false }: { actor
       <header className="sticky top-0 z-50 border-b border-line bg-surface/88 backdrop-blur-xl">
         <div className="mx-auto flex max-w-[1440px] items-center gap-6 px-4 py-3.5 sm:px-6 lg:px-8">
           <BrandMark />
-          {!compact ? <nav aria-label="Primary navigation" className="hidden flex-1 items-center gap-1 overflow-x-auto md:flex">
+          <nav aria-label="Primary navigation" className="hidden flex-1 items-center gap-1 overflow-x-auto md:flex">
             {navigationFor(actor).map((item) => <NavLink key={item.to} item={item} />)}
-          </nav> : null}
-          {!compact ? <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="hidden text-sm font-semibold text-muted transition hover:text-fg lg:inline">Open Crayons Loop ↗</a> : null}
+          </nav>
+          {!compact && !actor.internalRole ? <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="hidden text-sm font-semibold text-muted transition hover:text-fg lg:inline">Open Crayons Loop ↗</a> : null}
           <div className="ml-auto flex items-center gap-3">
             {actor.internalRole ? <span className="hidden rounded-full border border-line px-3 py-1 text-xs text-muted sm:inline">{actor.internalRole.replaceAll("_", " ")}</span> : null}
             <UserButton />
           </div>
         </div>
-        {!compact ? <nav aria-label="Mobile primary navigation" className="flex gap-1 overflow-x-auto border-t border-line px-4 py-2 md:hidden">
+        <nav aria-label="Mobile primary navigation" className="flex gap-1 overflow-x-auto border-t border-line px-4 py-2 md:hidden">
           {navigationFor(actor).map((item) => <NavLink key={item.to} item={item} />)}
-        </nav> : null}
+        </nav>
       </header>
       <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
         {!compact ? <div className="mb-5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
