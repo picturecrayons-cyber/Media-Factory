@@ -6,7 +6,6 @@ import { StatusChip } from "@/components/bridge/status-rail";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
-import { ProductsServicesCatalogue } from "@/components/bridge/products-services-catalogue";
 import { ServiceCentre } from "@/components/bridge/service-centre";
 import { listTitles } from "@/lib/bridge/titles";
 import { OwnerDistributionInterestDesk } from "@/components/bridge/distribution-interest-desk";
@@ -21,8 +20,8 @@ const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVI
 const SECTIONS = [
   ["Home", "#home"],
   ["My Films", "#my-films"],
-  ["Documents", "#documents"],
   ["Add Film", "#add-film"],
+  ["Documents", "#documents"],
   ["Distribution", "#distribution-interest"],
   ["Services", "#services"],
   ["Finance", "#finance"],
@@ -53,7 +52,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-1 pb-12">
-      <header id="home" className="rounded-2xl border border-line bg-surface p-5 sm:p-7">
+      <header id="home" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-7">
         <p className="text-xs font-semibold uppercase tracking-widest text-accent">Crayons Bridge · Creator Desk</p>
         <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -70,7 +69,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
         ))}
       </nav>
 
-      <section aria-label="Your films" className="space-y-3">
+      <section aria-label="Your films overview" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-xl font-semibold">Your films</h2>
           <span className="text-xs text-muted">Only films your account can access</span>
@@ -106,9 +105,9 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
       </section>
 
       <section id="my-films" className="scroll-mt-20 space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div><h2 className="font-display text-xl font-semibold">My Films</h2><p className="text-sm text-muted">Open a film to edit details, upload files or submit legal documents.</p></div>
-          <a href="#add-film" className="text-sm font-semibold text-accent hover:underline">+ Add a film</a>
+        <div>
+          <h2 className="font-display text-xl font-semibold">My Films</h2>
+          <p className="text-sm text-muted">Open a film to edit details, upload files or submit legal documents.</p>
         </div>
         <div className="rounded-xl border border-line bg-surface p-4">
           <TitleList cacheScope={actor.userId} empty="No films found for this account. If a film already exists, contact Bridge support before creating another record." />
@@ -116,7 +115,10 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
       </section>
 
       <section id="add-film" className="scroll-mt-20 space-y-3">
-        <div><h2 className="font-display text-xl font-semibold">Add a film or story</h2><p className="text-sm text-muted">Start with only the basic details. You can add the rest inside the film workspace.</p></div>
+        <div>
+          <h2 className="font-display text-xl font-semibold">Add a film or story</h2>
+          <p className="text-sm text-muted">Start with only the basic details. You can add the rest inside the film workspace.</p>
+        </div>
         <NewSubmissionPanel />
         <details className="rounded-xl border border-line bg-surface p-4">
           <summary className="cursor-pointer font-semibold">My story / concept submissions</summary>
@@ -125,19 +127,24 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
       </section>
 
       <section id="documents" className="scroll-mt-20 space-y-3">
-        <div><h2 className="font-display text-xl font-semibold">Document Vault</h2><p className="text-sm text-muted">Upload private PDFs, verify them and attach evidence to films you are authorized to manage.</p></div>
+        <div>
+          <h2 className="font-display text-xl font-semibold">Document Vault</h2>
+          <p className="text-sm text-muted">Upload private PDFs, verify them and attach evidence to films you are authorized to manage.</p>
+        </div>
         <CreatorDocumentVault userId={actor.userId} />
       </section>
 
-      <section id="distribution-interest" className="scroll-mt-20"><OwnerDistributionInterestDesk userId={actor.userId} /></section>
+      <section id="distribution-interest" className="scroll-mt-20">
+        <OwnerDistributionInterestDesk userId={actor.userId} />
+      </section>
 
-      <section id="services" className="scroll-mt-20 space-y-4">
-        <div><h2 className="font-display text-xl font-semibold">Services</h2><p className="text-sm text-muted">Request help with production, editing, QC, legal documents or distribution.</p></div>
-        <ProductsServicesCatalogue audience="Creator" />
+      <section id="services" className="scroll-mt-20">
         <ServiceCentre audience="Creator" userId={actor.userId} />
       </section>
 
-      <section id="finance" className="scroll-mt-20"><TitleFinanceWorkspace actor={actor} /></section>
+      <section id="finance" className="scroll-mt-20">
+        <TitleFinanceWorkspace actor={actor} />
+      </section>
 
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 text-xs text-muted">
         <p>Your film, ownership, QC and publishing approvals remain protected by separate review steps.</p>
