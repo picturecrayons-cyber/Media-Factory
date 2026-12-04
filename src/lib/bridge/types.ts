@@ -1,5 +1,5 @@
 export const ACCOUNT_TYPES = ["independent_creator", "studio", "buyer", "investor"] as const;
-export type AccountType = (typeof ACCOUNT_TYPES)[number];
+export type AccountType = (typeof ACCOUNT_TYPES)[number] | "platform_admin";
 
 export const INTERNAL_ROLES = [
   "admin",
@@ -49,6 +49,8 @@ export type BridgeTitle = {
   /** Canonical organization UUID used for Studio authorization. */
   ownerOrganizationId?: string | null;
   status: TitleStatus;
+  /** Explicit fixture classification; only TEST records are hidden from customer roles. */
+  recordClassification?: "UNCLASSIFIED" | "TEST";
   synopsis: string;
   language: string;
   masterLanguage?: MasterLanguage | null;

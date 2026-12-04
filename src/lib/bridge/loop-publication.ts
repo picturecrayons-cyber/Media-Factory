@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertInternalAal2 } from "@/lib/auth/assurance";
 import { getSql, type Sql } from "@/lib/db";
 import { loopStageType } from "@/lib/bridge/loop-lanes";
 import { assertPermission } from "./rbac";
@@ -224,6 +225,7 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "loop.publish");
     const sql = await getSql();
 
@@ -283,6 +285,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "title.read_catalog");
     const sql = await getSql();
 
@@ -462,6 +465,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "loop.publish");
 
     if (
@@ -580,6 +584,7 @@ export const suspendLoopPublication = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "loop.revoke");
     return (await getSql()).transaction(async (sql) => {
       const pubs = await sql<{ loop_title_id: string }>`
@@ -620,6 +625,7 @@ export const revokeLoopPublication = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "loop.revoke");
     return (await getSql()).transaction(async (sql) => {
       const pubs = await sql<{ loop_title_id: string }>`
@@ -664,6 +670,7 @@ export const extendDistributionWindow = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "loop.publish");
     return (await getSql()).transaction(async (sql) => {
       const pubs = await sql<{
@@ -730,6 +737,7 @@ export const getLoopPublication = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "title.read_catalog");
     const sql = await getSql();
 

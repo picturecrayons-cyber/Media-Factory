@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { UserButton } from "@/lib/auth/gates";
 import type { BridgeActor } from "@/lib/bridge/session";
+import { isFounderDualCapabilityActor } from "@/lib/bridge/rbac";
 import { cn } from "@/lib/cn";
 
 type NavItem = { to: string; label: string };
@@ -25,7 +26,11 @@ function navigationFor(actor: BridgeActor): NavItem[] {
       items.push({ to: "/cms", label: "Loop Gateway" });
     }
 
-    return [...items, { to: "/account", label: "Account" }];
+    if (isFounderDualCapabilityActor(actor)) {
+      items.splice(1, 0, { to: "/studio", label: "Studio Home" });
+    }
+
+    return [...items, { to: "/account", label: "Account" }, { to: "/security", label: "Security" }];
   }
 
   const accountNavigation: Record<BridgeActor["accountType"], NavItem[]> = {
@@ -41,9 +46,10 @@ function navigationFor(actor: BridgeActor): NavItem[] {
     ],
     buyer: [{ to: "/buyer", label: "Buyer Desk" }],
     investor: [{ to: "/investor", label: "Portfolio" }],
-  };
+    platform_admin: [{ to: "/dashboard", label: "Admin Dashboard" }],
+};
 
-  return [...accountNavigation[actor.accountType], { to: "/account", label: "Account" }];
+  return [...accountNavigation[actor.accountType], { to: "/account", label: "Account" }, { to: "/security", label: "Security" }];
 }
 
 function NavLink({ item }: { item: NavItem }) {
