@@ -29,7 +29,7 @@ export function MyStoryConcepts({ userId }: { userId: string }) {
   if (query.isError) return <div role="alert" className="text-sm text-muted">Story concepts could not be loaded. <button type="button" onClick={() => void query.refetch()} disabled={query.isFetching} className="font-semibold text-accent underline">{query.isFetching ? "Retrying…" : "Retry"}</button></div>;
 
   const concepts = query.data?.concepts ?? [];
-  if (!concepts.length) return null;
+  if (!concepts.length) return <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">You have not submitted a story concept yet. Use “Add a film or story” above to start a submission.</p>;
 
   return (
     <section>
