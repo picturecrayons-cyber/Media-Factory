@@ -93,6 +93,25 @@ function canonicalJson(value: unknown): string {
   return JSON.stringify(value);
 }
 
+export const getMyOwnerLegalClaim = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || actor.accountType !== "independent_creator") return { eligible: false };
+    const sql = await getSql();
+    const rows = await sql<{ id: string; submission_status: string; details: Record<string, unknown> | null }>`
+      select id,submission_status,details from bridge_title_owner_submissions
+      where title_id=${data.titleId} and owner_user_id=${actor.userId}
+        and owner_organization_id is null
+        and submission_status in ('DRAFT','NEEDS_CORRECTION')
+        and details->>'mapping_type'='creator_workspace_ownership_claim'
+      order by package_version desc limit 1
+    `;
+    return { eligible: Boolean(rows[0]), claimId: rows[0]?.id ?? null, claimStatus: rows[0]?.submission_status ?? null };
+  });
+
 /** Claimant may edit only the draft tied to their own existing title-scoped claim. */
 export const saveOwnerLegalPackageDraft = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
