@@ -584,12 +584,10 @@ try {
       object_key text not null unique check (length(btrim(object_key)) > 0),
       content_type text not null check (content_type in ('application/pdf','image/jpeg','image/png')),
       expected_byte_size bigint not null check (expected_byte_size between 1 and 26214400),
-      byte_size bigint,
-      etag text,
+      byte_size bigint, etag text,
       status text not null default 'PENDING_UPLOAD' check (status in ('PENDING_UPLOAD','UPLOAD_VERIFIED','UPLOAD_REJECTED')),
       confirmed_by text references public.bridge_profiles(user_id) on delete restrict,
-      verified_at timestamptz,
-      created_at timestamptz not null default now(),
+      verified_at timestamptz, created_at timestamptz not null default now(),
       rights_grant_id uuid references public.bridge_rights_grants(id),
       checksum_sha256 char(64) check (checksum_sha256 is null or checksum_sha256 ~ '^[0-9a-fA-F]{64}
     const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
@@ -1000,51 +998,32 @@ try {
         or (status<>'UPLOAD_VERIFIED' and verified_at is null)
       )
     );
-    create index if not exists bridge_legal_evidence_documents_grant_idx
-      on public.bridge_legal_evidence_documents(title_id,rights_grant_id,document_type,status);
-    create index if not exists bridge_legal_evidence_documents_title_created_idx
-      on public.bridge_legal_evidence_documents(title_id,created_at desc);
-
+    create index if not exists bridge_legal_evidence_documents_grant_idx on public.bridge_legal_evidence_documents(title_id,rights_grant_id,document_type,status);
+    create index if not exists bridge_legal_evidence_documents_title_created_idx on public.bridge_legal_evidence_documents(title_id,created_at desc);
     create table if not exists public.bridge_legal_evidence_events (
       id uuid primary key default gen_random_uuid(),
       document_id uuid not null references public.bridge_legal_evidence_documents(id) on delete restrict,
       title_id text not null references public.bridge_titles(id) on delete restrict,
       actor_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
       action text not null check (action in ('UPLOAD_REQUESTED','UPLOAD_VERIFIED','UPLOAD_REJECTED','SIGNED_DOWNLOAD_ISSUED')),
-      metadata jsonb not null default '{}'::jsonb,
-      created_at timestamptz not null default now()
+      metadata jsonb not null default '{}'::jsonb, created_at timestamptz not null default now()
     );
-    create index if not exists bridge_legal_evidence_events_document_created_idx
-      on public.bridge_legal_evidence_events(document_id,created_at);
-
+    create index if not exists bridge_legal_evidence_events_document_created_idx on public.bridge_legal_evidence_events(document_id,created_at);
     alter table public.bridge_legal_evidence_documents enable row level security;
     alter table public.bridge_legal_evidence_events enable row level security;
-    revoke all on public.bridge_legal_evidence_documents,public.bridge_legal_evidence_events
-      from public,anon,authenticated;
-    grant all on public.bridge_legal_evidence_documents,public.bridge_legal_evidence_events
-      to postgres,service_role;
+    revoke all on public.bridge_legal_evidence_documents,public.bridge_legal_evidence_events from public,anon,authenticated;
+    grant all on public.bridge_legal_evidence_documents,public.bridge_legal_evidence_events to postgres,service_role;
     do $legal_evidence_deny$
     begin
-      if not exists (
-        select 1 from pg_policy where polrelid='public.bridge_legal_evidence_documents'::regclass
-          and polname='deny_anon_authenticated_bridge_legal_evidence_documents'
-      ) then
-        create policy deny_anon_authenticated_bridge_legal_evidence_documents
-          on public.bridge_legal_evidence_documents for all to anon,authenticated
-          using(false) with check(false);
+      if not exists (select 1 from pg_policy where polrelid='public.bridge_legal_evidence_documents'::regclass and polname='deny_anon_authenticated_bridge_legal_evidence_documents') then
+        create policy deny_anon_authenticated_bridge_legal_evidence_documents on public.bridge_legal_evidence_documents for all to anon,authenticated using(false) with check(false);
       end if;
-      if not exists (
-        select 1 from pg_policy where polrelid='public.bridge_legal_evidence_events'::regclass
-          and polname='deny_anon_authenticated_bridge_legal_evidence_events'
-      ) then
-        create policy deny_anon_authenticated_bridge_legal_evidence_events
-          on public.bridge_legal_evidence_events for all to anon,authenticated
-          using(false) with check(false);
+      if not exists (select 1 from pg_policy where polrelid='public.bridge_legal_evidence_events'::regclass and polname='deny_anon_authenticated_bridge_legal_evidence_events') then
+        create policy deny_anon_authenticated_bridge_legal_evidence_events on public.bridge_legal_evidence_events for all to anon,authenticated using(false) with check(false);
       end if;
-    end
-    $legal_evidence_deny$;
+    end $legal_evidence_deny$;
   `);
-  console.log("[migration-replay] restored verified empty Legal Evidence Vault schema and deny-client RLS locally; no Testing or Production evidence rows copied");
+  console.log('[migration-replay] restored verified empty Legal Evidence Vault schema and deny-client RLS locally; no Testing or Production evidence rows copied');
 
   // Apply candidate-only migrations after the recovered Production ledger.
   // This is an isolated local replay database, never a hosted STAGING/PRODUCTION DB.
