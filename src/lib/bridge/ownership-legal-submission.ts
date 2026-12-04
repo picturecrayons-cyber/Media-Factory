@@ -158,11 +158,18 @@ export const submitMyOwnershipLegalPackage = createServerFn({ method: "POST" })
       if (data.signedName.toLocaleLowerCase() !== payload.legalName.toLocaleLowerCase()) throw new Error("The electronic signature name must match the declared legal name");
       const docs = payload.evidenceDocumentIds;
       if (docs.length) {
-        const owned = await tx<{ id: string }>`
-          select id from bridge_creator_documents
+        const owned = await tx<{ id: string; document_type: string }>`
+          select id,document_type from bridge_creator_documents
           where id = any(${docs}::text[]) and owner_user_id=${actor.userId} and status='VERIFIED'
         `;
         if (owned.length !== new Set(docs).size) throw new Error("Evidence ownership or verification changed; review the selected documents");
+        for (const doc of owned) {
+          await tx`
+            insert into bridge_title_document_links(id,title_id,document_id,evidence_type,linked_by)
+            values(${randomUUID()},${data.titleId},${doc.id},${doc.document_type},${actor.userId})
+            on conflict(title_id,document_id,evidence_type) do nothing
+          `;
+        }
       }
       const previous = await tx<{ version: number }>`
         select coalesce(max(package_version),0)::int as version
