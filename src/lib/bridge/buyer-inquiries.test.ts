@@ -7,8 +7,9 @@ import { z } from "zod";
 import * as rbac from "./rbac.ts";
 
 function buildHandlers() {
-  const actors = new Map<string, any>();
-  const queries = [];
+  type TestActor = { userId: string; accountType: "buyer" | "independent_creator"; internalRole: "admin" | null; emailVerified: boolean };
+  const actors = new Map<string, TestActor>();
+  const queries: string[] = [];
   let recentCount = 0;
   let titleAvailable = true;
   const sql: any = async (strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -21,9 +22,9 @@ function buildHandlers() {
     if (/update public\.bridge_buyer_inquiries/i.test(query)) return [{ id: "11111111-1111-4111-8111-111111111111", status: "RESPONDED" }];
     return [];
   };
-  sql.transaction = async (fn) => fn(sql);
+  sql.transaction = async (fn: (tx: typeof sql) => Promise<unknown>) => fn(sql);
   const builder = () => {
-    let schema;
+    let schema: { parse: (input: unknown) => any } | undefined;
     const chain = {
       middleware: () => chain,
       validator: (value: any) => { schema = value; return chain; },
@@ -31,15 +32,15 @@ function buildHandlers() {
     };
     return chain;
   };
-  const modules = {
+  const modules: Record<string, any> = {
     "@tanstack/react-start": { createServerFn: builder },
     zod: { z },
     "@/lib/auth/middleware": { authMiddleware: {} },
     "@/lib/db": { getSql: async () => sql },
-    "./session": { requireVerifiedActor: async (userId) => { const found = actors.get(userId); if (!found) throw new Error("Profile required"); return found; } },
+    "./session": { requireVerifiedActor: async (userId: string) => { const found = actors.get(userId); if (!found) throw new Error("Profile required"); return found; } },
     "./rbac": rbac,
   };
-  const exports = {};
+  const exports: Record<string, any> = {};
   const source = readFileSync(new URL("./buyer-inquiries.ts", import.meta.url), "utf8");
   runInNewContext(transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS } }).outputText, {
     exports, Date, JSON,
@@ -50,8 +51,8 @@ function buildHandlers() {
     list: exports.listBuyerInquiries,
     update: exports.updateBuyerInquiryStatus,
     actors, queries,
-    setRecentCount: (value) => { recentCount = value; },
-    setTitleAvailable: (value) => { titleAvailable = value; },
+    setRecentCount: (value: number) => { recentCount = value; },
+    setTitleAvailable: (value: boolean) => { titleAvailable = value; },
   };
 }
 
