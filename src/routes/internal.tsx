@@ -65,6 +65,7 @@ function InternalBody({
   canReviewLegal: boolean;
   canDecideLegal: boolean;
   canIntakeLegal: boolean;
+  canReviewDistribution: boolean;
 }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
