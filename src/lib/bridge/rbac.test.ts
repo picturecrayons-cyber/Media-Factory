@@ -300,12 +300,23 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
-    assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
-    assert.equal(isValidInternalRoleAssignment("studio", null), true);
+  it("keeps account type and internal role independent across every account type", () => {
+    for (const accountType of ["independent_creator", "studio", "buyer", "investor"] as const) {
+      for (const role of ["admin", "super_admin", "qc_reviewer", "legal_reviewer", "finance", "viewer"] as const) {
+        assert.equal(isValidInternalRoleAssignment(accountType, role), true, `${accountType} + ${role}`);
+      }
+      assert.equal(isValidInternalRoleAssignment(accountType, null), true);
+    }
+    assert.equal(isValidInternalRoleAssignment("studio" as never, "unknown" as never), false);
+    assert.equal(isValidInternalRoleAssignment("unknown" as never, "super_admin"), false);
+  });
+
+  it("keeps Studio Super Admin on the internal dashboard without Studio owner permissions", () => {
+    const studioSuperAdmin = actor("studio-super", "studio", "super_admin");
+    assert.equal(workspaceHome(studioSuperAdmin), "/dashboard");
+    assert.equal(canAccessDashboard(studioSuperAdmin), true);
+    assert.equal(hasPermission(studioSuperAdmin, "title.ingest_internal"), true);
+    assert.equal(hasPermission(studioSuperAdmin, "title.create"), false);
+    assert.equal(hasPermission(studioSuperAdmin, "title.update_own"), false);
   });
 });
