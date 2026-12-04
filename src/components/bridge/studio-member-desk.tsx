@@ -1,19 +1,40 @@
 import { useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
 import { listStudioMembers } from "@/lib/bridge/studio-members";
 
-export function StudioMemberDesk() {
+type StudioMemberActor = { userId: string; organizationId?: string | null };
+
+async function withTimeout<T>(operation: Promise<T>, timeoutMs = 15_000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Request timed out. Retry to check again.")), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+export function StudioMemberDesk({ actor }: { actor: StudioMemberActor }) {
   const query = useQuery({
-    queryKey: ["bridge-studio-members"],
-    queryFn: () => listStudioMembers(),
+    queryKey: ["bridge-studio-members", actor.userId, actor.organizationId],
+    queryFn: () => withTimeout(listStudioMembers()),
+    staleTime: 60_000,
+    gcTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
     retry: 1,
   });
 
   if (query.isPending) return <p className="text-sm text-muted">Loading verified Studio members…</p>;
   if (query.isError) {
     return (
-      <p role="alert" className="text-sm text-muted">
-        Studio membership is unavailable or this account lacks owner/admin permission. No member list was assumed.
-      </p>
+      <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-muted">
+        <p>Team information is temporarily unavailable. Check your Studio access and try again.</p>
+        <Button type="button" variant="outline" size="sm" onClick={() => void query.refetch()}>Retry</Button>
+      </div>
     );
   }
 
