@@ -150,7 +150,7 @@ function CreatorDashboard({
         ) : null}
       </section>
 
-      <OwnerSubmissionStatus />
+      <OwnerSubmissionStatus userId={actor.userId} />
 
       <section id="creator-artwork" className="scroll-mt-20 space-y-3">
         <div>
@@ -355,9 +355,9 @@ function formatDate(value: string) {
 }
 
 
-function OwnerSubmissionStatus() {
+function OwnerSubmissionStatus({ userId }: { userId: string }) {
   const statusQ = useQuery({
-    queryKey: ["my-owner-submission-status"],
+    queryKey: ["my-owner-submission-status", "creator", userId],
     queryFn: () => listMyOwnerSubmissionStatuses(),
     retry: false,
   });
@@ -367,7 +367,12 @@ function OwnerSubmissionStatus() {
       <h2 id="owner-submission-status-title" className="font-display text-xl font-semibold">Bridge Admin Submission Status</h2>
       <p className="mt-1 text-sm text-muted">Only your own Creator submissions are shown here. Admin decisions and internal notes are not exposed.</p>
       {statusQ.isPending ? <p className="mt-3 text-sm text-muted">Loading your submission status…</p> : null}
-      {statusQ.isError ? <p role="alert" className="mt-3 text-sm text-muted">Your submission status is not available right now.</p> : null}
+      {statusQ.isError ? (
+        <div role="alert" className="mt-3 text-sm text-muted">
+          <p>Your submission status is not available right now.</p>
+          <button type="button" onClick={() => void statusQ.refetch()} className="mt-2 font-semibold text-accent underline">Retry</button>
+        </div>
+      ) : null}
       {statusQ.isSuccess && rows.length === 0 ? <p className="mt-3 text-sm text-muted">No owner submissions yet.</p> : null}
       {statusQ.isSuccess && rows.length > 0 ? (
         <ul className="mt-3 divide-y divide-line">
