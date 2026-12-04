@@ -18,6 +18,7 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
 const EXPECTED_MIGRATIONS = 71;
+const EXPECTED_MANIFEST_MIGRATIONS = 70;
 // Additive release migrations are integrity-pinned separately from the
 // immutable 70-row recovered Production source manifest.
 const RELEASE_MIGRATIONS = new Map([
@@ -94,9 +95,9 @@ for (const line of manifest.split(String.fromCharCode(10))) {
   }
   manifestRows.set(`${version}_${migrationName}.sql`, { bytes, sha256 });
 }
-if (manifestRows.size !== EXPECTED_MIGRATIONS) {
+if (manifestRows.size !== EXPECTED_MANIFEST_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} manifest rows; found ${manifestRows.size}`,
+    `Expected ${EXPECTED_MANIFEST_MIGRATIONS} manifest rows; found ${manifestRows.size}`,
   );
 }
 
