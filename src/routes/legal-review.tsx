@@ -63,7 +63,7 @@ function LegalReviewDesk() {
       {packages.length === 0 ? <p className="rounded-xl border border-line p-5 text-sm text-muted">No packages are currently pending Legal review.</p> : (
         <div className="grid gap-4 lg:grid-cols-[minmax(280px,.75fr)_minmax(0,1.25fr)]">
           <div className="space-y-2">
-            {packages.map((item: any) => (
+            {packages.map((item) => (
               <button key={item.package_id} type="button" onClick={() => { setSelected(item.package_id); setNotice(""); }}
                 className={`w-full rounded-xl border p-4 text-left ${selected === item.package_id ? "border-fg bg-elevated" : "border-line bg-surface"}`}>
                 <span className="block font-semibold">{item.title_name}</span>
