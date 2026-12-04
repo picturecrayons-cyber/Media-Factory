@@ -42,7 +42,7 @@ async function lockOwnedTitle(tx:Sql,titleId:string,actor:Awaited<ReturnType<typ
   }
   const rows=await tx<{id:string;submission_type:string|null}>`
     select id,submission_type from bridge_titles
-    where id=${titleId} and owner_account_type='studio' and owner_organization_id=${organizationId}::uuid
+    where id=${titleId} and owner_account_type='studio' and owner_organization_id=${actor.organizationId}::uuid
     for update
   `;
   if(!rows[0]) throw new Error("Select a title owned by your verified Studio organization");
