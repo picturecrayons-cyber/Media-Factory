@@ -21,10 +21,10 @@ const HISTORICAL_MIGRATIONS = 70;
 const PR_ONLY_MIGRATIONS = new Set([
   "20261202100000_bridge_founder_super_admin_identity_preflight.sql",
   "20261203000000_bridge_studio_title_fixture_classification.sql",
-  "20261205010000_bridge_audit_logs_append_only.sql",
+  "20261204201235_bridge_audit_logs_append_only.sql",
 ]);
 const PR_ONLY_MIGRATION_HASHES = new Map([
-  ["20261205010000_bridge_audit_logs_append_only.sql", {
+  ["20261204201235_bridge_audit_logs_append_only.sql", {
     bytes: 1204,
     sha256: "1001c08ab7fdf0ab98d565374fc5848e1a12ad537908e19c82118d74378dd7bf",
   }],
