@@ -467,9 +467,10 @@ export const decideOwnershipLegalIntake = createServerFn({ method: "POST" })
       if(!["SUBMITTED","CORRECTIONS_REQUESTED"].includes(item.intake_status)) throw new Error("Package is not awaiting Super Admin intake");
       if(data.decision==="REQUEST_CORRECTIONS" && data.reason.length<8) throw new Error("A detailed correction reason is required");
       const next=data.decision==="ACCEPT_INTAKE"?"ACCEPTED_INTAKE":data.decision==="REQUEST_CORRECTIONS"?"CORRECTIONS_REQUESTED":"REJECTED";
+      const action=data.decision==="ACCEPT_INTAKE"?"ACCEPTED_INTAKE":data.decision==="REQUEST_CORRECTIONS"?"REQUEST_CORRECTIONS":"REJECTED";
       await tx`
         insert into bridge_owner_legal_intake_events(package_id,actor_user_id,action,from_status,to_status,reason)
-        values(${item.id}::uuid,${actor.userId},${data.decision},${item.intake_status},${next},${data.reason||null})
+        values(${item.id}::uuid,${actor.userId},${action},${item.intake_status},${next},${data.reason||null})
       `;
       await writeAudit({actorUserId:actor.userId,action:"owner_legal_submission.super_admin_intake_decision",entityType:"bridge_owner_legal_package",entityId:item.id,metadata:{titleId:item.title_id,decision:data.decision,toStatus:next}},tx);
       return {status:next};
