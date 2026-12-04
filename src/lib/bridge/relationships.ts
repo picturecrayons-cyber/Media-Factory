@@ -194,3 +194,42 @@ export const listTitleRelationships = createServerFn({ method: "GET" })
       order by created_at desc`;
     return { relationships: rows.map((r) => ({ ...r, createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at) })) };
   });
+
+/** Legal review queue is deliberately invisible to every role except Legal Reviewer. */
+export const listLegalRelationshipReviewQueue = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "legal_reviewer") throw new Error("Legal Reviewer role required");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string; title_id: string; title_name: string; relationship_type: string;
+      party_legal_name: string; claimed_by: string; evidence_document_ids: string[];
+      agreement_reference: string | null; effective_from: string | null;
+      effective_to: string | null; created_at: string | Date;
+    }>`select r.id::text as id,r.title_id,t.name as title_name,r.relationship_type,
+      r.party_legal_name,r.claimed_by,r.evidence_document_ids,r.agreement_reference,
+      r.effective_from,r.effective_to,r.created_at
+      from bridge_title_relationships r
+      join bridge_titles t on t.id=r.title_id
+      where r.relationship_status='UNDER_LEGAL_REVIEW'
+      order by r.created_at asc limit 200`;
+    return { queue: rows.map((r) => ({ ...r, createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at) })) };
+  });
+
+export const listMyDistributorRelationships = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || actor.accountType !== "distributor" || !actor.organizationId) throw new Error("Distributor organization access required");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string; title_id: string; title_name: string; relationship_type: string;
+      party_legal_name: string; relationship_status: string; created_at: string | Date;
+    }>`select r.id::text as id,r.title_id,t.name as title_name,r.relationship_type,
+      r.party_legal_name,r.relationship_status,r.created_at
+      from bridge_title_relationships r join bridge_titles t on t.id=r.title_id
+      where r.party_organization_id=${actor.organizationId}::uuid
+      order by r.created_at desc limit 200`;
+    return { relationships: rows.map((r) => ({ ...r, createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at) })) };
+  });
