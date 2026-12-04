@@ -12,7 +12,6 @@ import { ServiceCentre } from "@/components/bridge/service-centre";
 import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault";
 import { CreatorOwnershipLegalSubmission } from "@/components/bridge/creator-ownership-legal-submission";
 import { listTitles } from "@/lib/bridge/titles";
-import { listMyOwnerSubmissionStatuses } from "@/lib/bridge/owner-submission-intake";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
@@ -284,38 +283,4 @@ function formatDate(value: string) {
   return Number.isNaN(date.getTime())
     ? "date unavailable"
     : date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
-}
-
-
-function OwnerSubmissionStatus({ userId }: { userId: string }) {
-  const statusQ = useQuery({
-    queryKey: ["my-owner-submission-status", "creator", userId],
-    queryFn: () => listMyOwnerSubmissionStatuses(),
-    retry: false,
-  });
-  const rows = statusQ.data?.submissions ?? [];
-  return (
-    <section aria-labelledby="owner-submission-status-title" className="rounded-2xl border border-line bg-surface p-5">
-      <h2 id="owner-submission-status-title" className="font-display text-xl font-semibold">Bridge Admin Submission Status</h2>
-      <p className="mt-1 text-sm text-muted">Only your own Creator submissions are shown here. Admin decisions and internal notes are not exposed.</p>
-      {statusQ.isPending ? <p className="mt-3 text-sm text-muted">Loading your submission status…</p> : null}
-      {statusQ.isError ? (
-        <div role="alert" className="mt-3 text-sm text-muted">
-          <p>Your submission status is not available right now.</p>
-          <button type="button" onClick={() => void statusQ.refetch()} className="mt-2 font-semibold text-accent underline">Retry</button>
-        </div>
-      ) : null}
-      {statusQ.isSuccess && rows.length === 0 ? <p className="mt-3 text-sm text-muted">No owner submissions yet.</p> : null}
-      {statusQ.isSuccess && rows.length > 0 ? (
-        <ul className="mt-3 divide-y divide-line">
-          {rows.map((row) => (
-            <li key={row.title_id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-              <span className="font-medium">{row.title_name}</span>
-              <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{row.submission_status.replaceAll("_", " ")}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </section>
-  );
 }
