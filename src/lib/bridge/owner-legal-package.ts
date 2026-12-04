@@ -101,15 +101,25 @@ export const getMyOwnerLegalClaim = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole || actor.accountType !== "independent_creator") return { eligible: false };
     const sql = await getSql();
-    const rows = await sql<{ id: string; submission_status: string; details: Record<string, unknown> | null }>`
-      select id,submission_status,details from bridge_title_owner_submissions
-      where title_id=${data.titleId} and owner_user_id=${actor.userId}
-        and owner_organization_id is null
-        and submission_status in ('DRAFT','NEEDS_CORRECTION')
-        and details->>'mapping_type'='creator_workspace_ownership_claim'
-      order by package_version desc limit 1
+    const rows = await sql<{ id: string; submission_status: string; details: Record<string, unknown> | null; legal_status: string | null }>`
+      select s.id,s.submission_status,s.details,(
+        select e.to_status from bridge_owner_legal_packages p
+        join bridge_owner_legal_events e on e.legal_package_id=p.id
+        where p.claim_submission_id=s.id order by p.package_version desc,e.created_at desc,e.id desc limit 1
+      ) as legal_status
+      from bridge_title_owner_submissions s
+      where s.title_id=${data.titleId} and s.owner_user_id=${actor.userId}
+        and s.owner_organization_id is null
+        and s.submission_status in ('DRAFT','NEEDS_CORRECTION')
+        and s.details->>'mapping_type'='creator_workspace_ownership_claim'
+      order by s.package_version desc limit 1
     `;
-    return { eligible: Boolean(rows[0]), claimId: rows[0]?.id ?? null, claimStatus: rows[0]?.submission_status ?? null };
+    const legalStatus = rows[0]?.legal_status ?? null;
+    return {
+      eligible: Boolean(rows[0]) && !["LEGAL_REVIEW_PENDING","LEGAL_APPROVED","LEGAL_REJECTED"].includes(legalStatus ?? ""),
+      claimId: rows[0]?.id ?? null,
+      claimStatus: legalStatus ?? rows[0]?.submission_status ?? null,
+    };
   });
 
 /** Claimant may edit only the draft tied to their own existing title-scoped claim. */
@@ -166,6 +176,11 @@ export const submitOwnerLegalPackage = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    const windowStart = new Date(data.packageData.rights.windowStart);
+    const windowEnd = new Date(data.packageData.rights.windowEnd);
+    if (!Number.isFinite(windowStart.getTime()) || !Number.isFinite(windowEnd.getTime()) || windowEnd <= windowStart) {
+      throw new Error("Rights window must contain valid dates and end after it starts");
+    }
     const sql = await getSql();
     const submitted = await sql.transaction(async (tx) => {
       const claim = await requireClaimantClaim(data.titleId, actor, tx);
@@ -191,11 +206,29 @@ export const submitOwnerLegalPackage = createServerFn({ method: "POST" })
       }
       const version = (prior?.package_version ?? 0) + 1;
       const signedAt = new Date().toISOString();
+      const evidenceRows = await tx<{
+        document_id: string; evidence_type: string; file_name: string;
+        document_type: string; content_type: string; byte_size: number | null;
+        status: string; created_at: string | Date;
+      }>`
+        select l.document_id,l.evidence_type,d.file_name,d.document_type,d.content_type,
+          d.byte_size,d.status,l.created_at
+        from bridge_title_document_links l
+        join bridge_creator_documents d on d.id=l.document_id
+        where l.title_id=${title.id}
+        order by l.created_at asc,l.document_id asc
+      `;
       const packageSnapshot = {
         schemaVersion: 1,
         title: { id: title.id, statusAtSubmission: title.status },
         claim: { id: claim.id, claimantUserId: actor.userId, claimDetails: claim.details ?? {} },
         declaration: data.packageData,
+        evidence: evidenceRows.map((item) => ({
+          documentId: item.document_id, evidenceType: item.evidence_type,
+          fileName: item.file_name, documentType: item.document_type,
+          contentType: item.content_type, byteSize: item.byte_size,
+          status: item.status, linkedAt: item.created_at,
+        })),
         signature: {
           signerUserId: actor.userId,
           signerEmail: actor.email,
@@ -279,6 +312,8 @@ export const getOwnerLegalPackageForReview = createServerFn({ method: "GET" })
     const pkg = rows[0];
     if (!pkg) throw new Error("Pending legal package not found");
     if (pkg.submitted_by === actor.userId) throw new Error("A Legal Reviewer cannot review a package they submitted");
+    const calculatedDigest = createHash("sha256").update(canonicalJson(pkg.package_snapshot)).digest("hex");
+    if (calculatedDigest !== pkg.package_sha256) throw new Error("Legal package integrity check failed; do not decide this package");
     return { package: pkg };
   });
 
