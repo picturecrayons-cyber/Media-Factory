@@ -158,7 +158,36 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
 
   return (
     <div className="space-y-5">
-      <WorkflowDesk title={title} actor={actor} />
+      {!buyerView && !actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? (
+        <section className="space-y-3 rounded-2xl border border-line bg-surface p-5" aria-label="Submission status">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Submission received</p>
+            <h2 className="mt-1 font-display text-xl font-semibold">Bridge is handling the next steps</h2>
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-muted">
+              Your submission is in the Bridge review workflow. Super Admin and assigned reviewers manage QC, rights, licensing, distribution and revenue operations. Your Studio / Creator workspace is read-only for these stages; status changes and any action required from you will appear here.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Metric label="QC" value={reviewQ.data?.qc?.status ?? (title.status === "QC_REVIEW" ? "IN REVIEW" : "PENDING")} />
+            <Metric label="Rights" value={reviewQ.data?.legal?.status ?? (title.status === "RIGHTS_REVIEW" ? "IN REVIEW" : "PENDING")} />
+            <Metric label="Licensing" value={legalReady ? "READY" : "PENDING"} />
+            <Metric label="Loop publication" value={distributionReady ? "LIVE" : "PENDING"} />
+          </div>
+          {reviewQ.data?.qc?.reviewer_findings?.length ? (
+            <div className="rounded-xl border border-line p-3">
+              <h3 className="text-sm font-semibold">QC update</h3>
+              {reviewQ.data.qc.reviewer_findings.map((finding, index) => (
+                <p key={index} className="mt-1 text-sm text-muted">{finding.note}</p>
+              ))}
+            </div>
+          ) : null}
+          {reviewQ.data?.legal?.status === "REJECTED" ? (
+            <p className="rounded-xl border border-amber-500/30 p-3 text-sm">Legal review needs attention. Please check the latest status update from Bridge.</p>
+          ) : null}
+        </section>
+      ) : (
+        <WorkflowDesk title={title} actor={actor} />
+      )}
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <div className="grid gap-5 md:grid-cols-[180px_1fr]">
@@ -205,7 +234,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 </span>
               ) : null}
             </div>
-            {!buyerView ? (
+            {!buyerView && (actor.internalRole || ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)) ? (
               <div className="mt-5 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
@@ -214,7 +243,6 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 >
                   Upload Files
                 </button>
-                
               </div>
             ) : null}
           </div>
