@@ -26,6 +26,7 @@ const decisionInput = z.object({
 
 async function assertOwnerScope(actor: Awaited<ReturnType<typeof requireVerifiedActor>>, title: NonNullable<Awaited<ReturnType<typeof loadTitle>>>, tx?: Awaited<ReturnType<typeof getSql>>) {
   if (actor.internalRole || !["independent_creator","studio"].includes(actor.accountType) ||
+      title.ownerAccountType !== actor.accountType ||
       !canOperateOnTitle(actor,title,"title.update_own","title.license")) {
     throw new Error("Verified title owner or authorized Studio member required");
   }
@@ -145,7 +146,7 @@ export const listMyDistributionInterestRequests = createServerFn({ method: "GET"
         r.languages,r.exploitation_types,r.status,r.owner_message,r.owner_response,r.created_at
       from bridge_distribution_interest_requests r
       join bridge_titles t on t.id=r.title_id
-      where (r.owner_user_id=${actor.userId} and r.owner_account_type='independent_creator')
+      where (r.owner_user_id=${actor.userId} and r.owner_account_type='independent_creator' and ${actor.accountType === "independent_creator"})
         or (r.owner_account_type='studio' and r.owner_organization_id=${actor.organizationId ?? null}::uuid
             and ${actor.accountType === "studio"} and ${actor.organizationId ?? null}::text is not null)
       order by r.created_at desc limit 100
