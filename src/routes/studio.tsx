@@ -86,7 +86,7 @@ function Studio() {
 
             <section id="studio-documents"><CreatorDocumentVault userId={actor.userId} /></section>
 
-            <section className="space-y-4">
+            <section id="studio-add-title" className="scroll-mt-24 space-y-4">
               <div>
                 <h3 className="font-display text-xl font-semibold">Add a studio title</h3>
                 <p className="mt-1 text-sm text-muted">Finished films and story concepts remain separate. A title upload does not bypass QC, rights or licensing approvals.</p>
