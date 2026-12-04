@@ -46,7 +46,7 @@ export function BuyerDealRoom() {
         const send = (decision: "IN_REVIEW" | "NEGOTIATING" | "TERMS_AGREED" | "REJECTED") => {
           update.mutate({ data: {
             dealId: deal.id, expectedStatus: deal.status as "REQUESTED" | "IN_REVIEW" | "NEGOTIATING",
-            decision, currency: deal.currency || "INR",
+            decision, currency: (deal.currency || "INR") as "INR" | "USD" | "AED" | "GBP" | "EUR",
             ...(decision === "TERMS_AGREED" ? { licenseFee: Number(fee), commercialModel: model as "FLAT_FEE" | "MINIMUM_GUARANTEE" | "REVENUE_SHARE" | "HYBRID" } : {}),
             internalNote: note.trim() || undefined,
           }});
