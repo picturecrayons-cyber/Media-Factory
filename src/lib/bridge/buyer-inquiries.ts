@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission } from "./rbac";
+import { assertPermission, canSubmitBuyerInquiry, canReviewBuyerInquiries } from "./rbac";
 
 const CONSENT_VERSION = "bridge-buyer-contact-2026-12-04";
 
@@ -22,7 +22,7 @@ export const submitBuyerInquiry = createServerFn({ method: "POST" })
   .validator(submitInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole || actor.accountType !== "buyer") throw new Error("Buyer account required");
+    if (!canSubmitBuyerInquiry(actor)) throw new Error("Buyer account required");
     if (data.requestType === "PRIVATE_SCREENER" && !data.titleId) {
       throw new Error("Select a published title for a private screener request");
     }
@@ -77,7 +77,7 @@ export const listBuyerInquiries = createServerFn({ method: "GET" })
   .validator(z.object({}))
   .handler(async ({ context }) => {
     const actor = await requireVerifiedActor(context.userId);
-    assertPermission(actor, "users.invite_internal");
+    if (!canReviewBuyerInquiries(actor)) throw new Error("Forbidden");
     const sql = await getSql();
     const rows = await sql<{
       id: string;
