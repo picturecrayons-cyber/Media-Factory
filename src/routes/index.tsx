@@ -136,6 +136,7 @@ function Home() {
                       <p className="mt-1 text-xs font-medium text-muted">Streaming Technology &amp; Studio Infrastructure Partner</p>
                       <p className="mt-1 text-[11px] leading-relaxed text-muted">Approved partner listing and mutual business referrals.</p>
                       <a href="https://www.muvi.com/marketplace/partners/crayons-bridge/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">View Muvi partnership ↗</a>
+                      <Link to="/partners/muvi" className="mt-2 inline-flex text-xs font-semibold text-fg underline underline-offset-4">Explore partner profile →</Link>
                     </div>
                   </article>
                   <article className="flex min-w-[250px] snap-start items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
