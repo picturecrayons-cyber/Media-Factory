@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { RedirectToSignIn } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { createRightsReadySubmission } from "@/lib/bridge/submissions";
+import { BRIDGE_TITLE_DECLARATION_VERSION } from "@/lib/bridge/submission-declaration";
 import { BRIDGE_LOOP_LANES, type BridgeLoopLane } from "@/lib/bridge/loop-lanes";
 import { BrandMark } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
@@ -68,6 +69,7 @@ function RightsReadySubmission() {
           authorityType: authorityType as "RIGHTS_OWNER",
           authorizationEvidenceType: evidenceType as "RIGHTS_AGREEMENT",
           authorizationConfirmed: true,
+          declarationVersion: BRIDGE_TITLE_DECLARATION_VERSION,
           buyerChannels: buyers,
           screenerMode,
           screenerUrl: screenerUrl || undefined,
@@ -97,6 +99,7 @@ function RightsReadySubmission() {
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">Crayons Bridge</p>
           <h1 className="mt-2 font-display text-3xl">Submit a title for buyer review</h1>
           <p className="mt-2 text-sm leading-relaxed text-muted">Prepare the rights scope once. Bridge verifies the evidence before a title can become Licensing Ready.</p>
+          <p className="mt-1 text-xs text-muted">Rights declaration version: {BRIDGE_TITLE_DECLARATION_VERSION}</p>
         </header>
 
         <section className="space-y-4">
