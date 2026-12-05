@@ -9,6 +9,9 @@ import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { listTitles } from "@/lib/bridge/titles";
 import { OwnerDistributionInterestDesk } from "@/components/bridge/distribution-interest-desk";
 import { TitleFinanceWorkspace } from "@/components/bridge/title-finance-workspace";
+import { TitleAssetGallery } from "@/components/bridge/title-asset-gallery";
+import { ProductsServicesCatalogue } from "@/components/bridge/products-services-catalogue";
+import { BridgeNotificationCentre } from "@/components/bridge/notification-centre";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
@@ -18,8 +21,11 @@ const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVI
 const NAV = [
   ["overview", "Overview"],
   ["add", "Submit"],
+  ["films", "My Films"],
+  ["story", "Story & Concept"],
   ["distribution", "Distribution"],
-  ["finance", "Finance"],
+  ["finance", "My Revenue Share"],
+  ["updates", "Updates"],
 ] as const;
 
 type Section = (typeof NAV)[number][0];
@@ -133,8 +139,13 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
                     </button>
                   </div>
                 </section>
+                <section className="space-y-3">
+                  <h2 className="text-base font-semibold">Products & Services</h2>
+                  <ProductsServicesCatalogue audience="Creator" />
+                </section>
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <QuickAction title="Distribution" detail="Distribution requests" onClick={() => setSection("distribution")} />
+                  <QuickAction title="My Films" detail="Open your title gallery" onClick={() => setSection("films")} />
+                  <QuickAction title="Story & Concept" detail="Manage your Originals pitches" onClick={() => setSection("story")} />
                 </div>
               </>
             ) : null}
@@ -149,6 +160,18 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
               <div className="mt-3"><MyStoryConcepts /></div>
             </details>
           </Panel>
+        ) : null}
+
+        {section === "films" ? (
+          <Panel title="My Films"><TitleAssetGallery userId={actor.userId} scopeLabel="Creator" /></Panel>
+        ) : null}
+
+        {section === "story" ? (
+          <Panel title="Story & Concept · Originals"><MyStoryConcepts /></Panel>
+        ) : null}
+
+        {section === "updates" ? (
+          <Panel title="Updates & Deliveries"><BridgeNotificationCentre userId={actor.userId} /></Panel>
         ) : null}
 
         {section === "distribution" ? (
