@@ -8,7 +8,7 @@ alter table public.bridge_title_submission_intake
 create or replace function public.bridge_submission_intake_enforce_authority()
 returns trigger
 language plpgsql
-set search_path = public
+set search_path = ''
 as $$
 begin
   if tg_op = 'INSERT' then
@@ -19,7 +19,7 @@ begin
       raise exception 'declaration_version is required';
     end if;
     -- Ignore any timestamp supplied by an application/client. PostgreSQL owns this value.
-    new.submitted_at := clock_timestamp();
+    new.submitted_at := now();
     new.updated_at := new.submitted_at;
   else
     if new.submitted_at is distinct from old.submitted_at
