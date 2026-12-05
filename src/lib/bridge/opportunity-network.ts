@@ -102,15 +102,17 @@ export const inviteOpportunityParticipant = createServerFn({ method: "POST" })
     if (actor.internalRole !== "super_admin") throw new Error("Super Admin invitation required");
     const sql = await getSql();
     const opportunity = await requireOpportunity(sql, data.opportunityId);
-    const profile = await sql<{ user_id: string; account_type: string; internal_role: string | null }>`
-      select user_id, account_type, internal_role from public.bridge_profiles
+    const profile = await sql<{ user_id: string; account_type: string; internal_role: string | null; email_verified: boolean }>`
+      select user_id, account_type, internal_role, email_verified from public.bridge_profiles
       where user_id = ${data.participantUserId} limit 1`;
     const target = profile[0];
-    if (!target || target.internal_role ||
+    if (!target || !target.email_verified || target.internal_role ||
         (data.participantClass === "BUYER" && target.account_type !== "buyer") ||
         (data.participantClass === "INVESTOR" && target.account_type !== "investor")) {
       throw new Error("Participant account type is not eligible");
     }
+    if (["CLOSED","WITHDRAWN"].includes(opportunity.publication_state)) throw new Error("Opportunity is not open for invitations");
+    if (data.expiresAt && new Date(data.expiresAt) <= new Date()) throw new Error("Invitation expiry must be in the future");
     if (data.participantClass === "INVESTOR" && !opportunity.investor_visibility) {
       throw new Error("Investor participation is not enabled for this opportunity");
     }
@@ -226,18 +228,21 @@ export const createOpportunityOffer = createServerFn({ method: "POST" })
     const sql = await getSql();
     const enquiryRows = await sql<{
       id: string; opportunity_id: string; participant_id: string; participant_user_id: string;
-      participant_class: string; max_version: number;
+      participant_class: string; publication_state: string; buyer_visibility: boolean; investor_visibility: boolean; max_version: number;
     }>`
       select e.id, e.opportunity_id, e.participant_id, e.participant_user_id,
-             e.participant_class,
+             e.participant_class,o.publication_state,o.buyer_visibility,o.investor_visibility,
              coalesce((select max(f.version) from public.bridge_opportunity_offers f where f.enquiry_id=e.id),0)::int as max_version
       from public.bridge_opportunity_enquiries e
+      join public.bridge_commercial_opportunities o on o.id=e.opportunity_id
       join public.bridge_opportunity_participants p on p.id = e.participant_id
       where e.id = ${data.enquiryId}
         and e.participant_user_id = ${actor.userId}
         and e.participant_class = ${actor.accountType === "buyer" ? "BUYER" : "INVESTOR"}
         and p.grant_status = 'ACTIVE'
         and (p.expires_at is null or p.expires_at > now())
+        and o.publication_state not in ('CLOSED','WITHDRAWN')
+        and ((e.participant_class='BUYER' and o.buyer_visibility) or (e.participant_class='INVESTOR' and o.investor_visibility))
       limit 1`;
     const enquiry = enquiryRows[0];
     if (!enquiry) throw new Error("Not found");
