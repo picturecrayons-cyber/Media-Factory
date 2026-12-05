@@ -141,7 +141,6 @@ create table if not exists public.bridge_commercial_agreement_versions (
     check (legal_status in ('PENDING','SUBMITTED','APPROVED','REJECTED')),
   legal_reviewer_user_id text null,
   legal_reviewed_at timestamptz null,
-  legal_review_note text null,
   created_by text not null,
   created_at timestamptz not null default now(),
   constraint bridge_commercial_agreement_version_uq unique(agreement_id,version_number),
@@ -150,6 +149,18 @@ create table if not exists public.bridge_commercial_agreement_versions (
     (legal_reviewer_user_id is not null and legal_reviewed_at is not null)
   )
 );
+
+create table if not exists public.bridge_commercial_legal_reviews (
+  id uuid primary key default gen_random_uuid(),
+  agreement_version_id uuid not null references public.bridge_commercial_agreement_versions(id) on delete restrict,
+  decision text not null check (decision in ('APPROVED','REJECTED')),
+  reviewer_user_id text not null,
+  reviewer_note text not null check (length(trim(reviewer_note)) between 8 and 4000),
+  reviewed_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+create index if not exists bridge_commercial_legal_reviews_version_idx
+  on public.bridge_commercial_legal_reviews(agreement_version_id,reviewed_at desc);
 
 create table if not exists public.bridge_commercial_signatories (
   id uuid primary key default gen_random_uuid(),
@@ -179,7 +190,7 @@ begin
     'bridge_commercial_opportunities','bridge_commercial_participants',
     'bridge_commercial_enquiries','bridge_commercial_offers',
     'bridge_commercial_negotiation_events','bridge_commercial_agreements',
-    'bridge_commercial_agreement_versions','bridge_commercial_signatories'
+    'bridge_commercial_agreement_versions','bridge_commercial_legal_reviews','bridge_commercial_signatories'
   ] loop
     execute format('alter table public.%I enable row level security',t);
     execute format('revoke all on table public.%I from anon, authenticated',t);
@@ -239,6 +250,10 @@ for select to authenticated using (
       public.bridge_commercial_can_read(a.opportunity_id)
       or exists(select 1 from public.bridge_profiles bp where bp.user_id=auth.uid()::text and bp.internal_role in ('legal_reviewer','super_admin'))
     ))
+);
+create policy bridge_commercial_legal_reviews_read on public.bridge_commercial_legal_reviews
+for select to authenticated using (
+  exists(select 1 from public.bridge_profiles bp where bp.user_id=auth.uid()::text and bp.internal_role in ('legal_reviewer','super_admin'))
 );
 create policy bridge_commercial_signatories_read on public.bridge_commercial_signatories
 for select to authenticated using (
