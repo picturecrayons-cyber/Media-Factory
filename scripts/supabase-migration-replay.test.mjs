@@ -143,10 +143,10 @@ test("package snapshot history is available only through the reviewer-scoped end
 });
 
 
-const creatorStudioReconciliation = readFileSync(new URL("../supabase/migrations/20261205001500_bridge_creator_studio_schema_reconciliation.sql", import.meta.url), "utf8");
+const creatorStudioReconciliation = readFileSync(new URL("../supabase/migrations/20261205020000_bridge_creator_studio_schema_reconciliation.sql", import.meta.url), "utf8");
 
 test("Creator Studio forward reconciliation is included in isolated replay and preserves append-only history", () => {
-  assert.ok(replaySource.includes("20261205001500_bridge_creator_studio_schema_reconciliation.sql"));
+  assert.ok(replaySource.includes("20261205020000_bridge_creator_studio_schema_reconciliation.sql"));
   assert.match(creatorStudioReconciliation, /add column if not exists playback_path/i);
   assert.match(creatorStudioReconciliation, /add column if not exists submitted_by/i);
   assert.match(creatorStudioReconciliation, /add column if not exists declaration_version/i);
