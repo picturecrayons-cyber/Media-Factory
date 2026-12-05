@@ -8,7 +8,6 @@ import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { TitleAssetGallery } from "@/components/bridge/title-asset-gallery";
 import { ProductsServicesCatalogue } from "@/components/bridge/products-services-catalogue";
 import { ServiceCentre } from "@/components/bridge/service-centre";
-import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 import { listMyOwnerSubmissionStatuses } from "@/lib/bridge/owner-submission-intake";
@@ -45,7 +44,6 @@ function Studio() {
                 ["studio-add-title", "Add Title"],
                 ["studio-artwork", "Artwork"],
                 ["studio-operations", "Production & DIT"],
-                ["studio-documents", "Documents"],
                 ["distribution-interest", "Distribution"],
                 ["studio-services", "Services"],
                 ["studio-members", "Members & Roles"],
@@ -83,8 +81,6 @@ function Studio() {
               <ProductsServicesCatalogue audience="Studio" />
             <ServiceCentre audience="Studio" userId={actor.userId} />
             </section>
-
-            <section id="studio-documents"><CreatorDocumentVault userId={actor.userId} /></section>
 
             <section id="studio-add-title" className="scroll-mt-24 space-y-4">
               <div>
