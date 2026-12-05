@@ -36,7 +36,7 @@ function Studio() {
   return (
     <RequireBridge allow="studio">
       {(actor) => (
-        <BridgeShell actor={actor} title="Studio dashboard" compact>
+        <BridgeShell actor={actor} title="Studio dashboard">
           <div className="mx-auto max-w-7xl space-y-4 px-1 pb-8">
             <nav aria-label="Studio workspace sections" className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1">
               {[
