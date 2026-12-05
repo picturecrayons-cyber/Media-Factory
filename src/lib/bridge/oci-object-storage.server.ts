@@ -411,6 +411,53 @@ export async function verifyObjectSha256(
   return { key, bucket: targetBucket, byteSize, sha256, etag: res.headers.get("etag")?.replaceAll('"', "") ?? null, verified: true as const };
 }
 
+/** Verify a creator legal document is a real PDF and hash its exact stored bytes. */
+export async function verifyPdfObject(key: string, expectedByteSize: number, bucket?: string) {
+  if (!Number.isSafeInteger(expectedByteSize) || expectedByteSize <= 0 || expectedByteSize > 50 * 1024 * 1024) {
+    throw new Error("PDF byte size is outside the accepted range");
+  }
+  const cfg = config();
+  const targetBucket = bucket?.trim() || cfg.bucket;
+  const namespace = await resolveNamespace(cfg);
+  const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}/o/${encodedObjectName(key)}`;
+  const res = await signedFetch({ cfg, method: "GET", path, timeoutMs: 120_000 });
+  if (!res.ok || !res.body) throw new Error(`OCI PDF verification failed (${res.status})`);
+  const declaredSize = Number(res.headers.get("content-length") || 0);
+  if (declaredSize !== expectedByteSize) {
+    await res.body.cancel();
+    throw new Error("PDF byte size does not match the declared upload size");
+  }
+  const hash = createHash("sha256");
+  const reader = res.body.getReader();
+  let byteSize = 0;
+  const prefix: number[] = [];
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      for (const byte of value) if (prefix.length < 5) prefix.push(byte);
+      byteSize += value.byteLength;
+      if (byteSize > expectedByteSize) {
+        await reader.cancel();
+        throw new Error("PDF object exceeded the declared byte size");
+      }
+      hash.update(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (String.fromCharCode(...prefix) !== "%PDF-") throw new Error("Uploaded document is not a valid PDF file");
+  if (byteSize !== expectedByteSize) throw new Error("PDF object is truncated");
+  return {
+    key,
+    bucket: targetBucket,
+    byteSize,
+    sha256: hash.digest("hex"),
+    etag: res.headers.get("etag")?.replaceAll('"', "") ?? null,
+    verified: true as const,
+  };
+}
+
 export async function deleteObject(key: string, bucket?: string) {
   const cfg = config();
   const namespace = await resolveNamespace(cfg);
