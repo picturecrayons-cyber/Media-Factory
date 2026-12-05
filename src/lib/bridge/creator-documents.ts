@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
+import { bridgeEnv } from "./env";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
 import { loadTitle } from "./titles";
@@ -22,6 +23,14 @@ const DOCUMENT_TYPES = [
 
 const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024;
 const MIME_TYPES = new Set(["application/pdf"]);
+
+function safeObjectPrefix(value: string, label: string) {
+  const prefix = value.trim();
+  if (!prefix || !prefix.endsWith("/") || prefix.startsWith("/") || prefix.includes("..") || prefix.includes("\\")) {
+    throw new Error(`${label} must be a safe, relative OCI object prefix ending in /`);
+  }
+  return prefix;
+}
 
 function assertCreatorOrStudio(actor: { accountType: string; internalRole?: string | null }) {
   if (actor.internalRole || (actor.accountType !== "independent_creator" && actor.accountType !== "studio")) {
@@ -46,7 +55,9 @@ export const requestCreatorDocumentUpload = createServerFn({ method: "POST" })
     }
     const id = randomBytes(16).toString("hex");
     const safeName = data.fileName.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 100);
-    const key = `bridge-private/creator-documents/${actor.userId}/${id}/${safeName}`;
+    const uploadPrefix = bridgeEnv.ociDocumentUploadPrefix();
+    if (!uploadPrefix) throw new Error("Testing OCI document upload prefix is not configured");
+    const key = `${safeObjectPrefix(uploadPrefix, "OCI document upload prefix")}${actor.userId}/${id}/${safeName}`;
     const { signUpload } = await import("./oci-object-storage.server");
     const signed = await signUpload({ key, contentType: data.contentType, expiresIn: 900 });
     const sql = await getSql();
@@ -93,7 +104,10 @@ export const confirmCreatorDocumentUpload = createServerFn({ method: "POST" })
     const uploaded = await verifyObject(doc.storage_key, doc.content_type);
     if (uploaded.byteSize !== Number(doc.byte_size)) throw new Error("Uploaded document size mismatch");
     if (!uploaded.etag) throw new Error("Uploaded document integrity metadata is missing");
-    const sealedKey = `${doc.storage_key}.verified/${doc.id}`;
+    const verifiedPrefix = bridgeEnv.ociDocumentVerifiedPrefix();
+    const sealedKey = verifiedPrefix
+      ? `${safeObjectPrefix(verifiedPrefix, "OCI verified document prefix")}${doc.owner_user_id}/${doc.id}`
+      : `${doc.storage_key}.verified/${doc.id}`;
     const sealed = await sealVerifiedObject(doc.storage_key, sealedKey, uploaded.etag);
     if (sealed.byteSize !== Number(doc.byte_size)) throw new Error("Verified document copy size mismatch");
     await sql`
