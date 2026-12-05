@@ -32,6 +32,29 @@ function privateObjectKey(value: string) {
   return value.length <= 500 && !/^https?:\/\//i.test(value) && !value.includes("..") && !value.startsWith("/");
 }
 
+async function hasOpportunityOwnerScope(
+  tx: Awaited<ReturnType<typeof getSql>>,
+  opportunityId: string,
+  actor: { userId: string; accountType: string; internalRole: string | null; organizationId?: string | null },
+): Promise<boolean> {
+  if (actor.internalRole) return false;
+  const [scope] = await tx<{ owner_user_id:string; owner_organization_id:string|null; owner_account_type:string }>`
+    select o.owner_user_id,t.owner_organization_id,t.owner_account_type
+    from bridge_commercial_opportunities o
+    join bridge_titles t on t.id=o.source_title_id
+    where o.id=${opportunityId}`;
+  if (!scope) return false;
+  if (scope.owner_user_id===actor.userId) return true;
+  if (actor.accountType!=="studio" || !actor.organizationId ||
+      scope.owner_account_type!=="studio" || scope.owner_organization_id!==actor.organizationId) return false;
+  const [membership] = await tx<{ authorized:boolean }>`
+    select exists(select 1 from bridge_organization_memberships
+      where organization_id=${actor.organizationId}::uuid
+        and user_id=${actor.userId} and status='active'
+        and membership_role in ('owner','admin')) as authorized`;
+  return Boolean(membership?.authorized);
+}
+
 export const publishCommercialOpportunity = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ opportunityId: id, buyerVisible: z.boolean(), investorVisible: z.boolean() }))
@@ -166,7 +189,7 @@ export const submitOpportunityCounteroffer = createServerFn({ method: "POST" })
           and (p.expires_at is null or p.expires_at>now())
           and public.bridge_commercial_opportunity_is_eligible(o.id,e.participant_class) for update`;
       if (!thread) throw new Error("Not found");
-      const isOwner = actor.userId === thread.owner_user_id;
+      const isOwner = await hasOpportunityOwnerScope(tx,thread.opportunity_id,actor);
       const isParticipant = actor.userId === thread.participant_user_id &&
         actor.accountType === thread.participant_class.toLowerCase() && ["buyer","investor"].includes(actor.accountType) && thread.grant_status === "ACTIVE" &&
         (!thread.expires_at || new Date(thread.expires_at) > new Date());
@@ -219,7 +242,7 @@ export const respondToOpportunityOffer = createServerFn({ method: "POST" })
           and (p.expires_at is null or p.expires_at>now())
           and public.bridge_commercial_opportunity_is_eligible(o.id,e.participant_class) for update`;
       if (!row || row.offer_status !== "SUBMITTED" || row.proposer_user_id === actor.userId) throw new Error("Offer is not available for response");
-      const isOwner = actor.userId === row.owner_user_id;
+      const isOwner = await hasOpportunityOwnerScope(tx,row.opportunity_id,actor);
       const isParticipant = actor.userId === row.participant_user_id &&
         actor.accountType === row.participant_class.toLowerCase() && ["buyer","investor"].includes(actor.accountType) && row.grant_status === "ACTIVE" &&
         (!row.expires_at || new Date(row.expires_at) > new Date());
@@ -257,7 +280,8 @@ export const createOpportunityAgreementDraft = createServerFn({ method: "POST" }
         where e.id=${data.enquiryId} and p.grant_status='ACTIVE'
           and (p.expires_at is null or p.expires_at>now())
           and public.bridge_commercial_opportunity_is_eligible(o.id,e.participant_class) for update`;
-      if (!thread || (actor.userId !== thread.owner_user_id && actor.internalRole !== "super_admin")) throw new Error("Owner or Super Admin permission required");
+      const ownerScope = thread ? await hasOpportunityOwnerScope(tx,thread.opportunity_id,actor) : false;
+      if (!thread || (!ownerScope && actor.internalRole !== "super_admin")) throw new Error("Owner, Studio owner/admin or Super Admin permission required");
       const [latestAgreement] = await tx<{ agreement_status: string }>`
         select agreement_status from bridge_opportunity_agreements
         where enquiry_id=${data.enquiryId} order by version desc limit 1 for update`;
