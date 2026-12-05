@@ -162,7 +162,6 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
           <Panel title="Distribution"><OwnerDistributionInterestDesk userId={actor.userId} /></Panel>
         ) : null}
 
-        {section === "services" ? (
         {section === "finance" ? (
           <Panel title="Finance"><TitleFinanceWorkspace actor={actor} /></Panel>
         ) : null}
