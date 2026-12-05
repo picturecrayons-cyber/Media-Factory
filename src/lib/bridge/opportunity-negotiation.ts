@@ -487,12 +487,13 @@ export const listCommercialOpportunityQueue = createServerFn({ method: "GET" })
     const opportunities = await sql`
       select o.id,o.opportunity_kind,o.source_title_id,t.name as title_name,o.owner_user_id,
         o.publication_state,o.buyer_visibility,o.investor_visibility,o.created_at,
-        (select count(*)::int from bridge_opportunity_participants p where p.opportunity_id=o.id and p.grant_status='ACTIVE') as active_participants
+        (select count(*)::int from bridge_opportunity_participants p where p.opportunity_id=o.id and p.grant_status='ACTIVE' and (p.expires_at is null or p.expires_at>now())) as active_participants
       from bridge_commercial_opportunities o
       join bridge_titles t on t.id=o.source_title_id
       order by o.created_at desc limit 200`;
     const participants = await sql`
-      select p.id,p.opportunity_id,p.participant_user_id,p.participant_class,p.grant_status,p.expires_at,
+      select p.id,p.opportunity_id,p.participant_user_id,p.participant_class,
+        case when p.grant_status='ACTIVE' and p.expires_at is not null and p.expires_at<=now() then 'EXPIRED' else p.grant_status end as grant_status,p.expires_at,
         bp.email,bp.display_name
       from bridge_opportunity_participants p
       join bridge_profiles bp on bp.user_id=p.participant_user_id
