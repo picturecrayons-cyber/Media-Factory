@@ -578,6 +578,7 @@ export const listLegalOpportunityAgreements = createServerFn({ method: "GET" })
       from bridge_opportunity_agreements a
       join bridge_commercial_opportunities o on o.id=a.opportunity_id
       join bridge_titles t on t.id=o.source_title_id
+      join bridge_opportunity_enquiries e on e.id=a.enquiry_id
       where a.agreement_status='LEGAL_REVIEW' and a.created_by<>${actor.userId}
         and o.owner_user_id<>${actor.userId} and e.participant_user_id<>${actor.userId}
         and t.owner_organization_id is distinct from ${actor.organizationId ?? null}
