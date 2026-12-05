@@ -431,7 +431,7 @@ export const listTitles = createServerFn({ method: "GET" })
       rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
     }
     const submissionRows = actor.accountType === "buyer" || !rows.length ? [] : await sql<{
-      title_id: string; submitted_at: string | Date; submitted_by: string; declaration_version: string;
+      title_id: string; submitted_at: string | Date; submitted_by: string | null; declaration_version: string | null;
     }>`
       select title_id, submitted_at, submitted_by, declaration_version
       from bridge_title_submission_intake
@@ -486,7 +486,7 @@ export const getTitle = createServerFn({ method: "GET" })
       from bridge_title_events where title_id = ${title.id} order by created_at asc
     `;
     const submissionRows = buyerView ? [] : await sql<{
-      submitted_at: string | Date; submitted_by: string; declaration_version: string;
+      submitted_at: string | Date; submitted_by: string | null; declaration_version: string | null;
     }>`
       select submitted_at, submitted_by, declaration_version
       from bridge_title_submission_intake where title_id = ${title.id}
