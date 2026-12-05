@@ -33,7 +33,15 @@ function message(error: unknown) {
   return detail || "The request could not be completed. Please try again.";
 }
 
-export function CreatorDocumentVault({ userId, initialTitleId }: { userId: string; initialTitleId?: string }) {
+export function CreatorDocumentVault({
+  userId,
+  initialTitleId,
+  accessMode = "owner",
+}: {
+  userId: string;
+  initialTitleId?: string;
+  accessMode?: "owner" | "reviewer" | "none";
+}) {
   const queryClient = useQueryClient();
   const [documentType, setDocumentType] = useState<DocumentType>("FINISHED_FILM_AGREEMENT");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -47,17 +55,19 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
     queryKey: ["bridge-creator-documents", userId],
     queryFn: () => listCreatorDocuments(),
     retry: 1,
+    enabled: accessMode === "owner",
   });
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", userId],
     queryFn: () => listTitles(),
     retry: 1,
+    enabled: accessMode === "owner",
   });
   const titles = useMemo(() => titlesQ.data?.titles ?? [], [titlesQ.data]);
   const evidenceQ = useQuery({
     queryKey: ["bridge-title-document-evidence", userId, selectedTitle],
     queryFn: () => listTitleDocumentEvidence({ data: { titleId: selectedTitle } }),
-    enabled: Boolean(selectedTitle),
+    enabled: Boolean(selectedTitle) && accessMode !== "none",
     retry: 1,
   });
 
@@ -142,6 +152,8 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
   const [selectedDocumentId, setSelectedDocumentId] = useState("");
   const verifiedDocuments = (documentsQ.data?.documents ?? []).filter((doc) => doc.status === "VERIFIED");
 
+  if (accessMode === "none") return null;
+
   async function download(documentId: string) {
     setErrorText("");
     const opened = window.open("about:blank", "_blank");
@@ -157,6 +169,34 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
       opened.close();
       setErrorText(message(error));
     }
+  }
+
+  if (accessMode === "reviewer") {
+    return (
+      <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-accent">Restricted evidence</p>
+          <h2 className="mt-1 font-display text-xl font-semibold">Legal & ownership documents</h2>
+          <p className="mt-2 text-sm text-muted">Inspection access only. Legal approval remains a separate Legal Reviewer or Super Admin action.</p>
+        </div>
+        {evidenceQ.isPending ? <p className="text-sm text-muted">Loading linked evidence…</p> : null}
+        {evidenceQ.isError ? <p role="alert" className="text-sm text-red-600">Linked evidence is unavailable. Check your access assurance and retry.</p> : null}
+        {(evidenceQ.data?.evidence ?? []).map((item) => (
+          <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line p-3">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">{item.file_name}</p>
+              <p className="mt-1 text-xs text-muted">{item.evidence_type.replaceAll("_", " ")} · verified</p>
+            </div>
+            <button type="button" onClick={() => void download(item.document_id)} className="text-sm font-semibold text-accent hover:underline">
+              Secure download
+            </button>
+          </div>
+        ))}
+        {!evidenceQ.isPending && !evidenceQ.isError && !evidenceQ.data?.evidence.length
+          ? <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">No verified legal evidence is attached to this title.</p>
+          : null}
+      </section>
+    );
   }
 
   return (
