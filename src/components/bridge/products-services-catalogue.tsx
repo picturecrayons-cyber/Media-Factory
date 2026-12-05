@@ -3,12 +3,12 @@ export function ProductsServicesCatalogue({ audience }: { audience: "Creator" | 
     {
       title: "Finished Film · Ullu",
       description: "Submit completed films for buyer consideration. This is a channel selection, not a claim of Ullu integration or acceptance.",
-      href: "#studio-add-title",
+      href: audience === "Creator" ? "#add-film" : "#studio-add-title",
     },
     {
       title: "Story & Concept · Originals",
       description: "Submit original stories and concepts for curation and potential development. Pitching does not guarantee selection or funding.",
-      href: "#studio-titles",
+      href: audience === "Creator" ? "#story" : "#studio-titles",
     },
     ...(audience === "Studio"
       ? [{
