@@ -18,6 +18,9 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
 const EXPECTED_MIGRATIONS = 70;
+const CANDIDATE_MIGRATIONS = new Set([
+  "20261203010000_bridge_delivery_jobs_server_only_grants.sql",
+]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -53,10 +56,17 @@ if (
 const names = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
+const replayNames = names.filter((name) => !CANDIDATE_MIGRATIONS.has(name));
+const candidateNames = names.filter((name) => CANDIDATE_MIGRATIONS.has(name));
 
-if (names.length !== EXPECTED_MIGRATIONS) {
+if (replayNames.length !== EXPECTED_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
+    `Expected ${EXPECTED_MIGRATIONS} recovered Production-ledger migrations; found ${replayNames.length}`,
+  );
+}
+if (candidateNames.length !== CANDIDATE_MIGRATIONS.size) {
+  throw new Error(
+    `Expected ${CANDIDATE_MIGRATIONS.size} explicitly allowlisted candidate migrations; found ${candidateNames.length}`,
   );
 }
 if (new Set(names).size !== names.length) {
@@ -92,7 +102,7 @@ if (manifestRows.size !== EXPECTED_MIGRATIONS) {
   );
 }
 
-for (const name of names) {
+for (const name of replayNames) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
   if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
@@ -148,7 +158,7 @@ try {
     throw new Error("Local Supabase base schemas/roles are not ready");
   }
 
-  for (const name of names) {
+  for (const name of replayNames) {
     const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
     await client.query("BEGIN");
     try {
@@ -447,8 +457,76 @@ try {
     console.log(`[migration-replay] applied ${name}`);
   }
 
+  // Candidate migrations are validated separately from the recovered
+  // Production ledger. Apply only the explicitly allowlisted PR migration
+  // after the 70 historical migrations have replayed successfully.
+  for (const name of candidateNames) {
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(sql);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error(`Candidate migration failed: ${name}: ${error?.message || error}`);
+    }
+    const grants = await client.query(
+      `select
+        coalesce((select bool_or(x.privilege_type = 'SELECT') from pg_class c
+          cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x
+          where c.oid = 'public.bridge_delivery_jobs'::regclass and x.grantee = 0), false) as public_select,
+        coalesce((select bool_or(x.privilege_type = 'INSERT') from pg_class c
+          cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x
+          where c.oid = 'public.bridge_delivery_jobs'::regclass and x.grantee = 0), false) as public_insert,
+        coalesce((select bool_or(x.privilege_type = 'UPDATE') from pg_class c
+          cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x
+          where c.oid = 'public.bridge_delivery_jobs'::regclass and x.grantee = 0), false) as public_update,
+        coalesce((select bool_or(x.privilege_type = 'DELETE') from pg_class c
+          cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x
+          where c.oid = 'public.bridge_delivery_jobs'::regclass and x.grantee = 0), false) as public_delete,
+        has_table_privilege('anon', 'public.bridge_delivery_jobs', 'SELECT') as anon_select,
+        has_table_privilege('anon', 'public.bridge_delivery_jobs', 'INSERT') as anon_insert,
+        has_table_privilege('authenticated', 'public.bridge_delivery_jobs', 'SELECT') as authenticated_select,
+        has_table_privilege('authenticated', 'public.bridge_delivery_jobs', 'INSERT') as authenticated_insert,
+        has_table_privilege('anon', 'public.bridge_delivery_jobs', 'UPDATE') as anon_update,
+        has_table_privilege('anon', 'public.bridge_delivery_jobs', 'DELETE') as anon_delete,
+        has_table_privilege('authenticated', 'public.bridge_delivery_jobs', 'UPDATE') as authenticated_update,
+        has_table_privilege('authenticated', 'public.bridge_delivery_jobs', 'DELETE') as authenticated_delete,
+        has_table_privilege('service_role', 'public.bridge_delivery_jobs', 'SELECT') as service_select,
+        has_table_privilege('service_role', 'public.bridge_delivery_jobs', 'INSERT') as service_insert,
+        has_table_privilege('service_role', 'public.bridge_delivery_jobs', 'UPDATE') as service_update,
+        has_table_privilege('service_role', 'public.bridge_delivery_jobs', 'DELETE') as service_delete,
+        has_table_privilege('public', 'public.bridge_delivery_jobs', 'TRUNCATE') as public_truncate,
+        has_table_privilege('public', 'public.bridge_delivery_jobs', 'REFERENCES') as public_references,
+        has_table_privilege('public', 'public.bridge_delivery_jobs', 'TRIGGER') as public_trigger,
+        has_table_privilege('anon', 'public.bridge_delivery_jobs', 'TRUNCATE') as anon_truncate,
+        has_table_privilege('anon', 'public.bridge_delivery_jobs', 'REFERENCES') as anon_references,
+        has_table_privilege('anon', 'public.bridge_delivery_jobs', 'TRIGGER') as anon_trigger,
+        has_table_privilege('authenticated', 'public.bridge_delivery_jobs', 'TRUNCATE') as authenticated_truncate,
+        has_table_privilege('authenticated', 'public.bridge_delivery_jobs', 'REFERENCES') as authenticated_references,
+        has_table_privilege('authenticated', 'public.bridge_delivery_jobs', 'TRIGGER') as authenticated_trigger`,
+    );
+    const grantState = grants.rows[0];
+    if (
+      grantState.public_select || grantState.public_insert ||
+      grantState.public_update || grantState.public_delete ||
+      grantState.anon_select || grantState.anon_insert ||
+      grantState.anon_update || grantState.anon_delete ||
+      grantState.authenticated_select || grantState.authenticated_insert ||
+      grantState.authenticated_update || grantState.authenticated_delete ||
+      grantState.public_truncate || grantState.public_references || grantState.public_trigger ||
+      grantState.anon_truncate || grantState.anon_references || grantState.anon_trigger ||
+      grantState.authenticated_truncate || grantState.authenticated_references || grantState.authenticated_trigger ||
+      !grantState.service_select || !grantState.service_insert ||
+      !grantState.service_update || !grantState.service_delete
+    ) {
+      throw new Error(`Candidate migration privilege verification failed: ${JSON.stringify(grantState)}`);
+    }
+    console.log(`[migration-replay] applied and verified candidate migration ${name}`);
+  }
+
   // Production's current Bridge Data API security baseline is not fully
-  // represented by the 69-row migration ledger. Recreate it locally after
+  // represented by the 70-row migration ledger. Recreate it locally after
   // replay from read-only Production catalog evidence only.
   await client.query(`
     do $bridge_rls_baseline$
@@ -732,7 +810,7 @@ try {
   }
 
   console.log(
-    `[migration-replay] PASS: all ${names.length} Production-ledger migrations replayed in a fresh local Supabase stack.`,
+    `[migration-replay] PASS: replayed ${replayNames.length} historical Production-ledger migrations and applied/verified ${candidateNames.length} candidate migration(s) in a fresh local Supabase stack.`,
   );
 } finally {
   client.release();
