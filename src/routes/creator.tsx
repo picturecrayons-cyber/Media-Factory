@@ -5,6 +5,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
 import { TitleList } from "@/components/bridge/title-desk";
+import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { listTitles } from "@/lib/bridge/titles";
 
@@ -129,6 +130,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
           <div className="rounded-xl border border-line bg-surface p-4 sm:p-5">
             <TitleList empty="No films are linked to this Creator account yet." />
           </div>
+          <MyStoryConcepts />
         </section>
       ) : null}
 
