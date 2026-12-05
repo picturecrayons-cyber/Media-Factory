@@ -22,7 +22,7 @@ const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
   studio: [
     "title.create", "title.read_own", "title.update_own", "title.advance_upload",
     "service.quote_create", "service.order_create", "asset.sign_upload", "asset.sign_download",
-    "entitlement.read_own", "delivery.read", "delivery.read_finance",
+    "entitlement.read_own", "delivery.read", "delivery.read_finance", "finance.read_own",
   ],
   buyer: ["title.read_catalog", "payment.create_order", "entitlement.read_own", "asset.sign_download"],
   investor: ["entitlement.read_own"],
