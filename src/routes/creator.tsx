@@ -157,7 +157,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
         ) : null}
 
         {section === "documents" ? (
-          <Panel title="Documents"><CreatorDocumentVault userId={actor.userId} /></Panel>
+          <Panel title="Documents"><CreatorDocumentVault /></Panel>
         ) : null}
 
         {section === "distribution" ? (
