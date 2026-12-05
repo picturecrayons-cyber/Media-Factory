@@ -18,6 +18,8 @@ export function OpportunityLegalReviewDesk() {
   const [documentHashes,setDocumentHashes]=useState<Record<string,string>>({});
   const [documentSizes,setDocumentSizes]=useState<Record<string,string>>({});
   const [sourceEvidence,setSourceEvidence]=useState<Record<string,string>>({});
+  const [rightsDecisions,setRightsDecisions]=useState<Record<string,"APPROVED"|"REJECTED">>({});
+  const [legalDecisions,setLegalDecisions]=useState<Record<string,"APPROVED"|"REJECTED">>({});
   const [sourceHashes,setSourceHashes]=useState<Record<string,string>>({});
   const [sourceSizes,setSourceSizes]=useState<Record<string,string>>({});
   const [sourceNotes,setSourceNotes]=useState<Record<string,string>>({});
@@ -28,8 +30,8 @@ export function OpportunityLegalReviewDesk() {
     onError:(error)=>toast(error instanceof Error?error.message:"Legal review failed"),
   });
   const sourceReview=useMutation({
-    mutationFn:({opportunityId,decision,evidenceReference,note}:{opportunityId:string;decision:"APPROVED"|"REJECTED";evidenceReference:string;note:string})=>
-      reviewOpportunitySourceClearance({data:{opportunityId,rightsStatus:decision,legalStatus:decision,evidenceReference,evidenceSha256:sourceHashes[opportunityId],evidenceByteSize:Number(sourceSizes[opportunityId]),note}}),
+    mutationFn:({opportunityId,rightsStatus,legalStatus,evidenceReference,note}:{opportunityId:string;rightsStatus:"APPROVED"|"REJECTED";legalStatus:"APPROVED"|"REJECTED";evidenceReference:string;note:string})=>
+      reviewOpportunitySourceClearance({data:{opportunityId,rightsStatus,legalStatus,evidenceReference,evidenceSha256:sourceHashes[opportunityId],evidenceByteSize:Number(sourceSizes[opportunityId]),note}}),
     onSuccess:()=>{toast("Story / Concept rights and Legal clearance recorded");void qc.invalidateQueries({queryKey:sourceKey});},
     onError:(error)=>toast(error instanceof Error?error.message:"Source clearance failed"),
   });
@@ -59,6 +61,14 @@ export function OpportunityLegalReviewDesk() {
       {!sourceRows.length?<p className="rounded-sm border border-dashed border-line p-4 text-sm text-muted">No curated Story / Concept opportunities are awaiting source clearance.</p>:sourceRows.map((row)=><article key={row.id} className="space-y-3 rounded-sm border border-line p-4">
         <div className="flex flex-wrap justify-between gap-2"><strong>{row.title_name}</strong><span className="text-xs text-muted">{row.curation_status}</span></div>
         <p className="text-xs text-muted">Owner {row.owner_user_id} · Latest rights {row.rights_status??"NOT REVIEWED"} · Legal {row.legal_status??"NOT REVIEWED"}</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs font-medium">Rights clearance
+            <select value={rightsDecisions[row.id]??"REJECTED"} onChange={(event)=>setRightsDecisions((current)=>({...current,[row.id]:event.target.value as "APPROVED"|"REJECTED"}))} className="mt-1 w-full rounded-sm border border-line bg-transparent p-2 text-sm"><option value="APPROVED">APPROVED</option><option value="REJECTED">REJECTED</option></select>
+          </label>
+          <label className="block text-xs font-medium">Legal clearance
+            <select value={legalDecisions[row.id]??"REJECTED"} onChange={(event)=>setLegalDecisions((current)=>({...current,[row.id]:event.target.value as "APPROVED"|"REJECTED"}))} className="mt-1 w-full rounded-sm border border-line bg-transparent p-2 text-sm"><option value="APPROVED">APPROVED</option><option value="REJECTED">REJECTED</option></select>
+          </label>
+        </div>
         <label className="block text-xs font-medium">Private evidence object reference</label>
         <input value={sourceEvidence[row.id]??""} onChange={(event)=>setSourceEvidence((current)=>({...current,[row.id]:event.target.value}))} className="w-full rounded-sm border border-line bg-transparent p-2 text-sm" placeholder="Private object key / evidence reference"/>
         <label className="block text-xs font-medium">Evidence SHA-256</label>
@@ -68,8 +78,7 @@ export function OpportunityLegalReviewDesk() {
         <label className="block text-xs font-medium">Independent Legal review note</label>
         <textarea value={sourceNotes[row.id]??""} onChange={(event)=>setSourceNotes((current)=>({...current,[row.id]:event.target.value}))} rows={3} className="w-full rounded-sm border border-line bg-transparent p-2 text-sm" placeholder="Record rights and Legal basis"/>
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={!sourceEvidence[row.id]?.trim()||!(/^[a-f0-9]{64}$/.test(sourceHashes[row.id]??""))||!(Number(sourceSizes[row.id])>0)||!sourceNotes[row.id]?.trim()||sourceNotes[row.id].trim().length<8||sourceReview.isPending} onClick={()=>sourceReview.mutate({opportunityId:row.id,decision:"APPROVED",evidenceReference:sourceEvidence[row.id].trim(),evidenceSha256:sourceHashes[row.id],evidenceByteSize:Number(sourceSizes[row.id]),note:sourceNotes[row.id].trim()})} className="rounded-sm border border-accent px-3 py-2 text-sm text-accent">Approve rights & Legal</button>
-          <button type="button" disabled={!sourceEvidence[row.id]?.trim()||!sourceNotes[row.id]?.trim()||sourceNotes[row.id].trim().length<8||sourceReview.isPending} onClick={()=>sourceReview.mutate({opportunityId:row.id,decision:"REJECTED",evidenceReference:sourceEvidence[row.id].trim(),note:sourceNotes[row.id].trim()})} className="rounded-sm border border-line px-3 py-2 text-sm">Reject clearance</button>
+          <button type="button" disabled={!sourceEvidence[row.id]?.trim()||!(/^[a-f0-9]{64}$/.test(sourceHashes[row.id]??""))||!(Number(sourceSizes[row.id])>0)||!sourceNotes[row.id]?.trim()||sourceNotes[row.id].trim().length<8||sourceReview.isPending} onClick={()=>sourceReview.mutate({opportunityId:row.id,rightsStatus:rightsDecisions[row.id]??"REJECTED",legalStatus:legalDecisions[row.id]??"REJECTED",evidenceReference:sourceEvidence[row.id].trim(),note:sourceNotes[row.id].trim()})} className="rounded-sm border border-accent px-3 py-2 text-sm text-accent">Record rights & Legal decision</button>
         </div>
       </article>)}
     </div>
