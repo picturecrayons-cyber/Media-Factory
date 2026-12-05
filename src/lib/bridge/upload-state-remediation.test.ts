@@ -108,20 +108,6 @@ test("atomic state transition: migration queue and title master/poster only adva
     await db.exec(readFileSync(join(process.cwd(), "migrations/0004_bridge.sql"), "utf8"));
     await db.exec(readFileSync(join(process.cwd(), "migrations/0021_bridge_organizations.sql"), "utf8"));
     await db.exec(`
-      create table bridge_production_assets (
-        id uuid primary key default gen_random_uuid(),
-        title_id text not null,
-        category text not null,
-        file_name text not null,
-        file_path text not null,
-        file_size bigint not null,
-        content_type text,
-        tags jsonb default '{}'::jsonb,
-        created_at timestamptz not null default now()
-      );
-    `);
-
-    await db.exec(`
       create table if not exists loop_media_migration_queue (
         id text primary key default gen_random_uuid()::text,
         title_id text not null,
