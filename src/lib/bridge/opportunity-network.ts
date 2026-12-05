@@ -10,6 +10,11 @@ import { writeAudit } from "./audit";
 const opportunityKind = z.enum(["STORY_CONCEPT", "FINISHED_FILM"]);
 const participantClass = z.enum(["BUYER", "INVESTOR"]);
 const idSchema = z.string().uuid();
+type OpportunityEnquiryRow = {
+  id:string; opportunity_id:string; participant_user_id:string; participant_class:string; message:string;
+  owner_response:string|null; status:string; created_at:string; owner_user_id:string;
+  owner_organization_id:string|null; title_name:string;
+};
 
 async function requireOpportunity(sql: Awaited<ReturnType<typeof getSql>>, id: string) {
   const rows = await sql<{
