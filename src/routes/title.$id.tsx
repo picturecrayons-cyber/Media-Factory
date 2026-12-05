@@ -284,6 +284,13 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           userId={actor.userId}
           assets={assets}
           onAssetsChanged={() => assetsQ.refetch()}
+          documentAccessMode={
+            actor.internalRole === "admin" || actor.internalRole === "legal_reviewer" || actor.internalRole === "super_admin"
+              ? "reviewer"
+              : actor.internalRole
+                ? "none"
+                : "owner"
+          }
         />
       ) : activeTab === "Production" && !buyerView ? (
         <ProductionAssetsPanel
@@ -469,8 +476,10 @@ function FilesPanel({
   assets,
   onAssetsChanged,
   canUpload,
+  documentAccessMode,
 }: {
   canUpload: boolean;
+  documentAccessMode: "owner" | "reviewer" | "none";
   titleId: string;
   userId: string;
   assets: Array<{
@@ -979,7 +988,7 @@ function FilesPanel({
       ) : null}
       <AssetPreviewGallery assets={assets} />
       <div className="mt-6 border-t border-line pt-6">
-        <CreatorDocumentVault userId={userId} initialTitleId={titleId} />
+        <CreatorDocumentVault userId={userId} initialTitleId={titleId} accessMode={documentAccessMode} />
       </div>
     </section>
   );
