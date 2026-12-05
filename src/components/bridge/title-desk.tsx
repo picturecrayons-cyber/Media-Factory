@@ -89,6 +89,7 @@ export function TitleList({
               <Link to="/title/$id" params={{ id: t.id }} className="min-w-0 flex-1 rounded-md py-1 hover:text-accent">
                 <p className="font-medium">{t.name}</p>
                 <p className="text-sm text-muted">{t.contentType ? t.contentType + " · " : ""}{t.language}{t.year ? " · " + t.year : ""}</p>
+                {t.submission?.submittedAt ? <p className="text-[11px] text-muted">Submitted {new Date(t.submission.submittedAt).toLocaleString()} · {t.submission.declarationVersion}</p> : null}
               </Link>
               <div className="flex shrink-0 items-center gap-3">
                 <StatusChip status={t.status} />
