@@ -86,7 +86,52 @@ export const getLoopCatalog = createServerFn({ method: "GET" })
         p.authorization_status, p.window_start, p.window_end
       from loop_titles l
       join bridge_loop_publications p on p.loop_title_id = l.id
-      where p.authorization_status = 'authorized'
+      where p.authorization_status = 'AUTHORIZED'
+        and p.rights_grant_id is not null
+        and exists (
+          select 1
+          from bridge_rights_grants g
+          join bridge_legal_cases lc
+            on lc.title_id = g.title_id and lc.rights_grant_id = g.id and lc.status = 'APPROVED'
+          join bridge_legal_review_events le
+            on le.title_id = lc.title_id and le.grant_id = lc.rights_grant_id
+           and le.reviewer_user_id = lc.reviewed_by and le.decision = 'APPROVE'
+          where g.id = p.rights_grant_id and g.title_id = p.bridge_title_id and g.status = 'VALID'
+            and exists (
+              select 1
+              from bridge_rights_evidence re
+              join bridge_legal_evidence_documents d
+                on d.id = re.legal_evidence_document_id
+               and d.title_id = re.title_id and d.rights_grant_id = re.rights_grant_id
+              join bridge_asset_versions av
+                on av.id = re.asset_version_id
+               and av.title_id = re.title_id
+               and av.asset_group = 'DOCUMENT'
+               and av.processing_state = 'PASSED'
+               and av.s3_key = d.object_key
+               and av.checksum_sha256 = re.checksum_sha256
+               and av.byte_size = d.byte_size
+              join bridge_profiles reviewer
+                on reviewer.user_id = re.reviewed_by
+               and reviewer.email_verified = true
+               and reviewer.internal_role in ('legal_reviewer','super_admin')
+              where re.title_id = g.title_id and re.rights_grant_id = g.id
+                and re.status = 'VERIFIED' and re.reviewed_by is not null
+                and re.reviewed_at is not null and re.reviewed_by <> re.submitted_by
+                and re.reviewed_by <> g.created_by
+                and re.submitted_by = d.submitted_by
+                and re.checksum_sha256 = d.checksum_sha256
+                and d.checksum_sha256 is not null
+                and public.bridge_has_verified_grant_evidence(re.title_id,re.rights_grant_id)
+                and d.status = 'UPLOAD_VERIFIED' and d.byte_size = d.expected_byte_size
+                and d.etag is not null and d.verified_at is not null
+                and ((re.evidence_type='EXECUTED_AGREEMENT' and d.document_type in ('OWNERSHIP_AGREEMENT','DISTRIBUTION_AGREEMENT'))
+                  or (re.evidence_type='OWNERSHIP_CHAIN' and d.document_type='CHAIN_OF_TITLE')
+                  or (re.evidence_type='SIGNATORY_AUTHORITY' and d.document_type='AUTHORIZATION_LETTER'))
+              group by re.title_id,re.rights_grant_id
+              having count(distinct re.evidence_type)=3
+            )
+        )
         and l.published = true
         and l.listed = true
         and l.status = 'approved'
@@ -182,7 +227,7 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
       from loop_titles l
       join bridge_loop_publications p on p.loop_title_id = l.id
       where (l.id = ${data.slugOrId} or l.slug = ${data.slugOrId})
-        and p.authorization_status = 'authorized'
+        and p.authorization_status = 'AUTHORIZED'
         and l.published = true
         and l.status = 'approved'
       limit 1
@@ -207,7 +252,7 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
       from loop_titles l
       join bridge_loop_publications p on p.loop_title_id = l.id
       where l.id != ${title.id}
-        and p.authorization_status = 'authorized'
+        and p.authorization_status = 'AUTHORIZED'
         and l.published = true
       limit 6
     `;

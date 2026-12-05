@@ -35,7 +35,7 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
 const reviewInput = z.object({
   titleId: z.string().min(1),
   decision: z.enum(["ACCEPT", "PASS", "FAIL", "APPROVE", "REJECT"]),
-  notes: z.string().max(4000).optional(),
+  notes: z.string().trim().min(8).max(2000).optional(),
 });
 
 export const reviewAdminTitle = createServerFn({ method: "POST" })
@@ -44,8 +44,9 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const actor = await actorFor(context.userId);
     if (!actor.internalRole) throw new Error("Forbidden");
-    const sql = await getSql();
-    const rows = await sql<{ id: string; status: string }>`select id, status from bridge_titles where id = ${data.titleId} limit 1`;
+    const db = await getSql();
+    return db.transaction(async (sql) => {
+    const rows = await sql<{ id: string; status: string }>`select id, status from bridge_titles where id = ${data.titleId} for update`;
     const title = rows[0];
     if (!title) throw new Error("Title not found");
     let next: string | null = null;
@@ -67,20 +68,69 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
     } else if (data.decision === "APPROVE") {
       assertPermission(actor, "title.rights_review");
       if (title.status !== "RIGHTS_REVIEW") throw new Error("Title is not in rights review");
+      const grants = await sql<{ id: string; status: string; created_by: string }>`
+        select id,status,created_by from bridge_rights_grants
+        where title_id=${title.id} and status='DRAFT'
+        order by created_at desc limit 2 for update
+      `;
+      if (grants.length !== 1) throw new Error("Exactly one draft rights grant must be selected and reviewed before approval");
+      if (grants[0].created_by === actor.userId)
+        throw new Error("A reviewer cannot approve their own rights grant");
+      const evidence = await sql<{ ready: boolean }>`
+        select count(distinct re.evidence_type)=3 as ready
+        from bridge_rights_evidence re
+        join bridge_legal_evidence_documents d
+          on d.id=re.legal_evidence_document_id
+         and d.title_id=re.title_id
+         and d.rights_grant_id=re.rights_grant_id
+        where re.title_id=${title.id} and re.rights_grant_id=${grants[0].id}
+          and re.status='VERIFIED'
+          and re.reviewed_by is not null and re.reviewed_at is not null
+          and re.reviewed_by<>re.submitted_by
+          and re.checksum_sha256=d.checksum_sha256
+          and d.checksum_sha256 is not null
+          and d.status='UPLOAD_VERIFIED'
+          and d.byte_size=d.expected_byte_size
+          and d.etag is not null and d.verified_at is not null
+          and ((re.evidence_type='EXECUTED_AGREEMENT' and d.document_type in ('OWNERSHIP_AGREEMENT','DISTRIBUTION_AGREEMENT'))
+            or (re.evidence_type='OWNERSHIP_CHAIN' and d.document_type='CHAIN_OF_TITLE')
+            or (re.evidence_type='SIGNATORY_AUTHORITY' and d.document_type='AUTHORIZATION_LETTER'))
+      `;
+      if (evidence[0]?.ready !== true) throw new Error("Verified agreement, ownership chain and signatory authority are required for this exact rights grant.");
+      await sql`insert into bridge_legal_review_events(title_id,grant_id,reviewer_user_id,decision,reviewer_note)
+        values (${title.id},${grants[0].id},${actor.userId},'APPROVE',${data.notes ?? "Rights approval"})`;
+      await sql`insert into bridge_legal_cases
+        (title_id,rights_grant_id,status,evidence,reviewed_by,reviewed_at)
+        values (${title.id},${grants[0].id},'APPROVED',
+          ${JSON.stringify(data.notes ? [{note:data.notes,grantId:grants[0].id}] : [{grantId:grants[0].id}])}::jsonb,
+          ${actor.userId},now())`;
+      await sql`update bridge_rights_grants set status='VALID' where id=${grants[0].id}`;
       next = "LICENSING_READY"; action = "rights.approve";
     } else {
       assertPermission(actor, "title.rights_review");
       if (title.status !== "RIGHTS_REVIEW") throw new Error("Title is not in rights review");
-      await sql`insert into bridge_legal_cases (title_id, status, evidence, reviewed_by, reviewed_at) values (${title.id}, 'REJECTED', ${JSON.stringify(data.notes ? [{ note: data.notes }] : [])}::jsonb, ${actor.userId}, now())`;
-      await writeAudit({ actorUserId: actor.userId, action: "rights.reject", entityType: "bridge_title", entityId: title.id, metadata: { notes: data.notes ?? null } });
+      const grants = await sql<{ id: string; status: string; created_by: string }>`
+        select id,status,created_by from bridge_rights_grants
+        where title_id=${title.id} and status='DRAFT'
+        order by created_at desc limit 2 for update
+      `;
+      if (grants.length !== 1) throw new Error("Exactly one draft rights grant must be selected for Legal rejection");
+      if (grants[0].created_by === actor.userId) throw new Error("A reviewer cannot reject their own rights grant");
+      await sql`insert into bridge_legal_review_events(title_id,grant_id,reviewer_user_id,decision,reviewer_note)
+        values (${title.id},${grants[0].id},${actor.userId},'REJECT',${data.notes?.trim() || "Rights evidence rejected"})`;
+      await sql`insert into bridge_legal_cases (title_id,rights_grant_id,status,evidence,reviewed_by,reviewed_at)
+        values (${title.id},${grants[0].id},'REJECTED',${JSON.stringify(data.notes ? [{ note: data.notes, grantId: grants[0].id }] : [{ grantId: grants[0].id }])}::jsonb,${actor.userId},now())`;
+      await sql`update bridge_rights_grants set status='REVOKED' where id=${grants[0].id}`;
+      await writeAudit({ actorUserId: actor.userId, action: "rights.reject", entityType: "bridge_title", entityId: title.id, metadata: { grantId: grants[0].id, notes: data.notes ?? null } });
       return { ok: true, status: "RIGHTS_REVIEW" };
     }
     await sql`update bridge_titles set status = ${next}, updated_at = now() where id = ${title.id}`;
     await sql`insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note) values (${title.id}, ${title.status}, ${next}, ${actor.userId}, ${data.notes ?? null})`;
     if (data.decision === "PASS") await sql`insert into bridge_qc_cases (title_id, status, reviewer_findings, reviewed_by, reviewed_at) values (${title.id}, 'PASSED', ${JSON.stringify(data.notes ? [{ note: data.notes }] : [])}::jsonb, ${actor.userId}, now())`;
-    if (data.decision === "APPROVE") await sql`insert into bridge_legal_cases (title_id, status, evidence, reviewed_by, reviewed_at) values (${title.id}, 'APPROVED', ${JSON.stringify(data.notes ? [{ note: data.notes }] : [])}::jsonb, ${actor.userId}, now())`;
-    await writeAudit({ actorUserId: actor.userId, action, entityType: "bridge_title", entityId: title.id, metadata: { from: title.status, to: next, notes: data.notes ?? null } });
+
+    await writeAudit({ actorUserId: actor.userId, action, entityType: "bridge_title", entityId: title.id, metadata: { from: title.status, to: next, notes: data.notes ?? null } }, sql);
     return { ok: true, status: next };
+    });
   });
 
 const gateInput = z.object({
