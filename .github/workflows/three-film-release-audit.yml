@@ -10,7 +10,6 @@ permissions:
 
 jobs:
   audit:
-    if: ${{ secrets.BRIDGE_STAGING_DATABASE_URL != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -18,11 +17,18 @@ jobs:
       BRIDGE_RELEASE_AUDIT_TARGET: staging
       BRIDGE_RELEASE_AUDIT_EXPECTED_PROJECT_REF: jbymleftneggcgutlcqu
     steps:
+      - name: Skip safely when the Testing database secret is not configured
+        if: env.DATABASE_URL == ''
+        run: echo "SKIPPED: configure BRIDGE_STAGING_DATABASE_URL to enable the read-only Testing audit."
       - uses: actions/checkout@v4
+        if: env.DATABASE_URL != ''
       - uses: actions/setup-node@v4
+        if: env.DATABASE_URL != ''
         with:
           node-version: "22"
           cache: npm
       - run: npm ci
+        if: env.DATABASE_URL != ''
       - name: Run read-only release audit
+        if: env.DATABASE_URL != ''
         run: node scripts/three-film-release-audit.mjs
