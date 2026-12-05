@@ -267,6 +267,7 @@ export interface FileRoutesByTo {
   '/internal': typeof InternalRoute
   '/investor': typeof InvestorRoute
   '/login': typeof LoginRoute
+  '/legal/$slug': typeof LegalSlugRoute
   '/loop-cms': typeof LoopCmsRoute
   '/onboarding': typeof OnboardingRoute
   '/privacy': typeof PrivacyRoute
@@ -340,6 +341,7 @@ export interface FileRouteTypes {
     | '/internal'
     | '/investor'
     | '/login'
+    | '/legal/$slug'
     | '/loop-cms'
     | '/onboarding'
     | '/privacy'
