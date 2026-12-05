@@ -11,7 +11,7 @@ create table if not exists public.loop_analytics_events (
     'playback_completed',
     'tvod_rental_captured'
   )),
-  title_id text not null references public.loop_titles(id) on delete restrict,
+  title_id uuid not null references public.loop_titles(id) on delete restrict,
   user_id uuid references auth.users(id) on delete set null,
   session_id uuid not null,
   occurred_at timestamptz not null default now(),
