@@ -23,7 +23,7 @@ export function canReadLinkedTitleEvidence(actor: {
   internalRole: string | null;
 }): boolean {
   return actor.emailVerified &&
-    (actor.internalRole === "super_admin" || actor.internalRole === "legal_reviewer");
+    (actor.internalRole === "super_admin" || actor.internalRole === "admin" || actor.internalRole === "legal_reviewer");
 }
 
 /** Owners may download only their own uploads; internal access is reviewer-only. */
