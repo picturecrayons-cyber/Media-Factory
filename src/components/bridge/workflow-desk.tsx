@@ -16,6 +16,7 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { PromotionalPublicationControls } from "@/components/bridge/PromotionalPublicationControls";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -430,6 +431,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 Publish copies the approved title metadata, artwork and media reference into the
                 shared Loop catalog. Catalog publication alone does not prove consumer playback.
               </p>
+              <PromotionalPublicationControls titleId={title.id} actor={actor} />
               {valid && hasPermission(actor, "loop.publish")
                 ? button("Publish approved license to Loop", () =>
                     authorizeLoopPublication({
