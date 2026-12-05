@@ -116,6 +116,7 @@ alter table public.bridge_opportunity_participants
 
 alter table public.bridge_opportunity_enquiries
   add constraint bridge_opportunity_enquiries_id_opportunity_uq unique(id,opportunity_id),
+  add constraint bridge_opportunity_enquiries_id_opportunity_participant_uq unique(id,opportunity_id,participant_id),
   add constraint bridge_opportunity_enquiries_participant_opportunity_fk
     foreign key(participant_id,opportunity_id)
     references public.bridge_opportunity_participants(id,opportunity_id) on delete restrict;
