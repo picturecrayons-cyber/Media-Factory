@@ -121,6 +121,8 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
   const f = buildWorkflowHandler();
   const creator = actor("creator-user", "independent_creator");
   const studio = actor("studio-user", "studio", null, studioOrg);
+  const unrelatedCreator = actor("unrelated-creator", "independent_creator");
+  const otherOrganizationStudio = actor("other-org-studio", "studio", null, "22222222-2222-4222-8222-222222222222");
   const buyer = actor("buyer-user", "buyer");
   const investor = actor("investor-user", "investor");
   const admin = actor("admin-user", "independent_creator", "admin");
@@ -132,6 +134,8 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
   const roles = [
     { name: "Creator", actor: creator, titleId: "creator-title", legal: false, qc: false, denied: false },
     { name: "Studio", actor: studio, titleId: "studio-title", legal: false, qc: false, denied: false },
+    { name: "Unrelated Creator", actor: unrelatedCreator, titleId: "creator-title", legal: false, qc: false, denied: true },
+    { name: "Other-organization Studio", actor: otherOrganizationStudio, titleId: "studio-title", legal: false, qc: false, denied: true },
     { name: "Buyer", actor: buyer, titleId: "creator-title", legal: false, qc: false, denied: true },
     { name: "Investor", actor: investor, titleId: "creator-title", legal: false, qc: false, denied: true },
     { name: "Admin", actor: admin, titleId: "creator-title", legal: true, qc: true, denied: false },

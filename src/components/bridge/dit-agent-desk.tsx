@@ -10,6 +10,20 @@ import {
   verifyDitFileUpload,
 } from "@/lib/bridge/dit-agent";
 
+async function withTimeout<T>(operation: Promise<T>, timeoutMs = 20_000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Request timed out. Retry to check again.")), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 type StudioActor = {
   userId: string;
   displayName: string;
@@ -37,7 +51,14 @@ function formatBytes(bytes: number) {
 export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   const queryClient = useQueryClient();
   const queryKey = ["bridge-dit-workspace", actor.userId, actor.organizationId];
-  const workspace = useQuery({ queryKey, queryFn: () => getDitWorkspace() });
+  const workspace = useQuery({
+    queryKey,
+    queryFn: () => withTimeout(getDitWorkspace()),
+    staleTime: 30_000,
+    gcTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
   const [titleId, setTitleId] = useState("");
   const [cameraUnit, setCameraUnit] = useState<"A" | "B" | "C">("A");
   const [cameraLabel, setCameraLabel] = useState("Main Camera");
@@ -116,15 +137,20 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
       };
       await Promise.all(Array.from({ length: Math.min(2, sourceManifest.files.length) }, () => worker()));
 
+      const copyResults = [];
       for (const type of ["PRIMARY", "RECOVERY"] as const) {
-        await recordDitCopyVerification({ data: {
+        const result = await recordDitCopyVerification({ data: {
           sessionId: sessionId,
           copyType: type,
           copyRoot: type === "PRIMARY" ? "OCI Primary Vault" : "OCI Recovery Vault",
           manifest: sourceManifest,
         } });
+        copyResults.push(result);
       }
-      return { sessionId };
+      if (copyResults.length !== 2 || copyResults.some((result) => !result.verified)) {
+        throw new Error("Camera-card transfer did not complete verified Primary and Recovery copies");
+      }
+      return { sessionId, verifiedFiles: sourceManifest.files.length, verifiedCopies: copyResults.length };
     },
     onSuccess: async () => {
       setSourceManifest(null);
@@ -141,13 +167,18 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
     },
   });
   const signoffMutation = useMutation({
-    mutationFn: (args: { sessionId: string; signoffNote: string }) =>
-      signOffDitIngestSession({ data: {
-        ...args,
+    mutationFn: (args: { sessionId: string; signoffNote: string; attestations: Attestations }) => {
+      if (!args.attestations.folders || !args.attestations.names || !args.attestations.card) {
+        throw new Error("Confirm folder structure, original filenames and camera-card retention before sign-off");
+      }
+      return signOffDitIngestSession({ data: {
+        sessionId: args.sessionId,
+        signoffNote: args.signoffNote,
         folderStructurePreserved: true,
         originalFilenamesPreserved: true,
         cameraCardRetained: true,
-      } }),
+      } });
+    },
     onSuccess: refresh,
   });
 
@@ -247,8 +278,8 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
           <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify the Primary Vault and Recovery Vault independently before DIT sign-off.</p></div>
           <Button size="sm" variant="outline" onClick={() => void refresh()}>Refresh</Button>
         </div>
-        {workspace.isPending ? <p className="rounded-xl border border-line p-4 text-sm text-muted">Loading DIT sessions…</p> : null}
-        {workspace.isError ? <p role="alert" className="rounded-xl border border-line p-4 text-sm text-red-600">Could not load DIT records. Confirm this account has an active Studio DIT role and refresh.</p> : null}
+        {workspace.isPending ? <p className="rounded-xl border border-line p-4 text-sm text-muted">Checking your DIT workspace…</p> : null}
+        {workspace.isError ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-line p-4 text-sm text-red-600"><p>DIT information is temporarily unavailable. Confirm your Studio DIT access and retry.</p><Button size="sm" variant="outline" onClick={() => void workspace.refetch()}>Retry</Button></div> : null}
         {!workspace.isPending && !workspace.isError && !sessions.length ? <p className="rounded-xl border border-line p-4 text-sm text-muted">No DIT ingest sessions registered yet.</p> : null}
         {sessions.map((session) => {
           const primary = session.copies.find((copy) => copy.copyType === "PRIMARY");
@@ -302,7 +333,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                   <textarea className="mt-3 min-h-20 w-full rounded-lg border border-line bg-bg p-3 text-sm" placeholder="DIT sign-off note (minimum 8 characters)" value={signoffNotes[session.id] ?? ""} onChange={(event) => setSignoffNotes((current) => ({ ...current, [session.id]: event.target.value }))} />
                   <div className="mt-3 flex flex-wrap items-center gap-3">
                     <Button size="sm" disabled={!primary?.verified || !recovery?.verified || !att.folders || !att.names || !att.card || (signoffNotes[session.id] ?? "").trim().length < 8 || signoffMutation.isPending}
-                      onClick={() => signoffMutation.mutate({ sessionId: session.id, signoffNote: signoffNotes[session.id] ?? "" })}>Sign off ingest</Button>
+                      onClick={() => signoffMutation.mutate({ sessionId: session.id, signoffNote: signoffNotes[session.id] ?? "", attestations: att })}>Sign off ingest</Button>
                     <span className="text-xs text-muted">Both checksum matches and all three operator attestations are required.</span>
                   </div>
                   {signoffMutation.error ? <p role="alert" className="mt-2 text-sm text-red-600">{signoffMutation.error.message}</p> : null}
@@ -315,7 +346,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         })}
       </section>
       <p className="rounded-xl border border-line p-4 text-xs leading-5 text-muted">
-        Production boundary: the browser uploads original camera files directly to the OCI Primary Vault. Bridge copies each file to a separately configured OCI Recovery Vault, reads both objects back and verifies SHA-256 against the registered source manifest before it permits DIT sign-off.
+        Production boundary: OCI upload, Recovery copy, object read-back and SHA-256 matching are verified server-side for every file. DIT sign-off also requires the operator’s three recorded folder, filename and camera-card attestations.
       </p>
     </div>
   );

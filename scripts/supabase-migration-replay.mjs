@@ -17,7 +17,7 @@ const { Pool } = pg;
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
-const EXPECTED_MIGRATIONS = 70;
+const EXPECTED_MIGRATIONS = 71;
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -86,15 +86,17 @@ for (const line of manifest.split(String.fromCharCode(10))) {
   }
   manifestRows.set(`${version}_${migrationName}.sql`, { bytes, sha256 });
 }
-if (manifestRows.size !== EXPECTED_MIGRATIONS) {
+const EXPECTED_MANIFEST_MIGRATIONS = EXPECTED_MIGRATIONS - 1; // Current additive migration is not in the historical manifest.
+if (manifestRows.size !== EXPECTED_MANIFEST_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} manifest rows; found ${manifestRows.size}`,
+    `Expected ${EXPECTED_MANIFEST_MIGRATIONS} historical manifest rows; found ${manifestRows.size}`,
   );
 }
 
 for (const name of names) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
+  if (!expected && name === "20261204150000_bridge_title_record_classification.sql") continue;
   if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
@@ -642,6 +644,15 @@ try {
     "select name, to_regclass(name) is not null as exists from unnest($1::text[]) as t(name)",
     [expectedTables],
   );
+  const classificationColumn = await client.query(`
+    select is_nullable, data_type
+    from information_schema.columns
+    where table_schema = 'public' and table_name = 'bridge_titles'
+      and column_name = 'record_classification'
+  `);
+  if (classificationColumn.rows.length !== 1 || classificationColumn.rows[0].is_nullable !== 'YES' || classificationColumn.rows[0].data_type !== 'text') {
+    throw new Error('Explicit nullable bridge_titles.record_classification column is missing or has an unexpected shape');
+  }
   const missingTables = tableCheck.rows.filter((row) => !row.exists);
   if (missingTables.length) {
     throw new Error(

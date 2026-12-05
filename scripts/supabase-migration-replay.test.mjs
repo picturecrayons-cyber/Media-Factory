@@ -60,3 +60,13 @@ for (const [label, databaseUrl] of rejectedTargets) {
     assert.doesNotMatch(result.stderr, /ECONNREFUSED|ENOTFOUND|ETIMEDOUT/);
   });
 }
+
+test("title classification migration preserves unknown records and adds a nullable explicit field", () => {
+  const migration = readFileSync(new URL("../supabase/migrations/20261204150000_bridge_title_record_classification.sql", import.meta.url), "utf8");
+  assert.ok(migration.includes("add column if not exists record_classification text"));
+  assert.ok(migration.includes("record_classification is null"));
+  assert.ok(migration.includes("CUSTOMER"));
+  assert.ok(migration.includes("TEST"));
+  assert.ok(replaySource.includes("EXPECTED_MIGRATIONS = 71"));
+  assert.ok(replaySource.includes("20261204150000_bridge_title_record_classification.sql"));
+});
