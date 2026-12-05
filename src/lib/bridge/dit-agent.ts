@@ -340,10 +340,10 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
     const session = await requireSession(sql, data.sessionId, actor.organizationId!);
     if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
 
-    const vault = data.copyType === "PRIMARY"
-      ? await requireDitPrimaryStorage()
-      : await requireDitRecoveryStorage();
-    const targetBucket = data.copyType === "PRIMARY" ? vault.bucket : vault.recoveryBucket;
+    const vault = await requireDitPrimaryStorage();
+    const targetBucket = data.copyType === "PRIMARY"
+      ? vault.bucket
+      : (await requireDitRecoveryStorage()).recoveryBucket;
     const manifestFiles = await sql<{ byte_size: number | string; sha256: string }>`
       select byte_size, sha256
       from bridge_dit_ingest_files
@@ -405,10 +405,10 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
     const session = await requireSession(sql, data.sessionId, actor.organizationId!);
     if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
 
-    const vault = data.copyType === "PRIMARY"
-      ? await requireDitPrimaryStorage()
-      : await requireDitRecoveryStorage();
-    const targetBucket = data.copyType === "PRIMARY" ? vault.bucket : vault.recoveryBucket;
+    const vault = await requireDitPrimaryStorage();
+    const targetBucket = data.copyType === "PRIMARY"
+      ? vault.bucket
+      : (await requireDitRecoveryStorage()).recoveryBucket;
     const rows = await sql<{
       object_key: string; sha256: string; byte_size: number | string; status: string;
     }>`
@@ -479,10 +479,10 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
     const files = normalizeDitFiles(data.manifest.files);
     const digest = ditManifestDigest(files);
     const totals = ditManifestTotals(files);
-    const vault = data.copyType === "PRIMARY"
-      ? await requireDitPrimaryStorage()
-      : await requireDitRecoveryStorage();
-    const expectedBucket = data.copyType === "PRIMARY" ? vault.bucket : vault.recoveryBucket;
+    const vault = await requireDitPrimaryStorage();
+    const expectedBucket = data.copyType === "PRIMARY"
+      ? vault.bucket
+      : (await requireDitRecoveryStorage()).recoveryBucket;
     if (!expectedBucket) throw new Error("The requested OCI vault is not configured");
 
     const evidence = await sql<{ count: number }>`
