@@ -13,58 +13,44 @@ function Studio() {
   return (
     <RequireBridge allow="studio">
       {(actor) => (
-        <BridgeShell actor={actor} title="Studio dashboard">
+        <BridgeShell actor={actor} title="">
           <main className="mx-auto max-w-7xl space-y-7 px-1 pb-16">
-            <header className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-6">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Studio workspace</p>
-                <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">{actor.organizationName || actor.displayName}</h1>
-                <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-                  Your studio catalogue, submissions and verified production handover—together in one workspace.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Link to="/deliveries" className="rounded-full border border-line px-4 py-2 text-sm font-semibold hover:border-accent">Deliveries</Link>
-                <Link to="/account" className="rounded-full border border-line px-4 py-2 text-sm font-semibold hover:border-accent">Account</Link>
-              </div>
+            <header className="border-b border-line pb-5">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Studio</p>
+              <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight sm:text-4xl">{actor.organizationName || actor.displayName}</h1>
+              <p className="mt-2 text-sm text-muted">Manage your films, concepts and production handover.</p>
             </header>
 
-            <section className="grid gap-3 sm:grid-cols-2" aria-label="Studio actions">
-              <Link to="/submit-film" className="rounded-2xl border border-line bg-surface p-5 transition hover:border-accent">
-                <p className="text-xs font-semibold uppercase tracking-widest text-accent">Finished film</p>
-                <h2 className="mt-2 font-display text-xl font-semibold">Submit a film <span aria-hidden="true">→</span></h2>
-                <p className="mt-1 text-sm text-muted">Create a title record for a completed production.</p>
+            <section aria-label="Create a submission" className="grid gap-3 sm:grid-cols-2">
+              <Link to="/submit-film" className="rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
+                <p className="text-xs font-semibold uppercase tracking-wider text-accent">Finished film</p>
+                <h2 className="mt-1 text-lg font-semibold">Add a film <span aria-hidden="true">→</span></h2>
+                <p className="mt-1 text-sm text-muted">Upload the master, posters and title details.</p>
               </Link>
-              <Link to="/submit-concept" className="rounded-2xl border border-line bg-surface p-5 transition hover:border-accent">
-                <p className="text-xs font-semibold uppercase tracking-widest text-accent">Story / concept</p>
-                <h2 className="mt-2 font-display text-xl font-semibold">Submit a concept <span aria-hidden="true">→</span></h2>
-                <p className="mt-1 text-sm text-muted">Use the separate concept curation workflow.</p>
+              <Link to="/submit-concept" className="rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
+                <p className="text-xs font-semibold uppercase tracking-wider text-accent">Story / concept</p>
+                <h2 className="mt-1 text-lg font-semibold">Add a concept <span aria-hidden="true">→</span></h2>
+                <p className="mt-1 text-sm text-muted">Submit a separate story for curation.</p>
               </Link>
             </section>
 
-            <section id="studio-titles" className="space-y-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-widest text-accent">Studio catalogue</p>
-                <h2 className="mt-1 font-display text-2xl font-semibold">Finished films</h2>
-                <p className="mt-1 text-sm text-muted">Only records authorized for this Studio organization are returned.</p>
+            <section className="space-y-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 className="font-display text-xl font-semibold">Finished films</h2>
+                <span className="text-xs text-muted">This studio</span>
               </div>
-              <TitleList empty="No finished films are currently linked to this Studio organization." />
+              <TitleList empty="No finished films are linked to this studio yet." />
             </section>
 
-            <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-              <div className="mb-3">
-                <p className="text-xs font-semibold uppercase tracking-widest text-accent">Separate workflow</p>
-                <h2 className="mt-1 font-display text-xl font-semibold">Story concepts</h2>
-              </div>
+            <section className="space-y-3 border-t border-line pt-5">
               <MyStoryConcepts />
             </section>
 
-            <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+            <section className="border-t border-line pt-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-widest text-accent">Production operations</p>
-                  <h2 className="mt-1 font-display text-xl font-semibold">DIT media handover</h2>
-                  <p className="mt-1 text-sm text-muted">Camera-card manifests, independent Primary and Recovery verification, and operator sign-off.</p>
+                  <h2 className="font-display text-lg font-semibold">Media handover</h2>
+                  <p className="mt-1 text-sm text-muted">Camera-card ingest and Primary / Recovery verification.</p>
                 </div>
                 <button
                   type="button"
@@ -72,19 +58,11 @@ function Studio() {
                   onClick={() => setDitOpen((open) => !open)}
                   className="rounded-full border border-line px-4 py-2 text-sm font-semibold hover:border-accent"
                 >
-                  {ditOpen ? "Hide DIT desk" : "Open DIT desk"}
+                  {ditOpen ? "Close" : "Open media handover"}
                 </button>
               </div>
-              {ditOpen ? (
-                <div className="mt-5 border-t border-line pt-5">
-                  <DitAgentDesk actor={actor} />
-                </div>
-              ) : null}
+              {ditOpen ? <div className="mt-5"><DitAgentDesk actor={actor} /></div> : null}
             </section>
-
-            <footer className="border-t border-line pt-5 text-xs text-muted">
-              Studio access is organization-scoped. Member permissions, QC, Legal, rights and publishing decisions remain server-authorized.
-            </footer>
           </main>
         </BridgeShell>
       )}
