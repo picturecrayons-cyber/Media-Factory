@@ -25,8 +25,8 @@ test("core Bridge client policies are authenticated-only and identity/owner scop
   ]) {
     assert.ok(replaySource.includes(policy), `missing core policy: ${policy}`);
   }
-  assert.match(replaySource, /p\.polroles = ARRAY\[\(select oid from pg_roles where rolname = 'authenticated'\)\]/);
-  assert.match(replaySource, /position\('auth\.uid\(\)' in coalesce\(pg_get_expr\(p\.polqual, p\.polrelid\), ''\)\) > 0/);
+  assert.ok(replaySource.includes("p.polroles = ARRAY[(select oid from pg_roles where rolname = 'authenticated')]"));
+  assert.ok(replaySource.includes("position('auth.uid()' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0"));
   assert.match(replaySource, /owner_scope_valid/);
   assert.match(replaySource, /authenticated_select/);
   assert.match(replaySource, /anon_select/);
@@ -60,3 +60,84 @@ for (const [label, databaseUrl] of rejectedTargets) {
     assert.doesNotMatch(result.stderr, /ECONNREFUSED|ENOTFOUND|ETIMEDOUT/);
   });
 }
+
+const carouselMigration = readFileSync(new URL("../supabase/migrations/20261123120000_bridge_homepage_carousel.sql", import.meta.url), "utf8");
+const legalMigration = readFileSync(new URL("../supabase/migrations/20261123170000_bridge_legal_acceptances.sql", import.meta.url), "utf8");
+const serviceMigration = readFileSync(new URL("../supabase/migrations/20261123190000_bridge_service_request_workflow.sql", import.meta.url), "utf8");
+const siteContentSource = readFileSync(new URL("../src/lib/bridge/site-content.ts", import.meta.url), "utf8");
+const homepageSource = readFileSync(new URL("../src/routes/index.tsx", import.meta.url), "utf8");
+
+test("canonical Preview candidate replays CMS, legal acceptance and service workflow migrations", () => {
+  for (const migration of [
+    "20261123120000_bridge_homepage_carousel.sql",
+    "20261123170000_bridge_legal_acceptances.sql",
+    "20261123190000_bridge_service_request_workflow.sql",
+  ]) assert.ok(replaySource.includes(migration), `candidate replay missing ${migration}`);
+  assert.match(carouselMigration, /ADD COLUMN IF NOT EXISTS carousel_slides/);
+  assert.match(carouselMigration, /jsonb_array_length\(carousel_slides\) <= 5/);
+  assert.match(legalMigration, /deny_browser_access/);
+  assert.match(serviceMigration, /ON DELETE RESTRICT/);
+  assert.match(serviceMigration, /FOR UPDATE/);
+  assert.match(serviceMigration, /SET search_path TO 'pg_catalog', 'public'/);
+  assert.match(serviceMigration, /deny_browser_access/);
+});
+
+test("homepage partner presentation uses the verified Loop logo and does not add unverified partner marks", () => {
+  assert.match(siteContentSource, /actor\.internalRole !== "super_admin"/);
+  assert.equal(homepageSource.includes("\\\\n            <Link"), false);
+  assert.match(homepageSource, /Distribution & Technology Partners/);
+  assert.ok(homepageSource.includes('src="/brand/crayons-loop-logo.png"'));
+  assert.match(homepageSource, /alt="Crayons Loop"/);
+  assert.match(homepageSource, /Streaming Technology &amp; Studio Infrastructure Partner/);
+  assert.doesNotMatch(homepageSource, /official partner marks will appear/i);
+});
+
+const financeMigration = readFileSync(new URL("../supabase/migrations/20261123200000_bridge_title_finance_and_reconciliation.sql", import.meta.url), "utf8");
+const storyReviewMigrationSource = readFileSync(new URL("../supabase/migrations/20261123190000_bridge_service_request_workflow.sql", import.meta.url), "utf8");
+
+test("canonical Preview candidate replays finance, reconciliation and Story Concept review tables", () => {
+  assert.ok(replaySource.includes("20261123200000_bridge_title_finance_and_reconciliation.sql"));
+  for (const table of [
+    "bridge_title_owner_interests","bridge_investment_agreements","bridge_licensing_receipts",
+    "bridge_licensing_allocations","bridge_finance_reconciliations","bridge_finance_reconciliation_items",
+  ]) assert.ok(financeMigration.includes(`public.${table}`), `missing finance table ${table}`);
+  assert.match(financeMigration, /revoke all/i);
+  assert.match(financeMigration, /create policy .*_deny_client/i);
+  assert.ok(financeMigration.includes("using(false) with check(false)"));
+  assert.match(storyReviewMigrationSource, /bridge_story_concept_review_events/);
+  assert.match(storyReviewMigrationSource, /bridge_story_concept_notifications/);
+});
+
+
+const ownerPackageMigration = readFileSync(new URL("../supabase/migrations/20261204121155_bridge_immutable_owner_submission_packages_testing.sql", import.meta.url), "utf8");
+const ownerSubmissionSource = readFileSync(new URL("../src/lib/bridge/owner-submission-intake.ts", import.meta.url), "utf8");
+const creatorEvidenceSource = readFileSync(new URL("../src/lib/bridge/creator-documents.ts", import.meta.url), "utf8");
+
+test("owner submissions are immutable versioned packages with append-only review events", () => {
+  assert.ok(replaySource.includes("20261204121155_bridge_immutable_owner_submission_packages_testing.sql"));
+  assert.match(ownerPackageMigration, /drop constraint if exists bridge_title_owner_submissions_title_id_key/i);
+  assert.match(ownerPackageMigration, /unique index if not exists bridge_title_owner_submissions_title_version_uidx/i);
+  assert.match(ownerPackageMigration, /package_snapshot jsonb/i);
+  assert.match(ownerPackageMigration, /before update or delete on public\.bridge_title_owner_submissions/i);
+  assert.match(ownerPackageMigration, /legacyReconstruction', true/i);
+  assert.match(ownerSubmissionSource, /packageVersion = Number\(latest\[0\]\?\.package_version \?\? 0\) \+ 1/);
+  assert.match(ownerSubmissionSource, /package_snapshot/);
+  assert.match(ownerSubmissionSource, /submission_id, package_version/);
+  assert.doesNotMatch(ownerSubmissionSource, /on conflict \(title_id\) do update/i);
+  assert.doesNotMatch(ownerSubmissionSource, /update bridge_title_owner_submissions/i);
+});
+
+test("linked legal evidence is restricted to Legal Reviewer, Super Admin, and the uploader's own documents", () => {
+  assert.match(creatorEvidenceSource, /canReadLinkedTitleEvidence\(actor\)/);
+  assert.match(creatorEvidenceSource, /canDownloadCreatorDocument\(actor, doc\)/);
+  assert.match(creatorEvidenceSource, /d\.owner_user_id=\$\{actor\.userId\}/);
+  assert.match(creatorEvidenceSource, /d\.owner_organization_id=\$\{actor\.organizationId \?\? null\}/);
+});
+
+
+test("package snapshot history is available only through the reviewer-scoped endpoint", () => {
+  assert.match(ownerSubmissionSource, /listOwnerSubmissionPackageHistory/);
+  assert.match(ownerSubmissionSource, /actor\.internalRole !== "super_admin" && actor\.internalRole !== "legal_reviewer"/);
+  assert.match(ownerSubmissionSource, /where s\.title_id = \$\{title\.id\}/);
+  assert.match(ownerSubmissionSource, /package_snapshot/);
+});
