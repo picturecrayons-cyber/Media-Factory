@@ -581,7 +581,7 @@ export const listLegalOpportunityAgreements = createServerFn({ method: "GET" })
       join bridge_opportunity_enquiries e on e.id=a.enquiry_id
       where a.agreement_status='LEGAL_REVIEW' and a.created_by<>${actor.userId}
         and o.owner_user_id<>${actor.userId} and e.participant_user_id<>${actor.userId}
-        and t.owner_organization_id is distinct from ${actor.organizationId ?? null}
+        and (${actor.organizationId ?? null}::uuid is null or t.owner_organization_id is distinct from ${actor.organizationId ?? null}::uuid)
       order by a.created_at asc limit 100`;
     return { agreements };
   });
