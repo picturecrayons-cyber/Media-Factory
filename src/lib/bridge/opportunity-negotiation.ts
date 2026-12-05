@@ -682,6 +682,85 @@ export const listCommercialAgreementAdminQueue = createServerFn({ method: "GET" 
     return { agreements };
   });
 
+const investorEligibilityInput = z.object({
+  opportunityId: id,
+  eligibilityStatus: z.enum(["APPROVED","REJECTED"]),
+  evidenceReference: z.string().trim().min(8).max(500).refine(privateObjectKey,"Use a private evidence object key"),
+  evidenceSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  evidenceByteSize: z.number().int().positive(),
+  note: z.string().trim().min(8).max(4000),
+});
+
+export const reviewOpportunityInvestorEligibility = createServerFn({ method: "POST" })
+  .middleware([authMiddleware]).validator(investorEligibilityInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireLegalReviewer(actor);
+    const { verifyObjectSha256 } = await import("./oci-object-storage.server");
+    const verifiedEvidence = await verifyObjectSha256(data.evidenceReference,data.evidenceSha256,data.evidenceByteSize);
+    if (!verifiedEvidence.verified || !verifiedEvidence.byteSize || !verifiedEvidence.etag) {
+      throw new Error("Investor eligibility evidence could not be verified in OCI");
+    }
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [row] = await tx<{ id:string; owner_user_id:string; title_owner_user_id:string; owner_organization_id:string|null }>`
+        select o.id,o.owner_user_id,t.owner_user_id as title_owner_user_id,t.owner_organization_id
+        from bridge_commercial_opportunities o
+        join bridge_titles t on t.id=o.source_title_id
+        where o.id=${data.opportunityId} for update`;
+      if (!row || actor.userId===row.owner_user_id || actor.userId===row.title_owner_user_id) {
+        throw new Error("Independent Legal investor eligibility review is required");
+      }
+      if (row.owner_organization_id) {
+        const [sameOrganization] = await tx<{ member:boolean }>`
+          select exists(select 1 from bridge_organization_memberships
+            where organization_id=${row.owner_organization_id}::uuid
+              and user_id=${actor.userId} and status='active') as member`;
+        if (sameOrganization?.member) throw new Error("Legal Reviewer must be independent of the opportunity owner organization");
+      }
+      const [review] = await tx<{ id:string }>`
+        insert into bridge_opportunity_investor_eligibility_reviews
+          (opportunity_id,eligibility_status,evidence_reference,evidence_byte_size,evidence_etag,evidence_sha256,reviewer_user_id,reviewer_note)
+        values(${row.id},${data.eligibilityStatus},${data.evidenceReference},${verifiedEvidence.byteSize},
+          ${verifiedEvidence.etag},${verifiedEvidence.sha256},${actor.userId},${data.note})
+        returning id`;
+      await writeAudit({actorUserId:actor.userId,action:"opportunity.investor_eligibility_review",
+        entityType:"bridge_commercial_opportunity",entityId:row.id,
+        metadata:{eligibilityStatus:data.eligibilityStatus,reviewId:review.id}},tx);
+      return { reviewId:review.id,eligibilityStatus:data.eligibilityStatus };
+    });
+  });
+
+export const listOpportunityInvestorEligibilityQueue = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireLegalReviewer(actor);
+    const sql = await getSql();
+    const opportunities = await sql<{
+      id:string; opportunity_kind:string; title_name:string; owner_user_id:string;
+      latest_status:string|null; reviewed_at:string|null;
+    }>`
+      select o.id,o.opportunity_kind,t.name as title_name,o.owner_user_id,
+        latest.eligibility_status as latest_status,latest.reviewed_at::text as reviewed_at
+      from bridge_commercial_opportunities o
+      join bridge_titles t on t.id=o.source_title_id
+      left join lateral (
+        select r.eligibility_status,r.reviewed_at
+        from bridge_opportunity_investor_eligibility_reviews r
+        where r.opportunity_id=o.id order by r.reviewed_at desc,r.id desc limit 1
+      ) latest on true
+      where latest.eligibility_status is distinct from 'APPROVED'
+        and o.publication_state not in ('CLOSED','WITHDRAWN')
+        and o.owner_user_id<>${actor.userId}
+        and t.owner_user_id<>${actor.userId}
+        and (${actor.organizationId ?? null}::uuid is null or t.owner_organization_id is distinct from ${actor.organizationId ?? null}::uuid)
+      order by o.created_at asc limit 100`;
+    return { opportunities };
+  });
+
 const sourceClearanceInput = z.object({
   opportunityId: id,
   rightsStatus: z.enum(["APPROVED","REJECTED"]),
