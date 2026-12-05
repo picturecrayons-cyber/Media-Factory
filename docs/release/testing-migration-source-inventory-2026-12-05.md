@@ -17,7 +17,7 @@ A fresh read-only ledger comparison on 2026-12-05 returned:
 | Testing-only version IDs | 178 |
 | Production-only version IDs | 89 |
 
-The earlier working snapshot reported 172 Testing records. The live ledger now reports 174; the two additional records must be included in the canonical inventory and reconciled by version, not assumed to be harmless. Zero shared version IDs means these ledgers are not a common migration lineage. Do not run a blanket `db push`, migration repair, reset, or replay of all 174 Testing records into Production.
+The earlier working snapshot reported 172 Testing records. The current live ledger and CSV manifest contain 178 Testing records. Reconcile every entry by version; do not assume additional records are harmless. Zero shared version IDs means these ledgers are not a common migration lineage. Do not run a blanket `db push`, migration repair, reset, or replay of all 174 Testing records into Production.
 
 ## 2. Feature-wise ledger classification
 
@@ -38,7 +38,7 @@ This table is a classification aid, not an approval list. Each migration still n
 
 ## 3. Source-recovery status and confirmed source locations
 
-The companion CSV `docs/release/testing-174-migration-source-manifest-2026-12-05.csv` contains all 174 ledger rows. At this checkpoint, 9 source files have exact ledger-version matches, 8 additional files have been located on known PR branches but their filenames/version prefixes differ from the ledger, and 161 source files remain unverified or unrecovered. Git blob IDs are recorded for the 18 located files; these are Git object identifiers, not SHA-256 content checksums. Do not treat a version-mismatched file as the canonical source until its original migration provenance and SQL equivalence are established.
+The companion CSV `docs/release/testing-174-migration-source-manifest-2026-12-05.csv` contains all 178 ledger rows. At this checkpoint, 9 source files have exact ledger-version matches, 8 additional files have been located on known PR branches but their filenames/version prefixes differ from the ledger, and 161 source files remain unverified or unrecovered. The 8 version-mismatched files are located but not yet provenance-verified. Git blob IDs are recorded for the 18 located files; these are Git object identifiers, not SHA-256 content checksums. Do not treat a version-mismatched file as the canonical source until its original migration provenance and SQL equivalence are established.
 
 
 
@@ -111,13 +111,13 @@ PR #1061 exact-head GitHub CI completed successfully. The workflow jobs reported
 
 The exact workflow log states that **70 Production-ledger migrations** replayed in a fresh local Supabase stack. The same job also restored several verified pre-ledger schema helpers locally. This is not evidence that all 89 Production migration-ledger records were replayed, and it does not replay the 174-entry Testing ledger or all feature candidates. Do not describe it as full Testing replay certification.
 
-Feature-by-feature replay remains blocked until the source files and dependency order are recovered and the version-mismatched files are resolved. The current 17 recovered/located files are not yet a safe, complete replay chain. Nine exact-version source files have now been staged under `supabase/testing-recovered-migrations/` and a local-only replay runner has been added to CI. It runs after the 70-migration Production baseline replay, uses a strict localhost-only connection check, wraps each recovered migration in its own transaction, records individual pass/fail outcomes and fails the job if any candidate fails. The expanded CI run for the latest PR #1065 commit has not yet been returned; therefore no feature replay result is claimed.
+Feature-by-feature replay remains blocked until the source files and dependency order are recovered and the version-mismatched files are resolved. The current 17 located files (9 exact-version and 8 version-mismatched) are not yet a safe, complete replay chain. Nine exact-version source files have now been staged under `supabase/testing-recovered-migrations/` and a local-only replay runner has been added to CI. It runs after the 70-migration Production baseline replay, uses a strict localhost-only connection check, wraps each recovered migration in its own transaction, records individual pass/fail outcomes and fails the job if any candidate fails. The expanded CI run for the latest PR #1065 commit has not yet been returned; therefore no feature replay result is claimed.
 
 The candidate security SQL in PR #1061 remains outside `supabase/migrations/`, unmerged and unapplied. Vercel Bridge and Media-Factory checks are successful for that commit. Authenticated role-isolation E2E and protected playback are not verified by these CI checks.
 
 ## 6. Next safe execution sequence
 
-1. Build a per-version source manifest for all 174 Testing ledger entries: exact SQL path, originating PR/commit, SHA-256, feature, dependencies and status (recovered / missing / superseded / test-only).
+1. Build a per-version source manifest for all 178 Testing ledger entries: exact SQL path, originating PR/commit, SHA-256, feature, dependencies and status (recovered / missing / superseded / test-only).
 2. Recover the missing source files from their originating PRs and commits. Where source cannot be proven, mark the migration unrecoverable; do not reconstruct from a table name alone.
 3. For each feature, prepare a new additive Production-compatible candidate migration, preserving Production UUID/BIGINT contracts and Production data. Do not copy Testing rows.
 4. Add schema-diff and data-precondition checks before any conversion. Treat status/default/constraint changes as separate, explicitly reviewed migrations.
@@ -144,4 +144,4 @@ Nine exact-version Testing source files are staged for local disposable replay:
 
 The runner is local-only and refuses any non-loopback host, non-standard port, or non-`/postgres` database path. It executes each file separately so one failed candidate does not prevent independent candidates from being tested. This replay uses the clean local Supabase stack in GitHub Actions; it does not create a hosted Supabase branch or incur Supabase branch compute charges.
 
-A successful result for these nine files would validate only these exact sources against the recovered local baseline. It would not certify the remaining 165 ledger entries, and it would not prove Production promotion safety.
+A successful result for these nine files would validate only these exact sources against the recovered local baseline. It would not certify the remaining 169 ledger entries, and it would not prove Production promotion safety.
