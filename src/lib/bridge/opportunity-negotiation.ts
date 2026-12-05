@@ -8,6 +8,12 @@ import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 
 const id = z.string().uuid();
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+type OpportunityListRow = { id:string; opportunity_kind:string; title_name:string; language:string|null; year:number|null; publication_state:string; participant_grant_id:string; expires_at:string|null };
+type OfferListRow = { id:string; version:number; offer_status:string; terms_json:string; proposer_user_id:string; proposer_role:string; created_at:string; responded_at:string|null; response_note:string|null };
+type EventListRow = { id:string; event_type:string; event_payload_json:string; actor_user_id:string; created_at:string };
+type AgreementListRow = { id:string; version:number; agreement_status:string; terms_json:string; document_reference:string|null; created_at:string; signatures_json:string };
+
 const termsSchema = z.record(z.string(), z.unknown());
 
 function requireSuperAdmin(actor: { internalRole: string | null; emailVerified: boolean }) {
@@ -99,9 +105,9 @@ export const listAuthorizedCommercialOpportunities = createServerFn({ method: "G
     if (actor.internalRole || !["buyer","investor"].includes(actor.accountType)) throw new Error("Buyer or Investor account required");
     const participantClass = actor.accountType === "buyer" ? "BUYER" : "INVESTOR";
     const sql = await getSql();
-    const rows = await sql`
+    const rows = await sql<OpportunityListRow>`
       select o.id,o.opportunity_kind,t.name as title_name,t.language,t.year,
-        o.publication_state,p.id as participant_grant_id,p.expires_at
+        o.publication_state,p.id as participant_grant_id,p.expires_at::text as expires_at
       from bridge_opportunity_participants p
       join bridge_commercial_opportunities o on o.id=p.opportunity_id
       join bridge_titles t on t.id=o.source_title_id
@@ -113,15 +119,17 @@ export const listAuthorizedCommercialOpportunities = createServerFn({ method: "G
           or (${participantClass}='INVESTOR' and o.investor_visibility))
         and o.publication_state not in ('CLOSED','WITHDRAWN')
         and (
-          (o.opportunity_kind = 'FINISHED_FILM' and t.status = 'LIVE_FOR_BUYERS')
-          or (o.opportunity_kind = 'STORY_CONCEPT' and exists (
+          (o.opportunity_kind='FINISHED_FILM' and t.status='LIVE_FOR_BUYERS')
+          or (o.opportunity_kind='STORY_CONCEPT' and exists (
             select 1 from bridge_story_concept_submissions s
-            where s.title_id = t.id
-              and s.curation_status in ('APPROVED','INTRODUCED_TO_BUYERS')
-              and s.legal_status = 'APPROVED'
-              and s.editorial_status = 'APPROVED'
-              and s.fee_certified_at is not null
-              and s.rights_declaration_accepted_at is not null
+            join lateral (
+              select r.rights_status,r.legal_status
+              from bridge_opportunity_source_clearance_reviews r
+              where r.opportunity_id=o.id order by r.reviewed_at desc limit 1
+            ) clearance on true
+            where s.title_id=t.id and s.curation_status='INTRODUCED_TO_BUYERS'
+              and s.introduced_to_buyers_at is not null
+              and clearance.rights_status='APPROVED' and clearance.legal_status='APPROVED'
           ))
         )
       order by o.updated_at desc limit 100`;
