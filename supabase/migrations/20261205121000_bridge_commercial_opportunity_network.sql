@@ -18,7 +18,7 @@ create table if not exists public.bridge_commercial_opportunities (
   updated_at timestamptz not null default now(),
   check ((publication_state <> 'BUYER_DISCOVERABLE' or buyer_visibility) and (publication_state <> 'INVESTOR_DISCOVERABLE' or investor_visibility))
 );
-create index if not exists bridge_commercial_opportunities_source_idx
+create unique index if not exists bridge_commercial_opportunities_source_uq
   on public.bridge_commercial_opportunities(source_title_id);
 create index if not exists bridge_commercial_opportunities_owner_idx
   on public.bridge_commercial_opportunities(owner_user_id, created_at desc);
