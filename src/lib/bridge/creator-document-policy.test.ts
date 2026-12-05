@@ -87,7 +87,8 @@ test("allows an unrelated Super Admin to decide another owner's submission", () 
 test("linked legal evidence metadata is visible only to verified Legal Reviewer and Super Admin", () => {
   assert.equal(canReadLinkedTitleEvidence({ emailVerified: true, internalRole: "legal_reviewer" }), true);
   assert.equal(canReadLinkedTitleEvidence({ emailVerified: true, internalRole: "super_admin" }), true);
-  for (const internalRole of ["admin", "viewer", "qc_reviewer", "finance"]) {
+  assert.equal(canReadLinkedTitleEvidence({ emailVerified: true, internalRole: "admin" }), true);
+  for (const internalRole of ["viewer", "qc_reviewer", "finance"]) {
     assert.equal(canReadLinkedTitleEvidence({ emailVerified: true, internalRole }), false);
   }
   assert.equal(canReadLinkedTitleEvidence({ emailVerified: false, internalRole: "legal_reviewer" }), false);
@@ -140,4 +141,18 @@ test("internal non-reviewer roles cannot download creator legal documents", () =
     emailVerified: true, userId: "admin-1", accountType: "independent_creator",
     internalRole: "admin",
   }, doc), false);
+});
+
+
+test("Internal Admin may inspect linked legal evidence but cannot approve legal or QC review", async () => {
+  const { hasPermission } = await import("./rbac.ts");
+  const admin = {
+    userId: "internal-admin-1",
+    accountType: "independent_creator" as const,
+    internalRole: "admin" as const,
+    emailVerified: true,
+  };
+  assert.equal(canReadLinkedTitleEvidence(admin), true);
+  assert.equal(hasPermission(admin, "title.rights_review"), false);
+  assert.equal(hasPermission(admin, "title.qc_review"), false);
 });
