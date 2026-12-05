@@ -448,3 +448,46 @@ export const respondToOpportunityEnquiry = createServerFn({ method: "POST" })
       return { status: data.status };
     });
   });
+
+
+export const listCommercialOpportunityQueue = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireSuperAdmin(actor);
+    const sql = await getSql();
+    const opportunities = await sql`
+      select o.id,o.opportunity_kind,o.source_title_id,t.name as title_name,o.owner_user_id,
+        o.publication_state,o.buyer_visibility,o.investor_visibility,o.created_at,
+        (select count(*)::int from bridge_opportunity_participants p where p.opportunity_id=o.id and p.grant_status='ACTIVE') as active_participants
+      from bridge_commercial_opportunities o
+      join bridge_titles t on t.id=o.source_title_id
+      order by o.created_at desc limit 200`;
+    const participants = await sql`
+      select p.id,p.opportunity_id,p.participant_user_id,p.participant_class,p.grant_status,p.expires_at,
+        bp.email,bp.display_name
+      from bridge_opportunity_participants p
+      join bridge_profiles bp on bp.user_id=p.participant_user_id
+      order by p.created_at desc limit 500`;
+    return { opportunities, participants };
+  });
+
+export const searchEligibleOpportunityParticipants = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ participantClass: z.enum(["BUYER","INVESTOR"]), search: z.string().trim().max(120).default("") }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireSuperAdmin(actor);
+    const sql = await getSql();
+    const pattern = `%${data.search}%`;
+    const rows = await sql`
+      select user_id,email,display_name,account_type
+      from bridge_profiles
+      where account_type=${data.participantClass.toLowerCase()}
+        and email_verified=true and internal_role is null
+        and (${data.search}='' or email ilike ${pattern} or display_name ilike ${pattern})
+      order by display_name,email limit 30`;
+    return { participants: rows };
+  });
