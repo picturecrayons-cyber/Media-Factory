@@ -198,6 +198,12 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 {title.status}
               </span>
             </div>
+            {titleQ.data?.submission ? (
+              <div className="mt-3 rounded-lg border border-line bg-elevated px-3 py-2 text-xs text-muted">
+                <p>Submitted: {new Date(titleQ.data.submission.submittedAt).toLocaleString()}</p>
+                <p>Declaration: {titleQ.data.submission.declarationVersion}</p>
+              </div>
+            ) : null}
             {title.synopsis ? (
               <p className="mt-4 max-w-3xl text-sm leading-6 text-muted">{title.synopsis}</p>
             ) : null}
