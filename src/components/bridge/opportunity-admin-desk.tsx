@@ -14,6 +14,7 @@ export function OpportunityAdminDesk() {
   const qc=useQueryClient();
   const [participantClass,setParticipantClass]=useState<"BUYER"|"INVESTOR">("BUYER");
   const [search,setSearch]=useState("");
+  const [expiresAt,setExpiresAt]=useState("");
   const queueKey=["bridge-commercial-admin-queue"] as const;
   const queueQ=useQuery({queryKey:queueKey,queryFn:()=>listCommercialOpportunityQueue(),retry:1});
   const peopleQ=useQuery({queryKey:["bridge-commercial-eligible",participantClass,search],queryFn:()=>searchEligibleOpportunityParticipants({data:{participantClass,search}}),enabled:search.trim().length>=2,retry:1});
@@ -25,7 +26,7 @@ export function OpportunityAdminDesk() {
   });
   const invite=useMutation({
     mutationFn:({opportunityId,userId}:{opportunityId:string;userId:string})=>
-      inviteOpportunityParticipant({data:{opportunityId,participantUserId:userId,participantClass}}),
+      inviteOpportunityParticipant({data:{opportunityId,participantUserId:userId,participantClass,expiresAt:new Date(expiresAt).toISOString()}}),
     onSuccess:()=>{toast("Participant access granted and audited");void qc.invalidateQueries({queryKey:queueKey});},
     onError:(error)=>toast(error instanceof Error?error.message:"Participant invitation failed"),
   });
@@ -55,11 +56,12 @@ export function OpportunityAdminDesk() {
         <div className="flex flex-wrap gap-2">
           <select value={participantClass} onChange={(event)=>setParticipantClass(event.target.value as "BUYER"|"INVESTOR")} className="rounded-sm border border-line bg-transparent px-2 py-2 text-xs"><option value="BUYER">Buyer</option><option value="INVESTOR">Investor</option></select>
           <input value={search} onChange={(event)=>setSearch(event.target.value)} placeholder="Search verified account email/name" className="min-w-0 flex-1 rounded-sm border border-line bg-transparent px-3 py-2 text-xs" />
+          <input type="datetime-local" required value={expiresAt} onChange={(event)=>setExpiresAt(event.target.value)} aria-label="Participant access expiry" className="rounded-sm border border-line bg-transparent px-2 py-2 text-xs" />
         </div>
         {peopleQ.isFetching?<p className="text-xs text-muted">Searching verified accounts…</p>:null}
         {people.map((person)=><div key={person.user_id} className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-line p-2 text-xs">
           <span>{person.display_name||person.email} · {person.email}</span>
-          <button type="button" disabled={invite.isPending||!((participantClass==="BUYER"&&op.buyer_visibility)||(participantClass==="INVESTOR"&&op.investor_visibility))} onClick={()=>invite.mutate({opportunityId:op.id,userId:person.user_id})} className="rounded-sm border border-accent px-2 py-1 text-accent">Grant access</button>
+          <button type="button" disabled={invite.isPending||!expiresAt||new Date(expiresAt)<=new Date()||!((participantClass==="BUYER"&&op.buyer_visibility)||(participantClass==="INVESTOR"&&op.investor_visibility))} onClick={()=>invite.mutate({opportunityId:op.id,userId:person.user_id})} className="rounded-sm border border-accent px-2 py-1 text-accent">Grant access</button>
         </div>)}
         {search.trim().length>=2&&!people.length&&!peopleQ.isFetching?<p className="text-xs text-muted">No verified eligible accounts match.</p>:null}
       </div>
