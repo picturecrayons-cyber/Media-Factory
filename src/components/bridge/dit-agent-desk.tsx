@@ -6,6 +6,7 @@ import {
   getDitWorkspace,
   recordDitCopyVerification,
   requestDitFileUpload,
+  signOffDitIngestSession,
   verifyDitFileUpload,
 } from "@/lib/bridge/dit-agent";
 
@@ -49,12 +50,16 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const [fileError, setFileError] = useState("");
+  const [signoffNote, setSignoffNote] = useState("Primary and Recovery copies independently read-back verified; original camera card retained.");
 
   const refresh = async () => queryClient.invalidateQueries({ queryKey });
   const createMutation = useMutation({
     mutationFn: async () => {
       if (!sourceManifest) throw new Error("Select the source-card manifest first");
       if (!sourceMediaFiles.length) throw new Error("Select the original camera-card folder");
+      if (workspace.data?.recoveryStorageReady !== true) {
+        throw new Error(workspace.data?.recoveryStorageMessage ?? "Testing Recovery storage is not ready");
+      }
       const mediaByPath = new Map<string, File>();
       for (const file of sourceMediaFiles) {
         const rawPath = file.webkitRelativePath || file.name;
@@ -78,46 +83,50 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         manifest: sourceManifest,
       } })).sessionId;
       if (!activeSessionId) setActiveSessionId(sessionId);
-      setUploadProgress({ completed: 0, total: sourceManifest.files.length });
+      const total = sourceManifest.files.length * 2;
+      setUploadProgress({ completed: 0, total });
 
-      let nextIndex = 0;
       let completed = 0;
-      const worker = async () => {
-        while (true) {
-          const index = nextIndex++;
-          const entry = sourceManifest.files[index];
-          if (!entry) return;
-          const file = mediaByPath.get(entry.relativePath);
-          if (!file) throw new Error(`Camera file missing: ${entry.relativePath}`);
-          const request = await requestDitFileUpload({ data: {
-            sessionId: sessionId,
-            relativePath: entry.relativePath,
-          } });
-          if (!request.alreadyUploaded) {
-            const response = await fetch(request.upload.url, {
-              method: "PUT",
-              headers: { "content-type": "application/octet-stream" },
-              body: file,
-              redirect: "error",
-            });
-            if (!response.ok) throw new Error(`OCI Primary upload failed for ${entry.relativePath} (${response.status})`);
-            await verifyDitFileUpload({ data: {
-              sessionId: sessionId,
+      for (const copyType of ["PRIMARY", "RECOVERY"] as const) {
+        let nextIndex = 0;
+        const worker = async () => {
+          while (true) {
+            const index = nextIndex++;
+            const entry = sourceManifest.files[index];
+            if (!entry) return;
+            const file = mediaByPath.get(entry.relativePath);
+            if (!file) throw new Error(`Camera file missing: ${entry.relativePath}`);
+            const request = await requestDitFileUpload({ data: {
+              sessionId,
               relativePath: entry.relativePath,
+              copyType,
             } });
+            if (!request.alreadyUploaded) {
+              const response = await fetch(request.upload.url, {
+                method: "PUT",
+                headers: { "content-type": "application/octet-stream" },
+                body: file,
+                redirect: "error",
+              });
+              if (!response.ok) throw new Error(`OCI ${copyType} upload failed for ${entry.relativePath} (${response.status})`);
+              await verifyDitFileUpload({ data: {
+                sessionId,
+                relativePath: entry.relativePath,
+                copyType,
+              } });
+            }
+            completed += 1;
+            setUploadProgress({ completed, total });
           }
-          completed += 1;
-          setUploadProgress({ completed, total: sourceManifest.files.length });
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(2, sourceManifest.files.length) }, () => worker()));
-
-      await recordDitCopyVerification({ data: {
-        sessionId: sessionId,
-        copyType: "PRIMARY",
-        copyRoot: "OCI Primary Vault",
-        manifest: sourceManifest,
-      } });
+        };
+        await Promise.all(Array.from({ length: Math.min(2, sourceManifest.files.length) }, () => worker()));
+        await recordDitCopyVerification({ data: {
+          sessionId,
+          copyType,
+          copyRoot: copyType === "PRIMARY" ? "OCI Primary Vault" : "OCI Recovery Vault",
+          manifest: sourceManifest,
+        } });
+      }
       return { sessionId };
     },
     onSuccess: async () => {
@@ -133,6 +142,16 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
       setUploadProgress(null);
       await refresh();
     },
+  });
+  const signoffMutation = useMutation({
+    mutationFn: async (sessionId: string) => signOffDitIngestSession({ data: {
+      sessionId,
+      signoffNote,
+      folderStructurePreserved: true,
+      originalFilenamesPreserved: true,
+      cameraCardRetained: true,
+    } }),
+    onSuccess: refresh,
   });
   const handleSourceFile = async (file?: File) => {
     if (!file) return;
@@ -152,6 +171,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   };
   const sessions = workspace.data?.sessions ?? [];
   const primaryStorageReady = workspace.data?.primaryStorageReady === true;
+  const recoveryStorageReady = workspace.data?.recoveryStorageReady === true;
 
   return (
     <div className="space-y-5">
@@ -159,9 +179,9 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-xl font-semibold">DIT ingest desk</h2>
-            <p className="mt-1 text-sm text-muted">Synthetic-media Primary-only verification for {actor.organizationName || "this Studio"}. Recovery copying and final sign-off are disabled in this phase.</p>
+            <p className="mt-1 text-sm text-muted">Testing-only dual-copy verification for {actor.organizationName || "this Studio"}. Both OCI vaults must pass independent object read-back and SHA-256 checks.</p>
           </div>
-          <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">Primary-only Preview phase</span>
+          <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">Testing dual-copy phase</span>
         </div>
         <div className="mt-4 rounded-xl border border-line p-3 text-sm" role={primaryStorageReady ? "status" : "alert"}>
           {workspace.isError ? "DIT workspace is unavailable because the Testing database connection or Studio DIT membership could not be verified. Upload is disabled." : workspace.data?.primaryStorageMessage ?? "Checking the Testing-only OCI Primary configuration…"}
@@ -231,7 +251,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
 
       <section className="space-y-3">
         <div className="flex items-end justify-between gap-3">
-          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Review source manifest registration and Primary-only SHA-256 verification. Recovery and sign-off are not enabled in this phase.</p></div>
+          <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Review source manifest registration and independent Primary / Recovery SHA-256 verification before sign-off.</p></div>
           <Button size="sm" variant="outline" onClick={() => void refresh()}>Refresh</Button>
         </div>
         {workspace.isPending ? <p className="rounded-xl border border-line p-4 text-sm text-muted">Loading DIT sessions…</p> : null}
@@ -270,16 +290,27 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                     <div key={type} className="rounded-xl border border-line p-3">
                       <div className="flex items-center justify-between gap-2">
                         <p className="font-semibold">{type === "PRIMARY" ? "Primary Vault" : "Recovery Vault"}</p>
-                        <span className="text-xs text-muted">{copy ? copy.verified ? "Object read-back verified" : "Verification incomplete" : type === "PRIMARY" ? "Not verified" : "Disabled in Primary-only phase"}</span>
+                        <span className="text-xs text-muted">{copy ? copy.verified ? "Object read-back verified" : "Verification incomplete" : type === "PRIMARY" ? "Not verified" : recoveryStorageReady ? "Not verified" : "Testing Recovery not configured"}</span>
                       </div>
                       {copy ? <p className="mt-2 break-all text-xs text-muted">{copy.fileCount} files · {formatBytes(copy.totalBytes)} · Manifest SHA-256 {copy.manifestSha256.slice(0, 16)}…</p> : null}
                     </div>
                   );
                 })}
               </div>
-              {!signedOff ? (
+              {!signedOff && primary?.verified && recovery?.verified && session.status === "READY_FOR_SIGNOFF" ? (
+                <div className="mt-4 space-y-2">
+                  <label className="block text-xs font-medium text-muted">DIT sign-off note
+                    <input className="mt-1 h-10 w-full rounded-lg border border-line bg-bg px-3 text-sm" value={signoffNote} onChange={(event) => setSignoffNote(event.target.value)} />
+                  </label>
+                  <Button size="sm" disabled={!recoveryStorageReady || signoffMutation.isPending || signoffNote.trim().length < 8} onClick={() => signoffMutation.mutate(session.id)}>
+                    {signoffMutation.isPending ? "Signing off…" : "Sign off verified DIT handover"}
+                  </Button>
+                </div>
+              ) : !signedOff ? (
                 <p className="mt-4 rounded-xl border border-line p-3 text-sm text-muted">
-                  Primary-only phase: Recovery copy and DIT sign-off are intentionally disabled. A verified Primary copy is not a complete DIT handover.
+                  {recoveryStorageReady
+                    ? "Sign-off remains blocked until all source files are read-back verified in both OCI vaults."
+                    : workspace.data?.recoveryStorageMessage ?? "Testing Recovery storage is not configured."}
                 </p>
               ) : (
                 <p className="mt-4 rounded-lg border border-line px-3 py-2 text-sm">Signed off by the recorded DIT operator. {session.signoff_note}</p>
@@ -289,7 +320,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         })}
       </section>
       <p className="rounded-xl border border-line p-4 text-xs leading-5 text-muted">
-        Current Preview scope: synthetic source files only, OCI Primary under the restricted Testing prefix, and independent SHA-256 read-back. No Production footage, Recovery copy, or DIT sign-off is enabled in this phase.
+        Testing Preview only: use synthetic source files and distinct Testing OCI Primary / Recovery buckets under the bridge-testing/ prefix. Production footage and Production DIT sign-off remain blocked.
       </p>
     </div>
   );

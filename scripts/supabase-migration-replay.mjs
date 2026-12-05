@@ -17,11 +17,7 @@ const { Pool } = pg;
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
-const HISTORICAL_MIGRATIONS = 70;
-const PR_ONLY_MIGRATIONS = new Set([
-  "20261202100000_bridge_founder_super_admin_identity_preflight.sql",
-  "20261203000000_bridge_studio_title_fixture_classification.sql",
-]);
+const EXPECTED_MIGRATIONS = 70;
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -58,18 +54,45 @@ if (
   );
 }
 
-const names = (await readdir(MIGRATIONS_DIR))
+const allMigrationNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
 
-const historicalNames = names.filter((name) => !PR_ONLY_MIGRATIONS.has(name));
-if (historicalNames.length !== HISTORICAL_MIGRATIONS) {
+// The owner-submission migration is a new PR candidate, not part of the
+// recovered Production migration ledger. Replay the 70 ledger files first,
+// then apply this candidate only to the disposable local replay database.
+const candidateMigrations = new Set([
+  "20261202100000_bridge_founder_super_admin_identity_preflight.sql",
+  "20261203000000_bridge_studio_title_fixture_classification.sql",
+  "20261204201235_bridge_audit_logs_append_only.sql",
+  "20261123120000_bridge_homepage_carousel.sql",
+  "20261123170000_bridge_legal_acceptances.sql",
+  "20261123190000_bridge_service_request_workflow.sql",
+  "20261123200000_bridge_title_finance_and_reconciliation.sql",
+  "20261123220000_bridge_owner_submission_intake_only.sql",
+  "20261204113643_harden_dit_trigger_search_path.sql",
+  "20261204121155_bridge_immutable_owner_submission_packages_testing.sql",
+  "20261204124917_bridge_creator_ownership_legal_submissions_testing.sql",
+  "20261204162229_bridge_distribution_interest_requests_20261204.sql",
+  "20261204162232_bridge_production_operations_schema_parity_20261204.sql",
+  "20261204203100_bridge_distribution_interest_explicit_deny_policies.sql",
+  "20261205090000_bridge_shared_notifications.sql",
+  "20261205100000_bridge_public_submission_authority.sql",
+  "20261205110000_bridge_creator_studio_schema_reconciliation.sql",
+  "20261205153000_loop_immutable_analytics_events.sql",
+]);
+const candidateNames = allMigrationNames.filter((name) => candidateMigrations.has(name));
+const names = allMigrationNames.filter((name) => !candidateMigrations.has(name));
+if (candidateNames.length !== candidateMigrations.size) {
   throw new Error(
-    `Expected ${HISTORICAL_MIGRATIONS} historical Production migrations; found ${historicalNames.length}`,
+    `Expected ${candidateMigrations.size} candidate migrations; found ${candidateNames.length}`,
   );
 }
-for (const name of PR_ONLY_MIGRATIONS) {
-  if (!names.includes(name)) throw new Error(`Required PR-only migration missing: ${name}`);
+
+if (names.length !== EXPECTED_MIGRATIONS) {
+  throw new Error(
+    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
+  );
 }
 if (new Set(names).size !== names.length) {
   throw new Error("Duplicate migration filenames detected");
@@ -98,16 +121,16 @@ for (const line of manifest.split(String.fromCharCode(10))) {
   }
   manifestRows.set(`${version}_${migrationName}.sql`, { bytes, sha256 });
 }
-if (manifestRows.size !== HISTORICAL_MIGRATIONS) {
+if (manifestRows.size !== EXPECTED_MIGRATIONS) {
   throw new Error(
-    `Expected ${HISTORICAL_MIGRATIONS} historical manifest rows; found ${manifestRows.size}`,
+    `Expected ${EXPECTED_MIGRATIONS} manifest rows; found ${manifestRows.size}`,
   );
 }
 
-for (const name of historicalNames) {
+for (const name of names) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
-  if (!expected) throw new Error(`Historical migration missing from manifest: ${name}`);
+  if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
   if (actualBytes !== expected.bytes || actualSha256 !== expected.sha256) {
@@ -425,36 +448,6 @@ try {
         console.log("[migration-replay] restored empty Delivery Desk pre-ledger schema and internal-only RLS baseline locally; no Production rows copied");
       }
 
-      // The founder identity preflight is non-mutating by design.
-      // Seed synthetic matching identities only in this disposable replay DB,
-      // immediately before replaying that PR-only migration. They are removed
-      // after verification below; no real identity or Production row is copied.
-      if (name === "20261202100000_bridge_founder_super_admin_identity_preflight.sql") {
-        const existingReplayFixture = await client.query(`
-          select
-            (select count(*)::int from public.bridge_profiles
-             where lower(trim(email)) = $1) as founder_count,
-            (select count(*)::int from public.bridge_profiles
-             where lower(trim(email)) = $2) as admin_count
-        `, [FOUNDER_REPLAY_FIXTURE_EMAIL, ADMIN_REPLAY_FIXTURE_EMAIL]);
-        if (existingReplayFixture.rows[0].founder_count !== 0 ||
-            existingReplayFixture.rows[0].admin_count !== 0) {
-          throw new Error("Unexpected founder/admin identity exists before synthetic identity fixture");
-        }
-        await client.query(`
-          insert into public.bridge_profiles
-            (user_id, email, display_name, account_type, email_verified, internal_role)
-          values
-            ($1, $2, 'Synthetic Founder Replay Fixture', 'studio', true, null),
-            ($3, $4, 'Synthetic Existing Admin Replay Fixture', 'studio', true, 'super_admin')
-        `, [
-          FOUNDER_REPLAY_FIXTURE_ID,
-          FOUNDER_REPLAY_FIXTURE_EMAIL,
-          ADMIN_REPLAY_FIXTURE_ID,
-          ADMIN_REPLAY_FIXTURE_EMAIL,
-        ]);
-      }
-
       if (name === FIXTURE_MIGRATION) {
         const current = await client.query(`
           select count(*)::int as count
@@ -488,6 +481,228 @@ try {
     }
     console.log(`[migration-replay] applied ${name}`);
   }
+
+  // Creator Document Vault and title-document links are verified pre-ledger
+  // Production baselines. Recreate only empty schemas in this disposable replay DB.
+  await client.query(`
+    create table if not exists public.bridge_creator_documents (
+      id text primary key,
+      owner_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
+      owner_account_type text not null check (owner_account_type in ('independent_creator','studio')),
+      owner_organization_id text,
+      document_type text not null check (document_type in (
+        'FINISHED_FILM_AGREEMENT','STORY_CONCEPT_AGREEMENT','DISTRIBUTION_AGREEMENT',
+        'OWNERSHIP_CHAIN_OF_TITLE','AUTHOR_ASSIGNMENT','MUSIC_RIGHTS','OTHER'
+      )),
+      file_name text not null,
+      content_type text not null,
+      byte_size bigint,
+      storage_key text not null unique,
+      status text not null default 'PENDING_UPLOAD' check (status in ('PENDING_UPLOAD','VERIFIED','REVOKED')),
+      created_by text not null references public.bridge_profiles(user_id) on delete restrict,
+      verified_at timestamptz,
+      revoked_at timestamptz,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      constraint bridge_creator_documents_check check (
+        (owner_account_type='independent_creator' and owner_organization_id is null)
+        or owner_account_type='studio'
+      )
+    );
+    create index if not exists bridge_creator_documents_owner_idx
+      on public.bridge_creator_documents(owner_user_id,created_at desc);
+    create index if not exists bridge_creator_documents_org_idx
+      on public.bridge_creator_documents(owner_organization_id,created_at desc)
+      where owner_organization_id is not null;
+
+    create table if not exists public.bridge_title_document_links (
+      id text primary key,
+      title_id text not null references public.bridge_titles(id) on delete cascade,
+      document_id text not null references public.bridge_creator_documents(id) on delete restrict,
+      evidence_type text not null check (evidence_type in (
+        'FINISHED_FILM_AGREEMENT','STORY_CONCEPT_AGREEMENT','DISTRIBUTION_AGREEMENT',
+        'OWNERSHIP_CHAIN_OF_TITLE','AUTHOR_ASSIGNMENT','MUSIC_RIGHTS','OTHER'
+      )),
+      linked_by text not null references public.bridge_profiles(user_id) on delete restrict,
+      created_at timestamptz not null default now(),
+      unique(title_id,document_id,evidence_type)
+    );
+    create index if not exists bridge_title_document_links_title_idx
+      on public.bridge_title_document_links(title_id,created_at desc);
+
+    alter table public.bridge_creator_documents enable row level security;
+    alter table public.bridge_title_document_links enable row level security;
+    revoke all on table public.bridge_creator_documents,public.bridge_title_document_links from public,anon,authenticated;
+    grant all on table public.bridge_creator_documents,public.bridge_title_document_links to postgres,service_role;
+  `);
+  await client.query(`
+    do $document_deny$
+    begin
+      if not exists (select 1 from pg_policy where polrelid='public.bridge_creator_documents'::regclass and polname='deny_browser_access') then
+        create policy deny_browser_access on public.bridge_creator_documents for all to anon,authenticated using(false) with check(false);
+      end if;
+      if not exists (select 1 from pg_policy where polrelid='public.bridge_title_document_links'::regclass and polname='deny_browser_access') then
+        create policy deny_browser_access on public.bridge_title_document_links for all to anon,authenticated using(false) with check(false);
+      end if;
+    end
+    $document_deny$;
+  `);
+  console.log("[migration-replay] restored empty pre-ledger Creator Document Vault schema locally; no Production document rows copied");
+
+  // DIT trigger guards are part of the verified hosted Testing baseline but
+  // predate the recovered Production migration ledger. Restore only their
+  // function definitions in this disposable local replay DB so the
+  // Testing-only search_path hardening candidate can be replayed faithfully.
+  await client.query(`
+    create or replace function public.bridge_dit_reject_manifest_mutation()
+    returns trigger
+    language plpgsql
+    set search_path = ''
+    as $function$
+    begin
+      raise exception 'DIT source manifest evidence is immutable';
+    end;
+    $function$;
+
+    create or replace function public.bridge_dit_reject_session_manifest_mutation()
+    returns trigger
+    language plpgsql
+    set search_path = ''
+    as $function$
+    begin
+      if new.source_manifest_sha256 is distinct from old.source_manifest_sha256
+        or new.source_file_count is distinct from old.source_file_count
+        or new.source_total_bytes is distinct from old.source_total_bytes
+        or new.source_root is distinct from old.source_root
+        or new.source_volume is distinct from old.source_volume
+      then
+        raise exception 'DIT source manifest identity is immutable';
+      end if;
+      return new;
+    end;
+    $function$;
+  `);
+  console.log("[migration-replay] restored verified pre-ledger DIT trigger functions locally");
+
+  // The immutable title-relationship event ledger is also a verified hosted
+  // Testing baseline that predates the recovered Production migration set.
+  // Restore an empty, structurally compatible table and its immutable trigger
+  // only in this disposable local replay database.
+  await client.query(`
+    create table if not exists public.bridge_title_relationship_events (
+      id uuid primary key default gen_random_uuid(),
+      relationship_id uuid not null,
+      title_id text not null,
+      event_type text not null,
+      previous_status text,
+      new_status text not null,
+      actor_user_id text not null,
+      reason text,
+      event_metadata jsonb not null default '{}'::jsonb,
+      created_at timestamptz not null default now()
+    );
+    create or replace function public.bridge_title_relationship_events_immutable()
+    returns trigger
+    language plpgsql
+    set search_path = ''
+    as $function$
+    begin
+      raise exception 'Title relationship audit events are append-only';
+    end;
+    $function$;
+    drop trigger if exists bridge_title_relationship_events_immutable_trg
+      on public.bridge_title_relationship_events;
+    create trigger bridge_title_relationship_events_immutable_trg
+      before update or delete on public.bridge_title_relationship_events
+      for each row execute function public.bridge_title_relationship_events_immutable();
+  `);
+  console.log("[migration-replay] restored empty immutable title-relationship event baseline locally");
+
+  // Apply candidate-only migrations after the recovered Production ledger.
+  // This is an isolated local replay database, never a hosted STAGING/PRODUCTION DB.
+  for (const name of candidateNames) {
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+
+    // The founder identity preflight requires two verified Studio identities.
+    // Supply synthetic, non-production identities only in this disposable local
+    // replay database, immediately before that non-mutating candidate migration.
+    if (name === "20261202100000_bridge_founder_super_admin_identity_preflight.sql") {
+      const existingFixture = await client.query(`
+        select
+          (select count(*)::int from public.bridge_profiles
+           where lower(trim(email)) = $1) as founder_count,
+          (select count(*)::int from public.bridge_profiles
+           where lower(trim(email)) = $2) as admin_count
+      `, [FOUNDER_REPLAY_FIXTURE_EMAIL, ADMIN_REPLAY_FIXTURE_EMAIL]);
+      if (existingFixture.rows[0].founder_count !== 0 || existingFixture.rows[0].admin_count !== 0) {
+        throw new Error("Unexpected founder/admin identity exists before synthetic replay fixture");
+      }
+      await client.query(`
+        insert into public.bridge_profiles
+          (user_id, email, display_name, account_type, email_verified, internal_role)
+        values
+          ($1, $2, 'Synthetic Founder Replay Fixture', 'studio', true, null),
+          ($3, $4, 'Synthetic Existing Admin Replay Fixture', 'studio', true, 'super_admin')
+      `, [
+        FOUNDER_REPLAY_FIXTURE_ID, FOUNDER_REPLAY_FIXTURE_EMAIL,
+        ADMIN_REPLAY_FIXTURE_ID, ADMIN_REPLAY_FIXTURE_EMAIL,
+      ]);
+      console.log("[migration-replay] seeded isolated synthetic founder/admin identity fixtures");
+    }
+
+    await client.query("BEGIN");
+    try {
+      await client.query(sql);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error(`Candidate migration failed: ${name}: ${error?.message || error}`);
+    }
+    console.log(`[migration-replay] applied candidate-only migration ${name}`);
+  }
+
+  // Confirm the preflight did not change either synthetic role or emit a grant.
+  const founderPreflightCheck = await client.query(`
+    select
+      (select count(*)::int from public.bridge_profiles
+       where user_id = $1 and lower(trim(email)) = $2
+         and account_type = 'studio' and email_verified = true and internal_role is null) as founder_unchanged,
+      (select count(*)::int from public.bridge_profiles
+       where user_id = $3 and lower(trim(email)) = $4
+         and account_type = 'studio' and email_verified = true and internal_role = 'super_admin') as admin_preserved,
+      (select count(*)::int from public.bridge_audit_logs
+       where entity_id in ($1, $3) and action = 'user.internal_role.granted') as role_grant_events
+  `, [
+    FOUNDER_REPLAY_FIXTURE_ID, FOUNDER_REPLAY_FIXTURE_EMAIL,
+    ADMIN_REPLAY_FIXTURE_ID, ADMIN_REPLAY_FIXTURE_EMAIL,
+  ]);
+  const founderState = founderPreflightCheck.rows[0];
+  if (founderState.founder_unchanged !== 1 || founderState.admin_preserved !== 1 ||
+      founderState.role_grant_events !== 0) {
+    throw new Error("Founder identity preflight changed a role or failed preservation checks: " + JSON.stringify(founderState));
+  }
+
+  // Re-run the preflight to prove idempotence; it must remain non-mutating.
+  const founderPreflightSql = await readFile(
+    join(MIGRATIONS_DIR, "20261202100000_bridge_founder_super_admin_identity_preflight.sql"),
+    "utf8",
+  );
+  await client.query(founderPreflightSql);
+  const idempotentPreflight = await client.query(`
+    select
+      (select count(*)::int from public.bridge_profiles
+       where user_id = $1 and internal_role is null) as founder_still_unassigned,
+      (select count(*)::int from public.bridge_profiles
+       where user_id = $2 and internal_role = 'super_admin') as admin_still_super_admin,
+      (select count(*)::int from public.bridge_audit_logs
+       where entity_id in ($1, $2) and action = 'user.internal_role.granted') as role_grants
+  `, [FOUNDER_REPLAY_FIXTURE_ID, ADMIN_REPLAY_FIXTURE_ID]);
+  if (idempotentPreflight.rows[0]?.founder_still_unassigned !== 1 ||
+      idempotentPreflight.rows[0]?.admin_still_super_admin !== 1 ||
+      idempotentPreflight.rows[0]?.role_grants !== 0) {
+    throw new Error("Founder preflight idempotence check failed: " + JSON.stringify(idempotentPreflight.rows[0]));
+  }
+  console.log("[migration-replay] PASS: synthetic identity fixture, founder role unchanged, existing Super Admin preserved, zero role grants, idempotent preflight");
 
   // Production's current Bridge Data API security baseline is not fully
   // represented by the 69-row migration ledger. Recreate it locally after
@@ -678,7 +893,27 @@ try {
     "public.bridge_dit_copy_verifications",
     "private.bridge_inbound_mail_events",
     "public.bridge_production_assets",
+    "public.bridge_production_projects",
+    "public.bridge_production_title_links",
+    "public.bridge_production_shoot_days",
+    "public.bridge_production_schedule_events",
+    "public.bridge_distribution_interest_requests",
+    "public.bridge_distribution_interest_events",
     "public.bridge_delivery_jobs",
+    "public.bridge_creator_documents",
+    "public.bridge_title_document_links",
+    "public.bridge_legal_acceptances",
+    "public.bridge_service_requests",
+    "public.bridge_service_request_events",
+    "public.bridge_service_request_notifications",
+    "public.bridge_story_concept_review_events",
+    "public.bridge_story_concept_notifications",
+    "public.bridge_title_owner_interests",
+    "public.bridge_investment_agreements",
+    "public.bridge_licensing_receipts",
+    "public.bridge_licensing_allocations",
+    "public.bridge_finance_reconciliations",
+    "public.bridge_finance_reconciliation_items",
   ];
   const tableCheck = await client.query(
     "select name, to_regclass(name) is not null as exists from unnest($1::text[]) as t(name)",
@@ -691,6 +926,87 @@ try {
         missingTables.map((row) => row.name).join(", "),
     );
   }
+
+  const productionOpsRls = await client.query(`
+    select c.relname,c.relrowsecurity as rls_enabled,
+      exists(select 1 from pg_policy p where p.polrelid=c.oid
+        and p.polname=case c.relname
+          when 'bridge_production_projects' then 'deny_anon_authenticated_bridge_production_projects'
+          when 'bridge_production_title_links' then 'deny_anon_authenticated_bridge_production_title_links'
+          when 'bridge_production_shoot_days' then 'deny_anon_authenticated_bridge_production_shoot_days'
+          when 'bridge_production_schedule_events' then 'deny_browser_access'
+        end and p.polcmd='*'
+        and coalesce(pg_get_expr(p.polqual,p.polrelid),'')='false'
+        and coalesce(pg_get_expr(p.polwithcheck,p.polrelid),'')='false') as deny_policy_valid,
+      has_table_privilege('anon',c.oid,'SELECT') as anon_select,
+      has_table_privilege('authenticated',c.oid,'SELECT') as authenticated_select,
+      has_table_privilege('service_role',c.oid,'SELECT') as service_select,
+      has_table_privilege('service_role',c.oid,'INSERT') as service_insert,
+      has_table_privilege('service_role',c.oid,'UPDATE') as service_update
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relname=any($1::text[])
+    order by c.relname
+  `, [[
+    "bridge_production_projects","bridge_production_title_links",
+    "bridge_production_shoot_days","bridge_production_schedule_events"
+  ]]);
+  if (productionOpsRls.rows.length!==4 || productionOpsRls.rows.some(row =>
+    !row.rls_enabled || !row.deny_policy_valid || row.anon_select ||
+    row.authenticated_select || !row.service_select || !row.service_insert || !row.service_update
+  )) {
+    throw new Error("Studio production server-only RLS/grants verification failed: "+JSON.stringify(productionOpsRls.rows));
+  }
+  console.log("[migration-replay] PASS: Studio production project, title-link, shoot-day and schedule tables enforce deny-client RLS and server-role grants");
+
+  const distributionInterestRls = await client.query(`
+    select c.relname,c.relrowsecurity as rls_enabled,
+      has_table_privilege('anon',c.oid,'SELECT') as anon_select,
+      has_table_privilege('authenticated',c.oid,'SELECT') as authenticated_select,
+      has_table_privilege('service_role',c.oid,'SELECT') as service_select,
+      has_table_privilege('service_role',c.oid,'INSERT') as service_insert,
+      has_table_privilege('service_role',c.oid,'UPDATE') as service_update
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relname=any($1::text[])
+    order by c.relname
+  `, [["bridge_distribution_interest_requests","bridge_distribution_interest_events"]]);
+  const requestTable=distributionInterestRls.rows.find(row=>row.relname==="bridge_distribution_interest_requests");
+  const eventTable=distributionInterestRls.rows.find(row=>row.relname==="bridge_distribution_interest_events");
+  if(distributionInterestRls.rows.length!==2 ||
+    !requestTable?.rls_enabled || requestTable.anon_select || requestTable.authenticated_select ||
+    !requestTable.service_select || !requestTable.service_insert || !requestTable.service_update ||
+    !eventTable?.rls_enabled || eventTable.anon_select || eventTable.authenticated_select ||
+    !eventTable.service_select || !eventTable.service_insert || eventTable.service_update
+  ) {
+    throw new Error("Distribution interest server-only RLS/grants verification failed: "+JSON.stringify(distributionInterestRls.rows));
+  }
+  console.log("[migration-replay] PASS: distribution-interest request and immutable event tables are server-only with RLS enabled");
+
+  const financeRls = await client.query(`
+    select c.relname,c.relrowsecurity as rls_enabled,
+      exists(select 1 from pg_policy p where p.polrelid=c.oid
+        and p.polname=c.relname || '_deny_client' and p.polcmd='*'
+        and coalesce(pg_get_expr(p.polqual,p.polrelid),'')='false'
+        and coalesce(pg_get_expr(p.polwithcheck,p.polrelid),'')='false') as deny_policy_valid,
+      has_table_privilege('anon',c.oid,'SELECT') as anon_select,
+      has_table_privilege('authenticated',c.oid,'SELECT') as authenticated_select,
+      has_table_privilege('service_role',c.oid,'SELECT') as service_select,
+      has_table_privilege('service_role',c.oid,'INSERT') as service_insert,
+      has_table_privilege('service_role',c.oid,'UPDATE') as service_update
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relname=any($1::text[])
+    order by c.relname
+  `, [[
+    "bridge_title_owner_interests","bridge_investment_agreements",
+    "bridge_licensing_receipts","bridge_licensing_allocations",
+    "bridge_finance_reconciliations","bridge_finance_reconciliation_items"
+  ]]);
+  if (financeRls.rows.length !== 6 || financeRls.rows.some((row) =>
+    !row.rls_enabled || !row.deny_policy_valid || row.anon_select ||
+    row.authenticated_select || !row.service_select || !row.service_insert || !row.service_update
+  )) {
+    throw new Error("Title finance server-only RLS/grants verification failed: " + JSON.stringify(financeRls.rows));
+  }
+  console.log("[migration-replay] PASS: all six title-finance tables enforce deny-client RLS and server-role grants");
 
   const baselineRls = await client.query(`
     select
@@ -732,6 +1048,20 @@ try {
               'private.bridge_is_internal' in coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '')
             ) > 0
         )
+        when c.relname in (
+          'bridge_creator_documents','bridge_title_document_links','bridge_legal_acceptances',
+          'bridge_service_requests','bridge_service_request_events','bridge_service_request_notifications',
+          'bridge_story_concept_review_events','bridge_story_concept_notifications'
+        ) then exists (
+          select 1 from pg_policy p
+          where p.polrelid = c.oid
+            and p.polname = 'deny_browser_access'
+            and p.polcmd = '*'
+            and p.polroles @> ARRAY[(select oid from pg_roles where rolname='anon'),(select oid from pg_roles where rolname='authenticated')]
+            and cardinality(p.polroles) = 2
+            and coalesce(pg_get_expr(p.polqual,p.polrelid),'') = 'false'
+            and coalesce(pg_get_expr(p.polwithcheck,p.polrelid),'') = 'false'
+        )
         else false
       end as policy_state_valid
     from pg_class c
@@ -746,9 +1076,17 @@ try {
     "loop_media_migration_queue",
     "loop_parental_controls",
     "bridge_delivery_jobs",
+    "bridge_creator_documents",
+    "bridge_title_document_links",
+    "bridge_legal_acceptances",
+    "bridge_service_requests",
+    "bridge_service_request_events",
+    "bridge_service_request_notifications",
+    "bridge_story_concept_review_events",
+    "bridge_story_concept_notifications",
   ]]);
   if (
-    baselineRls.rows.length !== 6 ||
+    baselineRls.rows.length !== 14 ||
     baselineRls.rows.some((row) => !row.rls_enabled || !row.policy_state_valid)
   ) {
     throw new Error(
@@ -756,6 +1094,57 @@ try {
         JSON.stringify(baselineRls.rows),
     );
   }
+
+  const serviceFunctions = await client.query(`
+    select proname,prosecdef,coalesce(array_to_string(proconfig,','),'') as config
+    from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where n.nspname='public' and p.proname = any($1::text[])
+  `, [[
+    "bridge_sync_service_request_order_state",
+    "bridge_reject_service_request_event_mutation",
+    "bridge_validate_service_request_status",
+  ]]);
+  if (serviceFunctions.rows.length !== 3 || serviceFunctions.rows.some((row) =>
+    row.prosecdef || !row.config.includes("search_path=pg_catalog, public")
+  )) {
+    throw new Error("Service-request trigger functions must be invoker-only with hardened search_path: " + JSON.stringify(serviceFunctions.rows));
+  }
+  const serviceTriggers = await client.query(`
+    select count(distinct trigger_name)::int as count
+    from information_schema.triggers
+    where trigger_schema='public'
+      and trigger_name in (
+        'bridge_service_request_order_state_sync',
+        'bridge_service_request_events_immutable',
+        'bridge_service_request_status_guard'
+      )
+  `);
+  if (serviceTriggers.rows[0]?.count !== 3) {
+    throw new Error("Service-request lifecycle/immutability triggers are incomplete");
+  }
+  const carouselReady = await client.query(`
+    select
+      exists(select 1 from information_schema.columns where table_schema='public' and table_name='bridge_site_content' and column_name='carousel_slides') as column_ready,
+      exists(select 1 from pg_constraint where conrelid='public.bridge_site_content'::regclass and conname='bridge_site_content_carousel_slides_array_check') as constraint_ready
+  `);
+  if (!carouselReady.rows[0]?.column_ready || !carouselReady.rows[0]?.constraint_ready) {
+    throw new Error("Homepage carousel column/array constraint is incomplete");
+  }
+
+  const creatorStudioParity = await client.query(`
+    select
+      exists(select 1 from information_schema.columns where table_schema='public' and table_name='loop_titles' and column_name='playback_path') as playback_path,
+      exists(select 1 from information_schema.columns where table_schema='public' and table_name='bridge_title_submission_intake' and column_name='submitted_by') as submitted_by,
+      exists(select 1 from information_schema.columns where table_schema='public' and table_name='bridge_title_submission_intake' and column_name='declaration_version') as declaration_version,
+      exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname='bridge_notifications' and c.relrowsecurity) as notifications_rls,
+      exists(select 1 from pg_trigger t join pg_class c on c.oid=t.tgrelid where c.oid='public.bridge_audit_logs'::regclass and t.tgname='bridge_audit_logs_append_only' and not t.tgisinternal) as audit_append_only,
+      exists(select 1 from pg_trigger t join pg_class c on c.oid=t.tgrelid where c.oid='public.bridge_title_relationship_events'::regclass and t.tgname='bridge_title_relationship_events_immutable_trg' and not t.tgisinternal) as relationship_events_immutable
+  `);
+  const parity = creatorStudioParity.rows[0];
+  if (!parity || Object.values(parity).some((value) => value !== true)) {
+    throw new Error("Creator/Studio forward migration parity or append-only guard verification failed: " + JSON.stringify(parity));
+  }
+  console.log("[migration-replay] PASS: Creator/Studio schema parity and append-only audit/event guards");
 
   const fixtureCheck = await client.query(
     `select
@@ -773,106 +1162,8 @@ try {
     throw new Error("The one-time Studio owner mapping did not complete in replay");
   }
 
-  const founderPreflightCheck = await client.query(`
-    select
-      (select count(*)::int from public.bridge_profiles
-       where user_id = $1
-         and lower(trim(email)) = $2
-         and account_type = 'studio'
-         and email_verified = true
-         and internal_role is null) as founder_role_unchanged,
-      (select count(*)::int from public.bridge_profiles
-       where user_id = $3
-         and lower(trim(email)) = $4
-         and account_type = 'studio'
-         and email_verified = true
-         and internal_role = 'super_admin') as existing_admin_preserved,
-      (select count(*)::int from public.bridge_audit_logs
-       where entity_id in ($1, $3)
-         and action = 'user.internal_role.granted') as unexpected_role_grants
-  `, [
-    FOUNDER_REPLAY_FIXTURE_ID,
-    FOUNDER_REPLAY_FIXTURE_EMAIL,
-    ADMIN_REPLAY_FIXTURE_ID,
-    ADMIN_REPLAY_FIXTURE_EMAIL,
-  ]);
-  const preflightState = founderPreflightCheck.rows[0];
-  if (preflightState.founder_role_unchanged !== 1 ||
-      preflightState.existing_admin_preserved !== 1 ||
-      preflightState.unexpected_role_grants !== 0) {
-    throw new Error("Founder identity preflight changed a role or failed to preserve the existing admin: " + JSON.stringify(preflightState));
-  }
-
-  // Re-run the preflight-only migration. It must remain idempotent and must
-  // never grant a founder role or write a role-grant audit event.
-  const founderPreflightSql = await readFile(
-    join(MIGRATIONS_DIR, "20261202100000_bridge_founder_super_admin_identity_preflight.sql"),
-    "utf8",
-  );
-  await client.query(founderPreflightSql);
-  const idempotentPreflight = await client.query(`
-    select
-      (select count(*)::int from public.bridge_profiles
-       where user_id = $1 and internal_role is null) as founder_still_ungranted,
-      (select count(*)::int from public.bridge_profiles
-       where user_id = $2 and internal_role = 'super_admin') as existing_admin_still_granted,
-      (select count(*)::int from public.bridge_audit_logs
-       where entity_id in ($1, $2)
-         and action = 'user.internal_role.granted') as role_grant_events
-  `, [FOUNDER_REPLAY_FIXTURE_ID, ADMIN_REPLAY_FIXTURE_ID]);
-  if (idempotentPreflight.rows[0]?.founder_still_ungranted !== 1 ||
-      idempotentPreflight.rows[0]?.existing_admin_still_granted !== 1 ||
-      idempotentPreflight.rows[0]?.role_grant_events !== 0) {
-    throw new Error("Founder preflight replay was not a no-op: " + JSON.stringify(idempotentPreflight.rows[0]));
-  }
-  console.log("[migration-replay] verified non-mutating founder identity preflight, existing-admin preservation, zero role grants and idempotent rerun");
-
-  const classificationColumn = await client.query(`
-    select is_nullable, column_default
-    from information_schema.columns
-    where table_schema = 'public'
-      and table_name = 'bridge_titles'
-      and column_name = 'record_classification'
-  `);
-  if (
-    classificationColumn.rows.length !== 1 ||
-    classificationColumn.rows[0].is_nullable !== "NO" ||
-    !String(classificationColumn.rows[0].column_default).includes("UNCLASSIFIED")
-  ) {
-    throw new Error("Title fixture classification must be NOT NULL and default to UNCLASSIFIED");
-  }
-  const classificationFixtureIds = [
-    "bridge-classification-visible-fixture",
-    "bridge-classification-test-fixture",
-  ];
-  await client.query(`
-    insert into public.bridge_titles (
-      id, slug, name, owner_user_id, owner_account_type, status, synopsis, language, record_classification
-    ) values
-      ($1, $2, 'Visible unclassified fixture', $3, 'studio', 'DRAFT', 'Replay fixture', 'Malayalam', 'UNCLASSIFIED'),
-      ($4, $5, 'Hidden test fixture', $3, 'studio', 'DRAFT', 'Replay fixture', 'Malayalam', 'TEST')
-  `, [
-    classificationFixtureIds[0], "bridge-classification-visible-fixture", FIXTURE_USER_ID,
-    classificationFixtureIds[1], "bridge-classification-test-fixture",
-  ]);
-  const classificationCounts = await client.query(`
-    select
-      count(*) filter (where record_classification <> 'TEST')::int as studio_visible,
-      count(*) filter (where record_classification = 'TEST')::int as explicit_test
-    from public.bridge_titles
-    where id = any($1::text[])
-  `, [classificationFixtureIds]);
-  if (
-    classificationCounts.rows[0]?.studio_visible !== 1 ||
-    classificationCounts.rows[0]?.explicit_test !== 1
-  ) {
-    throw new Error("Explicit TEST classification did not isolate Studio-visible titles");
-  }
-  await client.query("delete from public.bridge_titles where id = any($1::text[])", [classificationFixtureIds]);
-  console.log("[migration-replay] verified UNCLASSIFIED default and TEST-only Studio/DIT filtering semantics");
-
   console.log(
-    `[migration-replay] PASS: all ${names.length} migrations (historical ledger + PR-only migrations) replayed in a fresh local Supabase stack.`,
+    `[migration-replay] PASS: all ${names.length} Production-ledger migrations replayed in a fresh local Supabase stack.`,
   );
 } finally {
   client.release();

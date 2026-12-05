@@ -19,6 +19,8 @@ export const bridgeEnv = {
   ociRegion: () => read("OCI_REGION"),
   ociNamespace: () => read("OCI_NAMESPACE"),
   ociBucket: () => read("OCI_BUCKET_NAME"),
+  ociDocumentUploadPrefix: () => read("OCI_DOCUMENT_UPLOAD_PREFIX") || "",
+  ociDocumentVerifiedPrefix: () => read("OCI_DOCUMENT_VERIFIED_PREFIX") || "",
   // DIT writes must be constrained to a dedicated, explicit object prefix.
   ociPrimaryPrefix: () => read("OCI_PRIMARY_PREFIX") || read("OCI_ASSET_PREFIX"),
   // Preview uploads stay disabled until an operator confirms the OCI policy

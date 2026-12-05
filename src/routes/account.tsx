@@ -48,7 +48,9 @@ function Account() {
                 <section className="border-t border-line pt-8">
                   <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted">Internal access</p>
                   <p className="mt-2 text-sm text-muted">
-                    {actor.internalRole?.replaceAll("_", " ")}
+                    {actor.internalRole === "super_admin"
+                      ? "Global Super Admin"
+                      : actor.internalRole?.replaceAll("_", " ")}
                   </p>
                   <div className="mt-4 flex flex-wrap gap-3">
                     {actor.internalRole === "admin" || actor.internalRole === "super_admin" ? (

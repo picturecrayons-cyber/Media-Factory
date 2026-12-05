@@ -107,7 +107,6 @@ test("atomic state transition: migration queue and title master/poster only adva
     await db.exec("create role anon; create role authenticated;");
     await db.exec(readFileSync(join(process.cwd(), "migrations/0004_bridge.sql"), "utf8"));
     await db.exec(readFileSync(join(process.cwd(), "migrations/0021_bridge_organizations.sql"), "utf8"));
-
     await db.exec(`
       create table if not exists loop_media_migration_queue (
         id text primary key default gen_random_uuid()::text,
@@ -117,6 +116,22 @@ test("atomic state transition: migration queue and title master/poster only adva
         target_path text,
         created_at timestamptz not null default now(),
         updated_at timestamptz not null default now()
+      );
+    `);
+
+    // The historical local fixture migrations do not include the canonical
+    // hosted Production-register migration. Define only the columns exercised
+    // by persistVerifiedAsset so this unit test remains self-contained.
+    await db.exec(`
+      create table bridge_production_assets (
+        id uuid primary key default gen_random_uuid(),
+        title_id text not null references bridge_titles(id),
+        category text not null,
+        file_name text not null,
+        file_path text not null,
+        file_size bigint not null,
+        content_type text,
+        tags jsonb not null default '{}'::jsonb
       );
     `);
 

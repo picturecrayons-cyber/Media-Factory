@@ -1,96 +1,106 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
+import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
+import { TitleAssetGallery } from "@/components/bridge/title-asset-gallery";
+import { ProductsServicesCatalogue } from "@/components/bridge/products-services-catalogue";
+import { ServiceCentre } from "@/components/bridge/service-centre";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
+import { OwnerDistributionInterestDesk } from "@/components/bridge/distribution-interest-desk";
+import { TitleFinanceWorkspace } from "@/components/bridge/title-finance-workspace";
+import { StudioProductionTimeline } from "@/components/bridge/studio-production-timeline";
+import { StudioOperationsWorkspace } from "@/components/bridge/studio-operations-workspace";
+import { StudioProductionProjectsDesk } from "@/components/bridge/studio-production-projects-desk";
+import { BridgeNotificationCentre } from "@/components/bridge/notification-centre";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
-const comingSoonModules = [
-  ["Productions", "Project-level production tracking and milestone management."],
-  ["Schedule", "Shared production and delivery calendar."],
-  ["Statements", "Studio licensing statements and settlement reporting."],
-  ["Insights", "Verified portfolio and performance analytics."],
-] as const;
-
 function Studio() {
+  const [activeWorkspace, setActiveWorkspace] = useState("home");
+  const [submissionPath, setSubmissionPath] = useState<"finished_film" | "story_concept">("finished_film");
   return (
     <RequireBridge allow="studio">
       {(actor) => (
         <BridgeShell actor={actor} title="Studio dashboard">
-          <div className="mx-auto max-w-5xl space-y-8 px-1 pb-16">
-            <section id="home" className="flex flex-wrap items-end justify-between gap-4">
+          <div className="mx-auto max-w-7xl space-y-4 px-1 pb-8">
+            <nav aria-label="Studio workspace sections" className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1">
+              {[
+                ["home", "Home"], ["studio-titles", "My Films"], ["studio-story-concepts", "Story & Concept"],
+                ["studio-add-title", "Add Film"], ["studio-insights", "Insights"], ["studio-finance", "Revenue & Statements"],
+                ["distribution-interest", "Channels"], ["studio-artwork", "Marketing"], ["studio-operations", "Schedule"],
+                ["studio-dit", "Production & DIT"], ["studio-services", "Services"], ["studio-members", "Members & Roles"],
+                ["studio-updates", "Updates"],
+              ].map(([id, label]) => (
+                <button key={id} type="button" aria-current={activeWorkspace === id ? "page" : undefined}
+                  onClick={() => setActiveWorkspace(id)}
+                  className={`block shrink-0 rounded-lg px-3 py-2 text-sm ${activeWorkspace === id ? "bg-bg text-fg font-semibold" : "text-muted hover:bg-bg hover:text-fg"}`}>{label}</button>
+              ))}
+              <Link to="/deliveries" className="block shrink-0 rounded-lg px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg">Deliveries</Link>
+            </nav>
+            <div className="min-w-0 space-y-6">
+            <section id="home" hidden={activeWorkspace !== "home"} className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Studio workspace</p>
                 <h2 className="mt-1 font-display text-2xl font-semibold sm:text-3xl">{actor.organizationName || actor.displayName}</h2>
-                <p className="mt-1 max-w-2xl text-sm text-muted">Manage studio-owned titles and coordinate organization, production and DIT work. Member access and title visibility remain server-authorized.</p>
+                <p className="mt-1 max-w-2xl text-sm text-muted">Your films, performance and studio operations in one place.</p>
               </div>
               <Link to="/deliveries" className="rounded-sm border border-line px-4 py-2 text-sm font-semibold">View deliveries</Link>
             </section>
 
-            <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Studio workspace navigation">
-              <a href="#studio-titles" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Studio Titles</strong><p className="mt-1 text-sm text-muted">Finished films and story concepts</p></a>
-              <a href="#studio-operations" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Production & DIT</strong><p className="mt-1 text-sm text-muted">Production operations and media handover</p></a>
-              <Link to="/account" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Account</strong><p className="mt-1 text-sm text-muted">Studio account profile</p></Link>
-              <a href="#studio-dit" className="rounded-sm border border-line p-4 hover:border-accent"><strong>DIT Agent</strong><p className="mt-1 text-sm text-muted">Camera-card manifest, checksum evidence and sign-off</p></a>
+
+
+            <section id="distribution-interest" hidden={activeWorkspace !== "distribution-interest"}><OwnerDistributionInterestDesk userId={actor.userId} /></section>
+            <section id="studio-updates" hidden={activeWorkspace !== "studio-updates"} className="space-y-3"><h3 className="font-display text-xl font-semibold">Updates & Notifications</h3><BridgeNotificationCentre userId={actor.userId} /></section>
+
+            <section id="studio-artwork" hidden={activeWorkspace !== "studio-artwork"} className="space-y-3">
+              <div>
+                <h3 className="font-display text-xl font-semibold">Verified artwork gallery</h3>
+                <p className="mt-1 text-sm text-muted">Verified posters and artwork from your Studio titles.</p>
+              </div>
+              <TitleAssetGallery userId={actor.userId} scopeLabel="Studio" />
             </section>
 
-            <section id="studio-titles" className="space-y-6">
-              <div className="space-y-4">
-                <div>
-                  <h3 className="font-display text-xl font-semibold">New submission</h3>
-                  <p className="mt-1 text-sm text-muted">Choose a dedicated submission workflow. Every title remains subject to Bridge QC, Legal and Rights approvals.</p>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Link to="/submit-film" className="rounded-sm border border-line p-4 hover:border-accent">
-                    <strong>New Finished Film</strong>
-                    <p className="mt-1 text-sm text-muted">Submit a completed film for rights and buyer review</p>
-                  </Link>
-                  <Link to="/submit-concept" className="rounded-sm border border-line p-4 hover:border-accent">
-                    <strong>Story / Concept</strong>
-                    <p className="mt-1 text-sm text-muted">Submit a story or concept for separate curation</p>
-                  </Link>
-                </div>
-              </div>
+            <section id="studio-services" hidden={activeWorkspace !== "studio-services"} className="space-y-3">
+              <h3 className="font-display text-xl font-semibold">Products & Services</h3>
+              <ProductsServicesCatalogue audience="Studio" />
+            <ServiceCentre audience="Studio" userId={actor.userId} />
+            </section>
 
-              <div className="border-t border-line pt-5">
-                <h3 className="font-display text-xl font-semibold">Finished films</h3>
-                <p className="mt-1 text-sm text-muted">Only titles authorized for this studio account should appear here.</p>
+            <section id="studio-add-title" hidden={activeWorkspace !== "studio-add-title"} className="scroll-mt-24 space-y-4">
+              <div>
+                <h3 className="font-display text-xl font-semibold">Add a studio title</h3>
+                <p className="mt-1 text-sm text-muted">Add a finished film. QC, rights and licensing checks still apply.</p>
+              </div>
+              <NewSubmissionPanel key={submissionPath} initialPath={submissionPath} />
+            </section>
+
+            <section id="studio-titles" hidden={activeWorkspace !== "studio-titles"} className="space-y-4">
+              <div>
+                <h3 className="font-display text-xl font-semibold">My Films</h3>
+                <p className="mt-1 text-sm text-muted">Your authorized finished-film titles.</p>
               </div>
               <TitleList empty="No finished films are currently returned for this studio account." />
+            </section>
+
+
+            <section id="studio-story-concepts" hidden={activeWorkspace !== "studio-story-concepts"} className="space-y-4">
+              <div><h3 className="font-display text-xl font-semibold">Story & Concept · Originals</h3><p className="mt-1 text-sm text-muted">Your original story and concept submissions.</p></div>
               <MyStoryConcepts />
             </section>
 
-
-            <section id="studio-members" className="space-y-3">
+            <section id="studio-members" hidden={activeWorkspace !== "studio-members"} className="space-y-3">
               <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-display text-xl font-semibold">Members & Roles</h3>
-                  <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">
-                    {actor.internalRole === "super_admin" ? "Bridge governance" : "Read-only roster"}
-                  </span>
-                </div>
-                <p className="mt-1 text-sm text-muted">
-                  The verified Studio member roster is read-only here. Bridge remains the single authority for internal roles, account status and Studio membership.
-                </p>
+                <h3 className="font-display text-xl font-semibold">Members & Roles</h3>
+                <p className="mt-1 text-sm text-muted">View members in your verified Studio organization.</p>
               </div>
               <StudioMemberDesk />
-              {actor.internalRole === "super_admin" ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-line p-4">
-                  <div>
-                    <p className="font-semibold">Manage users, roles and access</p>
-                    <p className="mt-1 text-xs text-muted">Open Bridge’s central governance desk. Changes require Super Admin MFA (AAL2) and are audited server-side.</p>
-                  </div>
-                  <Link to="/internal" className="rounded-sm border border-line px-4 py-2 text-sm font-semibold hover:border-accent">
-                    Open Bridge governance →
-                  </Link>
-                </div>
-              ) : null}
             </section>
 
-            <section id="studio-dit" className="space-y-3">
+            <section id="studio-dit" hidden={activeWorkspace !== "studio-dit"} className="space-y-3">
               <div>
                 <h3 className="font-display text-xl font-semibold">Studio DIT Agent</h3>
                 <p className="mt-1 text-sm text-muted">Register source-card manifests, compare Primary and Recovery manifest evidence, and record operator sign-off. Server actions are restricted to active Studio owner, admin, producer or DIT memberships.</p>
@@ -98,26 +108,32 @@ function Studio() {
               <DitAgentDesk actor={actor} />
             </section>
 
-            <section id="studio-operations" className="space-y-3">
-              <div>
-                <h3 className="font-display text-xl font-semibold">Coming soon</h3>
-                <p className="mt-1 text-sm text-muted">These modules are not connected yet. They are shown for visibility only and are not presented as active services.</p>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {comingSoonModules.map(([name, description]) => (
-                  <article key={name} className="rounded-sm border border-dashed border-line p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="font-semibold">{name}</h4>
-                      <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Coming soon</span>
-                    </div>
-                    <p className="mt-2 text-sm text-muted">{description}</p>
-                  </article>
-                ))}
-              </div>
+            <section id="studio-insights" hidden={activeWorkspace !== "studio-insights"} className="space-y-3 rounded-xl border border-line bg-surface p-5">
+              <h3 className="font-display text-xl font-semibold">Finished Film Insights</h3>
+              <p className="text-sm text-muted">Loop performance analytics will appear here only after verified title-card impressions, detail views, playback events, watch time and paid TVOD rental events are connected to Bridge. No estimated or placeholder figures are shown.</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">Loop analytics integration: NOT VERIFIED</p>
             </section>
+
+            <section id="studio-finance" hidden={activeWorkspace !== "studio-finance"} className="space-y-3">
+              <TitleFinanceWorkspace actor={actor} />
+            </section>
+
+            <section id="studio-operations" hidden={activeWorkspace !== "studio-operations"} className="space-y-3">
+              <h3 className="font-display text-xl font-semibold">Schedule & Production</h3>
+              <details className="rounded-xl border border-line bg-surface p-4">
+                <summary className="cursor-pointer text-sm font-semibold">Projects, schedule & activity</summary>
+                <div className="mt-4 space-y-4">
+                  <StudioProductionProjectsDesk />
+                  <StudioOperationsWorkspace />
+                  <StudioProductionTimeline />
+                </div>
+              </details>
+            </section>
+            </div>
           </div>
         </BridgeShell>
       )}
     </RequireBridge>
   );
 }
+

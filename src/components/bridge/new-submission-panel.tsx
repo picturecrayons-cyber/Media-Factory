@@ -7,8 +7,8 @@ import { STORY_CONCEPT_ENABLED } from "@/lib/bridge/story-concept";
 
 type SubmissionPath = "none" | "finished_film" | "story_concept";
 
-export function NewSubmissionPanel() {
-  const [path, setPath] = useState<SubmissionPath>("none");
+export function NewSubmissionPanel({ initialPath = "none" }: { initialPath?: Exclude<SubmissionPath, "none"> | "none" }) {
+  const [path, setPath] = useState<SubmissionPath>(initialPath);
 
   if (path === "none") {
     return (
@@ -41,9 +41,9 @@ export function NewSubmissionPanel() {
             path === "finished_film" ? "border-fg bg-fg/5" : "border-line hover:border-line-strong"
           }`}
         >
-          <p className="font-medium">Finished Film</p>
+          <p className="font-medium">Finished Film · Ullu</p>
           <p className="mt-1 text-xs leading-relaxed text-muted">
-            Free path. Record → QC → Rights → License → Deliver.
+            Submit a completed film for Ullu consideration. QC, rights clearance and licensing remain separate approvals.
           </p>
         </button>
 
@@ -55,16 +55,16 @@ export function NewSubmissionPanel() {
               path === "story_concept" ? "border-fg bg-fg/5" : "border-line hover:border-line-strong"
             }`}
           >
-            <p className="font-medium">Story / Concept</p>
+            <p className="font-medium">Story & Concept · Originals</p>
             <p className="mt-1 text-xs leading-relaxed text-muted">
-              Network submission. Admin curation → buyers & investors.
+              Pitch an original story or concept for platform curation and potential buyer / investor consideration.
             </p>
           </button>
         ) : (
           <div className="rounded-xl border border-dashed border-line p-4 text-left opacity-60">
             <p className="font-medium">Story / Concept</p>
             <p className="mt-1 text-xs leading-relaxed text-muted">
-              Coming soon. Enable after migration + STORY_CONCEPT_ENABLED.
+              Submission is disabled until the Testing feature flag and authenticated workflow checks are verified.
             </p>
           </div>
         )}
@@ -72,7 +72,7 @@ export function NewSubmissionPanel() {
 
       {path === "finished_film" && (
         <div className="mt-6 border-t border-line pt-6">
-          <h2 className="text-sm font-semibold">Add finished title</h2>
+          <h2 className="text-sm font-semibold">Finished Film Submission</h2>
           <div className="mt-3">
             <CreateTitleForm concise />
           </div>
@@ -87,7 +87,7 @@ export function NewSubmissionPanel() {
 
       {path === "story_concept" && STORY_CONCEPT_ENABLED && (
         <div className="mt-6 border-t border-line pt-6">
-          <h2 className="text-sm font-semibold">Story / Concept</h2>
+          <h2 className="text-sm font-semibold">Story & Concept Pitch</h2>
           <p className="mt-1 text-xs text-muted">
             Submit for admin curation. Not published to Loop automatically.
           </p>

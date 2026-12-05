@@ -106,14 +106,12 @@ export const rentTvodMovie = createServerFn({ method: "POST" })
     const title = titles[0];
     if (!title) throw new Error("Title not found");
 
-    // 48 hours rental window
-    await sql`
-      insert into loop_entitlements (
-        user_id, loop_title_id, access_type, expires_at
-      ) values (
-        ${context.userId}, ${data.loopTitleId}, 'TVOD_RENTAL', now() + interval '48 hours'
-      )
-    `;
-
-    return { ok: true, title: title.title, validHours: 48 };
+    // Fail closed: a rental request/order is not proof of captured payment.
+    // Entitlements are created only by the server-side, signature-verified
+    // Razorpay capture handler via loop_fulfill_captured_rental.
+    // This legacy entry point has no verified checkout/capture contract and
+    // must never create access or imply that a rental was purchased.
+    throw new Error(
+      "TVOD checkout is unavailable until a verified Razorpay capture flow is configured. No rental entitlement was created.",
+    );
   });
