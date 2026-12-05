@@ -23,6 +23,8 @@ alter table public.bridge_opportunity_agreements
   check ((agreement_status in ('LEGAL_APPROVED','REJECTED','EXECUTED')) =
     (legal_reviewed_at is not null and legal_reviewed_by is not null));
 
+alter table public.bridge_opportunity_enquiries add column if not exists owner_response text null;
+
 alter table public.bridge_opportunity_offers
   add column if not exists proposer_role text not null default 'PARTICIPANT'
     check (proposer_role in ('OWNER','PARTICIPANT')),
