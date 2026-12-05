@@ -41,6 +41,7 @@ import {
 } from "@/lib/bridge/multipart-upload";
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
 import { CreatorOwnershipLegalSubmission } from "@/components/bridge/creator-ownership-legal-submission";
+import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -280,6 +281,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
           }
           titleId={id}
+          userId={actor.userId}
           assets={assets}
           onAssetsChanged={() => assetsQ.refetch()}
         />
@@ -463,12 +465,14 @@ function notifyUpload(message: string) {
 
 function FilesPanel({
   titleId,
+  userId,
   assets,
   onAssetsChanged,
   canUpload,
 }: {
   canUpload: boolean;
   titleId: string;
+  userId: string;
   assets: Array<{
     id: string;
     kind: string;
@@ -974,6 +978,9 @@ function FilesPanel({
         </p>
       ) : null}
       <AssetPreviewGallery assets={assets} />
+      <div className="mt-6 border-t border-line pt-6">
+        <CreatorDocumentVault userId={userId} initialTitleId={titleId} />
+      </div>
     </section>
   );
 }
