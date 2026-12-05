@@ -204,7 +204,7 @@ function creatorNextStep(status: string): string {
 
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section id={title === "Documents" ? "documents" : title === "Services" ? "services" : title === "Distribution" ? "distribution" : title === "Finance" ? "finance" : title === "Add Film" ? "add-film" : undefined} className="min-w-0 scroll-mt-24">
+    <section id={title === "Documents" ? "documents" : title === "Services" ? "services" : title === "Distribution" ? "distribution" : title === "Finance" ? "finance" : title === "Add Film" ? "add-film" : title === "Story & Concept · Originals" ? "story" : undefined} className="min-w-0 scroll-mt-24">
       <header className="mb-3 border-b border-line pb-3">
         <h1 className="font-display text-2xl font-semibold tracking-tight">{title}</h1>
       </header>
