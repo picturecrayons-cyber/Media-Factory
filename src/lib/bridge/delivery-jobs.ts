@@ -56,8 +56,9 @@ export const listBridgeDeliveryJobs = createServerFn({ method: "GET" })
             j.admin_sign_off, j.request_note, j.requested_by, j.created_at, j.updated_at
           from bridge_delivery_jobs j
           join bridge_titles t on t.id = j.title_id
-          where j.requested_by = ${actor.userId}
-            or t.owner_user_id = ${actor.userId}
+          where (
+            t.owner_user_id = ${actor.userId}
+            or j.requested_by = ${actor.userId}
             or (
               ${actor.accountType === "studio" && Boolean(actor.organizationId)}
               and t.owner_account_type = 'studio'
@@ -69,6 +70,8 @@ export const listBridgeDeliveryJobs = createServerFn({ method: "GET" })
                   and m.status = 'active'
               )
             )
+          )
+          and coalesce(t.record_classification, 'UNCLASSIFIED') <> 'TEST'
           order by j.created_at desc limit 200
         `;
     return {

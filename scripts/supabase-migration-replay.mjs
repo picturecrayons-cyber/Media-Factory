@@ -17,7 +17,7 @@ const { Pool } = pg;
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
-const EXPECTED_MIGRATIONS = 70;
+const EXPECTED_MIGRATIONS = 73;
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -86,15 +86,27 @@ for (const line of manifest.split(String.fromCharCode(10))) {
   }
   manifestRows.set(`${version}_${migrationName}.sql`, { bytes, sha256 });
 }
-if (manifestRows.size !== EXPECTED_MIGRATIONS) {
+const EXPECTED_MANIFEST_MIGRATIONS = EXPECTED_MIGRATIONS - 3; // Current additive migrations are not in the historical Production manifest.
+if (manifestRows.size !== EXPECTED_MANIFEST_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} manifest rows; found ${manifestRows.size}`,
+    `Expected ${EXPECTED_MANIFEST_MIGRATIONS} historical manifest rows; found ${manifestRows.size}`,
   );
 }
 
 for (const name of names) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
+  if (!expected && [
+    "20261204120000_bridge_active_rights_package_visibility.sql",
+    "20261204140000_bridge_buyer_inquiry_intake.sql",
+    "20261204150000_bridge_title_record_classification.sql",
+  ].includes(name)) {
+    // These additive Bridge migrations are proposed by the current PR,
+    // not part of the historical Production-ledger snapshot. Validate them by
+    // replaying their SQL in the disposable local stack, without a Production
+    // manifest checksum or any remote DB operation.
+    continue;
+  }
   if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
@@ -637,11 +649,21 @@ try {
     "private.bridge_inbound_mail_events",
     "public.bridge_production_assets",
     "public.bridge_delivery_jobs",
+    "public.bridge_buyer_inquiries",
   ];
   const tableCheck = await client.query(
     "select name, to_regclass(name) is not null as exists from unnest($1::text[]) as t(name)",
     [expectedTables],
   );
+  const classificationColumn = await client.query(`
+    select is_nullable, data_type
+    from information_schema.columns
+    where table_schema = 'public' and table_name = 'bridge_titles'
+      and column_name = 'record_classification'
+  `);
+  if (classificationColumn.rows.length !== 1 || classificationColumn.rows[0].is_nullable !== "YES" || classificationColumn.rows[0].data_type !== "text") {
+    throw new Error("Explicit nullable bridge_titles.record_classification column is missing or has an unexpected shape");
+  }
   const missingTables = tableCheck.rows.filter((row) => !row.exists);
   if (missingTables.length) {
     throw new Error(
@@ -677,6 +699,15 @@ try {
         when c.relname = 'bridge_buyer_interest' then not exists (
           select 1 from pg_policy p where p.polrelid = c.oid
         )
+        when c.relname = 'bridge_buyer_inquiries' then exists (
+          select 1 from pg_policy p
+          where p.polrelid = c.oid
+            and p.polname = 'deny_client_access'
+            and p.polcmd = '*'
+            and p.polroles @> ARRAY[(select oid from pg_roles where rolname = 'anon'), (select oid from pg_roles where rolname = 'authenticated')]
+            and coalesce(pg_get_expr(p.polqual, p.polrelid), '') = 'false'
+            and coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') = 'false'
+        )
         when c.relname = 'bridge_delivery_jobs' then exists (
           select 1 from pg_policy p
           where p.polrelid = c.oid
@@ -704,9 +735,10 @@ try {
     "loop_media_migration_queue",
     "loop_parental_controls",
     "bridge_delivery_jobs",
+    "bridge_buyer_inquiries",
   ]]);
   if (
-    baselineRls.rows.length !== 6 ||
+    baselineRls.rows.length !== 7 ||
     baselineRls.rows.some((row) => !row.rls_enabled || !row.policy_state_valid)
   ) {
     throw new Error(

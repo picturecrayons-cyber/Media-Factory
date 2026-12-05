@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome, canSubmitBuyerInquiry, canReviewBuyerInquiries } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -307,5 +307,25 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
+  });
+});
+
+
+describe("Buyer inquiry authorization", () => {
+  it("allows only verified external Buyer accounts to submit enquiries", () => {
+    assert.equal(canSubmitBuyerInquiry(buyer()), true);
+    assert.equal(canSubmitBuyerInquiry(actor("unverified-buyer", "buyer", null, false)), false);
+    for (const other of [creator(), studio(), investor(), admin(), superAdmin(), qc, legal, finance, viewer()]) {
+      assert.equal(canSubmitBuyerInquiry(other), false);
+    }
+  });
+
+  it("limits private enquiry review to verified Admin and Super Admin", () => {
+    assert.equal(canReviewBuyerInquiries(admin()), true);
+    assert.equal(canReviewBuyerInquiries(superAdmin()), true);
+    for (const other of [creator(), studio(), buyer(), investor(), qc, legal, finance, viewer(),
+      actor("unverified-admin", "independent_creator", "admin", false)]) {
+      assert.equal(canReviewBuyerInquiries(other), false);
+    }
   });
 });

@@ -22,6 +22,20 @@ function Frame({ children }: { children: ReactNode }) {
   );
 }
 
+async function withTimeout<T>(operation: Promise<T>, timeoutMs = 20_000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Request timed out. Retry to check again.")), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export function RequireBridge({
   children,
   allow,
@@ -35,8 +49,11 @@ export function RequireBridge({
   const { user, isPending } = useCurrentUserState();
   const sessionQ = useQuery({
     queryKey: ["bridge-session", user?.id],
-    queryFn: () => getBridgeSession(),
+    queryFn: () => withTimeout(getBridgeSession(), 15_000),
     enabled: !isPending && Boolean(user),
+    staleTime: 30_000,
+    gcTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
     retry: false,
   });
   const verifyMail = useMutation({
@@ -49,7 +66,7 @@ export function RequireBridge({
   if (isPending || (user && sessionQ.isPending)) {
     return (
       <Frame>
-        <p className="text-sm text-muted">Opening your desk…</p>
+        <p className="text-sm text-muted">Connecting to your secure workspace…</p>
       </Frame>
     );
   }

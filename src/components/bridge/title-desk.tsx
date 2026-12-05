@@ -8,18 +8,33 @@ import { createTitle, listTitles } from "@/lib/bridge/titles";
 import { listTitleAssets } from "@/lib/bridge/assets";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
+import { matchesTitleWorkspaceFilters } from "@/lib/bridge/title-classification";
 
-export function TitleList({ empty, query = "" }: { empty: string; query?: string }) {
+async function withTimeout<T>(operation: Promise<T>, timeoutMs = 15_000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Request timed out. Retry to check again.")), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+export function TitleList({ empty, query = "", cacheScope, submissionType, hideTestRecords = false }: { empty: string; query?: string; cacheScope: string; submissionType?: string; hideTestRecords?: boolean }) {
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles"],
-    queryFn: () => listTitles(),
+    queryKey: ["bridge-titles", cacheScope],
+    queryFn: () => withTimeout(listTitles()),
     staleTime: 30_000,
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,
     retry: 1,
   });
-  const titles = (titlesQ.data?.titles ?? []).filter((t) =>
-    !query || `${t.name} ${t.language} ${t.year ?? ""}`.toLowerCase().includes(query.toLowerCase())
+  const titles = (titlesQ.data?.titles ?? []).filter((title) =>
+    matchesTitleWorkspaceFilters(title, { submissionType, hideTestRecords, query })
   );
   if (titlesQ.isPending) return <p className="text-sm text-muted">Loading gallery…</p>;
   if (titlesQ.isError) {
@@ -32,24 +47,26 @@ export function TitleList({ empty, query = "" }: { empty: string; query?: string
   }
   if (!titles.length) return <p className="text-sm text-muted">{empty}</p>;
   return (
-    <TitlePosterGallery titles={titles} />
+    <TitlePosterGallery titles={titles} cacheScope={cacheScope} />
   );
 }
 
-export function TitlePosterGallery({ titles }: { titles: BridgeTitle[] }) {
+export function TitlePosterGallery({ titles, cacheScope }: { titles: BridgeTitle[]; cacheScope: string }) {
   if (!titles.length) return null;
   return (
     <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-      {titles.map((title) => <TitleGalleryCard key={title.id} title={title} />)}
+      {titles.map((title) => <TitleGalleryCard key={title.id} title={title} cacheScope={cacheScope} />)}
     </div>
   );
 }
 
-function TitleGalleryCard({ title }: { title: BridgeTitle }) {
+function TitleGalleryCard({ title, cacheScope }: { title: BridgeTitle; cacheScope: string }) {
   const assetsQ = useQuery({
-    queryKey: ["bridge-title-gallery-assets", title.id],
-    queryFn: () => listTitleAssets({ data: { titleId: title.id } }),
-    staleTime: 60_000,
+    queryKey: ["bridge-title-gallery-assets", cacheScope, title.id],
+    queryFn: () => withTimeout(listTitleAssets({ data: { titleId: title.id } })),
+    staleTime: 2 * 60_000,
+    gcTime: 10 * 60_000,
+    refetchOnWindowFocus: false,
     retry: 1,
   });
   return (

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listTitles } from "@/lib/bridge/titles";
+import { matchesTitleWorkspaceFilters } from "@/lib/bridge/title-classification";
 import { hasPermission } from "@/lib/bridge/rbac";
 import type { Actor } from "@/lib/bridge/rbac";
 import { VENDOR_JOB_TYPES, type VendorJobType } from "@/lib/delivery/vendor-jobs";
@@ -49,10 +50,10 @@ function VendorJobs({ actor }: { actor: Actor }) {
   const [error, setError] = useState("");
 
   const jobsQuery = useQuery({
-    queryKey: ["bridge-delivery-jobs"],
+    queryKey: ["bridge-delivery-jobs", actor.userId, actor.organizationId ?? "none"],
     queryFn: () => listBridgeDeliveryJobs(),
   });
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["bridge-delivery-jobs"] });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["bridge-delivery-jobs", actor.userId, actor.organizationId ?? "none"] });
   const request = useMutation({
     mutationFn: (data: { titleId: string; type: VendorJobType; note?: string }) =>
       requestBridgeDeliveryJob({ data }),
@@ -203,8 +204,8 @@ function DeliveryJobActions({
 }
 
 function DeliveryList() {
-  const q = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
-  const titles = q.data?.titles ?? [];
+  const q = useQuery({ queryKey: ["bridge-titles", "deliveries"], queryFn: () => listTitles() });
+  const titles = (q.data?.titles ?? []).filter((title) => matchesTitleWorkspaceFilters(title, { hideTestRecords: true }));
   if (q.isError) return <p role="alert">Delivery data is unavailable. Refresh to retry.</p>;
   if (q.isPending) return <p className="text-sm text-muted">Loading deliveries…</p>;
   return (

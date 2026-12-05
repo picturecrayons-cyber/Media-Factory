@@ -487,12 +487,23 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                     requires reconciliation of refunds, fees, tax and agreed terms; no payout is
                     implied.
                   </p>
+                  <div className="rounded-lg border border-line p-3 text-sm">
+                    <p className="font-semibold">Creator statement readiness</p>
+                    <p className="mt-1 text-muted">
+                      Finance ledger entries: {revenue.data?.ledgerEntries.length ?? 0} · Title settlement records: {revenue.data?.titleSettlements.length ?? 0}
+                    </p>
+                    <p className="mt-1 text-xs text-muted">
+                      {revenue.data?.statementStatus === "NO_VERIFIED_LEDGER_ENTRIES"
+                        ? "A creator statement cannot be issued yet because the canonical finance ledger has no verified entries for this title."
+                        : "Ledger activity exists, but the statement remains pending reconciliation and Finance review."}
+                    </p>
+                  </div>
                   <button
                     type="button"
                     className="rounded-lg border border-line p-2"
                     onClick={downloadStatement}
                   >
-                    Export receipt statement CSV
+                    Export payment evidence CSV
                   </button>
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[600px] text-left text-sm">

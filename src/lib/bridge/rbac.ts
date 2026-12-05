@@ -260,3 +260,14 @@ export function workspaceHome(actor: Actor): string {
   if (actor.accountType === "investor") return "/investor";
   return "/";
 }
+
+
+/** Buyer inquiry submissions are limited to verified external Buyer accounts. */
+export function canSubmitBuyerInquiry(actor: Actor): boolean {
+  return actor.emailVerified && actor.accountType === "buyer" && !actor.internalRole;
+}
+
+/** Only verified Admin/Super Admin roles may review private Buyer enquiries. */
+export function canReviewBuyerInquiries(actor: Actor): boolean {
+  return actor.emailVerified && hasPermission(actor, "users.invite_internal");
+}

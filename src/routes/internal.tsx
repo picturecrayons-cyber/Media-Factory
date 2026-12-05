@@ -7,6 +7,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { Button } from "@/components/ui/button";
 import { inviteInternalRole } from "@/lib/bridge/profiles";
+import { listBuyerInquiries, updateBuyerInquiryStatus } from "@/lib/bridge/buyer-inquiries";
 import { listAuditLogs, listTitles } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
@@ -33,6 +34,8 @@ function Internal() {
             canInvite={hasPermission(actor, "users.invite_internal")}
             canPublish={hasPermission(actor, "loop.publish")}
             canRevoke={hasPermission(actor, "loop.revoke")}
+            canReviewBuyerInquiries={hasPermission(actor, "users.invite_internal")}
+            userId={actor.userId}
           />
         </BridgeShell>
       )}
@@ -44,12 +47,16 @@ function InternalBody({
   canInvite,
   canPublish,
   canRevoke,
+  canReviewBuyerInquiries,
+  userId,
 }: {
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
+  canReviewBuyerInquiries: boolean;
+  userId: string;
 }) {
-  const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
+  const titlesQ = useQuery({ queryKey: ["bridge-titles", "internal", userId], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
   const titles = titlesQ.data?.titles ?? [];
   if (titlesQ.isError || logsQ.isError)
@@ -63,6 +70,9 @@ function InternalBody({
       {/* 2. Team Invitation Module */}
       {canInvite ? <InviteForm /> : null}
 
+      {/* Buyer inquiries are visible only to verified Admin/Super Admin server roles. */}
+      {canReviewBuyerInquiries ? <BuyerInquiryInbox /> : null}
+
       {/* 3. Catalog Queue */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
@@ -75,7 +85,7 @@ function InternalBody({
           </span>
         </div>
 
-        <TitlePosterGallery titles={titles} />
+        <TitlePosterGallery titles={titles} cacheScope={"internal:" + userId} />
       </section>
 
       {/* 4. Immutable Audit Trail */}
@@ -727,5 +737,72 @@ function InviteForm() {
         </Button>
       </div>
     </form>
+  );
+}
+
+
+function BuyerInquiryInbox() {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["bridge-buyer-inquiries"],
+    queryFn: () => listBuyerInquiries({ data: {} }),
+    retry: 1,
+  });
+  const update = useMutation({
+    mutationFn: (input: { inquiryId: string; status: "IN_REVIEW" | "RESPONDED" | "CLOSED" }) =>
+      updateBuyerInquiryStatus({ data: input }),
+    onSuccess: () => {
+      toast.success("Buyer enquiry status updated");
+      void qc.invalidateQueries({ queryKey: ["bridge-buyer-inquiries"] });
+      void qc.invalidateQueries({ queryKey: ["bridge-audit"] });
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not update enquiry"),
+  });
+
+  return (
+    <section className="space-y-4">
+      <div>
+        <h2 className="font-display text-2xl font-semibold text-fg">Buyer enquiry inbox</h2>
+        <p className="text-xs text-muted">Private, consent-recorded enquiries. Contact details are visible only to authorized Admin roles.</p>
+      </div>
+      {q.isPending ? <p className="text-sm text-muted">Loading buyer enquiries…</p> : null}
+      {q.isError ? <p role="alert" className="text-sm text-muted">Buyer enquiries could not be loaded. Retry to check again.</p> : null}
+      {!q.isPending && !q.isError && !(q.data?.inquiries.length) ? (
+        <p className="rounded-xl border border-line bg-surface p-5 text-sm text-muted">No buyer enquiries have been submitted.</p>
+      ) : null}
+      <div className="space-y-3">
+        {(q.data?.inquiries ?? []).map((item) => (
+          <article key={item.id} className="space-y-3 rounded-xl border border-line bg-surface p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="font-semibold">{item.requestType.replaceAll("_", " ")}</p>
+                <p className="text-xs text-muted">{item.titleName ?? "General catalogue enquiry"} · {new Date(item.createdAt).toLocaleString()}</p>
+              </div>
+              <span className="rounded-full border border-line px-2.5 py-1 text-xs">{item.status.replaceAll("_", " ")}</span>
+            </div>
+            <div className="text-sm">
+              <p>{item.contactName}{item.organizationName ? " · " + item.organizationName : ""}</p>
+              <a href={`mailto:${encodeURIComponent(item.contactEmail)}`} className="text-accent underline">{item.contactEmail}</a>
+              <p className="mt-2 whitespace-pre-wrap text-muted">{item.message}</p>
+            </div>
+            <p className="text-[11px] text-muted">Contact consent recorded · {item.consentVersion} · {new Date(item.consentAt).toLocaleString()}</p>
+            <label className="flex items-center gap-2 text-xs text-muted">
+              Update status
+              <select
+                value={item.status}
+                disabled={update.isPending || item.status === "CLOSED"}
+                onChange={(event) => update.mutate({ inquiryId: item.id, status: event.target.value as "IN_REVIEW" | "RESPONDED" | "CLOSED" })}
+                className="rounded-sm border border-line bg-transparent px-2 py-1"
+              >
+                <option value="NEW" disabled>New</option>
+                <option value="IN_REVIEW">In review</option>
+                <option value="RESPONDED">Responded</option>
+                <option value="CLOSED">Closed</option>
+              </select>
+            </label>
+          </article>
+        ))}
+      </div>
+    </section>
   );
 }

@@ -14,21 +14,16 @@ export const Route = createFileRoute("/admin")({
   component: AdminControlPlane,
 });
 
-const PRODUCTION_TITLE_IDS = new Set([
-  "cb8c141dc72d727a53a4f35d8851e100",
-  "f15e0a5385aaf8365f6ad730de747da0",
-  "858f0ec5a11bc9acd2e9c20266541a3a",
-]);
 
 function AdminControlPlane() {
   return <RequireBridge allow="super_admin">{(actor) => <AdminBody actor={actor} />}</RequireBridge>;
 }
 
 function AdminBody({ actor }: { actor: any }) {
-  const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles(), retry: 1 });
+  const titlesQ = useQuery({ queryKey: ["bridge-titles", "super_admin", actor.userId], queryFn: () => listTitles(), retry: 1 });
   const publicationsQ = useQuery({ queryKey: ["loop-publication-readiness"], queryFn: () => listLoopPublicationReadiness(), retry: 1 });
-  const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
-  const publications = (publicationsQ.data?.titles ?? []).filter((item) => PRODUCTION_TITLE_IDS.has(item.id));
+  const titles = titlesQ.data?.titles ?? [];
+  const publications = publicationsQ.data?.titles ?? [];
   const qcCount = titles.filter((title) => ["PREPARING", "QC_REVIEW"].includes(title.status)).length;
   const rightsCount = titles.filter((title) => title.status === "RIGHTS_REVIEW").length;
   const liveCount = publications.filter((item) => item.publication?.published).length;
@@ -53,7 +48,7 @@ function AdminBody({ actor }: { actor: any }) {
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Commands</h3>
           <div className="grid gap-2 sm:grid-cols-2">
             <Command href="/admin/workstations" title="Submissions & Reviews" detail="Finished Film · Story / Concept · QC · Rights" />
-            <Command href="/workspace" title="Production Titles" detail="Three production records" />
+            <Command href="/workspace" title="Production Titles" detail="All authorized Bridge title records" />
             <Command href="/cms?tab=ingest" title="Direct Ingest / Create Title" detail="Create canonical title · Upload masters" />
             <Command href="/cms?tab=licensing" title="Licensing Desk" detail="Rights · Agreements · Commercial terms" />
             <Command href="/cms?tab=publishing" title="Publishing Desk" detail="Bridge authorization → Loop delivery" />
@@ -66,14 +61,14 @@ function AdminBody({ actor }: { actor: any }) {
 
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Production Catalog</h3>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Bridge Title Catalog</h3>
             <span className="text-xs text-muted">
               {publicationsQ.isPending ? "Loop status loading…" : publicationsQ.isError ? "Loop status unavailable" : liveCount + " published"}
             </span>
           </div>
           {titlesQ.isPending ? <p className="text-sm text-muted">Loading production titles…</p> : null}
           {!titlesQ.isPending && !titlesQ.isError && !titles.length ? <p className="text-sm text-muted">No production title records returned. Database contents are not inferred.</p> : null}
-          <TitlePosterGallery titles={titles} />
+          <TitlePosterGallery titles={titles} cacheScope={"super_admin:" + actor.userId} />
         </section>
       </div>
     </BridgeShell>
@@ -82,12 +77,7 @@ function AdminBody({ actor }: { actor: any }) {
 
 
 function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
-  const releaseTitleIds = new Set([
-    "f15e0a5385aaf8365f6ad730de747da0",
-    "cb8c141dc72d727a53a4f35d8851e100",
-    "858f0ec5a11bc9acd2e9c20266541a3",
-  ]);
-  const releaseTitles = titles.filter((title) => releaseTitleIds.has(title.id));
+  const releaseTitles = titles;
   const [results, setResults] = useState<Record<string, {
     eligible: boolean;
     reasons: string[];
@@ -155,7 +145,7 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
   return (
     <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Release Preflight</h3>
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Loop Publication Preflight</h3>
         <span className="text-[11px] text-muted">Read-only · No publication changes</span>
       </div>
       {releaseTitles.map((title) => {
@@ -178,7 +168,7 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
                 </Button>
                 {result?.eligible && result.request && !result.authorized ? (
                   <Button type="button" size="sm" disabled={runningId !== null} onClick={() => void authorize(title.id)}>
-                    {runningId === title.id ? "Authorizing…" : "Authorize Loop"}
+                    {runningId === title.id ? "Publishing…" : "Authorize and Publish to Loop"}
                   </Button>
                 ) : null}
               </div>

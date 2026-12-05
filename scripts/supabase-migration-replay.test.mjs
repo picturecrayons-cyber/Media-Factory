@@ -60,3 +60,28 @@ for (const [label, databaseUrl] of rejectedTargets) {
     assert.doesNotMatch(result.stderr, /ECONNREFUSED|ENOTFOUND|ETIMEDOUT/);
   });
 }
+
+
+test("Buyer inquiry migration is additive, consent-required, and server-only", () => {
+  const migration = readFileSync(new URL("../supabase/migrations/20261204140000_bridge_buyer_inquiry_intake.sql", import.meta.url), "utf8");
+  assert.ok(migration.includes("create table if not exists public.bridge_buyer_inquiries"));
+  assert.ok(migration.includes("contact_consent boolean not null"));
+  assert.ok(migration.includes("check (contact_consent = true)"));
+  assert.ok(migration.includes("consent_version text not null"));
+  assert.ok(migration.includes("consent_at timestamptz not null"));
+  assert.ok(migration.includes("revoke all on table public.bridge_buyer_inquiries from public, anon, authenticated"));
+  assert.ok(migration.includes("grant all on table public.bridge_buyer_inquiries to service_role"));
+  assert.ok(migration.includes("create policy deny_client_access"));
+  assert.ok(replaySource.includes("EXPECTED_MIGRATIONS = 73"));
+  assert.ok(replaySource.includes("20261204140000_bridge_buyer_inquiry_intake.sql"));
+});
+
+test("title classification migration preserves unknown records and adds a nullable explicit field", () => {
+  const migration = readFileSync(new URL("../supabase/migrations/20261204150000_bridge_title_record_classification.sql", import.meta.url), "utf8");
+  assert.ok(migration.includes("add column if not exists record_classification text"));
+  assert.ok(migration.includes("record_classification is null"));
+  assert.ok(migration.includes("CUSTOMER"));
+  assert.ok(migration.includes("TEST"));
+  assert.ok(replaySource.includes("EXPECTED_MIGRATIONS = 73"));
+  assert.ok(replaySource.includes("20261204150000_bridge_title_record_classification.sql"));
+});
