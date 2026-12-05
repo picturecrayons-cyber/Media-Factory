@@ -231,39 +231,94 @@ $$;
 revoke all on function public.bridge_commercial_can_read(uuid) from public, anon;
 grant execute on function public.bridge_commercial_can_read(uuid) to authenticated;
 
+create or replace function public.bridge_commercial_is_owner(p_opportunity_id uuid)
+returns boolean language sql stable security definer set search_path=public,pg_temp as $$
+  select exists(select 1 from public.bridge_commercial_opportunities o
+    where o.id=p_opportunity_id and o.owner_user_id=auth.uid()::text)
+$$;
+create or replace function public.bridge_commercial_is_internal_admin()
+returns boolean language sql stable security definer set search_path=public,pg_temp as $$
+  select exists(select 1 from public.bridge_profiles bp
+    where bp.user_id=auth.uid()::text and bp.internal_role in ('admin','super_admin'))
+$$;
+create or replace function public.bridge_commercial_can_read_participant(p_opportunity_id uuid,p_participant_id uuid)
+returns boolean language sql stable security definer set search_path=public,pg_temp as $$
+  select public.bridge_commercial_is_owner(p_opportunity_id)
+    or public.bridge_commercial_is_internal_admin()
+    or exists(select 1 from public.bridge_commercial_participants p
+      where p.id=p_participant_id and p.opportunity_id=p_opportunity_id
+        and p.user_id=auth.uid()::text and p.access_status='ACTIVE'
+        and (p.expires_at is null or p.expires_at>now()))
+$$;
+create or replace function public.bridge_commercial_can_read_offer(
+  p_opportunity_id uuid,p_participant_id uuid,p_counterparty_participant_id uuid)
+returns boolean language sql stable security definer set search_path=public,pg_temp as $$
+  select public.bridge_commercial_is_owner(p_opportunity_id)
+    or public.bridge_commercial_is_internal_admin()
+    or exists(select 1 from public.bridge_commercial_participants p
+      where p.id in (p_participant_id,p_counterparty_participant_id)
+        and p.opportunity_id=p_opportunity_id and p.user_id=auth.uid()::text
+        and p.access_status='ACTIVE' and (p.expires_at is null or p.expires_at>now()))
+$$;
+create or replace function public.bridge_commercial_can_read_agreement(p_agreement_id uuid)
+returns boolean language sql stable security definer set search_path=public,pg_temp as $$
+  select exists(
+    select 1 from public.bridge_commercial_agreements a
+    join public.bridge_commercial_opportunities o on o.id=a.opportunity_id
+    left join public.bridge_commercial_participants p on p.id=a.participant_id
+    where a.id=p_agreement_id and (
+      o.owner_user_id=auth.uid()::text
+      or public.bridge_commercial_is_internal_admin()
+      or exists(select 1 from public.bridge_profiles bp where bp.user_id=auth.uid()::text
+        and bp.internal_role in ('legal_reviewer','super_admin'))
+      or (p.user_id=auth.uid()::text and p.access_status='ACTIVE'
+        and (p.expires_at is null or p.expires_at>now()))
+    )
+  )
+$$;
+revoke all on function public.bridge_commercial_is_owner(uuid) from public,anon;
+revoke all on function public.bridge_commercial_is_internal_admin() from public,anon;
+revoke all on function public.bridge_commercial_can_read_participant(uuid,uuid) from public,anon;
+revoke all on function public.bridge_commercial_can_read_offer(uuid,uuid,uuid) from public,anon;
+revoke all on function public.bridge_commercial_can_read_agreement(uuid) from public,anon;
+grant execute on function public.bridge_commercial_is_owner(uuid) to authenticated;
+grant execute on function public.bridge_commercial_is_internal_admin() to authenticated;
+grant execute on function public.bridge_commercial_can_read_participant(uuid,uuid) to authenticated;
+grant execute on function public.bridge_commercial_can_read_offer(uuid,uuid,uuid) to authenticated;
+grant execute on function public.bridge_commercial_can_read_agreement(uuid) to authenticated;
+
 create policy bridge_commercial_opportunities_read on public.bridge_commercial_opportunities
 for select to authenticated using (public.bridge_commercial_can_read(id));
 create policy bridge_commercial_participants_read on public.bridge_commercial_participants
-for select to authenticated using (public.bridge_commercial_can_read(opportunity_id));
+for select to authenticated using (
+  public.bridge_commercial_is_owner(opportunity_id)
+  or public.bridge_commercial_is_internal_admin()
+  or user_id=auth.uid()::text
+);
 create policy bridge_commercial_enquiries_read on public.bridge_commercial_enquiries
-for select to authenticated using (public.bridge_commercial_can_read(opportunity_id));
+for select to authenticated using (public.bridge_commercial_can_read_participant(opportunity_id,participant_id));
 create policy bridge_commercial_offers_read on public.bridge_commercial_offers
-for select to authenticated using (public.bridge_commercial_can_read(opportunity_id));
+for select to authenticated using (public.bridge_commercial_can_read_offer(opportunity_id,participant_id,counterparty_participant_id));
 create policy bridge_commercial_events_read on public.bridge_commercial_negotiation_events
-for select to authenticated using (public.bridge_commercial_can_read(opportunity_id));
+for select to authenticated using (
+  public.bridge_commercial_is_owner(opportunity_id)
+  or public.bridge_commercial_is_internal_admin()
+  or (participant_id is not null and public.bridge_commercial_can_read_participant(opportunity_id,participant_id))
+);
 create policy bridge_commercial_agreements_read on public.bridge_commercial_agreements
-for select to authenticated using (
-  public.bridge_commercial_can_read(opportunity_id)
-  or exists(select 1 from public.bridge_profiles bp where bp.user_id=auth.uid()::text and bp.internal_role in ('legal_reviewer','super_admin'))
-);
+for select to authenticated using (public.bridge_commercial_can_read_agreement(id));
 create policy bridge_commercial_agreement_versions_read on public.bridge_commercial_agreement_versions
-for select to authenticated using (
-  exists(select 1 from public.bridge_commercial_agreements a
-    where a.id=agreement_id and (
-      public.bridge_commercial_can_read(a.opportunity_id)
-      or exists(select 1 from public.bridge_profiles bp where bp.user_id=auth.uid()::text and bp.internal_role in ('legal_reviewer','super_admin'))
-    ))
-);
+for select to authenticated using (public.bridge_commercial_can_read_agreement(agreement_id));
 create policy bridge_commercial_legal_reviews_read on public.bridge_commercial_legal_reviews
 for select to authenticated using (
-  exists(select 1 from public.bridge_profiles bp where bp.user_id=auth.uid()::text and bp.internal_role in ('legal_reviewer','super_admin'))
+  exists(select 1 from public.bridge_profiles bp where bp.user_id=auth.uid()::text
+    and bp.internal_role in ('legal_reviewer','super_admin'))
 );
 create policy bridge_commercial_signatories_read on public.bridge_commercial_signatories
 for select to authenticated using (
-  exists(select 1 from public.bridge_commercial_agreement_versions v
-    join public.bridge_commercial_agreements a on a.id=v.agreement_id
-    where v.id=agreement_version_id and public.bridge_commercial_can_read(a.opportunity_id))
-  or exists(select 1 from public.bridge_profiles bp where bp.user_id=auth.uid()::text and bp.internal_role in ('legal_reviewer','super_admin'))
+  public.bridge_commercial_can_read_agreement(
+    (select v.agreement_id from public.bridge_commercial_agreement_versions v where v.id=agreement_version_id)
+  )
 );
 
 commit;
