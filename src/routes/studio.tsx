@@ -84,7 +84,7 @@ function Studio() {
             <ServiceCentre audience="Studio" userId={actor.userId} />
             </section>
 
-            <section id="studio-documents"><CreatorDocumentVault /></section>
+            <section id="studio-documents"><CreatorDocumentVault userId={actor.userId} /></section>
 
             <section id="studio-add-title" className="scroll-mt-24 space-y-4">
               <div>
