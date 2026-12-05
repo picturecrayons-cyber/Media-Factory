@@ -38,7 +38,7 @@ This table is a classification aid, not an approval list. Each migration still n
 
 ## 3. Source-recovery status and confirmed source locations
 
-The companion CSV `docs/release/testing-174-migration-source-manifest-2026-12-05.csv` contains all 178 ledger rows. At this checkpoint, 9 source files have exact ledger-version matches, 8 additional files have been located on known PR branches but their filenames/version prefixes differ from the ledger, and 161 source files remain unverified or unrecovered. The 8 version-mismatched files are located but not yet provenance-verified. Git blob IDs are recorded for the 18 located files; these are Git object identifiers, not SHA-256 content checksums. Do not treat a version-mismatched file as the canonical source until its original migration provenance and SQL equivalence are established.
+The companion CSV `docs/release/testing-174-migration-source-manifest-2026-12-05.csv` contains all 178 ledger rows. At this checkpoint, 13 source files have exact ledger-version matches, 8 additional files have been located on known PR branches but their filenames/version prefixes differ from the ledger, and 157 source files remain unverified or unrecovered. The 8 version-mismatched files are located but not yet provenance-verified. Git blob IDs are recorded for the 18 located files; these are Git object identifiers, not SHA-256 content checksums. Do not treat a version-mismatched file as the canonical source until its original migration provenance and SQL equivalence are established.
 
 
 
@@ -133,7 +133,7 @@ This inventory did not apply SQL to either hosted database, copy Testing data, m
 
 ## 8. Current isolated feature replay candidate set
 
-Nine exact-version Testing source files are staged for local disposable replay:
+Nine exact-version Testing source files are staged for local disposable replay. Four additional exact-version files have been recovered into `supabase/testing-source-recovery/` for dependency review; they are deliberately not yet in the replay allowlist:
 
 - Loop viewer profiles and watchlists (2)
 - Studio production project / DIT lifecycle (1)
@@ -142,6 +142,6 @@ Nine exact-version Testing source files are staged for local disposable replay:
 - Distribution interest requests (1)
 - Production operations schema parity (1)
 
-The runner is local-only and refuses any non-loopback host, non-standard port, or non-`/postgres` database path. It executes each file separately so one failed candidate does not prevent independent candidates from being tested. This replay uses the clean local Supabase stack in GitHub Actions; it does not create a hosted Supabase branch or incur Supabase branch compute charges.
+The four additional recovered sources are PR #974 (`fix/testing-ownership-claim-approval-20261130`): legal-case internal read policy, verified title-claim review, verified-owner privilege hardening, and claim-decision privileged-path hardening. Their exact Testing ledger versions and Git blob IDs are recorded in the CSV. Their dependency chain, especially the independent-title-claims base migration, must be recovered and verified before replay. The runner is local-only and refuses any non-loopback host, non-standard port, or non-`/postgres` database path. It executes each file separately so one failed candidate does not prevent independent candidates from being tested. This replay uses the clean local Supabase stack in GitHub Actions; it does not create a hosted Supabase branch or incur Supabase branch compute charges.
 
 A successful result for these nine files would validate only these exact sources against the recovered local baseline. It would not certify the remaining 169 ledger entries, and it would not prove Production promotion safety.
