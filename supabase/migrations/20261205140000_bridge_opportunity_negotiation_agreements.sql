@@ -101,6 +101,54 @@ create table if not exists public.bridge_opportunity_agreement_signatories (
 );
 create index if not exists bridge_opportunity_agreement_signatories_idx
   on public.bridge_opportunity_agreement_signatories(agreement_id,signature_status);
+alter table public.bridge_opportunity_agreement_signatories
+  add constraint bridge_opportunity_agreement_signatories_participant_match_fk
+    foreign key(agreement_id,participant_id)
+    references public.bridge_opportunity_agreements(id,participant_id) on delete restrict;
+
+
+-- Composite foreign keys bind every child row to the same opportunity, enquiry and participant.
+alter table public.bridge_opportunity_participants
+  add constraint bridge_opportunity_participants_id_opportunity_uq unique(id,opportunity_id);
+alter table public.bridge_opportunity_enquiries
+  add constraint bridge_opportunity_enquiries_id_opportunity_uq unique(id,opportunity_id),
+  add constraint bridge_opportunity_enquiries_participant_opportunity_fk
+    foreign key(participant_id,opportunity_id)
+    references public.bridge_opportunity_participants(id,opportunity_id) on delete restrict;
+alter table public.bridge_opportunity_offers
+  add constraint bridge_opportunity_offers_id_enquiry_uq unique(id,enquiry_id),
+  add constraint bridge_opportunity_offers_enquiry_participant_fk
+    foreign key(enquiry_id,opportunity_id,participant_id)
+    references public.bridge_opportunity_enquiries(id,opportunity_id,participant_id) on delete restrict,
+  add constraint bridge_opportunity_offers_parent_thread_fk
+    foreign key(parent_offer_id,enquiry_id)
+    references public.bridge_opportunity_offers(id,enquiry_id) on delete restrict;
+
+alter table public.bridge_opportunity_agreements add column if not exists participant_id uuid;
+update public.bridge_opportunity_agreements a
+set participant_id=e.participant_id
+from public.bridge_opportunity_enquiries e
+where e.id=a.enquiry_id and a.participant_id is null;
+alter table public.bridge_opportunity_agreements
+  alter column participant_id set not null,
+  add constraint bridge_opportunity_agreements_participant_fk
+    foreign key(participant_id) references public.bridge_opportunity_participants(id) on delete restrict,
+  add constraint bridge_opportunity_agreements_id_participant_uq unique(id,participant_id),
+  add constraint bridge_opportunity_agreements_id_enquiry_uq unique(id,enquiry_id),
+  add constraint bridge_opportunity_agreements_enquiry_participant_fk
+    foreign key(enquiry_id,opportunity_id,participant_id)
+    references public.bridge_opportunity_enquiries(id,opportunity_id,participant_id) on delete restrict,
+  add constraint bridge_opportunity_agreements_offer_thread_fk
+    foreign key(offer_id,enquiry_id)
+    references public.bridge_opportunity_offers(id,enquiry_id) on delete restrict;
+
+alter table public.bridge_opportunity_negotiation_events
+  add constraint bridge_opportunity_events_enquiry_opportunity_fk
+    foreign key(enquiry_id,opportunity_id)
+    references public.bridge_opportunity_enquiries(id,opportunity_id) on delete restrict,
+  add constraint bridge_opportunity_events_offer_thread_fk
+    foreign key(offer_id,enquiry_id)
+    references public.bridge_opportunity_offers(id,enquiry_id) on delete restrict;
 
 -- All records remain server-only. The base migration revoked browser roles; repeat
 -- revocations for the extension tables and newly added review/signature records.
@@ -120,6 +168,20 @@ drop trigger if exists bridge_opportunity_agreement_legal_reviews_immutable on p
 create trigger bridge_opportunity_agreement_legal_reviews_immutable
 before update or delete on public.bridge_opportunity_agreement_legal_reviews
 for each row execute function public.bridge_reject_commercial_history_mutation();
+
+create or replace function public.bridge_reject_signed_opportunity_signatory_mutation()
+returns trigger language plpgsql as $
+begin
+  if old.signature_status='SIGNED' then
+    raise exception 'Recorded opportunity signature evidence is immutable';
+  end if;
+  return new;
+end;
+$;
+drop trigger if exists bridge_opportunity_agreement_signatories_signed_immutable on public.bridge_opportunity_agreement_signatories;
+create trigger bridge_opportunity_agreement_signatories_signed_immutable
+before update or delete on public.bridge_opportunity_agreement_signatories
+for each row execute function public.bridge_reject_signed_opportunity_signatory_mutation();
 
 -- Agreement execution is deliberately not inferred from offer acceptance or
 -- signature metadata. A separate evidence-verification and execution gate is required.
