@@ -76,7 +76,8 @@ test("Super Admin reports include metadata completeness and asset presence witho
 test("Marketplace buyer visibility and delivery workstation are Super Admin-only", async () => {
   const rbac = await readFile(new URL("../src/lib/bridge/rbac.ts", import.meta.url), "utf8");
   const adminBlock = rbac.match(/admin:\s*\[([\s\S]*?)\],\s*super_admin:/)?.[1] ?? "";
-  assert.doesNotMatch(adminBlock, /title\.license|title\.deliver/);
+  assert.doesNotMatch(adminBlock, /"title\.license"|"title\.deliver"/);
+  assert.match(adminBlock, /"title\.license_draft"/);
   const adminUi = await readFile(new URL("../src/routes/admin/workstations.tsx", import.meta.url), "utf8");
   assert.match(adminUi, /!\["Review Reports", "Buyers", "Deliveries"\]\.includes\(tab\)/);
 });
