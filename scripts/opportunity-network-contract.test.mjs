@@ -124,3 +124,9 @@ test("Studio owners and admins can negotiate only within their own active organi
   assert.match(negotiationApi, /membership_role in \\('owner','admin'\\)/);
   assert.match(negotiationApi, /Owner, Studio owner\\/admin or Super Admin permission required/);
 });
+
+test("migration supplies the referenced composite uniqueness before creating cross-row foreign keys", () => {
+  assert.match(extensionMigration, /bridge_opportunity_enquiries_id_opportunity_participant_uq unique\\(id,opportunity_id,participant_id\\)/);
+  assert.ok(extensionMigration.indexOf("bridge_opportunity_enquiries_id_opportunity_participant_uq") <
+    extensionMigration.indexOf("bridge_opportunity_offers_enquiry_participant_fk"));
+});
