@@ -22,6 +22,10 @@ const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
 const FIXTURE_EMAIL = "bridge-migration-replay@example.invalid";
+const FOUNDER_REPLAY_FIXTURE_ID = "bridge-founder-replay-fixture";
+const FOUNDER_REPLAY_FIXTURE_EMAIL = "abijithasokan@crayonspictures.com";
+const ADMIN_REPLAY_FIXTURE_ID = "bridge-existing-admin-replay-fixture";
+const ADMIN_REPLAY_FIXTURE_EMAIL = "picturecrayons@gmail.com";
 
 if (!DATABASE_URL) {
   throw new Error("SUPABASE_REPLAY_DATABASE_URL is required");
@@ -583,6 +587,34 @@ try {
   // This is an isolated local replay database, never a hosted STAGING/PRODUCTION DB.
   for (const name of candidateNames) {
     const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+
+    // The founder identity preflight requires two verified Studio identities.
+    // Supply synthetic, non-production identities only in this disposable local
+    // replay database, immediately before that non-mutating candidate migration.
+    if (name === "20261202100000_bridge_founder_super_admin_identity_preflight.sql") {
+      const existingFixture = await client.query(`
+        select
+          (select count(*)::int from public.bridge_profiles
+           where lower(trim(email)) = $1) as founder_count,
+          (select count(*)::int from public.bridge_profiles
+           where lower(trim(email)) = $2) as admin_count
+      `, [FOUNDER_REPLAY_FIXTURE_EMAIL, ADMIN_REPLAY_FIXTURE_EMAIL]);
+      if (existingFixture.rows[0].founder_count !== 0 || existingFixture.rows[0].admin_count !== 0) {
+        throw new Error("Unexpected founder/admin identity exists before synthetic replay fixture");
+      }
+      await client.query(`
+        insert into public.bridge_profiles
+          (user_id, email, display_name, account_type, email_verified, internal_role)
+        values
+          ($1, $2, 'Synthetic Founder Replay Fixture', 'studio', true, null),
+          ($3, $4, 'Synthetic Existing Admin Replay Fixture', 'studio', true, 'super_admin')
+      `, [
+        FOUNDER_REPLAY_FIXTURE_ID, FOUNDER_REPLAY_FIXTURE_EMAIL,
+        ADMIN_REPLAY_FIXTURE_ID, ADMIN_REPLAY_FIXTURE_EMAIL,
+      ]);
+      console.log("[migration-replay] seeded isolated synthetic founder/admin identity fixtures");
+    }
+
     await client.query("BEGIN");
     try {
       await client.query(sql);
@@ -593,6 +625,49 @@ try {
     }
     console.log(`[migration-replay] applied candidate-only migration ${name}`);
   }
+
+  // Confirm the preflight did not change either synthetic role or emit a grant.
+  const founderPreflightCheck = await client.query(`
+    select
+      (select count(*)::int from public.bridge_profiles
+       where user_id = $1 and lower(trim(email)) = $2
+         and account_type = 'studio' and email_verified = true and internal_role is null) as founder_unchanged,
+      (select count(*)::int from public.bridge_profiles
+       where user_id = $3 and lower(trim(email)) = $4
+         and account_type = 'studio' and email_verified = true and internal_role = 'super_admin') as admin_preserved,
+      (select count(*)::int from public.bridge_audit_logs
+       where entity_id in ($1, $3) and action = 'user.internal_role.granted') as role_grant_events
+  `, [
+    FOUNDER_REPLAY_FIXTURE_ID, FOUNDER_REPLAY_FIXTURE_EMAIL,
+    ADMIN_REPLAY_FIXTURE_ID, ADMIN_REPLAY_FIXTURE_EMAIL,
+  ]);
+  const founderState = founderPreflightCheck.rows[0];
+  if (founderState.founder_unchanged !== 1 || founderState.admin_preserved !== 1 ||
+      founderState.role_grant_events !== 0) {
+    throw new Error("Founder identity preflight changed a role or failed preservation checks: " + JSON.stringify(founderState));
+  }
+
+  // Re-run the preflight to prove idempotence; it must remain non-mutating.
+  const founderPreflightSql = await readFile(
+    join(MIGRATIONS_DIR, "20261202100000_bridge_founder_super_admin_identity_preflight.sql"),
+    "utf8",
+  );
+  await client.query(founderPreflightSql);
+  const idempotentPreflight = await client.query(`
+    select
+      (select count(*)::int from public.bridge_profiles
+       where user_id = $1 and internal_role is null) as founder_still_unassigned,
+      (select count(*)::int from public.bridge_profiles
+       where user_id = $2 and internal_role = 'super_admin') as admin_still_super_admin,
+      (select count(*)::int from public.bridge_audit_logs
+       where entity_id in ($1, $2) and action = 'user.internal_role.granted') as role_grants
+  `, [FOUNDER_REPLAY_FIXTURE_ID, ADMIN_REPLAY_FIXTURE_ID]);
+  if (idempotentPreflight.rows[0]?.founder_still_unassigned !== 1 ||
+      idempotentPreflight.rows[0]?.admin_still_super_admin !== 1 ||
+      idempotentPreflight.rows[0]?.role_grants !== 0) {
+    throw new Error("Founder preflight idempotence check failed: " + JSON.stringify(idempotentPreflight.rows[0]));
+  }
+  console.log("[migration-replay] PASS: synthetic identity fixture, founder role unchanged, existing Super Admin preserved, zero role grants, idempotent preflight");
 
   // Production's current Bridge Data API security baseline is not fully
   // represented by the 69-row migration ledger. Recreate it locally after
