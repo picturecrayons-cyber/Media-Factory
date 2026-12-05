@@ -201,6 +201,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             {titleQ.data?.submission ? (
               <div className="mt-3 rounded-lg border border-line bg-elevated px-3 py-2 text-xs text-muted">
                 <p>Submitted: {new Date(titleQ.data.submission.submittedAt).toLocaleString()}</p>
+                <p>Submitter ID: {titleQ.data.submission.submittedBy ?? "unrecorded"}</p>
                 <p>Declaration: {titleQ.data.submission.declarationVersion ?? "Legacy declaration unrecorded"}</p>
               </div>
             ) : null}
