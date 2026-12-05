@@ -5,6 +5,7 @@ import { RedirectToSignIn } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { completeOnboarding } from "@/lib/bridge/profiles";
 import { createTitle } from "@/lib/bridge/titles";
+import { BRIDGE_TITLE_DECLARATION_VERSION } from "@/lib/bridge/submission-declaration";
 import { getBridgeSession } from "@/lib/bridge/session";
 import { retryWorkspaceSession } from "@/lib/auth/workspace-session-retry";
 import { supabase } from "@/lib/supabase";
@@ -320,6 +321,7 @@ function Onboarding() {
           rightsBasis,
           authorizationAttested,
           authorizationEvidenceType,
+          declarationVersion: BRIDGE_TITLE_DECLARATION_VERSION,
           publicSubmission: true,
           screenerAccess: "SCREENER_PENDING",
           intendedDestinations: destinations,
