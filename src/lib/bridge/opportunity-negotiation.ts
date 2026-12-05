@@ -106,6 +106,18 @@ export const listAuthorizedCommercialOpportunities = createServerFn({ method: "G
         and ((${participantClass}='BUYER' and o.buyer_visibility)
           or (${participantClass}='INVESTOR' and o.investor_visibility))
         and o.publication_state not in ('CLOSED','WITHDRAWN')
+        and (
+          (o.opportunity_kind = 'FINISHED_FILM' and t.status = 'LIVE_FOR_BUYERS')
+          or (o.opportunity_kind = 'STORY_CONCEPT' and exists (
+            select 1 from bridge_story_concept_submissions s
+            where s.title_id = t.id
+              and s.curation_status in ('APPROVED','INTRODUCED_TO_BUYERS')
+              and s.legal_status = 'APPROVED'
+              and s.editorial_status = 'APPROVED'
+              and s.fee_certified_at is not null
+              and s.rights_declaration_accepted_at is not null
+          ))
+        )
       order by o.updated_at desc limit 100`;
     return { opportunities: rows };
   });
@@ -374,11 +386,18 @@ export const listOpportunityNegotiationThread = createServerFn({ method: "GET" }
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
-    const [thread] = await sql<{ id: string; opportunity_id: string; participant_user_id: string; owner_user_id: string }>`
-      select e.id,e.opportunity_id,e.participant_user_id,o.owner_user_id
-      from bridge_opportunity_enquiries e join bridge_commercial_opportunities o on o.id=e.opportunity_id
+    const [thread] = await sql<{ id: string; opportunity_id: string; participant_user_id: string; owner_user_id: string; grant_status: string; expires_at: Date | null }>`
+      select e.id,e.opportunity_id,e.participant_user_id,o.owner_user_id,p.grant_status,p.expires_at
+      from bridge_opportunity_enquiries e
+      join bridge_commercial_opportunities o on o.id=e.opportunity_id
+      join bridge_opportunity_participants p on p.id=e.participant_id
       where e.id=${data.enquiryId}`;
-    if (!thread || (actor.userId !== thread.owner_user_id && actor.userId !== thread.participant_user_id)) throw new Error("Not found");
+    const isOwner = Boolean(thread && actor.userId === thread.owner_user_id);
+    const isActiveParticipant = Boolean(thread && actor.userId === thread.participant_user_id &&
+      thread.grant_status === "ACTIVE" &&
+      (!thread.expires_at || new Date(thread.expires_at) > new Date()) &&
+      !actor.internalRole && ["buyer", "investor"].includes(actor.accountType));
+    if (!thread || (!isOwner && !isActiveParticipant)) throw new Error("Not found");
     const offers = await sql`select id,version,offer_status,terms,proposer_user_id,proposer_role,created_at,responded_at,response_note
       from bridge_opportunity_offers where enquiry_id=${data.enquiryId} order by version asc`;
     const events = await sql`select id,event_type,event_payload,actor_user_id,created_at
