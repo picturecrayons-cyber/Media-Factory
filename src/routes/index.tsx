@@ -119,7 +119,7 @@ function Home() {
                 <div ref={buyersTrackRef} role="region" aria-roledescription="carousel" aria-label="Distribution destinations and certified marketplace partners" className="mt-4 flex snap-x gap-3 overflow-x-auto scroll-smooth pb-2 text-left">
                   <article className="flex min-w-[250px] snap-start items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
                     <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" aria-label="Visit Crayons Loop" className="flex h-16 w-28 shrink-0 items-center justify-center">
-                      <img src="/brand/crayons-loop-logo.png" alt="Crayons Loop" className="max-h-14 max-w-28 object-contain" loading="lazy" />
+                      <img src="https://raw.githubusercontent.com/picturecrayons-cyber/crayons-loop-streaming-platform/af13b44d4dab20a7d4fc957cdcc1aee1b127f2b0/public/crayons-loop-logo.png" alt="Crayons Loop" className="max-h-14 max-w-28 object-contain" loading="lazy" />
                     </a>
                     <div>
                       <p className="font-display text-xl font-semibold tracking-tight text-fg">Crayons Loop</p>
