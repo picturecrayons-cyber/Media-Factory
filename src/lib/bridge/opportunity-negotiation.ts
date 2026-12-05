@@ -567,8 +567,12 @@ export const listMyOpportunityAgreements = createServerFn({ method: "GET" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
-    const [thread] = await sql<{ id: string; owner_user_id: string; participant_user_id: string; participant_class: string; grant_status: string; expires_at: Date | null; owner_organization_id: string | null }>`
-      select e.id,o.owner_user_id,e.participant_user_id,e.participant_class,p.grant_status,p.expires_at,t.owner_organization_id
+    const [thread] = await sql<{
+      id:string; owner_user_id:string; participant_user_id:string; participant_class:string;
+      grant_status:string; expires_at:string|null; owner_organization_id:string|null;
+    }>`
+      select e.id,o.owner_user_id,e.participant_user_id,e.participant_class,p.grant_status,
+        p.expires_at::text as expires_at,t.owner_organization_id
       from bridge_opportunity_enquiries e
       join bridge_commercial_opportunities o on o.id=e.opportunity_id
       join bridge_titles t on t.id=o.source_title_id
@@ -580,19 +584,25 @@ export const listMyOpportunityAgreements = createServerFn({ method: "GET" })
       (!thread.expires_at || new Date(thread.expires_at) > new Date());
     let studioManager = false;
     if (actor.accountType === "studio" && actor.organizationId && actor.organizationId === thread.owner_organization_id) {
-      const membership = await sql<{ membership_role: string }>`
+      const membership = await sql<{ membership_role:string }>`
         select membership_role from bridge_organization_memberships
         where organization_id=${actor.organizationId}::uuid and user_id=${actor.userId} and status='active' limit 1`;
       studioManager = ["owner","admin"].includes(membership[0]?.membership_role ?? "");
     }
     if (actor.userId !== thread.owner_user_id && !isParticipant && !studioManager) throw new Error("Not found");
-    const agreements = await sql`
-      select a.id,a.version,a.agreement_status,a.terms,a.document_reference,a.created_at,
+    const rows = await sql<AgreementListRow>`
+      select a.id,a.version,a.agreement_status,a.terms::text as terms_json,a.document_reference,
+        a.created_at::text as created_at,
         coalesce((select jsonb_agg(jsonb_build_object('party',s.signatory_party,'status',s.signature_status,'name',s.signatory_name)
-          order by s.signatory_party) from bridge_opportunity_agreement_signatories s where s.agreement_id=a.id),'[]'::jsonb) as signatures
+          order by s.signatory_party) from bridge_opportunity_agreement_signatories s where s.agreement_id=a.id),'[]'::jsonb)::text as signatures_json
       from bridge_opportunity_agreements a
       where a.enquiry_id=${data.enquiryId}
       order by a.version desc`;
+    const agreements = rows.map(row => ({
+      id:row.id,version:row.version,agreement_status:row.agreement_status,
+      terms:JSON.parse(row.terms_json) as JsonValue,document_reference:row.document_reference,
+      created_at:row.created_at,signatures:JSON.parse(row.signatures_json) as Array<{party:string;status:string;name:string}>
+    }));
     return { agreements };
   });
 
