@@ -608,9 +608,13 @@ export const listOpportunitySourceClearanceQueue = createServerFn({ method: "GET
     if (actor.internalRole !== "legal_reviewer") throw new Error("Independent Legal Reviewer permission required");
     assertPermission(actor,"title.rights_review");
     const sql = await getSql();
-    const opportunities = await sql`
-      select o.id,o.owner_user_id,t.name as title_name,sc.curation_status,sc.introduced_to_buyers_at,
-        latest.rights_status,latest.legal_status,latest.evidence_reference,latest.reviewed_at
+    const opportunities = await sql<{
+      id:string; owner_user_id:string; title_name:string; curation_status:string; introduced_to_buyers_at:string;
+      rights_status:string|null; legal_status:string|null; evidence_reference:string|null; reviewed_at:string|null;
+    }>`
+      select o.id,o.owner_user_id,t.name as title_name,sc.curation_status,
+        sc.introduced_to_buyers_at::text as introduced_to_buyers_at,
+        latest.rights_status,latest.legal_status,latest.evidence_reference,latest.reviewed_at::text as reviewed_at
       from bridge_commercial_opportunities o
       join bridge_titles t on t.id=o.source_title_id
       join bridge_story_concept_submissions sc on sc.title_id=o.source_title_id
@@ -620,32 +624,8 @@ export const listOpportunitySourceClearanceQueue = createServerFn({ method: "GET
         where r.opportunity_id=o.id order by r.reviewed_at desc limit 1
       ) latest on true
       where o.opportunity_kind='STORY_CONCEPT' and sc.curation_status='INTRODUCED_TO_BUYERS'
-        and o.owner_user_id<>${actor.userId} and t.owner_organization_id is distinct from ${actor.organizationId ?? null}
+        and o.owner_user_id<>${actor.userId}
+        and (${actor.organizationId ?? null}::uuid is null or t.owner_organization_id is distinct from ${actor.organizationId ?? null}::uuid)
       order by sc.introduced_to_buyers_at asc limit 100`;
     return { opportunities };
-  });export const listCommercialAgreementAdminQueue = createServerFn({ method: "GET" })
-  .middleware([authMiddleware])
-  .handler(async ({ context }) => {
-    assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
-    requireSuperAdmin(actor);
-    const sql = await getSql();
-    const agreements = await sql<{
-      id:string; enquiry_id:string; version:number; agreement_status:string; created_at:string; title_name:string;
-      owner_user_id:string; participant_user_id:string; participant_class:string; signatory_count:number; signed_count:number;
-    }>`
-      select a.id,a.enquiry_id,a.version,a.agreement_status,a.created_at::text as created_at,t.name as title_name,
-        o.owner_user_id,e.participant_user_id,e.participant_class,
-        (select count(*)::int from bridge_opportunity_agreement_signatories s where s.agreement_id=a.id) as signatory_count,
-        (select count(*)::int from bridge_opportunity_agreement_signatories s where s.agreement_id=a.id and s.signature_status='SIGNED') as signed_count
-      from bridge_opportunity_agreements a
-      join bridge_commercial_opportunities o on o.id=a.opportunity_id
-      join bridge_titles t on t.id=o.source_title_id
-      join bridge_opportunity_enquiries e on e.id=a.enquiry_id
-      where a.agreement_status in ('DRAFT','LEGAL_APPROVED')
-      order by a.created_at asc limit 100`;
-    return { agreements };
   });
-
-
-
