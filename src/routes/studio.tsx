@@ -84,7 +84,7 @@ function Studio() {
             <ServiceCentre audience="Studio" userId={actor.userId} />
             </section>
 
-            <section id="studio-documents"><CreatorDocumentVault userId={actor.userId} /></section>
+            <section id="studio-documents"><CreatorDocumentVault /></section>
 
             <section id="studio-add-title" className="scroll-mt-24 space-y-4">
               <div>
@@ -99,7 +99,7 @@ function Studio() {
                 <h3 className="font-display text-xl font-semibold">Finished films</h3>
                 <p className="mt-1 text-sm text-muted">Only titles authorized for this studio account should appear here.</p>
               </div>
-              <TitleList empty="No finished films are currently returned for this studio account." allowDraftDelete />
+              <TitleList empty="No finished films are currently returned for this studio account." />
               <MyStoryConcepts userId={actor.userId} />
             </section>
 
