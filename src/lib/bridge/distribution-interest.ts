@@ -134,7 +134,7 @@ export const listMyDistributionInterestRequests = createServerFn({ method: "GET"
         r.owner_message, r.owner_response, r.created_at
       from bridge_distribution_interest_requests r
       join bridge_titles t on t.id = r.title_id
-      where r.owner_user_id = ${actor.userId}
+      where (r.owner_user_id = ${actor.userId} and r.owner_account_type = ${actor.accountType})
         or (
           ${actor.accountType} = 'studio'
           and r.owner_account_type = 'studio'
@@ -170,14 +170,14 @@ export const respondToDistributionInterestRequest = createServerFn({ method: "PO
     const sql = await getSql();
     const result = await sql.transaction(async (tx) => {
       const rows = await tx<{ id: string; status: string; owner_user_id: string; owner_organization_id: string | null }>`
-        select id::text, status, owner_user_id, owner_organization_id::text
+        select id::text, status, owner_user_id, owner_account_type, owner_organization_id::text
         from bridge_distribution_interest_requests
         where id = ${data.data.requestId}::uuid
         for update
       `;
       const request = rows[0];
       const inScope = request && (
-        request.owner_user_id === actor.userId ||
+        (request.owner_user_id === actor.userId && request.owner_account_type === actor.accountType) ||
         (actor.accountType === "studio" && actor.organizationId &&
           request.owner_organization_id === actor.organizationId)
       );
@@ -285,8 +285,8 @@ export const decideDistributionInterestRequest = createServerFn({ method: "POST"
       await tx`
         update bridge_distribution_interest_requests
         set status = ${transition.to},
-            owner_message = ${data.data.ownerMessage ?? null},
-            reviewer_note = ${data.data.reviewerNote ?? null},
+            owner_message = coalesce(${data.data.ownerMessage ?? null}, owner_message),
+            reviewer_note = coalesce(${data.data.reviewerNote ?? null}, reviewer_note),
             reviewed_by = ${actor.userId},
             reviewed_at = now(),
             updated_at = now()
