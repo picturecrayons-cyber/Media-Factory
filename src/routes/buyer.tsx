@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { RequireBridge } from "@/components/bridge/gate";
+import { CommercialOpportunities } from "@/components/bridge/commercial-opportunities";
 import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
 import { Button } from "@/components/ui/button";
@@ -153,7 +154,7 @@ async function withTimeout<T>(operation: Promise<T>, label: string, timeoutMs = 
 
 function BuyerBody({ userId }: { userId: string }) {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<"discover" | "listing" | "licenses">("discover");
+  const [tab, setTab] = useState<"discover" | "listing" | "licenses" | "commercial">("discover");
   const [query, setQuery] = useState("");
   const [galleryPage, setGalleryPage] = useState(0);
   // Buyer-sensitive responses must never share a React Query cache entry across accounts.
@@ -253,12 +254,14 @@ function BuyerBody({ userId }: { userId: string }) {
         <Stat label="Licenses" value={String(licensed.length)} note="Captured entitlements" />
       </div>
       <div className="flex flex-wrap gap-2">
-        {(["discover", "listing", "licenses"] as const).map((id) => (
+        {(["discover", "listing", "licenses", "commercial"] as const).map((id) => (
           <button key={id} type="button" onClick={() => setTab(id)} className={`rounded-sm border px-3 py-1.5 text-sm capitalize ${tab === id ? "border-accent text-accent" : "border-line text-muted"}`}>
             {id}
           </button>
         ))}
       </div>
+      {tab === "commercial" ? <CommercialOpportunities userId={userId} participantType="BUYER" /> : null}
+      {tab !== "commercial" ? <>
       <div className="flex flex-wrap items-center gap-3">
         <input value={query} onChange={(e) => { setQuery(e.target.value); setGalleryPage(0); }} placeholder="Search title or language" className="w-full max-w-md rounded-sm border border-line bg-transparent px-3 py-2 text-sm" />
       </div>
@@ -279,6 +282,7 @@ function BuyerBody({ userId }: { userId: string }) {
       {tab !== "licenses" && postersQ.isError && titles.length > 0 ? (
         <p role="status" className="text-xs text-muted">Poster artwork is temporarily unavailable. You can still open title details.</p>
       ) : null}
+      </> : null}
     </div>
   );
 }
