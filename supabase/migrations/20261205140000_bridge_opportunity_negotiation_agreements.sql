@@ -150,6 +150,110 @@ alter table public.bridge_opportunity_negotiation_events
     foreign key(offer_id,enquiry_id)
     references public.bridge_opportunity_offers(id,enquiry_id) on delete restrict;
 
+-- Investor visibility is a separate Legal-controlled eligibility decision.
+-- It is never inferred from Buyer publication or title delivery readiness.
+create table if not exists public.bridge_opportunity_investor_eligibility_reviews (
+  id uuid primary key default gen_random_uuid(),
+  opportunity_id uuid not null references public.bridge_commercial_opportunities(id) on delete restrict,
+  eligibility_status text not null check (eligibility_status in ('APPROVED','REJECTED')),
+  evidence_reference text not null check (length(trim(evidence_reference)) between 8 and 500),
+  evidence_byte_size bigint not null check (evidence_byte_size > 0),
+  evidence_sha256 text not null check (evidence_sha256 ~ '^[a-f0-9]{64}
+alter table public.bridge_opportunity_source_clearance_reviews enable row level security;
+alter table public.bridge_opportunity_agreement_legal_reviews enable row level security;
+alter table public.bridge_opportunity_agreement_signatories enable row level security;\nalter table public.bridge_opportunity_investor_eligibility_reviews enable row level security;
+revoke all on table public.bridge_opportunity_source_clearance_reviews from public,anon,authenticated;
+revoke all on table public.bridge_opportunity_agreement_legal_reviews from public,anon,authenticated;
+revoke all on table public.bridge_opportunity_agreement_signatories from public,anon,authenticated;\nrevoke all on table public.bridge_opportunity_investor_eligibility_reviews from public,anon,authenticated;
+
+drop trigger if exists bridge_opportunity_source_clearance_reviews_immutable on public.bridge_opportunity_source_clearance_reviews;
+create trigger bridge_opportunity_source_clearance_reviews_immutable
+before update or delete on public.bridge_opportunity_source_clearance_reviews
+for each row execute function public.bridge_reject_commercial_history_mutation();
+
+drop trigger if exists bridge_opportunity_agreement_legal_reviews_immutable on public.bridge_opportunity_agreement_legal_reviews;
+create trigger bridge_opportunity_agreement_legal_reviews_immutable
+before update or delete on public.bridge_opportunity_agreement_legal_reviews
+for each row execute function public.bridge_reject_commercial_history_mutation();
+
+drop trigger if exists bridge_opportunity_investor_eligibility_reviews_immutable on public.bridge_opportunity_investor_eligibility_reviews;\ncreate trigger bridge_opportunity_investor_eligibility_reviews_immutable\nbefore update or delete on public.bridge_opportunity_investor_eligibility_reviews\nfor each row execute function public.bridge_reject_commercial_history_mutation();\n\n-- Agreement execution is not inferred from offer acceptance or signature metadata.
+-- A separate evidence-verification and execution gate is intentionally required.
+
+commit;
+),
+  evidence_etag text not null check (length(trim(evidence_etag)) > 0),
+  reviewer_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
+  reviewer_note text not null check (length(trim(reviewer_note)) between 8 and 4000),
+  reviewed_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+create index if not exists bridge_opportunity_investor_eligibility_latest_idx
+  on public.bridge_opportunity_investor_eligibility_reviews(opportunity_id,reviewed_at desc);
+
+-- One authoritative eligibility predicate is used by publication, discovery and
+-- every commercial action. Buyer finished-film checks delegate to the existing
+-- Bridge title visibility gate; investor checks require a separate Legal decision.
+create or replace function public.bridge_commercial_opportunity_is_eligible(
+  p_opportunity_id uuid,
+  p_participant_class text
+) returns boolean
+language plpgsql
+stable
+set search_path = pg_catalog, public
+as $
+declare
+  v_kind text;
+  v_title_id text;
+  v_title_status text;
+begin
+  if p_participant_class not in ('BUYER','INVESTOR') then
+    return false;
+  end if;
+  select o.opportunity_kind,o.source_title_id,t.status
+    into v_kind,v_title_id,v_title_status
+  from public.bridge_commercial_opportunities o
+  join public.bridge_titles t on t.id=o.source_title_id
+  where o.id=p_opportunity_id;
+  if not found then return false; end if;
+
+  if p_participant_class='INVESTOR' then
+    return exists (
+      select 1
+      from public.bridge_opportunity_investor_eligibility_reviews r
+      where r.opportunity_id=p_opportunity_id
+        and r.eligibility_status='APPROVED'
+        and r.reviewed_at=(
+          select max(r2.reviewed_at)
+          from public.bridge_opportunity_investor_eligibility_reviews r2
+          where r2.opportunity_id=p_opportunity_id
+        )
+    );
+  end if;
+
+  if v_kind='FINISHED_FILM' then
+    return v_title_status='LIVE_FOR_BUYERS'
+      and public.bridge_title_buyer_visibility(v_title_id);
+  end if;
+
+  return exists (
+    select 1
+    from public.bridge_story_concept_submissions s
+    join lateral (
+      select r.rights_status,r.legal_status
+      from public.bridge_opportunity_source_clearance_reviews r
+      where r.opportunity_id=p_opportunity_id
+      order by r.reviewed_at desc,r.id desc limit 1
+    ) clearance on true
+    where s.title_id=v_title_id
+      and s.curation_status='INTRODUCED_TO_BUYERS'
+      and s.introduced_to_buyers_at is not null
+      and clearance.rights_status='APPROVED'
+      and clearance.legal_status='APPROVED'
+  );
+end;
+$;
+revoke all on function public.bridge_commercial_opportunity_is_eligible(uuid,text) from public,anon,authenticated;
+
 -- These new records remain server-only. No browser-role SELECT or write access.
 alter table public.bridge_opportunity_source_clearance_reviews enable row level security;
 alter table public.bridge_opportunity_agreement_legal_reviews enable row level security;
