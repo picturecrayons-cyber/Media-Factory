@@ -22,13 +22,13 @@ test("opportunity network remains additive and server-only", () => {
 test("commercial actions re-check canonical publication and curation gates", () => {
   assert.match(participantApi, /source\.status !== "LIVE_FOR_BUYERS"/);
   assert.match(participantApi, /INTRODUCED_TO_BUYERS/);
-  assert.match(negotiationApi, /Story \/ Concept curation, rights declaration, Legal, editorial and fee gates must pass/);
+  assert.match(negotiationApi, /Independent Legal rights-clearance evidence is required before Story \/ Concept publication/);
   assert.match(negotiationApi, /op\.owner_user_id !== op\.title_owner_user_id/);
 });
 
 test("buyer and investor actions are individually scoped and revocable", () => {
-  assert.match(participantApi, /p\.participant_user_id = \$\{actor\.userId\}/);
-  assert.match(participantApi, /p\.participant_class = \$\{kind\}/);
+  assert.match(negotiationApi, /p\.participant_user_id=\$\{actor\.userId\}/);
+  assert.match(participantApi, /p\.participant_class=\$\{kind\}/);
   assert.match(negotiationApi, /revokeOpportunityParticipant/);
   assert.match(negotiationApi, /grant_status='REVOKED'/);
   assert.match(negotiationApi, /participant_user_id=\$\{actor\.userId\}/);
@@ -39,10 +39,16 @@ test("counteroffers, independent Legal review and signatory evidence are recorde
   assert.match(extensionMigration, /parent_offer_id/);
   assert.match(extensionMigration, /bridge_opportunity_agreement_legal_reviews/);
   assert.match(extensionMigration, /bridge_opportunity_agreement_signatories/);
+  assert.match(extensionMigration, /bridge_opportunity_source_clearance_reviews/);
+  assert.match(extensionMigration, /enable row level security/);
+  assert.match(extensionMigration, /evidence_sha256/);
+  assert.match(extensionMigration, /signature_sha256/);
   assert.match(negotiationApi, /submitOpportunityCounteroffer/);
   assert.match(negotiationApi, /reviewOpportunityAgreementLegal/);
   assert.match(negotiationApi, /recordOpportunitySignature/);
   assert.match(negotiationApi, /agreementExecuted: false/);
+  assert.match(negotiationApi, /actor\.internalRole !== "legal_reviewer"/);
+  assert.match(negotiationApi, /verifyObjectSha256/);
 });
 
 test("Buyer and Investor workspace warns that access does not grant rights", () => {
@@ -50,4 +56,10 @@ test("Buyer and Investor workspace warns that access does not grant rights", () 
   assert.match(workspace, /audience === "INVESTOR"/);
   assert.match(workspace, /Enquiries and negotiation history remain private/);
   assert.match(workspace, /Access does not grant title ownership, rights, playback, delivery, or Loop publication/);
+});
+
+test("Super Admin cannot replace independent Legal review", () => {
+  assert.match(negotiationApi, /if \(actor\.internalRole !== "legal_reviewer"\)/);
+  assert.match(negotiationApi, /requireLegalReviewer\(actor\)/);
+  assert.match(negotiationApi, /reviewOpportunitySourceClearance/);
 });
