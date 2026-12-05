@@ -122,14 +122,25 @@ try {
       const signedSession = sessions.find((s) => ditCopiesMatch(s, ditCopies.filter((c) => c.session_id === s.id)));
       let ditOk = Boolean(signedSession);
       if (ditOk && ditObjectsAvailable) {
-        const sourceCount = await client.query(
-          "select count(*)::int as count from public.bridge_dit_ingest_files where session_id=$1",
+        const fileEvidence = await client.query(
+          `select count(*)::int as source_count,
+                  count(*) filter (where
+                    exists (select 1 from public.bridge_dit_storage_objects p
+                      where p.session_id=f.session_id and p.relative_path=f.relative_path
+                        and p.copy_type='PRIMARY' and p.status='VERIFIED'
+                        and p.sha256=f.sha256 and p.byte_size=f.byte_size
+                        and length(trim(p.bucket_name))>0 and length(trim(p.object_key))>0)
+                    and exists (select 1 from public.bridge_dit_storage_objects r
+                      where r.session_id=f.session_id and r.relative_path=f.relative_path
+                        and r.copy_type='RECOVERY' and r.status='VERIFIED'
+                        and r.sha256=f.sha256 and r.byte_size=f.byte_size
+                        and length(trim(r.bucket_name))>0 and length(trim(r.object_key))>0)
+                  )::int as matched_files
+             from public.bridge_dit_ingest_files f where f.session_id=$1`,
           [signedSession.id],
         );
-        const verifiedObjects = ditObjects.filter((o) => o.session_id === signedSession.id && o.status === "VERIFIED");
-        const expectedObjects = Number(sourceCount.rows[0]?.count || 0) * 2;
-        ditOk = expectedObjects > 0 && verifiedObjects.length === expectedObjects &&
-          verifiedObjects.every((o) => o.sha256 && o.byte_size > 0);
+        ditOk = Number(fileEvidence.rows[0]?.source_count || 0) > 0 &&
+          Number(fileEvidence.rows[0]?.matched_files || 0) === Number(fileEvidence.rows[0]?.source_count || 0);
       } else if (ditOk && !ditObjectsAvailable) {
         ditOk = false;
       }
