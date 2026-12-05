@@ -46,6 +46,7 @@ describe("PRD authorization matrix", () => {
       );
       assert.equal(hasPermission(owner, "title.qc_review"), false);
       assert.equal(hasPermission(owner, "title.license"), false);
+      assert.equal(hasPermission(owner, "title.license_draft"), false);
     }
   });
 
@@ -68,6 +69,8 @@ describe("PRD authorization matrix", () => {
   it("admin receives only explicit staff permissions, not account-type mutation powers", () => {
     const a = admin();
     assert.equal(hasPermission(a, "title.read_catalog"), true);
+    assert.equal(hasPermission(a, "title.license_draft"), true);
+    assert.equal(hasPermission(a, "title.license"), false);
     assert.equal(hasPermission(a, "title.qc_review"), false);
     assert.equal(hasPermission(a, "title.rights_review"), false);
     assert.equal(hasPermission(a, "users.invite_internal"), true);
@@ -323,6 +326,8 @@ it("reserves final approval, duplicate merge, and Loop publication to Super Admi
   assert.equal(hasPermission(qc, "title.qc_review"), true);
   assert.equal(hasPermission(legal, "title.rights_review"), true);
   assert.equal(hasPermission(admin(), "title.license"), false);
+  assert.equal(hasPermission(admin(), "title.license_draft"), true);
+  assert.equal(hasPermission(legal, "title.license_draft"), false);
   assert.equal(hasPermission(admin(), "title.qc_review"), false);
   assert.equal(hasPermission(admin(), "title.rights_review"), false);
   assert.equal(hasPermission(qc, "title.rights_review"), false);
