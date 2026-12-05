@@ -108,109 +108,60 @@ function CreatorDashboard({
         </div>
       </header>
 
-      <nav
-        aria-label="Creator workspace navigation"
-        className="sticky top-0 z-10 -mx-1 flex gap-1 overflow-x-auto border-y border-line bg-bg/95 px-1 py-2 backdrop-blur"
-      >
-        {SECTIONS.map(([label, href]) => (
-          <a
-            key={href}
-            href={href}
-            className="shrink-0 rounded-full px-3 py-2 text-xs font-medium text-muted transition hover:bg-surface hover:text-fg sm:text-sm"
-          >
-            {label}
-          </a>
-        ))}
+      <nav aria-label="Creator workspace navigation" className="flex flex-wrap gap-2 border-b border-line pb-3">
+        <a href="#creator-start" className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg">Start / Continue</a>
+        <a href="#my-titles" className="rounded-full border border-line px-4 py-2 text-sm font-medium">My Films</a>
+        <a href="#creator-progress" className="rounded-full border border-line px-4 py-2 text-sm font-medium">Submission Status</a>
+        <a href="#creator-support" className="rounded-full border border-line px-4 py-2 text-sm font-medium">Get Support</a>
       </nav>
 
-      <section className="space-y-4" aria-label="Creator title overview">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-2xl font-semibold">Overview</h2>
-          <span className="text-xs text-muted">Authenticated account scope · up to 200 returned records</span>
-        </div>
-        {titlesQ.isPending ? (
-          <p className="text-sm text-muted">Loading your title records…</p>
-        ) : null}
-        {titlesQ.isError ? (
-          <div role="alert" className="rounded-xl border border-line bg-surface p-4 text-sm">
-            <p>Title records could not be loaded. Dashboard totals are hidden until the data source responds.</p>
-            <button
-              type="button"
-              onClick={() => void titlesQ.refetch()}
-              className="mt-3 font-semibold text-accent underline"
-            >
-              Retry
-            </button>
+      <section id="creator-start" className="scroll-mt-20 space-y-4">
+        <div className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+          <p className="text-xs font-semibold uppercase tracking-widest text-accent">One guided workflow</p>
+          <h2 className="mt-1 font-display text-2xl font-semibold">Submit or continue a film</h2>
+          <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">
+            Add the film once. Bridge keeps the title, verified media, ownership evidence and review status together.
+            You can save a draft and return later. Nothing is legally approved or published automatically.
+          </p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-line p-3"><p className="text-xs text-muted">1 · Film details</p><p className="mt-1 text-sm font-semibold">Create your title</p></div>
+            <div className="rounded-xl border border-line p-3"><p className="text-xs text-muted">2 · Files & evidence</p><p className="mt-1 text-sm font-semibold">Upload once</p></div>
+            <div className="rounded-xl border border-line p-3"><p className="text-xs text-muted">3 · Bridge review</p><p className="mt-1 text-sm font-semibold">Track next steps</p></div>
           </div>
-        ) : !titlesQ.isPending ? (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Metric label="My titles" value={titles.length} note="Records returned for your Creator account" />
-            <Metric label="In progress" value={inProgress.length} note="Upload, preparation, QC or rights review" />
-            <Metric label="Licensing ready" value={licensingReady.length} note="Titles in the licensing-ready stage" />
-            <Metric label="Live / licensed" value={live.length} note="Buyer-facing or licensed lifecycle records" />
-          </div>
-        ) : null}
-      </section>
-
-      <OwnerSubmissionStatus userId={actor.userId} />
-
-      <section id="creator-artwork" className="scroll-mt-20 space-y-3">
-        <div>
-          <h2 className="font-display text-2xl font-semibold">Verified artwork gallery</h2>
-          <p className="mt-1 text-sm text-muted">Only verified image assets from your server-authorized Creator catalogue are previewed.</p>
+          <div className="mt-5"><NewSubmissionPanel /></div>
         </div>
-        <TitleAssetGallery userId={actor.userId} scopeLabel="Creator" />
-      </section>
-
-      <section id="creator-services" className="scroll-mt-20 space-y-3">
-        <h2 className="font-display text-2xl font-semibold">Products & Services</h2>
-        <ProductsServicesCatalogue audience="Creator" />
-      <ServiceCentre audience="Creator" userId={actor.userId} />
-      </section>
-
-      <CreatorDocumentVault userId={actor.userId} />
-
-      <section id="ownership-legal-submission" className="scroll-mt-20">
-        <CreatorOwnershipLegalSubmission />
       </section>
 
       <section id="my-titles" className="scroll-mt-20 space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-accent">Your catalogue</p>
-            <h2 className="mt-1 font-display text-2xl font-semibold">My Titles</h2>
-            <p className="mt-1 text-sm text-muted">
-              Only records returned by the authenticated, server-scoped Creator title query are shown.
-            </p>
-          </div>
-          <a href="#add-title" className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg hover:opacity-90">
-            + Add a title
-          </a>
+          <div><p className="text-xs font-semibold uppercase tracking-widest text-accent">Your catalogue</p><h2 className="mt-1 font-display text-2xl font-semibold">My Films</h2><p className="mt-1 text-sm text-muted">Only your own authorized title records are shown.</p></div>
         </div>
         <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-          <TitleList cacheScope={actor.userId} empty="No titles are available for this account yet. Start a submission to add your first title." />
+          <TitleList cacheScope={actor.userId} empty="No films yet. Start your first submission above." />
         </div>
       </section>
 
-      <section id="add-title" className="scroll-mt-20 grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.85fr)]">
-        <div className="space-y-3">
-          <p className="text-xs font-semibold uppercase tracking-widest text-accent">Start here</p>
-          <h2 className="font-display text-2xl font-semibold">Add New Title</h2>
-          <p className="max-w-2xl text-sm leading-relaxed text-muted">
-            Submit a finished film through the existing Bridge form. Submission creates a record; it does
-            not itself approve QC, ownership, licensing or publication.
-          </p>
-          <NewSubmissionPanel />
-        </div>
-        <div className="space-y-3 rounded-2xl border border-line bg-surface p-5">
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted">Separate submission path</p>
-          <h3 className="font-display text-xl font-semibold">Story & Concept</h3>
-          <p className="text-sm leading-relaxed text-muted">
-            Keep story concepts separate from finished-film title records. A concept submission is not a
-            finished film or a license-ready asset.
-          </p>
+      <section id="creator-progress" className="scroll-mt-20 space-y-4">
+        <div><h2 className="font-display text-2xl font-semibold">Submission Status</h2><p className="mt-1 text-sm text-muted">See what Bridge has received and what needs your attention.</p></div>
+        <OwnerSubmissionStatus userId={actor.userId} />
+        <section className="rounded-2xl border border-line bg-surface p-5">
+          <h3 className="font-semibold">Files & artwork</h3>
+          <p className="mt-1 text-sm text-muted">Your verified media and artwork stay linked to each title. Open a film to manage its uploads.</p>
+          <TitleAssetGallery userId={actor.userId} scopeLabel="Creator" />
+        </section>
+        <CreatorDocumentVault userId={actor.userId} />
+        <section id="ownership-legal-submission" className="scroll-mt-20"><CreatorOwnershipLegalSubmission /></section>
+      </section>
+
+      <section id="creator-support" className="scroll-mt-20 space-y-4">
+        <h2 className="font-display text-2xl font-semibold">Services & support</h2>
+        <ProductsServicesCatalogue audience="Creator" />
+        <ServiceCentre audience="Creator" userId={actor.userId} />
+        <section id="creator-concepts" className="rounded-2xl border border-line bg-surface p-5">
+          <h3 className="font-semibold">Story & Concept submissions</h3>
+          <p className="mt-1 text-sm text-muted">Story ideas are reviewed separately and do not create a finished-film record.</p>
           <MyStoryConcepts userId={actor.userId} />
-        </div>
+        </section>
       </section>
 
       <section id="metadata" className="scroll-mt-20 grid gap-4 md:grid-cols-2">
