@@ -133,6 +133,25 @@ test("atomic state transition: migration queue and title master/poster only adva
       );
     `);
 
+    // The verified-asset persistence CTE writes a Production register reference
+    // as part of the same transaction. Keep this fixture aligned with the
+    // deployed Production-register columns without replaying its hosted RLS
+    // dependencies (auth.uid and Loop identity links) in PGlite.
+    await db.exec(`
+      create table bridge_production_assets (
+        id uuid primary key default gen_random_uuid(),
+        title_id text not null references bridge_titles(id),
+        category text not null,
+        file_name text not null,
+        file_path text not null,
+        file_size bigint not null,
+        content_type text,
+        tags jsonb default '{}'::jsonb,
+        created_at timestamptz not null default now(),
+        updated_at timestamptz not null default now()
+      );
+    `);
+
     await db.exec(`
       insert into bridge_titles (id, slug, name, owner_user_id, owner_account_type, status)
       values ('title-pass-test', 'title-pass', 'Pass Test Title', 'owner-1', 'independent_creator', 'PREPARING');
