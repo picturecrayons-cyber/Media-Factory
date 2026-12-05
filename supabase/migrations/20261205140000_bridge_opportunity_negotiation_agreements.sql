@@ -96,6 +96,7 @@ create table if not exists public.bridge_opportunity_agreement_signatories (
   evidence_verified_at timestamptz null,
   created_at timestamptz not null default now(),
   unique(agreement_id,signatory_user_id),
+  check ((signatory_party='OWNER') = (participant_id is null)),
   check ((signature_status='SIGNED') = (
     signed_at is not null and signature_object_key is not null and signature_sha256 is not null and signature_byte_size is not null and signature_etag is not null
   )),
