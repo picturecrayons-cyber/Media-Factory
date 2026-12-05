@@ -8,7 +8,7 @@ export function ProductsServicesCatalogue({ audience }: { audience: "Creator" | 
     {
       title: "Story & Concept · Originals",
       description: "Submit original stories and concepts for curation and potential development. Pitching does not guarantee selection or funding.",
-      href: audience === "Creator" ? "#story" : "#studio-titles",
+      href: audience === "Creator" ? "#story" : "#studio-story-concepts",
     },
     ...(audience === "Studio"
       ? [{
