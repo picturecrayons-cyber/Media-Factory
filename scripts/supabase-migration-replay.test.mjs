@@ -149,7 +149,7 @@ test("Creator Studio forward reconciliation is included in isolated replay and p
   assert.match(creatorStudioReconciliation, /add column if not exists playback_path/i);
   assert.match(creatorStudioReconciliation, /add column if not exists submitted_by/i);
   assert.match(creatorStudioReconciliation, /add column if not exists declaration_version/i);
-  assert.match(creatorStudioReconciliation, /create table if not exists public\\.bridge_notifications/i);
+  assert.match(creatorStudioReconciliation, /create table if not exists public\.bridge_notifications/i);
   assert.match(creatorStudioReconciliation, /bridge_audit_logs_append_only/);
   assert.match(creatorStudioReconciliation, /bridge_title_relationship_events_immutable_trg/);
   assert.doesNotMatch(creatorStudioReconciliation, /drop trigger .*bridge_audit_logs_append_only/i);
