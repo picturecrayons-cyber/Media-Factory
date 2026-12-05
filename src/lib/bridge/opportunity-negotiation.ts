@@ -274,7 +274,7 @@ export const submitOpportunityAgreementForLegal = createServerFn({ method: "POST
     });
   });
 
-const legalDecisionInput = z.object({ agreementId: id, decision: z.enum(["APPROVED","REJECTED"]), note: z.string().trim().min(8).max(4000), documentSha256: z.string().regex(/^[a-f0-9]{64}$/), documentByteSize: z.number().int().positive() });
+const legalDecisionInput = z.object({ agreementId: id, decision: z.enum(["APPROVED","REJECTED"]), note: z.string().trim().min(8).max(4000), documentSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(), documentByteSize: z.number().int().positive().optional() });
 export const reviewOpportunityAgreementLegal = createServerFn({ method: "POST" })
   .middleware([authMiddleware]).validator(legalDecisionInput)
   .handler(async ({ context, data }) => {
@@ -284,25 +284,29 @@ export const reviewOpportunityAgreementLegal = createServerFn({ method: "POST" }
     const sql = await getSql();
     const [document] = await sql<{ document_reference: string | null }>`
       select document_reference from bridge_opportunity_agreements where id=${data.agreementId}`;
-    if (!document?.document_reference || !privateObjectKey(document.document_reference)) {
-      throw new Error("A private agreement document object is required for Legal review");
-    }
-    const { verifyObjectSha256 } = await import("./oci-object-storage.server");
-    const verifiedDocument = await verifyObjectSha256(document.document_reference,data.documentSha256,data.documentByteSize);
-    if (!verifiedDocument.verified || !verifiedDocument.byteSize || !verifiedDocument.etag) {
-      throw new Error("Agreement document evidence could not be verified in OCI");
+    let verifiedDocument: { byteSize: number; etag: string | null; sha256: string; verified: true } | null = null;
+    if (data.decision === "APPROVED") {
+      if (!document?.document_reference || !privateObjectKey(document.document_reference) ||
+        !data.documentSha256 || !data.documentByteSize) {
+        throw new Error("A private agreement document with SHA-256 evidence is required for Legal approval");
+      }
+      const { verifyObjectSha256 } = await import("./oci-object-storage.server");
+      verifiedDocument = await verifyObjectSha256(document.document_reference,data.documentSha256,data.documentByteSize);
+      if (!verifiedDocument.verified || !verifiedDocument.byteSize || !verifiedDocument.etag) {
+        throw new Error("Agreement document evidence could not be verified in OCI");
+      }
     }
     return sql.transaction(async (tx) => {
       const [row] = await tx<{ id: string; opportunity_id: string; agreement_status: string; created_by: string; owner_user_id: string; document_reference: string | null }>`
         select a.id,a.opportunity_id,a.agreement_status,a.created_by,o.owner_user_id,a.document_reference
         from bridge_opportunity_agreements a join bridge_commercial_opportunities o on o.id=a.opportunity_id
         where a.id=${data.agreementId} for update`;
-      if (!row || row.document_reference !== document.document_reference || row.agreement_status !== "LEGAL_REVIEW" || row.created_by === actor.userId || row.owner_user_id === actor.userId) {
+      if (!row || row.document_reference !== document?.document_reference || row.agreement_status !== "LEGAL_REVIEW" || row.created_by === actor.userId || row.owner_user_id === actor.userId) {
         throw new Error("Independent Legal review is required");
       }
       const status = data.decision === "APPROVED" ? "LEGAL_APPROVED" : "REJECTED";
       await tx`update bridge_opportunity_agreements set agreement_status=${status},
-        legal_reviewed_by=${actor.userId},legal_reviewed_at=now(),document_byte_size=${verifiedDocument.byteSize},document_etag=${verifiedDocument.etag},document_sha256=${verifiedDocument.sha256} where id=${row.id}`;
+        legal_reviewed_by=${actor.userId},legal_reviewed_at=now(),document_byte_size=${verifiedDocument?.byteSize ?? null},document_etag=${verifiedDocument?.etag ?? null},document_sha256=${verifiedDocument?.sha256 ?? null} where id=${row.id}`;
       await tx`insert into bridge_opportunity_agreement_legal_reviews(agreement_id,decision,reviewer_user_id,reviewer_note)
         values(${row.id},${data.decision},${actor.userId},${data.note})`;
       await tx`insert into bridge_opportunity_negotiation_events
