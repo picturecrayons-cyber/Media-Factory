@@ -63,6 +63,7 @@ export type BridgeTitle = {
   credits: Array<{ role: string; name: string }>;
   createdAt: string;
   updatedAt: string;
+  submission?: { submittedAt: string; submittedBy: string; declarationVersion: string } | null;
 };
 
 export const ASSET_KINDS = [
