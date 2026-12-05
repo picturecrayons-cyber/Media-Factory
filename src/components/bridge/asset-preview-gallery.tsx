@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { requestAssetDownload } from "@/lib/bridge/assets";
-import { previewUrlFor } from "@/lib/bridge/preview-url";
+import { getBearerToken } from "@/lib/auth/client";
 
 type PreviewAsset = {
   id: string;
@@ -9,6 +9,20 @@ type PreviewAsset = {
   byteSize: number | null;
   verified: boolean;
 };
+
+
+async function fetchPrivateAsset(assetId: string): Promise<string> {
+  const token = await getBearerToken();
+  if (!token) throw new Error("Authentication required");
+  const response = await fetch(`/api/bridge/asset?id=${encodeURIComponent(assetId)}`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}` },
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error("Asset is not available to this account");
+  return URL.createObjectURL(await response.blob());
+}
 
 function isVideo(asset: PreviewAsset) {
   return ["master", "screener", "trailer"].includes(asset.kind) ||
@@ -39,13 +53,16 @@ export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
     setUrl(null);
     setFailed(false);
     if (!poster) return () => { active = false; };
-    void requestAssetDownload({ data: { assetId: poster.id } })
-      .then((signed) => {
-        if (active && signed?.url) setUrl(previewUrlFor(signed.url, poster.kind, poster.contentType));
-        else if (active) setFailed(true);
+    void fetchPrivateAsset(poster.id)
+      .then((blobUrl) => {
+        if (active) setUrl(blobUrl);
+        else URL.revokeObjectURL(blobUrl);
       })
       .catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      setUrl((current) => { if (current) URL.revokeObjectURL(current); return null; });
+    };
   }, [poster?.id]);
 
   return (
@@ -75,14 +92,14 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
   async function openPreview(asset: PreviewAsset) {
     if (!asset.verified || loadingId) return;
     setSelected(asset);
-    setPreviewUrl(null);
+    setPreviewUrl((current) => { if (current) URL.revokeObjectURL(current); return null; });
     setFailedId(null);
     setLoadingId(asset.id);
     try {
-      // Resolve an expiring, server-authorized URL only after the user requests a preview.
-      const signed = await requestAssetDownload({ data: { assetId: asset.id } });
-      if (!signed?.url) throw new Error("Preview URL unavailable");
-      setPreviewUrl(previewUrlFor(signed.url, asset.kind, asset.contentType));
+      // Fetch a same-origin stream with the current session. The browser never
+      // receives an OCI PAR, object key, bucket, or namespace.
+      const blobUrl = await fetchPrivateAsset(asset.id);
+      setPreviewUrl(blobUrl);
     } catch {
       setFailedId(asset.id);
     } finally {
@@ -92,7 +109,7 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
 
   function closePreview() {
     setSelected(null);
-    setPreviewUrl(null);
+    setPreviewUrl((current) => { if (current) URL.revokeObjectURL(current); return null; });
     setFailedId(null);
     setLoadingId(null);
   }
