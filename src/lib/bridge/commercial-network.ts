@@ -476,20 +476,10 @@ export const signCommercialAgreement = createServerFn({ method: "POST" })
       await tx`update bridge_commercial_signatories set signature_status='SIGNED',signed_at=now(),
         signature_evidence_key=${data.evidenceObjectKey},signature_evidence_sha256=${data.evidenceSha256}
         where id=${data.signatoryId}`;
-      const counts = await tx<{ total: number; signed: number; owner_signed: number; participant_signed: number }>`
-        select count(*)::int as total,count(*) filter(where signature_status='SIGNED')::int as signed,
-          count(*) filter(where signatory_party='OWNER' and signature_status='SIGNED')::int as owner_signed,
-          count(*) filter(where signatory_party='PARTICIPANT' and signature_status='SIGNED')::int as participant_signed
-        from bridge_commercial_signatories where agreement_version_id=(
-          select agreement_version_id from bridge_commercial_signatories where id=${data.signatoryId})`;
-      let executed = false;
-      if (counts[0]?.total > 0 && counts[0].signed === counts[0].total && counts[0].owner_signed > 0 && counts[0].participant_signed > 0) {
-        await tx`update bridge_commercial_agreements set status='EXECUTED',updated_at=now() where id=${row.agreement_id} and status='SIGNING'`;
-        await appendEvent(tx,{opportunityId:row.opportunity_id,eventType:"AGREEMENT_EXECUTED",actorUserId:actor.userId,data:{agreementId:row.agreement_id}});
-        executed = true;
-      } else {
-        await appendEvent(tx,{opportunityId:row.opportunity_id,eventType:"SIGNATURE_RECORDED",actorUserId:actor.userId,data:{agreementId:row.agreement_id}});
-      }
+      // Evidence is recorded, but this endpoint never executes the agreement.
+      // Final execution requires independent verification of the stored evidence.
+      await appendEvent(tx,{opportunityId:row.opportunity_id,eventType:"SIGNATURE_RECORDED",actorUserId:actor.userId,data:{agreementId:row.agreement_id}});
+      const executed = false;
       await writeAudit({actorUserId:actor.userId,action:"commercial.agreement.sign",entityType:"bridge_commercial_agreement",entityId:row.agreement_id,metadata:{executed}},tx);
       return { signed: true, executed };
     });
