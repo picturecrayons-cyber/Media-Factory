@@ -19,183 +19,93 @@ import type { BridgeActor } from "@/lib/bridge/session";
 export const Route = createFileRoute("/studio")({ component: Studio });
 
 const studioTabs = [
-  { id: "overview", label: "Overview", description: "Workspace status and next actions" },
-  { id: "titles", label: "Titles", description: "Finished films and story concepts" },
-  { id: "services", label: "Services", description: "Request and track film services" },
-  { id: "documents", label: "Documents", description: "Private agreements and evidence" },
-  { id: "production", label: "Production & DIT", description: "Camera-card ingest and media handover" },
-  { id: "team", label: "Team", description: "Verified Studio membership" },
+  { id: "home", label: "Home" },
+  { id: "films", label: "Films" },
+  { id: "production", label: "Production" },
+  { id: "documents", label: "Documents" },
+  { id: "services", label: "Services" },
+  { id: "team", label: "Team" },
 ] as const;
-
 type StudioTab = (typeof studioTabs)[number]["id"];
 
 function Studio() {
-  return (
-    <RequireBridge allow="studio">
-      {(actor) => <StudioWorkspace actor={actor} />}
-    </RequireBridge>
-  );
+  return <RequireBridge allow="studio">{(actor) => <StudioWorkspace actor={actor} />}</RequireBridge>;
 }
 
 function StudioWorkspace({ actor }: { actor: BridgeActor }) {
-  const [activeTab, setActiveTab] = useState<StudioTab>("overview");
-
+  const [activeTab, setActiveTab] = useState<StudioTab>("home");
   return (
-    <BridgeShell actor={actor} title="Studio dashboard">
+    <BridgeShell actor={actor} title="Studio workspace">
       <div className="mx-auto max-w-5xl space-y-6 px-1 pb-16">
-        <section id="home" className="flex flex-wrap items-end justify-between gap-4">
+        <section className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Studio workspace</p>
-            <h2 className="mt-1 font-display text-2xl font-semibold sm:text-3xl">
-              {actor.organizationName || actor.displayName}
-            </h2>
-            <p className="mt-1 max-w-2xl text-sm text-muted">
-              Manage your studio titles, services, documents, team and production handovers. Each workspace loads its own authorized records when opened.
-            </p>
+            <p className="text-xs font-semibold uppercase tracking-widest text-accent">Studio workspace</p>
+            <h2 className="mt-1 font-display text-2xl font-semibold sm:text-3xl">{actor.organizationName || actor.displayName}</h2>
+            <p className="mt-1 max-w-2xl text-sm text-muted">One place for your studio films, secure media, rights evidence and team.</p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Link to="/deliveries" className="rounded-sm border border-line px-4 py-2 text-sm font-semibold">
-              View deliveries
-            </Link>
-            <Link to="/account" className="rounded-sm border border-line px-4 py-2 text-sm font-semibold">
-              Account
-            </Link>
+          <div className="flex gap-2">
+            <Link to="/deliveries" className="rounded-full border border-line px-4 py-2 text-sm font-semibold">Deliveries</Link>
+            <Link to="/account" className="rounded-full border border-line px-4 py-2 text-sm font-semibold">Account</Link>
           </div>
         </section>
-
-        <nav aria-label="Studio workspace sections" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-          {studioTabs.map((tab) => {
-            const selected = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => setActiveTab(tab.id)}
-                className={`min-h-16 rounded-sm border p-3 text-left transition-colors ${selected ? "border-accent bg-accent/10" : "border-line hover:border-accent"}`}
-              >
-                <span className="block text-sm font-semibold">{tab.label}</span>
-                <span className="mt-1 block text-xs text-muted">{tab.description}</span>
-              </button>
-            );
-          })}
+        <nav aria-label="Studio sections" className="flex flex-wrap gap-2 border-b border-line pb-3">
+          {studioTabs.map((tab) => <button key={tab.id} type="button" aria-pressed={activeTab === tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={`rounded-full px-4 py-2 text-sm font-medium ${activeTab === tab.id ? "bg-accent text-bg" : "border border-line"}`}>
+            {tab.label}
+          </button>)}
         </nav>
-
-        <section
-          className="min-h-64 space-y-6"
-        >
-          {activeTab === "overview" ? (
-            <>
-              <StudioOwnerSubmissionStatus userId={actor.userId} organizationId={actor.organizationId ?? null} />
-              <section className="rounded-sm border border-line bg-surface p-5">
-                <h3 className="font-display text-xl font-semibold">Your Studio workspace</h3>
-                <p className="mt-1 text-sm text-muted">
-                  Open a section to load its latest server-authorized information. Empty states mean no matching records exist yet; errors are shown separately and can be retried.
-                </p>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {studioTabs.slice(1).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setActiveTab(tab.id)}
-                      className="rounded-sm border border-line p-4 text-left hover:border-accent"
-                    >
-                      <span className="block text-sm font-semibold">{tab.label}</span>
-                      <span className="mt-1 block text-xs text-muted">{tab.description}</span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-              <section className="rounded-sm border border-line p-5">
-                <h3 className="font-semibold">Other workspace links</h3>
-                <p className="mt-1 text-sm text-muted">
-                  Deliveries and account settings are available through the links above. QC, Rights, Licensing and publication decisions remain in their dedicated review workspaces.
-                </p>
-              </section>
-            </>
-          ) : null}
-
-          {activeTab === "titles" ? (
-            <>
-              <section className="space-y-4">
-                <div>
-                  <h3 className="font-display text-xl font-semibold">Add a studio title</h3>
-                  <p className="mt-1 text-sm text-muted">
-                    Finished films and story concepts remain separate. Uploading a title does not bypass QC, rights or licensing approvals.
-                  </p>
-                </div>
-                <NewSubmissionPanel />
-              </section>
-              <section id="studio-titles" className="space-y-4">
-                <div>
-                  <h3 className="font-display text-xl font-semibold">Finished films</h3>
-                  <p className="mt-1 text-sm text-muted">
-                    Only titles authorized for this verified Studio organization are returned.
-                  </p>
-                </div>
-                <TitleList empty="No finished films are currently returned for this Studio organization." allowDraftDelete />
-              </section>
-              <MyStoryConcepts userId={actor.userId} />
-              <section id="studio-artwork" className="space-y-3">
-                <div>
-                  <h3 className="font-display text-xl font-semibold">Verified artwork gallery</h3>
-                  <p className="mt-1 text-sm text-muted">
-                    Only verified image assets from the server-authorized Studio catalogue are previewed.
-                  </p>
-                </div>
-                <TitleAssetGallery userId={actor.userId} scopeLabel="Studio" />
-              </section>
-            </>
-          ) : null}
-
-          {activeTab === "services" ? (
-            <section id="studio-services" className="space-y-4">
-              <div>
-                <h3 className="font-display text-xl font-semibold">Products & Services</h3>
-                <p className="mt-1 text-sm text-muted">
-                  Browse available support, then submit and track requests for your authorized finished-film titles.
-                </p>
+        {activeTab === "home" ? (
+          <section className="space-y-4">
+            <StudioOwnerSubmissionStatus userId={actor.userId} organizationId={actor.organizationId ?? null} />
+            <div className="rounded-2xl border border-line bg-surface p-5">
+              <h3 className="font-display text-xl font-semibold">Continue your Studio work</h3>
+              <p className="mt-1 text-sm text-muted">Start a film submission or return to a title already in progress.</p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button type="button" onClick={() => setActiveTab("films")} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg">Add or manage films</button>
+                <button type="button" onClick={() => setActiveTab("production")} className="rounded-full border border-line px-4 py-2 text-sm font-semibold">Open Production</button>
               </div>
-              <ProductsServicesCatalogue audience="Studio" />
-              <ServiceCentre audience="Studio" userId={actor.userId} />
-            </section>
-          ) : null}
-
-          {activeTab === "documents" ? <CreatorDocumentVault userId={actor.userId} /> : null}
-
-          {activeTab === "production" ? (
-            <section id="studio-dit" className="space-y-3">
-              <div>
-                <h3 className="font-display text-xl font-semibold">Studio DIT Agent</h3>
-                <p className="mt-1 text-sm text-muted">
-                  Register source-card manifests, verify OCI Primary and Recovery copies independently, and record operator sign-off. Server actions require an active authorized Studio membership.
-                </p>
-              </div>
-              <StudioProductionDesk actor={actor} />
-              <div className="border-t border-line pt-6">
-                <h3 className="font-display text-lg font-semibold">DIT Agent</h3>
-                <p className="mt-1 text-sm text-muted">
-                  Register source-card manifests, verify OCI Primary and Recovery copies independently, and record operator sign-off.
-                </p>
-                <div className="mt-4">
-                  <DitAgentDesk actor={actor} />
-                </div>
-              </div>
-            </section>
-          ) : null}
-
-          {activeTab === "team" ? (
-            <section id="studio-members" className="space-y-3">
-              <div>
-                <h3 className="font-display text-xl font-semibold">Members & Roles</h3>
-                <p className="mt-1 text-sm text-muted">
-                  View the verified membership roster for this Studio organization. Invitations and role changes remain disabled until the approved membership workflow is enabled.
-                </p>
-              </div>
-              <StudioMemberDesk actor={actor} />
-            </section>
-          ) : null}
-        </section>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <button type="button" onClick={() => setActiveTab("documents")} className="rounded-2xl border border-line p-4 text-left"><span className="font-semibold">Documents</span><p className="mt-1 text-xs text-muted">Upload signed agreements and title evidence.</p></button>
+              <button type="button" onClick={() => setActiveTab("services")} className="rounded-2xl border border-line p-4 text-left"><span className="font-semibold">Services & support</span><p className="mt-1 text-xs text-muted">Request support for your authorized films.</p></button>
+            </div>
+          </section>
+        ) : null}
+        {activeTab === "films" ? (
+          <section className="space-y-5">
+            <div className="rounded-2xl border border-line bg-surface p-5">
+              <h3 className="font-display text-xl font-semibold">Add a film</h3>
+              <p className="mt-1 text-sm text-muted">Create a title once. Bridge keeps its media, evidence and review status together.</p>
+              <div className="mt-4"><NewSubmissionPanel /></div>
+            </div>
+            <div className="rounded-2xl border border-line bg-surface p-4">
+              <h3 className="font-display text-xl font-semibold">My Studio films</h3>
+              <p className="mt-1 text-sm text-muted">Only titles authorized for your verified Studio organization are shown.</p>
+              <div className="mt-3"><TitleList empty="No Studio films yet." allowDraftDelete /></div>
+            </div>
+            <MyStoryConcepts userId={actor.userId} />
+            <TitleAssetGallery userId={actor.userId} scopeLabel="Studio" />
+          </section>
+        ) : null}
+        {activeTab === "production" ? (
+          <section className="space-y-5">
+            <div className="rounded-2xl border border-line bg-surface p-5">
+              <h3 className="font-display text-xl font-semibold">Production & DIT</h3>
+              <p className="mt-1 text-sm text-muted">Register camera-card intake, then verify the Primary and Recovery copies before sign-off.</p>
+            </div>
+            <StudioProductionDesk actor={actor} />
+            <DitAgentDesk actor={actor} />
+          </section>
+        ) : null}
+        {activeTab === "documents" ? <CreatorDocumentVault userId={actor.userId} /> : null}
+        {activeTab === "services" ? (
+          <section className="space-y-4">
+            <ProductsServicesCatalogue audience="Studio" />
+            <ServiceCentre audience="Studio" userId={actor.userId} />
+          </section>
+        ) : null}
+        {activeTab === "team" ? <StudioMemberDesk actor={actor} /> : null}
       </div>
     </BridgeShell>
   );
@@ -209,35 +119,19 @@ function StudioOwnerSubmissionStatus({ userId, organizationId }: { userId: strin
   });
   const rows = statusQ.data?.submissions ?? [];
   return (
-    <section aria-labelledby="studio-owner-submission-status-title" className="rounded-sm border border-line bg-surface p-5">
-      <h2 id="studio-owner-submission-status-title" className="font-display text-xl font-semibold">
-        Bridge Admin Submission Status
-      </h2>
-      <p className="mt-1 text-sm text-muted">
-        Only submissions belonging to your verified Studio organization are shown. Admin decisions and internal notes are not exposed.
-      </p>
-      {statusQ.isPending ? <p className="mt-3 text-sm text-muted">Loading your submission status…</p> : null}
-      {statusQ.isError ? (
-        <div role="alert" className="mt-3 text-sm text-muted">
-          <p>Your submission status is not available right now.</p>
-          <button type="button" onClick={() => void statusQ.refetch()} className="mt-2 font-semibold text-accent underline">
-            Retry
-          </button>
-        </div>
-      ) : null}
-      {statusQ.isSuccess && rows.length === 0 ? <p className="mt-3 text-sm text-muted">No owner submissions yet.</p> : null}
-      {statusQ.isSuccess && rows.length > 0 ? (
-        <ul className="mt-3 divide-y divide-line">
-          {rows.map((row) => (
-            <li key={row.title_id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-              <span className="font-medium">{row.title_name}</span>
-              <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">
-                {row.submission_status.replaceAll("_", " ")}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+    <section aria-labelledby="studio-owner-submission-status-title" className="rounded-2xl border border-line bg-surface p-5">
+      <h2 id="studio-owner-submission-status-title" className="font-display text-lg font-semibold">Your submission status</h2>
+      {statusQ.isPending ? <p className="mt-3 text-sm text-muted">Loading status…</p> : null}
+      {statusQ.isError ? <div role="alert" className="mt-3 text-sm text-muted">Status could not be loaded.
+        <button type="button" onClick={() => void statusQ.refetch()} className="ml-2 font-semibold underline">Retry</button>
+      </div> : null}
+      {statusQ.isSuccess && !rows.length ? <p className="mt-3 text-sm text-muted">No film submissions yet.</p> : null}
+      {statusQ.isSuccess && rows.length ? <ul className="mt-3 divide-y divide-line">
+        {rows.map((row) => <li key={row.title_id} className="flex flex-wrap justify-between gap-2 py-3">
+          <span className="font-medium">{row.title_name}</span>
+          <span className="rounded-full border border-line px-3 py-1 text-xs">{row.submission_status.replaceAll("_", " ")}</span>
+        </li>)}
+      </ul> : null}
     </section>
   );
 }
