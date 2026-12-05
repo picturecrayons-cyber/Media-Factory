@@ -152,6 +152,17 @@ function TitleReviewReports({ reports, generatedAt }: { reports: any[]; generate
             <div><h4 className="font-semibold">{entry.title.name}</h4><p className="mt-1 text-xs text-muted">{entry.title.lifecycleStatus} · {entry.title.language || "Language not recorded"} · {entry.title.id}</p></div>
             <div className="text-right"><p className={"text-sm font-semibold " + statusClass(entry.overall)}>{entry.overall}</p><p className="text-xs text-muted">Review package status</p></div>
           </header>
+          <section className="rounded-xl border border-line p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h5 className="text-xs font-semibold uppercase tracking-wider">Submission completeness</h5>
+              <span className="text-xs font-semibold">{entry.submission?.completeItems ?? 0}/{entry.submission?.requiredItems ?? 0} recorded</span>
+            </div>
+            {entry.submission?.missing?.length ? (
+              <ul className="mt-2 grid gap-1 text-xs text-muted sm:grid-cols-2">
+                {entry.submission.missing.map((item: string) => <li key={item}>Missing: {item}</li>)}
+              </ul>
+            ) : <p className="mt-2 text-xs text-muted">All listed metadata and asset-presence checks are recorded. This is not QC or legal approval.</p>}
+          </section>
           <div className="grid gap-3 lg:grid-cols-3">
             {(["qc", "legal", "rights"] as const).map((key) => {
               const item = entry.reports[key];
