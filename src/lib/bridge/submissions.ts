@@ -134,6 +134,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
         rightsGrantId: rightsRows[0]?.id ?? null,
         screenerMode: data.screenerMode,
         buyerChannels: data.buyerChannels,
+        declarationVersion: data.declarationVersion,
       },
     }, tx);
 
