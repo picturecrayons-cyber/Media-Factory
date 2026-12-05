@@ -107,11 +107,21 @@ async function listOwned(
     return mergeColumnAvailable
       ? sql<TitleRow>`select * from bridge_titles
           where owner_user_id = ${userId}
+            and submission_type = 'finished_film'
+            and not exists (
+              select 1 from bridge_story_concept_submissions sc
+              where sc.title_id = bridge_titles.id
+            )
             and merged_into_title_id is null
             and (${includeUnclassified} or record_classification <> 'TEST')
           order by updated_at desc limit 200`
       : sql<TitleRow>`select * from bridge_titles
           where owner_user_id = ${userId}
+            and submission_type = 'finished_film'
+            and not exists (
+              select 1 from bridge_story_concept_submissions sc
+              where sc.title_id = bridge_titles.id
+            )
             and (${includeUnclassified} or record_classification <> 'TEST')
           order by updated_at desc limit 200`;
   }
@@ -119,6 +129,11 @@ async function listOwned(
     ? sql<TitleRow>`
         select t.* from bridge_titles t
         where t.merged_into_title_id is null
+          and t.submission_type = 'finished_film'
+          and not exists (
+            select 1 from bridge_story_concept_submissions sc
+            where sc.title_id = t.id
+          )
           and (
             t.owner_user_id = ${userId}
             or (
@@ -137,7 +152,12 @@ async function listOwned(
       `
     : sql<TitleRow>`
         select t.* from bridge_titles t
-        where (
+        where t.submission_type = 'finished_film'
+          and not exists (
+            select 1 from bridge_story_concept_submissions sc
+            where sc.title_id = t.id
+          )
+          and (
           t.owner_user_id = ${userId}
           or (
             t.owner_account_type = 'studio'
