@@ -24,6 +24,9 @@ alter table public.bridge_opportunity_agreements
     (legal_reviewed_at is not null and legal_reviewed_by is not null));
 
 alter table public.bridge_opportunity_enquiries add column if not exists owner_response text null;
+alter table public.bridge_opportunity_agreements
+  add column if not exists document_byte_size bigint,
+  add column if not exists document_etag text;
 
 alter table public.bridge_opportunity_offers
   add column if not exists proposer_role text not null default 'PARTICIPANT'
@@ -50,6 +53,8 @@ create table if not exists public.bridge_opportunity_source_clearance_reviews (
   rights_status text not null check (rights_status in ('APPROVED','REJECTED')),
   legal_status text not null check (legal_status in ('APPROVED','REJECTED')),
   evidence_reference text not null check (length(trim(evidence_reference)) between 8 and 500),
+  evidence_byte_size bigint not null check (evidence_byte_size > 0),
+  evidence_etag text not null check (length(trim(evidence_etag)) > 0),
   reviewer_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
   reviewer_note text not null check (length(trim(reviewer_note)) between 8 and 4000),
   reviewed_at timestamptz not null default now(),
@@ -82,7 +87,45 @@ create table if not exists public.bridge_opportunity_agreement_signatories (
     check (signature_status in ('PENDING','SIGNED','DECLINED','REVOKED')),
   signed_at timestamptz null,
   signature_object_key text null,
-  signature_sha256 text null check (signature_sha256 is null or signature_sha256 ~ '^[a-f0-9]{64}$'),
+  signature_sha256 text null check (signature_sha256 is null or signature_sha256 ~ '^[a-f0-9]{64}
+  evidence_verified_by text null references public.bridge_profiles(user_id) on delete restrict,
+  evidence_verified_at timestamptz null,
+  created_at timestamptz not null default now(),
+  unique(agreement_id,signatory_user_id),
+  check ((signature_status='SIGNED') = (
+    signed_at is not null and signature_object_key is not null and signature_sha256 is not null and signature_byte_size is not null and signature_etag is not null
+  )),
+  check ((evidence_verified_by is null) = (evidence_verified_at is null))
+);
+create index if not exists bridge_opportunity_agreement_signatories_idx
+  on public.bridge_opportunity_agreement_signatories(agreement_id,signature_status);
+
+-- All records remain server-only. The base migration revoked browser roles; repeat
+-- revocations for the extension tables and newly added review/signature records.
+alter table public.bridge_opportunity_source_clearance_reviews enable row level security;
+alter table public.bridge_opportunity_agreement_legal_reviews enable row level security;
+alter table public.bridge_opportunity_agreement_signatories enable row level security;
+revoke all on table public.bridge_opportunity_source_clearance_reviews from public,anon,authenticated;
+revoke all on table public.bridge_opportunity_agreement_legal_reviews from public,anon,authenticated;
+revoke all on table public.bridge_opportunity_agreement_signatories from public,anon,authenticated;
+
+drop trigger if exists bridge_opportunity_source_clearance_reviews_immutable on public.bridge_opportunity_source_clearance_reviews;
+create trigger bridge_opportunity_source_clearance_reviews_immutable
+before update or delete on public.bridge_opportunity_source_clearance_reviews
+for each row execute function public.bridge_reject_commercial_history_mutation();
+
+drop trigger if exists bridge_opportunity_agreement_legal_reviews_immutable on public.bridge_opportunity_agreement_legal_reviews;
+create trigger bridge_opportunity_agreement_legal_reviews_immutable
+before update or delete on public.bridge_opportunity_agreement_legal_reviews
+for each row execute function public.bridge_reject_commercial_history_mutation();
+
+-- Agreement execution is deliberately not inferred from offer acceptance or
+-- signature metadata. A separate evidence-verification and execution gate is required.
+
+commit;
+),
+  signature_byte_size bigint null check (signature_byte_size is null or signature_byte_size > 0),
+  signature_etag text null,
   evidence_verified_by text null references public.bridge_profiles(user_id) on delete restrict,
   evidence_verified_at timestamptz null,
   created_at timestamptz not null default now(),
