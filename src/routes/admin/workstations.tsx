@@ -8,11 +8,12 @@ import { StoryConceptDesk } from "@/components/bridge/story-concept-desk";
 import { hasPermission } from "@/lib/bridge/rbac";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { listAdminWorkstations, reviewAdminTitle, setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
+import { listTitleReviewReports } from "@/lib/bridge/title-review-reports";
 import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from "@/lib/bridge/duplicate-reconciliation";
 
 export const Route = createFileRoute("/admin/workstations")({ component: AdminWorkstations });
 
-const TABS = ["Titles", "Concepts", "QC", "Rights", "Assets", "Buyers", "Deliveries", "Audit"] as const;
+const TABS = ["Titles", "Concepts", "QC", "Rights", "Review Reports", "Assets", "Buyers", "Deliveries", "Audit"] as const;
 type Tab = (typeof TABS)[number];
 
 const STATUS_LABELS: Record<string, string> = {
@@ -31,7 +32,9 @@ function AdminWorkstations() {
 
 function WorkstationBody({ actor }: { actor: BridgeActor }) {
   const qc = useQueryClient();
+  const [activeTab, setActiveTab] = useState<Tab>("Titles");
   const query = useQuery({ queryKey: ["admin-workstations"], queryFn: () => listAdminWorkstations() });
+  const reportsQuery = useQuery({ queryKey: ["title-review-reports"], queryFn: () => listTitleReviewReports(), enabled: activeTab === "Review Reports", staleTime: 15_000 });
   const review = useMutation({
     mutationFn: reviewAdminTitle,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-workstations"] }),
@@ -40,7 +43,6 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
     mutationFn: setBuyerPublicationGate,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-workstations"] }),
   });
-  const [activeTab, setActiveTab] = useState<Tab>("Titles");
 
   const data = query.data;
   if (query.isLoading) return <div className="p-8 text-sm text-muted">Loading Admin…</div>;
@@ -83,6 +85,10 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
       ) : activeTab === "Rights" ? (
         <ReviewQueue title="Rights Review" description="Clear ownership, territory, language and window before licensing." titles={rightsQueue}
           canAct={hasPermission(actor, "title.rights_review")} actions={[["APPROVE", "Approve → Licensing"], ["REJECT", "Reject"]]} mutation={review} />
+      ) : activeTab === "Review Reports" ? (
+        reportsQuery.isLoading ? <Empty text="Generating evidence-backed title reports…" /> : reportsQuery.isError ? <Empty text="Unable to generate title review reports. No readiness decision has been inferred." /> : (
+          <TitleReviewReports reports={reportsQuery.data?.reports ?? []} generatedAt={reportsQuery.data?.generatedAt} />
+        )
       ) : activeTab === "Assets" ? (
         <SimpleTable title="Assets" description={data.assets.length + " base assets · " + data.assetVersions.length + " versioned assets"}
           rows={data.assets} fields={["kind", "s3_key", "content_type", "byte_size"]} />
@@ -126,6 +132,45 @@ function TitleQueue({ titles, review }: { titles: any[]; review: any }) {
           </div>
         )) : <Empty text="No titles in the Bridge catalog." />}
       </div>
+    </section>
+  );
+}
+
+
+function TitleReviewReports({ reports, generatedAt }: { reports: any[]; generatedAt?: string }) {
+  const statusClass = (status: string) => status === "PASS" ? "text-emerald-600" : status === "FAIL" ? "text-red-600" : "text-amber-600";
+  return (
+    <section className="space-y-4">
+      <SectionHeader title="Title Review Reports" description="Generated from persisted QC cases, Legal decisions, rights grants and linked evidence. Reports are read-only; they do not approve or publish titles." />
+      <p className="text-xs text-muted">Generated: {generatedAt ? new Date(generatedAt).toLocaleString() : "Not available"} · {reports.length} title report(s)</p>
+      {reports.length ? reports.map((entry: any) => (
+        <article key={entry.title.id} className="space-y-4 rounded-2xl border border-line bg-surface p-4">
+          <header className="flex flex-wrap items-start justify-between gap-2">
+            <div><h4 className="font-semibold">{entry.title.name}</h4><p className="mt-1 text-xs text-muted">{entry.title.lifecycleStatus} · {entry.title.language || "Language not recorded"} · {entry.title.id}</p></div>
+            <div className="text-right"><p className={"text-sm font-semibold " + statusClass(entry.overall)}>{entry.overall}</p><p className="text-xs text-muted">Review package status</p></div>
+          </header>
+          <div className="grid gap-3 lg:grid-cols-3">
+            {(["qc", "legal", "rights"] as const).map((key) => {
+              const item = entry.reports[key];
+              return <section key={key} className="rounded-xl border border-line p-3">
+                <div className="flex items-center justify-between gap-2"><h5 className="text-xs font-semibold uppercase tracking-wider">{item.domain} Report</h5><span className={"text-xs font-semibold " + statusClass(item.status)}>{item.status}</span></div>
+                <p className="mt-2 text-xs text-muted">{item.summary}</p>
+                {item.missing?.length ? <div className="mt-3"><p className="text-xs font-semibold">Missing / blocked</p><ul className="mt-1 list-disc pl-4 text-xs text-muted">{item.missing.map((reason: string) => <li key={reason}>{reason}</li>)}</ul></div> : null}
+                <details className="mt-3"><summary className="cursor-pointer text-xs text-accent">Evidence and reviewer record</summary><pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words text-[11px] text-muted">{JSON.stringify(item.evidence, null, 2)}</pre></details>
+              </section>;
+            })}
+          </div>
+          <section className="rounded-xl border border-line p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2"><h5 className="text-xs font-semibold uppercase tracking-wider">Uploaded files and title links</h5><span className="text-xs text-muted">{entry.files.length} linked file(s)</span></div>
+            {entry.files.length ? <div className="mt-2 space-y-2">{entry.files.map((file: any) => <div key={file.id} className="flex flex-wrap justify-between gap-2 border-t border-line pt-2 text-xs"><span className="font-medium">{file.file_name} · {file.document_type}</span><span className="text-muted">{file.status} · {file.evidence_type || "Evidence type not set"} · {file.revoked_at ? "REVOKED" : file.verified_at ? "VERIFIED RECORD" : "NOT VERIFIED"}</span></div>)}</div> : <p className="mt-2 text-xs text-muted">No formally linked title documents found. Owner uploads are not automatically treated as title evidence.</p>}
+          </section>
+          <section className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-line p-3 text-xs"><h5 className="font-semibold">OTT / delivery package</h5><p className="mt-1 text-muted">{entry.package ? entry.package.readinessState + " · " + entry.package.destination : "NOT VERIFIED — no destination package"}</p><p className="mt-1 text-muted">Rights grant: {entry.package?.rightsGrantId || "Not linked"} · QC case: {entry.package?.qcCaseId || "Not linked"} · Legal case: {entry.package?.legalCaseId || "Not linked"}</p></div>
+            <div className="rounded-xl border border-line p-3 text-xs"><h5 className="font-semibold">Loop publication authorization</h5><p className="mt-1 text-muted">{entry.publication?.authorizationStatus || "NOT VERIFIED — no publication record"}</p><p className="mt-1 text-muted">{entry.publication?.revokedAt ? "Revoked" : entry.publication?.approvedAt ? "Approval timestamp recorded" : "No approval timestamp recorded"} · Loop title: {entry.publication?.loopTitleId || "Not linked"}</p></div>
+          </section>
+          <p className="text-xs text-muted">{entry.note}</p>
+        </article>
+      )) : <Empty text="No canonical title records are available for reporting." />}
     </section>
   );
 }
