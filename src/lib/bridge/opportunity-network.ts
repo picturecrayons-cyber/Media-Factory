@@ -155,6 +155,7 @@ export const submitOpportunityEnquiry = createServerFn({ method: "POST" })
       select p.id, p.opportunity_id
       from public.bridge_opportunity_participants p
       join public.bridge_commercial_opportunities o on o.id = p.opportunity_id
+      join public.bridge_titles t on t.id = o.source_title_id
       where p.opportunity_id = ${data.opportunityId}
         and p.participant_user_id = ${actor.userId}
         and p.participant_class = ${kind}
@@ -163,6 +164,18 @@ export const submitOpportunityEnquiry = createServerFn({ method: "POST" })
         and o.publication_state not in ('CLOSED','WITHDRAWN')
         and ((${kind} = 'BUYER' and o.buyer_visibility)
           or (${kind} = 'INVESTOR' and o.investor_visibility))
+        and (
+          (o.opportunity_kind = 'FINISHED_FILM' and t.status = 'LIVE_FOR_BUYERS')
+          or (o.opportunity_kind = 'STORY_CONCEPT' and exists (
+            select 1 from public.bridge_story_concept_submissions s
+            where s.title_id = t.id
+              and s.curation_status in ('APPROVED','INTRODUCED_TO_BUYERS')
+              and s.legal_status = 'APPROVED'
+              and s.editorial_status = 'APPROVED'
+              and s.fee_certified_at is not null
+              and s.rights_declaration_accepted_at is not null
+          ))
+        )
       limit 1`;
     const grant = rows[0];
     if (!grant) throw new Error("Not found");
