@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getBearerToken } from "@/lib/auth/client";
 
 type PreviewAsset = {
@@ -10,7 +10,7 @@ type PreviewAsset = {
 };
 
 
-async function fetchPrivateAsset(assetId: string): Promise<string> {
+async function fetchPrivateAsset(assetId: string, signal?: AbortSignal): Promise<string> {
   const token = await getBearerToken();
   if (!token) throw new Error("Authentication required");
   const response = await fetch(`/api/bridge/asset?id=${encodeURIComponent(assetId)}`, {
@@ -18,6 +18,7 @@ async function fetchPrivateAsset(assetId: string): Promise<string> {
     headers: { Authorization: `Bearer ${token}` },
     credentials: "same-origin",
     cache: "no-store",
+    signal,
   });
   if (!response.ok) throw new Error("Asset is not available to this account");
   return URL.createObjectURL(await response.blob());
@@ -87,28 +88,57 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
+  const activeRequestRef = useRef<AbortController | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
+
+  function clearPreviewUrl() {
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    previewUrlRef.current = null;
+    setPreviewUrl(null);
+  }
+
+  useEffect(() => () => {
+    activeRequestRef.current?.abort();
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+  }, []);
 
   async function openPreview(asset: PreviewAsset) {
     if (!asset.verified || loadingId) return;
+    activeRequestRef.current?.abort();
+    const controller = new AbortController();
+    activeRequestRef.current = controller;
     setSelected(asset);
-    setPreviewUrl((current) => { if (current) URL.revokeObjectURL(current); return null; });
+    clearPreviewUrl();
     setFailedId(null);
     setLoadingId(asset.id);
     try {
       // Fetch a same-origin stream with the current session. The browser never
-      // receives an OCI PAR, object key, bucket, or namespace.
-      const blobUrl = await fetchPrivateAsset(asset.id);
+      // receives an OCI PAR, object key, bucket, or namespace. Abort stale reads
+      // when the user closes the dialog, selects another asset, or unmounts.
+      const blobUrl = await fetchPrivateAsset(asset.id, controller.signal);
+      if (controller.signal.aborted || activeRequestRef.current !== controller) {
+        URL.revokeObjectURL(blobUrl);
+        return;
+      }
+      previewUrlRef.current = blobUrl;
       setPreviewUrl(blobUrl);
     } catch {
-      setFailedId(asset.id);
+      if (!controller.signal.aborted && activeRequestRef.current === controller) {
+        setFailedId(asset.id);
+      }
     } finally {
-      setLoadingId(null);
+      if (activeRequestRef.current === controller) {
+        activeRequestRef.current = null;
+        setLoadingId(null);
+      }
     }
   }
 
   function closePreview() {
+    activeRequestRef.current?.abort();
+    activeRequestRef.current = null;
     setSelected(null);
-    setPreviewUrl((current) => { if (current) URL.revokeObjectURL(current); return null; });
+    clearPreviewUrl();
     setFailedId(null);
     setLoadingId(null);
   }
