@@ -218,7 +218,7 @@ export const respondToOpportunityOffer = createServerFn({ method: "POST" })
     });
   });
 
-const agreementInput = z.object({ enquiryId: id, offerId: id, terms: termsSchema, documentReference: z.string().max(500).optional() });
+const agreementInput = z.object({ enquiryId: id, offerId: id, terms: termsSchema, documentReference: z.string().max(500).optional().refine((value)=>!value||privateObjectKey(value),"Use a private OCI object key") });
 export const createOpportunityAgreementDraft = createServerFn({ method: "POST" })
   .middleware([authMiddleware]).validator(agreementInput)
   .handler(async ({ context, data }) => {
