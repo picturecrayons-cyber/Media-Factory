@@ -59,8 +59,7 @@ export const publishCommercialOpportunity = createServerFn({ method: "POST" })
           throw new Error("Independent Legal rights-clearance evidence is required before Story / Concept publication");
         }
       }
-      const state = data.buyerVisible && data.investorVisible ? "BUYER_AND_INVESTOR_DISCOVERABLE"
-        : data.buyerVisible ? "BUYER_DISCOVERABLE" : data.investorVisible ? "INVESTOR_DISCOVERABLE" : "DRAFT";
+      const state = data.buyerVisible ? "BUYER_DISCOVERABLE" : data.investorVisible ? "INVESTOR_DISCOVERABLE" : "DRAFT";
       await tx`update bridge_commercial_opportunities set publication_state=${state},
         buyer_visibility=${data.buyerVisible},investor_visibility=${data.investorVisible},
         published_by=${actor.userId},published_at=${data.buyerVisible || data.investorVisible ? new Date().toISOString() : null},updated_by=${actor.userId},updated_at=now()
@@ -312,7 +311,7 @@ export const reviewOpportunityAgreementLegal = createServerFn({ method: "POST" }
       }
       const status = data.decision === "APPROVED" ? "LEGAL_APPROVED" : "REJECTED";
       await tx`update bridge_opportunity_agreements set agreement_status=${status},
-        legal_reviewed_by=${actor.userId},legal_reviewed_at=now(),document_byte_size=${verifiedDocument?.byteSize ?? null},document_etag=${verifiedDocument?.etag ?? null},document_sha256=${verifiedDocument?.sha256 ?? null} where id=${row.id}`;
+        legal_reviewed_by=${data.decision === "APPROVED" ? actor.userId : null},legal_reviewed_at=${data.decision === "APPROVED" ? new Date().toISOString() : null},document_byte_size=${verifiedDocument?.byteSize ?? null},document_etag=${verifiedDocument?.etag ?? null},document_sha256=${verifiedDocument?.sha256 ?? null} where id=${row.id}`;
       await tx`insert into bridge_opportunity_agreement_legal_reviews(agreement_id,decision,reviewer_user_id,reviewer_note)
         values(${row.id},${data.decision},${actor.userId},${data.note})`;
       await tx`insert into bridge_opportunity_negotiation_events
