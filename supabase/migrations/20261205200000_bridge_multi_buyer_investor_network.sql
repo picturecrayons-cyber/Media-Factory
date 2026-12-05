@@ -78,6 +78,7 @@ create table if not exists public.bridge_commercial_offers (
   id uuid primary key default gen_random_uuid(),
   opportunity_id uuid not null references public.bridge_commercial_opportunities(id) on delete restrict,
   participant_id uuid null references public.bridge_commercial_participants(id) on delete restrict,
+  counterparty_participant_id uuid null references public.bridge_commercial_participants(id) on delete restrict,
   submitter_role text not null check (submitter_role in ('OWNER','PARTICIPANT')),
   enquiry_id uuid null references public.bridge_commercial_enquiries(id) on delete restrict,
   parent_offer_id uuid null references public.bridge_commercial_offers(id) on delete restrict,
