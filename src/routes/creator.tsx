@@ -32,7 +32,7 @@ function Creator() {
   return (
     <RequireBridge allow="creator">
       {(actor) => (
-        <BridgeShell actor={actor} title="Creator workspace" compact>
+        <BridgeShell actor={actor} title="Creator workspace">
           <CreatorDashboard actor={actor} />
         </BridgeShell>
       )}
