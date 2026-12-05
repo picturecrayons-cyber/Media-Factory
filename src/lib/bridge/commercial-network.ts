@@ -288,7 +288,8 @@ export const createCommercialAgreementDraft = createServerFn({ method: "POST" })
       const [offer] = await tx<{ id: string; opportunity_id: string; participant_id: string; status: string }>`
         select id,opportunity_id,participant_id,status from bridge_commercial_offers where id=${data.acceptedOfferId} for update`;
       if (!participant || participant.opportunity_id !== data.opportunityId || participant.access_status !== "ACTIVE" ||
-        !offer || offer.opportunity_id !== data.opportunityId || offer.participant_id !== participant.id ||
+        !offer || offer.opportunity_id !== data.opportunityId ||
+        (offer.participant_id !== participant.id && offer.participant_id !== null) ||
         offer.status !== "ACCEPTED_IN_PRINCIPLE") throw new Error("Agreement requires an active counterparty and an accepted-in-principle offer");
       const [agreement] = await tx<{ id: string }>`
         insert into bridge_commercial_agreements(opportunity_id,participant_id,accepted_offer_id,created_by)
