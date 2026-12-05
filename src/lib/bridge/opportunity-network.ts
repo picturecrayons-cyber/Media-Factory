@@ -171,6 +171,7 @@ export const submitOpportunityEnquiry = createServerFn({ method: "POST" })
           and (p.expires_at is null or p.expires_at>now())
           and o.publication_state not in ('CLOSED','WITHDRAWN')
           and ((${kind}='BUYER' and o.buyer_visibility) or (${kind}='INVESTOR' and o.investor_visibility))
+          and public.bridge_commercial_opportunity_is_eligible(o.id,${kind})
         for update of p,o`;
       if (!grant) throw new Error("Not found");
       const [enquiry] = await tx<{ id: string }>`
@@ -245,6 +246,7 @@ export const createOpportunityOffer = createServerFn({ method: "POST" })
           and p.grant_status='ACTIVE' and (p.expires_at is null or p.expires_at>now())
           and o.publication_state not in ('CLOSED','WITHDRAWN')
           and ((e.participant_class='BUYER' and o.buyer_visibility) or (e.participant_class='INVESTOR' and o.investor_visibility))
+          and public.bridge_commercial_opportunity_is_eligible(o.id,e.participant_class)
         for update of e,p,o`;
       if (!enquiry) throw new Error("Not found");
       const [version] = await tx<{ next_version: number }>`
