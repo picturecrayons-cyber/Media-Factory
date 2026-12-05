@@ -7,11 +7,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { listTitles, listAuditLogs } from "@/lib/bridge/titles";
-import {
-  authorizeLoopPublication,
-  listLoopPublicationReadiness,
-  runLoopPublicationPreflight,
-} from "@/lib/bridge/loop-publication";
+import { listLoopPublicationReadiness, runLoopPublicationPreflight } from "@/lib/bridge/loop-publication";
 import { listAdminProfiles, listAdminOrganizations } from "@/lib/bridge/profiles";
 import { StreamVistaOrders } from "@/components/bridge/streamvista-orders";
 import { TitleFinanceWorkspace } from "@/components/bridge/title-finance-workspace";
@@ -24,7 +20,7 @@ export const Route = createFileRoute("/admin")({
 const PRODUCTION_TITLE_IDS = new Set([
   "cb8c141dc72d727a53a4f35d8851e100",
   "f15e0a5385aaf8365f6ad730de747da0",
-  "858f0ec5a11bc9acd2e9c20266541a3a",
+  "858f0ec5a11bc9acd2e9c20266541a3aa",
 ]);
 
 function AdminControlPlane() {
@@ -195,15 +191,10 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
   const releaseTitleIds = new Set([
     "f15e0a5385aaf8365f6ad730de747da0",
     "cb8c141dc72d727a53a4f35d8851e100",
-    "858f0ec5a11bc9acd2e9c20266541a3",
+    "858f0ec5a11bc9acd2e9c20266541a3a",
   ]);
   const releaseTitles = titles.filter((title) => releaseTitleIds.has(title.id));
-  const [results, setResults] = useState<Record<string, {
-    eligible: boolean;
-    reasons: string[];
-    request?: { territories: string[]; languages: string[]; exploitationModels: string[]; windowStart: string; windowEnd: string };
-    authorized?: boolean;
-  }>>({});
+  const [results, setResults] = useState<Record<string, { eligible: boolean; reasons: string[] }>>({});
   const [runningId, setRunningId] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
 
@@ -214,49 +205,10 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
       const result = await runLoopPublicationPreflight({ data: { bridgeTitleId: titleId } });
       setResults((current) => ({
         ...current,
-        [titleId]: {
-          eligible: result.eligible,
-          reasons: result.reasons,
-          request: result.request ? {
-            territories: result.request.territories,
-            languages: result.request.languages,
-            exploitationModels: result.request.exploitationModels,
-            windowStart: result.request.windowStart,
-            windowEnd: result.request.windowEnd,
-          } : undefined,
-        },
+        [titleId]: { eligible: result.eligible, reasons: result.reasons },
       }));
     } catch (error) {
       setRequestError(error instanceof Error ? error.message : "Preflight unavailable");
-    } finally {
-      setRunningId(null);
-    }
-  }
-
-  async function authorize(titleId: string) {
-    const result = results[titleId];
-    if (!result?.eligible || !result.request || result.authorized) return;
-    setRunningId(titleId);
-    setRequestError(null);
-    try {
-      await authorizeLoopPublication({
-        data: {
-          bridgeTitleId: titleId,
-          destination: "CRAYONS_LOOP",
-          territories: result.request.territories,
-          languages: result.request.languages,
-          exploitationModels: result.request.exploitationModels as ("SVOD" | "TVOD" | "AVOD" | "FREE" | "PROMOTIONAL")[],
-          windowStart: result.request.windowStart,
-          windowEnd: result.request.windowEnd,
-          accessTier: "TVOD",
-        },
-      });
-      setResults((current) => ({
-        ...current,
-        [titleId]: { ...current[titleId], authorized: true },
-      }));
-    } catch (error) {
-      setRequestError(error instanceof Error ? error.message : "Loop authorization failed");
     } finally {
       setRunningId(null);
     }
@@ -266,7 +218,7 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
     <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Release Preflight</h3>
-        <span className="text-[11px] text-muted">Read-only · No publication changes</span>
+        <span className="text-[11px] text-muted">Read-only · Does not authorize publication</span>
       </div>
       {releaseTitles.map((title) => {
         const result = results[title.id];
@@ -279,24 +231,22 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
               </div>
               <div className="flex items-center gap-3">
                 {result ? (
-                  <span className={result.authorized ? "text-xs font-semibold text-emerald-500" : result.eligible ? "text-xs font-semibold text-emerald-500" : "text-xs font-semibold text-amber-500"}>
-                    {result.authorized ? "AUTHORIZED" : result.eligible ? "PASS" : "BLOCKED"}
+                  <span className={result.eligible ? "text-xs font-semibold text-emerald-500" : "text-xs font-semibold text-amber-500"}>
+                    {result.eligible ? "READY FOR REVIEW" : "BLOCKED"}
                   </span>
                 ) : <span className="text-xs text-muted">NOT RUN</span>}
                 <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void run(title.id)}>
-                  {runningId === title.id ? "Checking…" : "Run preflight"}
+                  {runningId === title.id ? "Checking…" : "Run read-only preflight"}
                 </Button>
-                {result?.eligible && result.request && !result.authorized ? (
-                  <Button type="button" size="sm" disabled={runningId !== null} onClick={() => void authorize(title.id)}>
-                    {runningId === title.id ? "Authorizing…" : "Authorize Loop"}
-                  </Button>
-                ) : null}
               </div>
             </div>
             {result && !result.eligible ? (
               <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
                 {result.reasons.map((reason) => <li key={reason}>{reason}</li>)}
               </ul>
+            ) : null}
+            {result?.eligible ? (
+              <p className="mt-2 text-xs text-muted">Preflight passed. Separate approval and publication authorization are still required.</p>
             ) : null}
           </div>
         );
