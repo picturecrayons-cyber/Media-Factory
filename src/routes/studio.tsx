@@ -1,6 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitleList } from "@/components/bridge/title-desk";
@@ -11,7 +10,6 @@ import { ProductsServicesCatalogue } from "@/components/bridge/products-services
 import { ServiceCentre } from "@/components/bridge/service-centre";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
-import { listMyOwnerSubmissionStatuses } from "@/lib/bridge/owner-submission-intake";
 import { OwnerDistributionInterestDesk } from "@/components/bridge/distribution-interest-desk";
 import { TitleFinanceWorkspace } from "@/components/bridge/title-finance-workspace";
 import { StudioProductionTimeline } from "@/components/bridge/studio-production-timeline";
@@ -54,7 +52,6 @@ function Studio() {
 
 
 
-            <div hidden={activeWorkspace !== "home"}><StudioOwnerSubmissionStatus userId={actor.userId} organizationId={actor.organizationId ?? null} /></div>
             <section id="distribution-interest" hidden={activeWorkspace !== "distribution-interest"}><OwnerDistributionInterestDesk userId={actor.userId} /></section>
             <section id="studio-updates" hidden={activeWorkspace !== "studio-updates"} className="space-y-3"><h3 className="font-display text-xl font-semibold">Updates & Notifications</h3><BridgeNotificationCentre userId={actor.userId} /></section>
 
@@ -139,36 +136,3 @@ function Studio() {
   );
 }
 
-
-function StudioOwnerSubmissionStatus({ userId, organizationId }: { userId: string; organizationId: string | null }) {
-  const statusQ = useQuery({
-    queryKey: ["my-owner-submission-status", "studio", userId, organizationId],
-    queryFn: () => listMyOwnerSubmissionStatuses(),
-    retry: false,
-  });
-  const rows = statusQ.data?.submissions ?? [];
-  return (
-    <section aria-labelledby="studio-owner-submission-status-title" className="rounded-sm border border-line bg-surface p-5">
-      <h2 id="studio-owner-submission-status-title" className="font-display text-xl font-semibold">Bridge Admin Submission Status</h2>
-      <p className="mt-1 text-sm text-muted">Track your Bridge submissions.</p>
-      {statusQ.isPending ? <p className="mt-3 text-sm text-muted">Loading your submission status…</p> : null}
-      {statusQ.isError ? (
-        <div role="alert" className="mt-3 text-sm text-muted">
-          <p>Your submission status is not available right now.</p>
-          <button type="button" onClick={() => void statusQ.refetch()} className="mt-2 font-semibold text-accent underline">Retry</button>
-        </div>
-      ) : null}
-      {statusQ.isSuccess && rows.length === 0 ? <p className="mt-3 text-sm text-muted">No owner submissions yet.</p> : null}
-      {statusQ.isSuccess && rows.length > 0 ? (
-        <ul className="mt-3 divide-y divide-line">
-          {rows.map((row) => (
-            <li key={row.title_id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-              <span className="font-medium">{row.title_name}</span>
-              <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{row.submission_status.replaceAll("_", " ")}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </section>
-  );
-}
