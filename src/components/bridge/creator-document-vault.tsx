@@ -89,9 +89,14 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
     onSuccess: async (result) => {
       setSelectedFile(null);
       setSelectedDocumentId(result.documentId);
-      setNotice("Document uploaded and verified. Select your film below to attach it.");
       setErrorText("");
       await queryClient.invalidateQueries({ queryKey: ["bridge-creator-documents", userId] });
+      if (initialTitleId) {
+        setNotice("Document verified. Attaching it to this title…");
+        linkMutation.mutate(result.documentId);
+      } else {
+        setNotice("Document uploaded and verified. Select your film below to attach it.");
+      }
     },
     onError: (error) => {
       setErrorText(message(error));
@@ -100,22 +105,27 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
   });
 
   const linkMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: (uploadedDocumentId?: string) => {
       if (!selectedTitle) throw new Error("Choose a title.");
+      const documentId = uploadedDocumentId ?? selectedDocumentId;
+      if (!documentId) throw new Error("Choose a verified document.");
       const document = (documentsQ.data?.documents ?? []).find(
-        (item) => item.id === selectedDocumentId && item.status === "VERIFIED",
+        (item) => item.id === documentId && item.status === "VERIFIED",
       );
-      if (!document) throw new Error("Choose a verified document.");
+      const evidenceType = uploadedDocumentId && initialTitleId
+        ? documentType
+        : document?.document_type as DocumentType | undefined;
+      if (!evidenceType) throw new Error("Choose a verified document.");
       return linkCreatorDocumentToTitle({
         data: {
           titleId: selectedTitle,
-          documentId: selectedDocumentId,
-          evidenceType: document.document_type as DocumentType,
+          documentId,
+          evidenceType,
         },
       });
     },
     onSuccess: async () => {
-      setNotice("Verified evidence linked to the selected title. Legal review remains separate.");
+      setNotice("Verified document attached to this title. Legal review remains separate.");
       setErrorText("");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["bridge-title-document-evidence", userId, selectedTitle] }),
@@ -160,7 +170,7 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
         </p>
       </div>
 
-      <ol className="grid gap-3 sm:grid-cols-3" aria-label="Document upload steps">
+      {!initialTitleId ? <ol className="grid gap-3 sm:grid-cols-3" aria-label="Document upload steps">
         <li className="rounded-xl border border-line p-3">
           <p className="text-xs font-semibold text-accent">STEP 1</p>
           <p className="mt-1 font-semibold">Choose document</p>
@@ -176,7 +186,7 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
           <p className="mt-1 font-semibold">Attach to a film</p>
           <p className="mt-1 text-xs text-muted">Choose an authorized film and verified document.</p>
         </li>
-      </ol>
+      </ol> : null}
 
       <div className="rounded-xl border border-line p-4 space-y-3">
         <h3 className="font-semibold">1. Choose your document</h3>
@@ -201,7 +211,7 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
         <p className="text-xs text-muted">Bridge checks the PDF and verifies the stored copy before it becomes available to attach.</p>
       </div>
 
-      <div className="rounded-xl border border-line p-4 space-y-3">
+      {!initialTitleId ? <div className="rounded-xl border border-line p-4 space-y-3">
         <h3 className="font-semibold">3. Attach to your film</h3>
         {initialTitleId ? (
           <p className="text-sm"><span className="mb-1 block text-muted">Selected film</span><strong>{titles.find((title) => title.id === initialTitleId)?.name ?? "This film"}</strong></p>
@@ -230,7 +240,11 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
         </button>
         {titlesQ.isPending ? <p className="text-xs text-muted">Loading your authorized films…</p> : null}
         {titlesQ.isError ? <p className="text-xs text-muted">Your film list could not be loaded. Refresh the page and try again.</p> : null}
-      </div>
+      </div> : (
+        <p className="rounded-lg border border-line bg-bg p-3 text-sm text-muted">
+          This document will be verified and attached to the current title automatically. Legal approval remains a separate review.
+        </p>
+      )}
 
       {errorText ? <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/5 p-3 text-sm">{errorText}</p> : null}
       {notice ? <p role="status" className="rounded-lg border border-line bg-bg p-3 text-sm">{notice}</p> : null}
