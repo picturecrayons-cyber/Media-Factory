@@ -74,13 +74,28 @@ export function CreatorDocumentVault({ userId }: { userId: string }) {
         body: selectedFile,
       });
       if (!uploaded.ok) throw new Error(`Private storage upload failed (HTTP ${uploaded.status}).`);
-      return confirmCreatorDocumentUpload({ data: { documentId: signed.documentId } });
+      const verified = await confirmCreatorDocumentUpload({ data: { documentId: signed.documentId } });
+      if (selectedTitle) {
+        await linkCreatorDocumentToTitle({
+          data: { titleId: selectedTitle, documentId: signed.documentId, evidenceType: documentType },
+        });
+      }
+      return { ...verified, linkedTitleId: selectedTitle || null };
     },
-    onSuccess: async () => {
+    onSuccess: async (result) => {
       setSelectedFile(null);
-      setNotice("Document uploaded and verified. It can now be linked to an eligible title.");
+      setNotice(result.linkedTitleId
+        ? "Document uploaded, verified and linked to your selected title. Legal review remains separate."
+        : "Document uploaded and verified. Select a title to link it now or later.");
       setErrorText("");
-      await queryClient.invalidateQueries({ queryKey: ["bridge-creator-documents", userId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["bridge-creator-documents", userId] }),
+        ...(result.linkedTitleId ? [
+          queryClient.invalidateQueries({ queryKey: ["bridge-title-document-evidence", userId, result.linkedTitleId] }),
+          queryClient.invalidateQueries({ queryKey: ["title-document-evidence", result.linkedTitleId] }),
+          queryClient.invalidateQueries({ queryKey: ["title-workflow", result.linkedTitleId] }),
+        ] : []),
+      ]);
     },
     onError: (error) => {
       setErrorText(message(error));
@@ -146,6 +161,14 @@ export function CreatorDocumentVault({ userId }: { userId: string }) {
             </select>
           </label>
           <label className="block text-sm">
+            <span className="mb-1 block text-muted">Link this upload to a title (optional)</span>
+            <select value={selectedTitle} onChange={(event) => setSelectedTitle(event.target.value)}
+              className="w-full rounded-lg border border-line bg-bg px-3 py-2">
+              <option value="">Upload to My Documents only</option>
+              {titles.map((title) => <option key={title.id} value={title.id}>{title.name}</option>)}
+            </select>
+          </label>
+          <label className="block text-sm">
             <span className="mb-1 block text-muted">PDF file · maximum 50 MB</span>
             <input type="file" accept="application/pdf,.pdf" onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
               className="block w-full text-sm file:mr-3 file:rounded-full file:border-0 file:bg-accent/10 file:px-3 file:py-2 file:font-semibold" />
@@ -154,9 +177,9 @@ export function CreatorDocumentVault({ userId }: { userId: string }) {
           <button type="button" disabled={!selectedFile || uploadMutation.isPending}
             onClick={() => uploadMutation.mutate()}
             className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg disabled:opacity-50">
-            {uploadMutation.isPending ? "Uploading and verifying…" : "Upload & verify"}
+            {uploadMutation.isPending ? "Uploading, verifying & linking…" : selectedTitle ? "Upload, verify & link" : "Upload & verify"}
           </button>
-          <p className="text-xs text-muted">Bridge authorizes the private upload, verifies the stored PDF server-side, and only then makes it available for linking. If the list fails, use Retry; upload success alone is not proof that the evidence list loaded.</p>
+          <p className="text-xs text-muted">Bridge authorizes the private upload, verifies the stored PDF server-side, and automatically links it to the selected title. Leave the title blank to keep it in My Documents for later. Uploading evidence never approves rights or publication.</p>
         </div>
 
         <div className="rounded-xl border border-line p-4 space-y-3">
