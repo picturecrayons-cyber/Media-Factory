@@ -16,6 +16,7 @@ import { TitleFinanceWorkspace } from "@/components/bridge/title-finance-workspa
 import { StudioProductionTimeline } from "@/components/bridge/studio-production-timeline";
 import { StudioOperationsWorkspace } from "@/components/bridge/studio-operations-workspace";
 import { StudioProductionProjectsDesk } from "@/components/bridge/studio-production-projects-desk";
+import { BridgeNotificationCentre } from "@/components/bridge/notification-centre";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
@@ -47,7 +48,8 @@ function Studio() {
                 ["distribution-interest", "Distribution"],
                 ["studio-services", "Services"],
                 ["studio-members", "Members & Roles"],
-                ["studio-finance", "Finance"],
+                ["studio-finance", "My Revenue Share"],
+                ["studio-updates", "Updates"],
               ].map(([id, label]) => (
                 <a key={id} href={`#${id}`} className="block shrink-0 rounded-lg px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg">{label}</a>
               ))}
@@ -67,6 +69,7 @@ function Studio() {
 
             <StudioOwnerSubmissionStatus userId={actor.userId} organizationId={actor.organizationId ?? null} />
             <section id="distribution-interest"><OwnerDistributionInterestDesk userId={actor.userId} /></section>
+            <section id="studio-updates" className="space-y-3"><h3 className="font-display text-xl font-semibold">Updates & Notifications</h3><BridgeNotificationCentre userId={actor.userId} /></section>
 
             <section id="studio-artwork" className="space-y-3">
               <div>
