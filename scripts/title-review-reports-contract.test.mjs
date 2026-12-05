@@ -45,6 +45,11 @@ test("package and publication queries use Testing schema columns", () => {
   assert.doesNotMatch(source, /commercial_model|distributor_exclusivity|revenue_share_percent/);
 });
 
+test("Legal evidence report never returns raw object storage keys", () => {
+  assert.match(source, /select id, title_id, submitted_by, document_type, file_name, status, confirmed_by, verified_at, created_at, rights_grant_id, checksum_sha256/);
+  assert.doesNotMatch(source, /select[^`]*object_key[^`]*from bridge_legal_evidence_documents/s);
+});
+
 test("report endpoint is read-only and cannot authorize Loop publication", () => {
   assert.doesNotMatch(source, /\b(insert into|update\s+bridge_|delete from)\b/i);
   assert.match(source, /publicationAuthorized: Boolean/);
