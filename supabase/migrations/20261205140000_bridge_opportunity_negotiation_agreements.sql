@@ -1,0 +1,83 @@
+-- Complete the existing isolated opportunity network without creating a parallel model.
+-- This extends 20261205121000_bridge_commercial_opportunity_network.sql.
+-- No browser-role grants, RLS policies, Production migration or payment activation.
+
+begin;
+
+alter table public.bridge_commercial_opportunities
+  drop constraint if exists bridge_commercial_opportunities_publication_state_check;
+alter table public.bridge_commercial_opportunities
+  add constraint bridge_commercial_opportunities_publication_state_check
+  check (publication_state in (
+    'DRAFT','BUYER_DISCOVERABLE','INVESTOR_DISCOVERABLE',
+    'BUYER_AND_INVESTOR_DISCOVERABLE','CLOSED','WITHDRAWN'
+  ));
+alter table public.bridge_commercial_opportunities
+  add column if not exists published_by text references public.bridge_profiles(user_id) on delete restrict,
+  add column if not exists published_at timestamptz;
+
+alter table public.bridge_opportunity_offers
+  add column if not exists proposer_role text not null default 'PARTICIPANT'
+    check (proposer_role in ('OWNER','PARTICIPANT')),
+  add column if not exists parent_offer_id uuid references public.bridge_opportunity_offers(id) on delete restrict,
+  add column if not exists responded_by text references public.bridge_profiles(user_id) on delete restrict,
+  add column if not exists responded_at timestamptz,
+  add column if not exists response_note text;
+
+alter table public.bridge_opportunity_negotiation_events
+  drop constraint if exists bridge_opportunity_negotiation_events_event_type_check;
+alter table public.bridge_opportunity_negotiation_events
+  add constraint bridge_opportunity_negotiation_events_event_type_check
+  check (event_type in (
+    'ENQUIRY_SUBMITTED','ENQUIRY_STATUS_CHANGED','OFFER_SUBMITTED','COUNTEROFFER_SUBMITTED',
+    'OFFER_ACCEPTED_IN_PRINCIPLE','OFFER_WITHDRAWN','OFFER_REJECTED','OFFER_EXPIRED',
+    'AGREEMENT_CREATED','AGREEMENT_SUBMITTED_FOR_LEGAL','AGREEMENT_LEGAL_APPROVED',
+    'AGREEMENT_LEGAL_REJECTED','AGREEMENT_SIGNATURE_RECORDED'
+  ));
+
+create table if not exists public.bridge_opportunity_agreement_legal_reviews (
+  id uuid primary key default gen_random_uuid(),
+  agreement_id uuid not null references public.bridge_opportunity_agreements(id) on delete restrict,
+  decision text not null check (decision in ('APPROVED','REJECTED')),
+  reviewer_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
+  reviewer_note text not null check (length(trim(reviewer_note)) between 8 and 4000),
+  reviewed_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+create index if not exists bridge_opportunity_agreement_legal_reviews_idx
+  on public.bridge_opportunity_agreement_legal_reviews(agreement_id,reviewed_at desc);
+
+create table if not exists public.bridge_opportunity_agreement_signatories (
+  id uuid primary key default gen_random_uuid(),
+  agreement_id uuid not null references public.bridge_opportunity_agreements(id) on delete restrict,
+  participant_id uuid null references public.bridge_opportunity_participants(id) on delete restrict,
+  signatory_party text not null check (signatory_party in ('OWNER','PARTICIPANT')),
+  signatory_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
+  signatory_name text not null,
+  authority_reference text null,
+  signature_status text not null default 'PENDING'
+    check (signature_status in ('PENDING','SIGNED','DECLINED','REVOKED')),
+  signed_at timestamptz null,
+  signature_object_key text null,
+  signature_sha256 text null check (signature_sha256 is null or signature_sha256 ~ '^[a-f0-9]{64}$'),
+  evidence_verified_by text null references public.bridge_profiles(user_id) on delete restrict,
+  evidence_verified_at timestamptz null,
+  created_at timestamptz not null default now(),
+  unique(agreement_id,signatory_user_id),
+  check ((signature_status='SIGNED') = (
+    signed_at is not null and signature_object_key is not null and signature_sha256 is not null
+  )),
+  check ((evidence_verified_by is null) = (evidence_verified_at is null))
+);
+create index if not exists bridge_opportunity_agreement_signatories_idx
+  on public.bridge_opportunity_agreement_signatories(agreement_id,signature_status);
+
+-- All records remain server-only. The base migration revoked browser roles; repeat
+-- revocations for the extension tables and newly added review/signature records.
+revoke all on table public.bridge_opportunity_agreement_legal_reviews from public,anon,authenticated;
+revoke all on table public.bridge_opportunity_agreement_signatories from public,anon,authenticated;
+
+-- Agreement execution is deliberately not inferred from offer acceptance or
+-- signature metadata. A separate evidence-verification and execution gate is required.
+
+commit;
