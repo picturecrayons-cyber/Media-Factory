@@ -141,3 +141,18 @@ test("package snapshot history is available only through the reviewer-scoped end
   assert.match(ownerSubmissionSource, /where s\.title_id = \$\{title\.id\}/);
   assert.match(ownerSubmissionSource, /package_snapshot/);
 });
+
+
+const creatorStudioReconciliation = readFileSync(new URL("../supabase/migrations/20261205001500_bridge_creator_studio_schema_reconciliation.sql", import.meta.url), "utf8");
+
+test("Creator Studio forward reconciliation is included in isolated replay and preserves append-only history", () => {
+  assert.ok(replaySource.includes("20261205001500_bridge_creator_studio_schema_reconciliation.sql"));
+  assert.match(creatorStudioReconciliation, /add column if not exists playback_path/i);
+  assert.match(creatorStudioReconciliation, /add column if not exists submitted_by/i);
+  assert.match(creatorStudioReconciliation, /add column if not exists declaration_version/i);
+  assert.match(creatorStudioReconciliation, /create table if not exists public\\.bridge_notifications/i);
+  assert.match(creatorStudioReconciliation, /bridge_audit_logs_append_only/);
+  assert.match(creatorStudioReconciliation, /bridge_title_relationship_events_immutable_trg/);
+  assert.doesNotMatch(creatorStudioReconciliation, /drop trigger .*bridge_audit_logs_append_only/i);
+  assert.doesNotMatch(creatorStudioReconciliation, /truncate table|delete from public\\.bridge_audit_logs|drop table/i);
+});
