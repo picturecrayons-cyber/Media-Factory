@@ -221,7 +221,10 @@ export const listMyOpportunityEnquiries = createServerFn({ method: "GET" })
     const rows = await sql`
       select e.id, e.opportunity_id, e.participant_class, e.status, e.created_at
       from public.bridge_opportunity_enquiries e
+      join public.bridge_opportunity_participants p on p.id = e.participant_id
       where e.participant_user_id = ${actor.userId}
+        and p.grant_status = 'ACTIVE'
+        and (p.expires_at is null or p.expires_at > now())
       order by e.created_at desc limit 200`;
     return { enquiries: rows };
   });
