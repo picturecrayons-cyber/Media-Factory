@@ -28,16 +28,17 @@ function Studio() {
           <div className="mx-auto max-w-7xl space-y-4 px-1 pb-8">
             <nav aria-label="Studio workspace sections" className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1">
               {[
-                ["home", "Overview"],
+                ["home", "Home"],
                 ["studio-titles", "My Films"],
                 ["studio-story-concepts", "Story & Concept"],
                 ["studio-add-title", "Add Title"],
-                ["studio-artwork", "Artwork"],
-                ["studio-operations", "Production & DIT"],
-                ["distribution-interest", "Distribution"],
+                ["studio-artwork", "Marketing"],
+                ["studio-operations", "Schedule"],
+                ["distribution-interest", "Channels"],
                 ["studio-services", "Services"],
                 ["studio-members", "Members & Roles"],
-                ["studio-finance", "My Revenue Share"],
+                ["studio-insights", "Insights"],
+                ["studio-finance", "Revenue & Statements"],
                 ["studio-updates", "Updates"],
               ].map(([id, label]) => (
                 <a key={id} href={`#${id}`} className="block shrink-0 rounded-lg px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg">{label}</a>
@@ -49,7 +50,7 @@ function Studio() {
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Studio workspace</p>
                 <h2 className="mt-1 font-display text-2xl font-semibold sm:text-3xl">{actor.organizationName || actor.displayName}</h2>
-                <p className="mt-1 max-w-2xl text-sm text-muted">Your films, submissions and studio work in one place.</p>
+                <p className="mt-1 max-w-2xl text-sm text-muted">Your films, performance and studio operations in one place.</p>
               </div>
               <Link to="/deliveries" className="rounded-sm border border-line px-4 py-2 text-sm font-semibold">View deliveries</Link>
             </section>
@@ -112,12 +113,18 @@ function Studio() {
               <DitAgentDesk actor={actor} />
             </section>
 
+            <section id="studio-insights" className="space-y-3 rounded-xl border border-line bg-surface p-5">
+              <h3 className="font-display text-xl font-semibold">Finished Film Insights</h3>
+              <p className="text-sm text-muted">Loop performance analytics will appear here only after verified title-card impressions, detail views, playback events, watch time and paid TVOD rental events are connected to Bridge. No estimated or placeholder figures are shown.</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">Loop analytics integration: NOT VERIFIED</p>
+            </section>
+
             <section id="studio-finance" className="space-y-3">
               <TitleFinanceWorkspace actor={actor} />
             </section>
 
             <section id="studio-operations" className="space-y-3">
-              <h3 className="font-display text-xl font-semibold">Production planning</h3>
+              <h3 className="font-display text-xl font-semibold">Schedule & Production</h3>
               <details className="rounded-xl border border-line bg-surface p-4">
                 <summary className="cursor-pointer text-sm font-semibold">Projects, schedule & activity</summary>
                 <div className="mt-4 space-y-4">
