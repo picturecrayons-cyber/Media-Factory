@@ -623,4 +623,29 @@ export const listOpportunitySourceClearanceQueue = createServerFn({ method: "GET
         and o.owner_user_id<>${actor.userId} and t.owner_organization_id is distinct from ${actor.organizationId ?? null}
       order by sc.introduced_to_buyers_at asc limit 100`;
     return { opportunities };
+  });export const listCommercialAgreementAdminQueue = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireSuperAdmin(actor);
+    const sql = await getSql();
+    const agreements = await sql<{
+      id:string; enquiry_id:string; version:number; agreement_status:string; created_at:string; title_name:string;
+      owner_user_id:string; participant_user_id:string; participant_class:string; signatory_count:number; signed_count:number;
+    }>`
+      select a.id,a.enquiry_id,a.version,a.agreement_status,a.created_at::text as created_at,t.name as title_name,
+        o.owner_user_id,e.participant_user_id,e.participant_class,
+        (select count(*)::int from bridge_opportunity_agreement_signatories s where s.agreement_id=a.id) as signatory_count,
+        (select count(*)::int from bridge_opportunity_agreement_signatories s where s.agreement_id=a.id and s.signature_status='SIGNED') as signed_count
+      from bridge_opportunity_agreements a
+      join bridge_commercial_opportunities o on o.id=a.opportunity_id
+      join bridge_titles t on t.id=o.source_title_id
+      join bridge_opportunity_enquiries e on e.id=a.enquiry_id
+      where a.agreement_status in ('DRAFT','LEGAL_APPROVED')
+      order by a.created_at asc limit 100`;
+    return { agreements };
   });
+
+
+
