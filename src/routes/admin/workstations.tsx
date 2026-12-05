@@ -44,6 +44,7 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-workstations"] }),
   });
 
+  const visibleTabs = actor.internalRole === "super_admin" ? TABS : TABS.filter((tab) => tab !== "Review Reports");
   const data = query.data;
   if (query.isLoading) return <div className="p-8 text-sm text-muted">Loading Admin…</div>;
   if (query.isError || !data) return <div className="rounded-2xl border border-line bg-surface p-8 text-sm">Unable to load the Bridge operational backend.</div>;
@@ -67,7 +68,7 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
       </section>
 
       <nav className="flex gap-2 overflow-x-auto border-b border-line pb-2">
-        {TABS.map((tab) => (
+        {visibleTabs.map((tab) => (
           <button key={tab} type="button" onClick={() => setActiveTab(tab)}
             className={"whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition " + (activeTab === tab ? "bg-fg text-bg" : "border border-line bg-surface text-muted hover:text-fg")}>
             {tab}
