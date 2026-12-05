@@ -77,6 +77,11 @@ using (
   bridge_private.can_manage_title(title_id)
   or bridge_private.can_review_relationship_title(title_id)
   or party_user_id = bridge_private.current_user_id()
+  or exists (
+    select 1 from public.bridge_organization_memberships m
+    where m.organization_id = bridge_title_relationships.party_organization_id
+      and m.user_id = bridge_private.current_user_id() and m.status = 'active'
+  )
 );
 
 drop policy if exists bridge_title_relationship_events_read_authorized on public.bridge_title_relationship_events;
@@ -106,21 +111,44 @@ with check (
   and (
     (
       relationship_type in ('PRODUCER','PRODUCTION_BANNER','COPYRIGHT_OWNER','CURRENT_RIGHTS_HOLDER','AUTHORIZED_SIGNATORY')
-      and party_type = 'PERSON'
-      and party_user_id = bridge_private.current_user_id()
       and exists (
         select 1 from public.bridge_profiles p
         where p.user_id = bridge_private.current_user_id()
           and p.account_type in ('independent_creator','studio')
           and p.internal_role is null
       )
+      and (
+        (party_type = 'PERSON' and party_user_id = bridge_private.current_user_id())
+        or (
+          party_type = 'ORGANIZATION'
+          and exists (
+            select 1 from public.bridge_organization_memberships m
+            join public.bridge_organizations o on o.id = m.organization_id
+            where m.organization_id = party_organization_id
+              and m.user_id = bridge_private.current_user_id()
+              and m.status = 'active' and o.status = 'active'
+              and o.organization_type in ('studio','creator')
+              and m.membership_role in ('owner','admin','producer')
+          )
+        )
+      )
     )
     or (
       relationship_type = 'BUYER'
-      and exists (select 1 from public.bridge_profiles p
-        where p.user_id = bridge_private.current_user_id()
-          and p.account_type = 'buyer' and p.internal_role is null)
-      and party_user_id = bridge_private.current_user_id()
+      and (
+        (party_type = 'PERSON' and party_user_id = bridge_private.current_user_id()
+          and exists (select 1 from public.bridge_profiles p
+            where p.user_id = bridge_private.current_user_id()
+              and p.account_type = 'buyer' and p.internal_role is null))
+        or (party_type = 'ORGANIZATION' and exists (
+          select 1 from public.bridge_organization_memberships m
+          join public.bridge_organizations o on o.id = m.organization_id
+          where m.organization_id = party_organization_id
+            and m.user_id = bridge_private.current_user_id() and m.status = 'active'
+            and o.status = 'active' and o.organization_type = 'buyer'
+            and m.membership_role in ('owner','admin')
+        ))
+      )
     )
     or (
       relationship_type = 'DISTRIBUTOR'
@@ -145,5 +173,51 @@ with check (
     )
   )
 );
+
+-- Preserve the existing four-value event vocabulary while recording each
+-- new relationship and its review decision in the existing append-only ledger.
+create or replace function public.bridge_record_title_relationship_event()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_event text;
+  v_previous text;
+  v_actor text;
+  v_reason text;
+begin
+  if TG_OP = 'INSERT' then
+    v_event := 'CLAIM_CREATED';
+    v_previous := null;
+    v_actor := NEW.claimed_by;
+    insert into public.bridge_title_relationship_events
+      (relationship_id,title_id,event_type,previous_status,new_status,actor_user_id,reason,event_metadata)
+    values (NEW.id,NEW.title_id,v_event,v_previous,NEW.relationship_status,v_actor,
+      null,jsonb_build_object('relationship_type',NEW.relationship_type,'party_type',NEW.party_type));
+    return NEW;
+  end if;
+  if NEW.relationship_status is distinct from OLD.relationship_status then
+    v_event := case NEW.relationship_status
+      when 'VERIFIED' then 'REVIEW_APPROVED'
+      when 'REJECTED' then 'REVIEW_REJECTED'
+      when 'REVOKED' then 'RELATIONSHIP_REVOKED'
+      else 'CLAIM_CREATED' end;
+    v_actor := coalesce(NEW.reviewed_by,NEW.revoked_by,NEW.claimed_by);
+    v_reason := coalesce(NEW.review_reason,NEW.revocation_reason);
+    insert into public.bridge_title_relationship_events
+      (relationship_id,title_id,event_type,previous_status,new_status,actor_user_id,reason,event_metadata)
+    values (NEW.id,NEW.title_id,v_event,OLD.relationship_status,NEW.relationship_status,
+      v_actor,v_reason,'{}'::jsonb);
+  end if;
+  return NEW;
+end;
+$function$;
+revoke all on function public.bridge_record_title_relationship_event() from public,anon,authenticated;
+drop trigger if exists bridge_title_relationship_record_event on public.bridge_title_relationships;
+create trigger bridge_title_relationship_record_event
+  after insert or update of relationship_status on public.bridge_title_relationships
+  for each row execute function public.bridge_record_title_relationship_event();
 
 commit;
