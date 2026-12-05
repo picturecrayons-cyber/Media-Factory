@@ -100,13 +100,31 @@ export const confirmCreatorDocumentUpload = createServerFn({ method: "POST" })
     if (!doc || !sameOwner(actor, doc)) throw new Error("Document not found");
     if (doc.status === "VERIFIED") return { documentId: doc.id, verified: true as const };
     if (doc.status !== "PENDING_UPLOAD") throw new Error("Document upload is no longer active");
+    const uploadPrefix = bridgeEnv.ociDocumentUploadPrefix();
+    if (!uploadPrefix || !doc.storage_key.startsWith(safeObjectPrefix(uploadPrefix, "OCI document upload prefix"))) {
+      throw new Error("Pending document is outside the configured OCI upload prefix");
+    }
+    const verifiedPrefix = bridgeEnv.ociDocumentVerifiedPrefix();
+    const isTesting = typeof process !== "undefined" && process.env.BRIDGE_DATABASE_TARGET === "staging";
+    if (isTesting && !verifiedPrefix) {
+      throw new Error("Testing OCI verified-document prefix is not configured");
+    }
+    const safeVerifiedPrefix = verifiedPrefix
+      ? safeObjectPrefix(verifiedPrefix, "OCI verified document prefix")
+      : undefined;
+    if (safeVerifiedPrefix && (
+      safeVerifiedPrefix === uploadPrefix ||
+      safeVerifiedPrefix.startsWith(uploadPrefix) ||
+      uploadPrefix.startsWith(safeVerifiedPrefix)
+    )) {
+      throw new Error("OCI upload and verified-document prefixes must be separate");
+    }
     const { verifyObject, sealVerifiedObject } = await import("./oci-object-storage.server");
     const uploaded = await verifyObject(doc.storage_key, doc.content_type);
     if (uploaded.byteSize !== Number(doc.byte_size)) throw new Error("Uploaded document size mismatch");
     if (!uploaded.etag) throw new Error("Uploaded document integrity metadata is missing");
-    const verifiedPrefix = bridgeEnv.ociDocumentVerifiedPrefix();
-    const sealedKey = verifiedPrefix
-      ? `${safeObjectPrefix(verifiedPrefix, "OCI verified document prefix")}${doc.owner_user_id}/${doc.id}`
+    const sealedKey = safeVerifiedPrefix
+      ? `${safeVerifiedPrefix}${doc.owner_user_id}/${doc.id}`
       : `${doc.storage_key}.verified/${doc.id}`;
     const sealed = await sealVerifiedObject(doc.storage_key, sealedKey, uploaded.etag);
     if (sealed.byteSize !== Number(doc.byte_size)) throw new Error("Verified document copy size mismatch");
