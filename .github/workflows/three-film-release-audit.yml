@@ -1,6 +1,13 @@
 name: Three-film release readiness audit
 
 on:
+  push:
+    branches: [feat/three-film-release-audit-main-20261205]
+    paths:
+      - ".github/workflows/three-film-release-audit.yml"
+      - "scripts/three-film-release-audit*.mjs"
+      - "package.json"
+      - "package-lock.json"
   pull_request:
     branches: [main]
     paths:
