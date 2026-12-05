@@ -286,10 +286,10 @@ export const createCommercialAgreementDraft = createServerFn({ method: "POST" })
       const [participant] = await tx<{ id: string; opportunity_id: string; access_status: string }>`
         select id,opportunity_id,access_status from bridge_commercial_participants where id=${data.participantId} for update`;
       const [offer] = await tx<{ id: string; opportunity_id: string; participant_id: string; status: string }>`
-        select id,opportunity_id,participant_id,status from bridge_commercial_offers where id=${data.acceptedOfferId} for update`;
+        select id,opportunity_id,participant_id,submitter_role,status from bridge_commercial_offers where id=${data.acceptedOfferId} for update`;
       if (!participant || participant.opportunity_id !== data.opportunityId || participant.access_status !== "ACTIVE" ||
         !offer || offer.opportunity_id !== data.opportunityId ||
-        (offer.participant_id !== participant.id && offer.participant_id !== null) ||
+        !(offer.participant_id === participant.id || (offer.participant_id === null && offer.submitter_role === "OWNER")) ||
         offer.status !== "ACCEPTED_IN_PRINCIPLE") throw new Error("Agreement requires an active counterparty and an accepted-in-principle offer");
       const [agreement] = await tx<{ id: string }>`
         insert into bridge_commercial_agreements(opportunity_id,participant_id,accepted_offer_id,created_by)
@@ -351,5 +351,132 @@ export const reviewCommercialAgreementLegal = createServerFn({ method: "POST" })
         actorUserId:actor.userId,data:{agreementId:data.agreementId,version:data.version}});
       await writeAudit({actorUserId:actor.userId,action:"commercial.agreement.legal_review",entityType:"bridge_commercial_agreement",entityId:data.agreementId,metadata:{decision:data.decision}},tx);
       return { decision: data.decision };
+    });
+  });
+
+
+const revokeParticipantInput = z.object({ participantId: z.string().uuid(), reason: z.string().trim().min(8).max(1000) });
+export const revokeCommercialParticipant = createServerFn({ method: "POST" })
+  .middleware([authMiddleware]).validator(revokeParticipantInput)
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    requireInternalCommercialOperator(actor);
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [row] = await tx<{ id: string; opportunity_id: string; access_status: string }>`
+        select id,opportunity_id,access_status from bridge_commercial_participants where id=${data.participantId} for update`;
+      if (!row || !["INVITED","ACTIVE"].includes(row.access_status)) throw new Error("Participant access is not revocable in its current state");
+      await tx`update bridge_commercial_participants set access_status='REVOKED',revoked_at=now(),updated_at=now() where id=${row.id}`;
+      await appendEvent(tx,{opportunityId:row.opportunity_id,participantId:row.id,eventType:"PARTICIPANT_REVOKED",actorUserId:actor.userId,data:{reason:data.reason}});
+      await writeAudit({actorUserId:actor.userId,action:"commercial.participant.revoke",entityType:"bridge_commercial_participant",entityId:row.id,metadata:{reason:data.reason}},tx);
+      return { revoked: true };
+    });
+  });
+
+const agreementVersionInput = z.object({ agreementId: z.string().uuid(), terms: z.record(z.string(),z.unknown()) });
+export const createCommercialAgreementVersion = createServerFn({ method: "POST" })
+  .middleware([authMiddleware]).validator(agreementVersionInput)
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    requireInternalCommercialOperator(actor);
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [agreement] = await tx<{ opportunity_id: string; status: string; current_version: number }>`
+        select opportunity_id,status,current_version from bridge_commercial_agreements where id=${data.agreementId} for update`;
+      if (!agreement || !["DRAFT","LEGAL_REJECTED"].includes(agreement.status)) {
+        throw new Error("Only draft or Legal-rejected agreements can be revised");
+      }
+      const nextVersion = agreement.current_version + 1;
+      await tx`insert into bridge_commercial_agreement_versions(agreement_id,version_number,terms,created_by)
+        values (${data.agreementId},${nextVersion},${JSON.stringify(data.terms)}::jsonb,${actor.userId})`;
+      await tx`update bridge_commercial_agreements set current_version=${nextVersion},status='DRAFT',updated_at=now() where id=${data.agreementId}`;
+      await writeAudit({actorUserId:actor.userId,action:"commercial.agreement.version",entityType:"bridge_commercial_agreement",entityId:data.agreementId,metadata:{version:nextVersion}},tx);
+      return { version: nextVersion };
+    });
+  });
+
+const signatoryAssignmentInput = z.object({
+  agreementId: z.string().uuid(),
+  version: z.number().int().positive(),
+  ownerSignatoryUserId: z.string().min(1).max(128),
+});
+export const assignCommercialSignatories = createServerFn({ method: "POST" })
+  .middleware([authMiddleware]).validator(signatoryAssignmentInput)
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    requireInternalCommercialOperator(actor);
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [row] = await tx<{ version_id: string; opportunity_id: string; owner_user_id: string; participant_id: string; participant_user_id: string; legal_status: string }>`
+        select v.id as version_id,a.opportunity_id,o.owner_user_id,p.id as participant_id,p.user_id as participant_user_id,v.legal_status
+        from bridge_commercial_agreements a
+        join bridge_commercial_opportunities o on o.id=a.opportunity_id
+        join bridge_commercial_participants p on p.id=a.participant_id
+        join bridge_commercial_agreement_versions v on v.agreement_id=a.id
+        where a.id=${data.agreementId} and v.version_number=${data.version} and p.access_status='ACTIVE'
+        for update`;
+      if (!row || row.legal_status !== "APPROVED" || row.owner_user_id !== data.ownerSignatoryUserId) {
+        throw new Error("Legal-approved version and verified owner signatory are required");
+      }
+      const [ownerProfile] = await tx<{ user_id: string; email_verified: boolean }>`
+        select user_id,email_verified from bridge_profiles where user_id=${data.ownerSignatoryUserId}`;
+      const [participantProfile] = await tx<{ user_id: string; email_verified: boolean }>`
+        select user_id,email_verified from bridge_profiles where user_id=${row.participant_user_id}`;
+      if (!ownerProfile?.email_verified || !participantProfile?.email_verified) throw new Error("Both signatories must have verified Bridge accounts");
+      await tx`insert into bridge_commercial_signatories
+        (agreement_version_id,participant_id,signatory_party,signatory_user_id,signatory_name)
+        select ${row.version_id},null,'OWNER',bp.user_id,bp.display_name from bridge_profiles bp
+        where bp.user_id=${data.ownerSignatoryUserId}
+        on conflict (agreement_version_id,signatory_user_id) do nothing`;
+      await tx`insert into bridge_commercial_signatories
+        (agreement_version_id,participant_id,signatory_party,signatory_user_id,signatory_name)
+        select ${row.version_id},${row.participant_id},'PARTICIPANT',bp.user_id,bp.display_name from bridge_profiles bp
+        where bp.user_id=${row.participant_user_id}
+        on conflict (agreement_version_id,signatory_user_id) do nothing`;
+      await tx`update bridge_commercial_agreements set status='SIGNING',updated_at=now() where id=${data.agreementId}`;
+      await writeAudit({actorUserId:actor.userId,action:"commercial.agreement.signatories_assign",entityType:"bridge_commercial_agreement",entityId:data.agreementId,metadata:{version:data.version}},tx);
+      return { assigned: true };
+    });
+  });
+
+const signatureInput = z.object({
+  signatoryId: z.string().uuid(),
+  evidenceObjectKey: z.string().min(8).max(500).refine((v) => !/^https?:\/\//i.test(v) && !v.includes(".."), "Signature evidence must be a private object key"),
+  evidenceSha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export const signCommercialAgreement = createServerFn({ method: "POST" })
+  .middleware([authMiddleware]).validator(signatureInput)
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [row] = await tx<{ id: string; agreement_id: string; opportunity_id: string; legal_status: string; signatory_status: string; signatory_user_id: string }>`
+        select s.id,a.id as agreement_id,a.opportunity_id,v.legal_status,s.signature_status as signatory_status,s.signatory_user_id
+        from bridge_commercial_signatories s
+        join bridge_commercial_agreement_versions v on v.id=s.agreement_version_id
+        join bridge_commercial_agreements a on a.id=v.agreement_id
+        where s.id=${data.signatoryId} for update`;
+      if (!row || row.signatory_user_id !== actor.userId || row.signatory_status !== "PENDING" || row.legal_status !== "APPROVED") {
+        throw new Error("Only the assigned signatory can sign a Legal-approved agreement version");
+      }
+      await tx`update bridge_commercial_signatories set signature_status='SIGNED',signed_at=now(),
+        signature_evidence_key=${data.evidenceObjectKey},signature_evidence_sha256=${data.evidenceSha256}
+        where id=${data.signatoryId}`;
+      const counts = await tx<{ total: number; signed: number; owner_signed: number; participant_signed: number }>`
+        select count(*)::int as total,count(*) filter(where signature_status='SIGNED')::int as signed,
+          count(*) filter(where signatory_party='OWNER' and signature_status='SIGNED')::int as owner_signed,
+          count(*) filter(where signatory_party='PARTICIPANT' and signature_status='SIGNED')::int as participant_signed
+        from bridge_commercial_signatories where agreement_version_id=(
+          select agreement_version_id from bridge_commercial_signatories where id=${data.signatoryId})`;
+      let executed = false;
+      if (counts[0]?.total > 0 && counts[0].signed === counts[0].total && counts[0].owner_signed > 0 && counts[0].participant_signed > 0) {
+        await tx`update bridge_commercial_agreements set status='EXECUTED',updated_at=now() where id=${row.agreement_id} and status='SIGNING'`;
+        await appendEvent(tx,{opportunityId:row.opportunity_id,eventType:"AGREEMENT_EXECUTED",actorUserId:actor.userId,data:{agreementId:row.agreement_id}});
+        executed = true;
+      } else {
+        await appendEvent(tx,{opportunityId:row.opportunity_id,eventType:"SIGNATURE_RECORDED",actorUserId:actor.userId,data:{agreementId:row.agreement_id}});
+      }
+      await writeAudit({actorUserId:actor.userId,action:"commercial.agreement.sign",entityType:"bridge_commercial_agreement",entityId:row.agreement_id,metadata:{executed}},tx);
+      return { signed: true, executed };
     });
   });
