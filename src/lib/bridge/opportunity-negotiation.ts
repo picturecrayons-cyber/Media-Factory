@@ -162,7 +162,9 @@ export const submitOpportunityCounteroffer = createServerFn({ method: "POST" })
         from bridge_opportunity_enquiries e
         join bridge_commercial_opportunities o on o.id=e.opportunity_id
         join bridge_opportunity_participants p on p.id=e.participant_id
-        where e.id=${data.enquiryId} for update`;
+        where e.id=${data.enquiryId} and p.grant_status='ACTIVE'
+          and (p.expires_at is null or p.expires_at>now())
+          and public.bridge_commercial_opportunity_is_eligible(o.id,e.participant_class) for update`;
       if (!thread) throw new Error("Not found");
       const isOwner = actor.userId === thread.owner_user_id;
       const isParticipant = actor.userId === thread.participant_user_id &&
@@ -213,7 +215,9 @@ export const respondToOpportunityOffer = createServerFn({ method: "POST" })
         join bridge_opportunity_enquiries e on e.id=f.enquiry_id
         join bridge_commercial_opportunities o on o.id=f.opportunity_id
         join bridge_opportunity_participants p on p.id=e.participant_id
-        where f.id=${data.offerId} for update`;
+        where f.id=${data.offerId} and p.grant_status='ACTIVE'
+          and (p.expires_at is null or p.expires_at>now())
+          and public.bridge_commercial_opportunity_is_eligible(o.id,e.participant_class) for update`;
       if (!row || row.offer_status !== "SUBMITTED" || row.proposer_user_id === actor.userId) throw new Error("Offer is not available for response");
       const isOwner = actor.userId === row.owner_user_id;
       const isParticipant = actor.userId === row.participant_user_id &&
@@ -249,7 +253,10 @@ export const createOpportunityAgreementDraft = createServerFn({ method: "POST" }
       const [thread] = await tx<{ id: string; opportunity_id: string; participant_id: string; owner_user_id: string; participant_user_id: string }>`
         select e.id,e.opportunity_id,e.participant_id,o.owner_user_id,e.participant_user_id
         from bridge_opportunity_enquiries e join bridge_commercial_opportunities o on o.id=e.opportunity_id
-        where e.id=${data.enquiryId} for update`;
+        join bridge_opportunity_participants p on p.id=e.participant_id
+        where e.id=${data.enquiryId} and p.grant_status='ACTIVE'
+          and (p.expires_at is null or p.expires_at>now())
+          and public.bridge_commercial_opportunity_is_eligible(o.id,e.participant_class) for update`;
       if (!thread || (actor.userId !== thread.owner_user_id && actor.internalRole !== "super_admin")) throw new Error("Owner or Super Admin permission required");
       const [latestAgreement] = await tx<{ agreement_status: string }>`
         select agreement_status from bridge_opportunity_agreements
@@ -504,7 +511,10 @@ export const respondToOpportunityEnquiry = createServerFn({ method: "POST" })
         from bridge_opportunity_enquiries e
         join bridge_commercial_opportunities o on o.id=e.opportunity_id
         join bridge_titles t on t.id=o.source_title_id
-        where e.id=${data.enquiryId} for update`;
+        join bridge_opportunity_participants p on p.id=e.participant_id
+        where e.id=${data.enquiryId} and p.grant_status='ACTIVE'
+          and (p.expires_at is null or p.expires_at>now())
+          and public.bridge_commercial_opportunity_is_eligible(o.id,e.participant_class) for update`;
       if (!row) throw new Error("Not found");
       let studioManager = false;
       if (actor.accountType === "studio" && actor.organizationId && actor.organizationId === row.owner_organization_id) {
