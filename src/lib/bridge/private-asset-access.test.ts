@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
 import { canOperateOnTitle, canReadTitle, type Actor } from "./rbac";
 import { downloadDecision } from "./delivery-policy";
 
@@ -22,20 +23,20 @@ function studioActor(userId: string, organizationId: string | null): Actor {
 describe("private asset access scope", () => {
   it("allows an active member resolved into the title's Studio organization", () => {
     const actor = studioActor("studio-member-1", "org-1");
-    expect(canReadTitle(actor, studioTitle)).toBe(true);
-    expect(canOperateOnTitle(actor, studioTitle, "asset.sign_download", "asset.sign_download")).toBe(true);
+    assert.equal(canReadTitle(actor, studioTitle), true);
+    assert.equal(canOperateOnTitle(actor, studioTitle, "asset.sign_download", "asset.sign_download"), true);
   });
 
   it("denies another Studio even when the asset ID is known", () => {
     const actor = studioActor("studio-member-2", "org-2");
-    expect(canReadTitle(actor, studioTitle)).toBe(false);
-    expect(canOperateOnTitle(actor, studioTitle, "asset.sign_download", "asset.sign_download")).toBe(false);
+    assert.equal(canReadTitle(actor, studioTitle), false);
+    assert.equal(canOperateOnTitle(actor, studioTitle, "asset.sign_download", "asset.sign_download"), false);
   });
 
   it("denies a Studio whose active membership was removed or suspended", () => {
     const actor = studioActor("studio-member-1", null);
-    expect(canReadTitle(actor, studioTitle)).toBe(false);
-    expect(canOperateOnTitle(actor, studioTitle, "asset.sign_download", "asset.sign_download")).toBe(false);
+    assert.equal(canReadTitle(actor, studioTitle), false);
+    assert.equal(canOperateOnTitle(actor, studioTitle, "asset.sign_download", "asset.sign_download"), false);
   });
 
   it("denies a different Creator even when the title and asset identifiers are supplied", () => {
@@ -50,17 +51,17 @@ describe("private asset access scope", () => {
       ownerAccountType: "independent_creator" as const,
       status: "PREPARING" as const,
     };
-    expect(canReadTitle(actor, creatorTitle)).toBe(false);
-    expect(canOperateOnTitle(actor, creatorTitle, "asset.sign_download", "asset.sign_download")).toBe(false);
+    assert.equal(canReadTitle(actor, creatorTitle), false);
+    assert.equal(canOperateOnTitle(actor, creatorTitle, "asset.sign_download", "asset.sign_download"), false);
   });
 
   it("does not let a catalog or screener entitlement authorize a master", () => {
-    expect(downloadDecision({
+    assert.equal(downloadDecision({
       kind: "master",
       actorIsOwner: false,
       actorIsInternal: false,
       accountType: "buyer",
       hasLicenseEntitlement: true,
-    }).allow).toBe(false);
+    }).allow, false);
   });
 });
