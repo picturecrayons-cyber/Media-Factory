@@ -43,6 +43,7 @@ async function testDatabase(): Promise<{ db: TestDb; schema: string }> {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        await client.query(`SET LOCAL search_path TO ${schema}, public`);
         const tx: TestDb = {
           ...db,
           exec: async (text) => client.query(text),
@@ -85,7 +86,57 @@ async function fixture() {
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
-    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);`);
+    create table bridge_audit_logs(
+      id serial primary key,
+      actor_user_id text not null,
+      action text not null,
+      entity_type text not null,
+      entity_id text,
+      metadata text not null,
+      created_at timestamptz not null default now()
+    );
+    create table bridge_legal_review_events(
+      id uuid primary key default gen_random_uuid(),
+      title_id text not null,
+      grant_id uuid not null,
+      reviewer_user_id text not null,
+      decision text not null,
+      reviewer_note text not null,
+      created_at timestamptz not null default now()
+    );
+    create table bridge_legal_cases(
+      id uuid primary key default gen_random_uuid(),
+      title_id text not null,
+      rights_grant_id uuid not null,
+      status text not null,
+      evidence jsonb not null,
+      reviewed_by text not null,
+      reviewed_at timestamptz not null,
+      created_at timestamptz not null default now()
+    );
+    create table bridge_legal_evidence_documents(
+      id uuid primary key,
+      title_id text not null,
+      rights_grant_id uuid not null,
+      document_type text not null,
+      status text not null,
+      byte_size bigint,
+      expected_byte_size bigint,
+      etag text,
+      verified_at timestamptz,
+      checksum_sha256 char(64)
+    );
+    create table bridge_rights_evidence(
+      title_id text not null,
+      rights_grant_id uuid not null,
+      legal_evidence_document_id uuid not null,
+      evidence_type text not null,
+      status text not null,
+      reviewed_by text,
+      reviewed_at timestamptz,
+      submitted_by text not null,
+      checksum_sha256 char(64)
+    );`);
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
@@ -154,6 +205,7 @@ const owner = {
   internalRole: null,
 };
 const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
+const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
 const qc = { ...owner, userId: "qc", internalRole: "qc_reviewer" as const };
 const legal = { ...owner, userId: "legal", internalRole: "legal_reviewer" as const };
 const license = {
@@ -172,9 +224,30 @@ const license = {
 test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
   const f = await fixture();
   try {
-    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
       grantId: string;
     };
+    const evidenceTypes = [
+      ["EXECUTED_AGREEMENT", "DISTRIBUTION_AGREEMENT"],
+      ["OWNERSHIP_CHAIN", "CHAIN_OF_TITLE"],
+      ["SIGNATORY_AUTHORITY", "AUTHORIZATION_LETTER"],
+    ] as const;
+    for (const [evidenceType, documentType] of evidenceTypes) {
+      const documentId = randomUUID();
+      const checksum = "a".repeat(64);
+      await f.sql.query(
+        `insert into bridge_legal_evidence_documents
+          (id,title_id,rights_grant_id,document_type,status,byte_size,expected_byte_size,etag,verified_at,checksum_sha256)
+         values ($1,'title-123',$2,$3,'UPLOAD_VERIFIED',100,100,'etag-verified',now(),$4)`,
+        [documentId, saved.grantId, documentType, checksum],
+      );
+      await f.sql.query(
+        `insert into bridge_rights_evidence
+          (title_id,rights_grant_id,legal_evidence_document_id,evidence_type,status,reviewed_by,reviewed_at,submitted_by,checksum_sha256)
+         values ('title-123',$1,$2,$3,'VERIFIED','legal',now(),'owner',$4)`,
+        [saved.grantId, documentId, evidenceType, checksum],
+      );
+    }
     await f.sql.transaction((tx) =>
       f.review(tx, qc, {
         titleId: "title-123",
@@ -304,41 +377,30 @@ test("concurrent reviewer calls cannot approve the same lifecycle twice", async 
   }
 });
 
-test("verified Super Admin can approve their own license draft as the single Bridge approval authority", async () => {
+test("verified Super Admin cannot self-approve their own rights grant; independent Legal review is required", async () => {
   const f = await fixture();
   try {
-    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
     const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
       grantId: string;
     };
-    await f.sql.transaction((tx) =>
-      f.review(tx, superAdmin, {
-        titleId: "title-123",
-        stage: "QC",
-        decision: "APPROVE",
-        note: "Super Admin verified current master and artwork",
-      }),
-    );
-    await f.sql.transaction((tx) =>
-      f.review(tx, superAdmin, {
-        titleId: "title-123",
-        stage: "LEGAL",
-        decision: "APPROVE",
-        note: "Super Admin reviewed the recorded rights agreement evidence",
-        grantId: saved.grantId,
-      }),
-    );
-    assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
-      "LICENSING_READY",
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.review(tx, superAdmin, {
+          titleId: "title-123",
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note: "Super Admin cannot independently approve own grant",
+          grantId: saved.grantId,
+        }),
+      ),
+      /A reviewer cannot approve their own rights grant/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "VALID",
+      "DRAFT",
     );
-    assert.equal((await f.sql.query("select * from bridge_qc_cases where status='PASSED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
+    assert.equal((await f.sql.query("select * from bridge_legal_cases")).length, 0);
   } finally {
     await f.db.close();
   }
@@ -347,15 +409,14 @@ test("verified Super Admin can approve their own license draft as the single Bri
 test("license author cannot approve their own agreement", async () => {
   const f = await fixture();
   try {
-    const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
-    const legalReviewer = { ...admin, internalRole: "legal_reviewer" as const };
-    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
+    const legalAuthor = { ...superAdmin, internalRole: "legal_reviewer" as const };
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
       grantId: string;
     };
     await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
     await assert.rejects(
       f.sql.transaction((tx) =>
-        f.review(tx, legalReviewer, {
+        f.review(tx, legalAuthor, {
           titleId: "title-123",
           stage: "LEGAL",
           decision: "APPROVE",
@@ -363,7 +424,7 @@ test("license author cannot approve their own agreement", async () => {
           grantId: saved.grantId,
         }),
       ),
-      /Only the verified Super Admin may approve their own license draft/,
+      /A reviewer cannot approve their own rights grant/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,

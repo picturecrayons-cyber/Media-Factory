@@ -36,8 +36,10 @@ function harness(
       return [
         { evidence: [{ commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20 } }] },
       ];
+    if (query.includes("private.bridge_has_verified_grant_evidence"))
+      return [{ qc_ok: true, legal_ok: true, evidence_ok: true }];
     if (query.includes("from bridge_rights_grants")) return grants;
-    if (query.includes("as qc_ok")) return [{ qc_ok: true, legal_ok: true }];
+    if (query.includes("as qc_ok")) return [{ qc_ok: true, legal_ok: true, evidence_ok: true }];
     if (query.includes("from bridge_title_gate_certifications")) return [gates];
     if (query.includes("select id from bridge_titles")) return [title];
     if (query.includes("select id from loop_titles"))
@@ -117,8 +119,8 @@ test("new and existing publications emit the status accepted by the Loop catalog
       write.query.includes("insert into bridge_loop_publications"),
     );
     assert.ok(publication);
-    assert.equal(publication.values[3], "authorized");
-    assert.match(publication.query, /authorization_status = 'authorized'/);
+    assert.equal(publication.values[4], "AUTHORIZED");
+    assert.match(publication.query, /authorization_status = 'AUTHORIZED'/);
     assert.ok(publication.values.includes(data.territories));
     assert.ok(publication.values.includes(data.windowEnd));
   }

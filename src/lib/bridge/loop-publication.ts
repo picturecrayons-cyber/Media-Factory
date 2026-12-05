@@ -159,15 +159,21 @@ export async function verifyDistributionPreflight(
     }
   }
 
-  const reviews = await sql<{ qc_ok: boolean; legal_ok: boolean }>`
+  const reviews = await sql<{ qc_ok: boolean; legal_ok: boolean; evidence_ok: boolean }>`
     select exists(select 1 from bridge_qc_cases q where q.title_id=${titleId} and q.status='PASSED'
       and q.reviewer_findings->0->>'masterKey'=${title.master_key}
       and q.reviewer_findings->0->>'posterKey'=${title.poster_key}) as qc_ok,
-    exists(select 1 from bridge_legal_cases l where l.title_id=${titleId} and l.status='APPROVED'
-      and l.evidence->0->>'grantId'=${rightsGrantId}) as legal_ok
+    exists(select 1 from bridge_legal_cases l
+      join bridge_legal_review_events e on e.title_id=l.title_id
+        and e.grant_id=l.rights_grant_id and e.reviewer_user_id=l.reviewed_by and e.decision='APPROVE'
+      where l.title_id=${titleId} and l.status='APPROVED'
+        and l.rights_grant_id=${rightsGrantId}
+        and l.evidence->0->>'grantId'=${rightsGrantId}) as legal_ok,
+    public.bridge_has_verified_grant_evidence(${titleId}, ${rightsGrantId}) as evidence_ok
   `;
   if (!reviews[0]?.qc_ok) reasons.push("Recorded QC approval for the current assets is required.");
   if (!reviews[0]?.legal_ok) reasons.push("Recorded legal approval for this license is required.");
+  if (!reviews[0]?.evidence_ok) reasons.push("Current, independently verified agreement, chain-of-title and signatory evidence are required.");
 
   // Publication is blocked until every explicit consumer-release certification is recorded.
   const gateRows = await sql<{
@@ -309,6 +315,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       published: boolean | null;
       playback_path: string | null;
       qc_approved: boolean;
+      evidence_ok: boolean;
       legal_grant_ids: string[] | null;
       ott_preparation_status: string | null;
       packaging_status: string | null;
@@ -326,9 +333,12 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                  and q.reviewer_findings->0->>'masterKey'=b.master_key
                  and q.reviewer_findings->0->>'posterKey'=b.poster_key
              ) as qc_approved,
+             public.bridge_has_verified_grant_evidence(b.id, p.rights_grant_id) as evidence_ok,
              coalesce((
                select jsonb_agg(lc.evidence->0->>'grantId')
                from bridge_legal_cases lc
+               join bridge_legal_review_events e on e.title_id=lc.title_id
+                 and e.grant_id=lc.rights_grant_id and e.reviewer_user_id=lc.reviewed_by and e.decision='APPROVE'
                where lc.title_id=b.id and lc.status='APPROVED'
              ), '[]'::jsonb) as legal_grant_ids,
              g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status
@@ -386,6 +396,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           Boolean(coveringGrant) &&
           publicationWindowOpen &&
           legalApproved &&
+          r.evidence_ok &&
           commercialTermsValid &&
           Boolean(r.qc_approved) &&
           gatesReady &&
@@ -406,6 +417,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
+        if (!r.evidence_ok) blockers.push("Latest grant-bound agreement, chain-of-title and signatory evidence must be verified and independently accepted");
         if (!commercialTermsValid) blockers.push("Approved TVOD revenue share must match 80% rightsholder / 20% Loop commission");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
@@ -526,10 +538,10 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       // 2. Authorize distribution record in Bridge control plane
       await sql`
       insert into bridge_loop_publications (
-        id, bridge_title_id, loop_title_id, authorization_status, territories, languages,
+        id, bridge_title_id, loop_title_id, rights_grant_id, authorization_status, territories, languages,
         exploitation_models, window_start, window_end, approved_by, approved_at, metadata, updated_at
       ) values (
-        ${randomUUID()}, ${title.id}, ${loopTitleId}, ${"authorized"}, ${data.territories}, ${data.languages},
+        ${randomUUID()}, ${title.id}, ${loopTitleId}, ${preflight.rightsGrantId}, ${"AUTHORIZED"}, ${data.territories}, ${data.languages},
         ${data.exploitationModels}, ${data.windowStart ?? null}, ${data.windowEnd ?? null},
         ${actor.userId}, now(),
         ${JSON.stringify({
@@ -541,8 +553,8 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         now()
       )
       on conflict (bridge_title_id) do update set
-        loop_title_id = excluded.loop_title_id, authorization_status = 'authorized',
-        territories = excluded.territories, languages = excluded.languages,
+        loop_title_id = excluded.loop_title_id, rights_grant_id = excluded.rights_grant_id,
+        authorization_status = 'AUTHORIZED', territories = excluded.territories, languages = excluded.languages,
         exploitation_models = excluded.exploitation_models, window_start = excluded.window_start,
         window_end = excluded.window_end, approved_by = excluded.approved_by, approved_at = now(),
         revoked_at = null, metadata = excluded.metadata, updated_at = now()
@@ -589,7 +601,7 @@ export const suspendLoopPublication = createServerFn({ method: "POST" })
 
       await sql`
       update bridge_loop_publications
-      set authorization_status = 'suspended', updated_at = now()
+      set authorization_status = 'SUSPENDED', updated_at = now()
       where bridge_title_id = ${data.bridgeTitleId}
     `;
 
@@ -629,7 +641,7 @@ export const revokeLoopPublication = createServerFn({ method: "POST" })
 
       await sql`
       update bridge_loop_publications
-      set authorization_status = 'revoked', revoked_at = now(), updated_at = now()
+      set authorization_status = 'REVOKED', revoked_at = now(), updated_at = now()
       where bridge_title_id = ${data.bridgeTitleId}
     `;
 
@@ -702,7 +714,7 @@ export const extendDistributionWindow = createServerFn({ method: "POST" })
           metadata = metadata || ${JSON.stringify({ rightsGrantId: preflight.rightsGrantId })}::jsonb,
           updated_at = now()
       where bridge_title_id = ${data.bridgeTitleId}
-        and authorization_status in ('authorized', 'live')
+        and authorization_status = 'AUTHORIZED'
         and revoked_at is null
       returning id
     `;
