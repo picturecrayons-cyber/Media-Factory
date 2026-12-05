@@ -205,27 +205,27 @@ export const listMyOpportunityEnquiries = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole && actor.internalRole !== "super_admin") throw new Error("Forbidden");
     const sql = await getSql();
-    if (actor.internalRole) {
-      if (actor.internalRole !== "super_admin" && actor.internalRole !== "admin") {
-        throw new Error("Forbidden");
-      }
-      const rows = await sql`
-        select e.id, e.opportunity_id, e.participant_class, e.status, e.created_at
-        from public.bridge_opportunity_enquiries e
-        join public.bridge_commercial_opportunities o on o.id = e.opportunity_id
-        where o.owner_user_id = ${actor.userId}
-        order by e.created_at desc limit 200`;
-      return { enquiries: rows };
-    }
-    const rows = await sql`
-      select e.id, e.opportunity_id, e.participant_class, e.status, e.created_at
-      from public.bridge_opportunity_enquiries e
-      join public.bridge_opportunity_participants p on p.id = e.participant_id
-      where e.participant_user_id = ${actor.userId}
-        and p.grant_status = 'ACTIVE'
-        and (p.expires_at is null or p.expires_at > now())
-      order by e.created_at desc limit 200`;
+    const rows = actor.internalRole === "super_admin"
+      ? await sql`
+          select e.id,e.opportunity_id,e.participant_user_id,e.participant_class,e.message,e.owner_response,e.status,e.created_at,
+            o.owner_user_id,t.name as title_name
+          from public.bridge_opportunity_enquiries e
+          join public.bridge_commercial_opportunities o on o.id=e.opportunity_id
+          join public.bridge_titles t on t.id=o.source_title_id
+          order by e.created_at desc limit 200`
+      : await sql`
+          select e.id,e.opportunity_id,e.participant_user_id,e.participant_class,e.message,e.owner_response,e.status,e.created_at,
+            o.owner_user_id,t.name as title_name
+          from public.bridge_opportunity_enquiries e
+          join public.bridge_commercial_opportunities o on o.id=e.opportunity_id
+          join public.bridge_titles t on t.id=o.source_title_id
+          where e.participant_user_id=${actor.userId}
+             or o.owner_user_id=${actor.userId}
+             or (actor.organizationId is not null and actor.accountType='studio'
+                 and t.owner_organization_id=${actor.organizationId})
+          order by e.created_at desc limit 200`;
     return { enquiries: rows };
   });
 
