@@ -10,6 +10,7 @@ import { assertPermission, canMutateTitle, canReadTitle, hasPermission, hasStaff
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
+import { BRIDGE_TITLE_DECLARATION_VERSION } from "./submission-declaration";
 import { loopStageType } from "./loop-lanes";
 import { isFinishedFilmSubmission } from "./studio-title-classification";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
