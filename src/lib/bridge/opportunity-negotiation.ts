@@ -529,3 +529,22 @@ export const listMyOpportunityAgreements = createServerFn({ method: "GET" })
       order by a.version desc`;
     return { agreements };
   });
+
+
+export const listLegalOpportunityAgreements = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireLegalReviewer(actor);
+    const sql = await getSql();
+    const agreements = await sql`
+      select a.id,a.opportunity_id,a.enquiry_id,a.version,a.agreement_status,a.terms,a.document_reference,
+        a.created_by,a.created_at,t.name as title_name,o.owner_user_id
+      from bridge_opportunity_agreements a
+      join bridge_commercial_opportunities o on o.id=a.opportunity_id
+      join bridge_titles t on t.id=o.source_title_id
+      where a.agreement_status='LEGAL_REVIEW'
+      order by a.created_at asc limit 100`;
+    return { agreements };
+  });
