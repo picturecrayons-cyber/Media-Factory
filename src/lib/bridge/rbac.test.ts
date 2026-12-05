@@ -22,6 +22,25 @@ const legal = actor("legal1", "independent_creator", "legal_reviewer");
 const finance = actor("finance1", "independent_creator", "finance");
 
 describe("PRD authorization matrix", () => {
+  it("defines distinct workspace access for Creator, Studio, Buyer, Investor, Legal Reviewer and Super Admin", () => {
+    const core = [creator(), studio(), buyer(), investor(), legal, superAdmin()];
+    assert.deepEqual(core.map((entry) => workspaceHome(entry)), ["/creator","/studio","/buyer","/investor","/internal","/dashboard"]);
+    assert.equal(canAccessTitleWorkspace(creator()), true);
+    assert.equal(canAccessTitleWorkspace(studio()), true);
+    assert.equal(canAccessTitleWorkspace(buyer()), false);
+    assert.equal(canAccessTitleWorkspace(investor()), false);
+    assert.equal(hasPermission(legal, "title.rights_review"), true);
+    assert.equal(hasPermission(legal, "title.qc_review"), false);
+    assert.equal(canAccessDashboard(superAdmin()), true);
+    for (const account of [creator(),studio(),buyer(),investor(),legal]) assert.equal(canAccessDashboard(account), false);
+    assert.equal(canReadTitle(buyer(), { ownerUserId: "creator-a", status: "DRAFT" }), false);
+    assert.equal(canReadTitle(buyer(), { ownerUserId: "creator-a", status: "LIVE_FOR_BUYERS" }), true);
+    assert.equal(canReadTitle(investor(), { ownerUserId: "creator-a", status: "DRAFT" }), false);
+    assert.equal(hasPermission(legal, "users.invite_internal"), false);
+    assert.equal(hasPermission(creator(), "title.rights_review"), false);
+    assert.equal(hasPermission(studio(), "title.qc_review"), false);
+    assert.equal(hasPermission(superAdmin(), "title.rights_review"), true);
+  });
   it("fails closed until email is verified", () => {
     assert.equal(hasPermission(creator(false), "title.create"), false);
     assert.throws(() => assertPermission(creator(false), "title.create"), /Email verification/);
@@ -298,4 +317,17 @@ it("reserves final approval, duplicate merge, and Loop publication to Super Admi
   assert.equal(hasPermission(admin(), "title.rights_review"), false);
   assert.equal(hasPermission(qc, "title.rights_review"), false);
   assert.equal(hasPermission(legal, "title.qc_review"), false);
+});
+
+
+it("Super Admin includes Legal Reviewer rights-review capabilities without changing its canonical role", () => {
+  const privileged = superAdmin();
+  assert.equal(privileged.internalRole, "super_admin");
+  assert.equal(hasPermission(privileged, "title.read_catalog"), true);
+  assert.equal(hasPermission(privileged, "title.rights_review"), true);
+  assert.equal(hasStaffPermission(privileged, "title.rights_review"), true);
+  assert.equal(permissionForTransition("RIGHTS_REVIEW", "LICENSING_READY"), "title.rights_review");
+  assert.equal(hasPermission(legal, "title.rights_review"), true);
+  assert.equal(hasPermission(legal, "users.invite_internal"), false);
+  assert.equal(hasPermission(privileged, "users.invite_internal"), true);
 });

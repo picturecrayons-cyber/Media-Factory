@@ -9,6 +9,7 @@ import { assertPermission, canOperateOnTitle } from "./rbac";
 import { loadTitle } from "./titles";
 import { writeAudit } from "./audit";
 import { assertServiceRequestTransition, type ServiceRequestStatus } from "./service-request-workflow";
+import { dispatchPendingBridgeEmails, notifyBridgeRoles, recordBridgeNotification } from "./notifications";
 
 const createSchema = z.object({
   titleId: z.string().min(8).max(100),
@@ -136,6 +137,20 @@ async function addEventAndNotification(
       [randomUUID(), request.id, request.organization_id, "Studio service request updated", note || `A service request is now ${to.replaceAll("_", " ")}.`],
     );
   }
+  const message = note || `Your service request is now ${to.replaceAll("_", " ")}.`;
+  await recordBridgeNotification(tx, {
+    eventKey: `service-request:${request.id}:${to}:${randomUUID()}`, recipientUserId: request.requester_user_id,
+    category: "service", title: "Service request updated", message,
+    targetPath: request.organization_id ? "/studio#studio-services" : "/creator#services",
+    sourceType: "bridge_service_request", sourceId: request.id, sendEmail: true,
+  });
+  if (!from && to === "SUBMITTED") {
+    await notifyBridgeRoles(tx, ["super_admin"], {
+      eventKey: `service-request-submitted:${request.id}`, category: "service", title: "New service request",
+      message: "A Creator or Studio service request is waiting in the review queue.", targetPath: "/admin/services",
+      sourceType: "bridge_service_request", sourceId: request.id, sendEmail: true,
+    });
+  }
 }
 
 export const createBridgeServiceRequest = createServerFn({ method: "POST" })
@@ -192,6 +207,7 @@ export const createBridgeServiceRequest = createServerFn({ method: "POST" })
       entityId: id,
       metadata: { titleId: title.id, category: data.category, attachmentCount: documentIds.length },
     });
+    await dispatchPendingBridgeEmails(await getSql(), 5);
     return { requestId: id, status: "SUBMITTED" as const };
   });
 
@@ -305,6 +321,7 @@ export const createBridgeServiceRequestQuote = createServerFn({ method: "POST" }
       entityType: "bridge_service_request", entityId: data.requestId,
       metadata: { quoteId: result.quoteId, quoteNumber: result.quoteNumber, subtotalPaise: result.subtotalPaise, taxPaise: result.taxPaise, totalPaise: result.totalPaise },
     });
+    await dispatchPendingBridgeEmails(await getSql(), 5);
     return result;
   });
 
@@ -381,6 +398,7 @@ export const transitionBridgeServiceRequest = createServerFn({ method: "POST" })
       entityType: "bridge_service_request", entityId: data.requestId,
       metadata: { toStatus: data.toStatus, provider: data.provider ?? null, deliveryEvidenceUrl: data.deliveryEvidenceUrl ?? null },
     });
+    await dispatchPendingBridgeEmails(await getSql(), 5);
     return result;
   });
 

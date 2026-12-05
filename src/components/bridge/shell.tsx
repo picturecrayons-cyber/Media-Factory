@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { UserButton } from "@/lib/auth/gates";
+import { BridgeNotificationCentre } from "@/components/bridge/notification-centre";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { cn } from "@/lib/cn";
 
@@ -53,8 +54,10 @@ function navigationFor(actor: BridgeActor): NavItem[] {
       { to: "/workspace", label: "Titles" },
       { to: "/deliveries", label: "Deliveries" },
     ],
-    buyer: [{ to: "/buyer", label: "Buyer Desk" }],
-    investor: [{ to: "/investor", label: "Portfolio" }],
+    buyer: [{ to: "/buyer", label: "Discover & Licensing" }],
+    investor: [
+      { to: "/investor", label: "Portfolio" },
+    ],
   };
 
   return [...accountNavigation[actor.accountType], { to: "/account", label: "Account" }];
@@ -87,7 +90,7 @@ export function BrandMark({ className }: { className?: string }) {
   );
 }
 
-export function BridgeShell({ actor, title, children }: { actor: BridgeActor; title: string; children: ReactNode }) {
+export function BridgeShell({ actor, title, children, compact = false }: { actor: BridgeActor; title: string; children: ReactNode; compact?: boolean }) {
   return (
     <div className="min-h-screen bg-bg text-fg">
       <header className="sticky top-0 z-50 border-b border-line bg-surface/88 backdrop-blur-xl">
@@ -96,9 +99,10 @@ export function BridgeShell({ actor, title, children }: { actor: BridgeActor; ti
           <nav aria-label="Primary navigation" className="hidden flex-1 items-center gap-1 overflow-x-auto md:flex">
             {navigationFor(actor).map((item) => <NavLink key={item.to} item={item} />)}
           </nav>
-          <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="hidden text-sm font-semibold text-muted transition hover:text-fg lg:inline">Open Crayons Loop ↗</a>
+          {!compact && !actor.internalRole ? <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="hidden text-sm font-semibold text-muted transition hover:text-fg lg:inline">Open Crayons Loop ↗</a> : null}
           <div className="ml-auto flex items-center gap-3">
             {actor.internalRole ? <span className="hidden rounded-full border border-line px-3 py-1 text-xs text-muted sm:inline">{actor.internalRole.replaceAll("_", " ")}</span> : null}
+            <BridgeNotificationCentre userId={actor.userId} canDispatch={actor.internalRole === "super_admin"} />
             <UserButton />
           </div>
         </div>
@@ -107,13 +111,13 @@ export function BridgeShell({ actor, title, children }: { actor: BridgeActor; ti
         </nav>
       </header>
       <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
-        <div className="mb-5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+        {!compact ? <div className="mb-5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-accent">Crayons Bridge</p>
             <h1 className="mt-1 font-display text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
           </div>
           <p className="text-xs text-muted">{actor.organizationName || actor.displayName}</p>
-        </div>
+        </div> : null}
         {children}
       </main>
     </div>

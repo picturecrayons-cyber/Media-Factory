@@ -116,7 +116,7 @@ function Home() {
                     <button type="button" aria-label="Next partner slide" onClick={() => buyersTrackRef.current?.scrollBy({ left: 260, behavior: "smooth" })} className="grid h-8 w-8 place-items-center rounded-full border border-line text-sm text-muted hover:border-accent hover:text-fg">→</button>
                   </div>
                 </div>
-                <div ref={buyersTrackRef} role="region" aria-roledescription="carousel" aria-label="Distribution destinations and technology partners" className="mt-4 flex snap-x gap-3 overflow-x-auto scroll-smooth pb-2 text-left">
+                <div ref={buyersTrackRef} role="region" aria-roledescription="carousel" aria-label="Distribution destinations and certified marketplace partners" className="mt-4 flex snap-x gap-3 overflow-x-auto scroll-smooth pb-2 text-left">
                   <article className="flex min-w-[250px] snap-start items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
                     <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" aria-label="Visit Crayons Loop" className="flex h-16 w-28 shrink-0 items-center justify-center">
                       <img src="/brand/crayons-loop-logo.png" alt="Crayons Loop" className="max-h-14 max-w-28 object-contain" loading="lazy" />
@@ -128,12 +128,26 @@ function Home() {
                     </div>
                   </article>
                   <article className="flex min-w-[250px] snap-start items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
-                    <div className="flex h-16 w-28 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-3">
+                    <a href="https://www.muvi.com/" target="_blank" rel="noreferrer" aria-label="Visit Muvi" className="flex h-16 w-28 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-3">
                       <span className="text-xl font-semibold tracking-tight text-fg">Muvi</span>
-                    </div>
+                    </a>
                     <div>
                       <p className="font-semibold text-fg">Muvi</p>
-                      <p className="mt-1 text-xs text-muted">Streaming Technology Partner</p>
+                      <p className="mt-1 text-xs font-medium text-muted">Streaming Technology &amp; Studio Infrastructure Partner</p>
+                      <p className="mt-1 text-[11px] leading-relaxed text-muted">Approved partner listing and mutual business referrals.</p>
+                      <a href="https://www.muvi.com/marketplace/partners/crayons-bridge/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">View Muvi partnership ↗</a>
+                      <Link to="/partners/muvi" className="mt-2 inline-flex text-xs font-semibold text-fg underline underline-offset-4">Explore partner profile →</Link>
+                    </div>
+                  </article>
+                  <article className="flex min-w-[250px] snap-start items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
+                    <a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" aria-label="Visit BookMyShow" className="flex h-16 w-28 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-3">
+                      <span className="text-sm font-bold tracking-tight text-fg">BOOKMYSHOW</span>
+                    </a>
+                    <div>
+                      <p className="font-semibold text-fg">BookMyShow STREAM</p>
+                      <p className="mt-1 text-xs font-medium text-muted">Content Distribution Partner</p>
+                      <p className="mt-1 text-[11px] leading-relaxed text-muted">Three-year agreement with Crayons Pictures; content review and delivery workflow.</p>
+                      <a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">Visit BookMyShow ↗</a>
                     </div>
                   </article>
                 </div>

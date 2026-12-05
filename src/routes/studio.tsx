@@ -12,18 +12,23 @@ import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 import { listMyOwnerSubmissionStatuses } from "@/lib/bridge/owner-submission-intake";
+import { OwnerDistributionInterestDesk } from "@/components/bridge/distribution-interest-desk";
+import { TitleFinanceWorkspace } from "@/components/bridge/title-finance-workspace";
+import { StudioProductionTimeline } from "@/components/bridge/studio-production-timeline";
+import { StudioOperationsWorkspace } from "@/components/bridge/studio-operations-workspace";
+import { StudioProductionProjectsDesk } from "@/components/bridge/studio-production-projects-desk";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
 const studioModules = [
   ["Organization", "Studio profile and organization workspace.", "Organization data is shown only when the verified organization mapping is available."],
   ["Members & Roles", "Manage approved studio members and access roles.", "Membership management is not enabled in this dashboard yet."],
-  ["Productions", "Track projects, production stages and title ownership.", "Production project tracking is not connected yet."],
+  ["Productions", "Track title lifecycle activity for this verified Studio organization.", "Live title events are shown in Production tracking & activity below."],
   ["QC & Rights", "Follow quality-control and rights-review progress.", "Use the status shown on each title; separate review approvals remain authoritative."],
   ["Deliveries", "Track approved delivery packages.", "Open the current Deliveries workspace for available records."],
-  ["Schedule", "Coordinate production and delivery milestones.", "A shared studio schedule is not connected yet."],
-  ["Statements", "Review verified licensing and settlement records.", "Financial statements are not connected yet."],
-  ["Insights", "Review verified studio portfolio activity.", "Studio analytics are not connected yet."],
+  ["Schedule", "Coordinate future production and delivery milestones.", "A shared scheduling backend is not connected; no placeholder dates are shown."],
+  ["Statements", "Review verified licensing allocations and statement status.", "See verified title earnings & statements above; no estimated values are shown."],
+  ["Insights", "Review title pipeline counts for your organization.", "Live portfolio counts are available in Studio operations below; no estimated revenue is included."],
   ["Help", "Get help with studio onboarding and production workflows.", "Use the existing Bridge support channel."],
 ] as const;
 
@@ -31,8 +36,26 @@ function Studio() {
   return (
     <RequireBridge allow="studio">
       {(actor) => (
-        <BridgeShell actor={actor} title="Studio dashboard">
-          <div className="mx-auto max-w-5xl space-y-8 px-1 pb-16">
+        <BridgeShell actor={actor} title="Studio dashboard" compact>
+          <div className="mx-auto max-w-7xl space-y-4 px-1 pb-8">
+            <nav aria-label="Studio workspace sections" className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1">
+              {[
+                ["home", "Overview"],
+                ["studio-titles", "Titles"],
+                ["studio-add-title", "Add Title"],
+                ["studio-artwork", "Artwork"],
+                ["studio-operations", "Production & DIT"],
+                ["studio-documents", "Documents"],
+                ["distribution-interest", "Distribution"],
+                ["studio-services", "Services"],
+                ["studio-members", "Members & Roles"],
+                ["studio-finance", "Finance"],
+              ].map(([id, label]) => (
+                <a key={id} href={`#${id}`} className="block shrink-0 rounded-lg px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg">{label}</a>
+              ))}
+              <Link to="/deliveries" className="block shrink-0 rounded-lg px-3 py-2 text-sm text-muted hover:bg-bg hover:text-fg">Deliveries</Link>
+            </nav>
+            <div className="min-w-0 space-y-6">
             <section id="home" className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Studio workspace</p>
@@ -42,14 +65,10 @@ function Studio() {
               <Link to="/deliveries" className="rounded-sm border border-line px-4 py-2 text-sm font-semibold">View deliveries</Link>
             </section>
 
-            <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Studio workspace navigation">
-              <a href="#studio-titles" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Studio Titles</strong><p className="mt-1 text-sm text-muted">Finished films and story concepts</p></a>
-              <a href="#studio-operations" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Production & DIT</strong><p className="mt-1 text-sm text-muted">Production operations and media handover</p></a>
-              <Link to="/account" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Account</strong><p className="mt-1 text-sm text-muted">Studio account profile</p></Link>
-              <a href="#studio-dit" className="rounded-sm border border-line p-4 hover:border-accent"><strong>DIT Agent</strong><p className="mt-1 text-sm text-muted">Camera-card manifest, checksum evidence and sign-off</p></a>
-            </section>
+
 
             <StudioOwnerSubmissionStatus userId={actor.userId} organizationId={actor.organizationId ?? null} />
+            <section id="distribution-interest"><OwnerDistributionInterestDesk userId={actor.userId} /></section>
 
             <section id="studio-artwork" className="space-y-3">
               <div>
@@ -65,9 +84,9 @@ function Studio() {
             <ServiceCentre audience="Studio" userId={actor.userId} />
             </section>
 
-            <CreatorDocumentVault userId={actor.userId} />
+            <section id="studio-documents"><CreatorDocumentVault userId={actor.userId} /></section>
 
-            <section className="space-y-4">
+            <section id="studio-add-title" className="scroll-mt-24 space-y-4">
               <div>
                 <h3 className="font-display text-xl font-semibold">Add a studio title</h3>
                 <p className="mt-1 text-sm text-muted">Finished films and story concepts remain separate. A title upload does not bypass QC, rights or licensing approvals.</p>
@@ -101,11 +120,18 @@ function Studio() {
               <DitAgentDesk actor={actor} />
             </section>
 
+            <section id="studio-finance" className="space-y-3">
+              <TitleFinanceWorkspace actor={actor} />
+            </section>
+
             <section id="studio-operations" className="space-y-3">
               <div>
                 <h3 className="font-display text-xl font-semibold">Studio operations</h3>
                 <p className="mt-1 text-sm text-muted">The modules below define the intended Studio dashboard. Unimplemented data sources are explicitly marked; no synthetic members, productions or financial values are displayed.</p>
               </div>
+              <StudioProductionProjectsDesk />
+              <StudioOperationsWorkspace />
+              <StudioProductionTimeline />
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {studioModules.map(([name, description, status]) => (
                   <article key={name} className="rounded-sm border border-line p-4">
@@ -116,6 +142,7 @@ function Studio() {
                 ))}
               </div>
             </section>
+            </div>
           </div>
         </BridgeShell>
       )}

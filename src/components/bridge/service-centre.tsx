@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listTitles } from "@/lib/bridge/titles";
-import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault";
 import { listCreatorDocuments } from "@/lib/bridge/creator-documents";
 import {
   createBridgeServiceRequest,
@@ -104,7 +103,7 @@ async function loadRazorpayCheckout() {
 
 export function ServiceCentre({ audience, userId }: { audience: Audience; userId: string }) {
   const client = useQueryClient();
-  const titlesQuery = useQuery({ queryKey: ["service-centre-titles", userId], queryFn: () => listTitles() });
+  const titlesQuery = useQuery({ queryKey: ["bridge-titles", userId], queryFn: () => listTitles() });
   const requestsQuery = useQuery({
     queryKey: ["my-bridge-service-requests", userId],
     queryFn: () => listMyBridgeServiceRequests(),
@@ -113,7 +112,7 @@ export function ServiceCentre({ audience, userId }: { audience: Audience; userId
   const [category, setCategory] = useState(CATEGORIES[0].value);
   const [description, setDescription] = useState("");
   const [documentIds, setDocumentIds] = useState<string[]>([]);
-  const documentsQuery = useQuery({ queryKey: ["service-centre-documents", userId], queryFn: () => listCreatorDocuments() });
+  const documentsQuery = useQuery({ queryKey: ["bridge-creator-documents", userId], queryFn: () => listCreatorDocuments() });
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const refresh = async () => {
@@ -203,25 +202,13 @@ export function ServiceCentre({ audience, userId }: { audience: Audience; userId
         </p>
       </header>
 
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        {["Products & Services", "Request a Service", "My Service Requests", "Quote & Payment Status", "Service Progress", "Completed Services", "Notifications"].map((item) => (
-          <a key={item} href={"#service-" + item.toLowerCase().replaceAll(/[^a-z]+/g, "-")} className="rounded-lg border border-line px-3 py-2 text-sm font-medium hover:border-accent">{item}</a>
-        ))}
-      </div>
-
-      <section id="service-products-services" className="scroll-mt-24">
-        <h3 className="font-semibold">Products & Services</h3>
-        <p className="mt-1 text-sm text-muted">Film production, editing, quality checks, rights support, distribution opportunities, subtitles, accessibility, finishing, marketing and secure archiving. Availability and prices are confirmed only after Super Admin review.</p>
-      </section>
-
-      <details className="rounded-xl border border-line p-4">
-        <summary className="cursor-pointer font-semibold">Secure service attachments · upload & verify</summary>
-        <p className="mt-2 text-sm text-muted">Upload supporting PDFs to the existing private Document Vault, where Bridge verifies the stored object. Only verified documents can be attached to a service request. This does not grant rights approval.</p>
-        <div className="mt-3"><CreatorDocumentVault userId={userId} /></div>
+      <details id="service-products-services" className="scroll-mt-24 rounded-xl border border-line p-4">
+        <summary className="cursor-pointer text-sm font-semibold">Browse available services <span className="font-normal text-muted">· categories and availability</span></summary>
+        <p className="mt-3 text-sm text-muted">Film production, editing, quality checks, rights support, distribution opportunities, subtitles, accessibility, finishing, marketing and secure archiving. Availability and prices are confirmed only after Super Admin review.</p>
       </details>
 
       <section id="service-request-a-service" className="scroll-mt-24 rounded-xl border border-line p-4">
-        <h3 className="font-semibold">Request a Service</h3>
+        <div><p className="text-xs font-semibold uppercase tracking-wide text-accent">Step 1</p><h3 className="mt-1 font-semibold">Request a Service</h3></div>
         <p className="mt-1 text-sm text-muted">Choose a finished-film title, describe the work and optionally attach verified Document Vault record IDs.</p>
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           <label className="space-y-1 text-xs text-muted">
@@ -251,7 +238,7 @@ export function ServiceCentre({ audience, userId }: { audience: Audience; userId
                 <span>{doc.file_name} · verified</span>
               </label>
             ))}
-            {!documentsQuery.isPending && !documentsQuery.isError && !(documentsQuery.data?.documents ?? []).some((doc: any) => doc.status === "VERIFIED") ? <p>No verified documents available yet. Use the secure upload panel above.</p> : null}
+            {!documentsQuery.isPending && !documentsQuery.isError && !(documentsQuery.data?.documents ?? []).some((doc: any) => doc.status === "VERIFIED") ? <p>No verified documents available yet. <a href={audience === "Studio" ? "/studio#studio-documents" : "/creator#documents"} className="font-semibold text-accent underline">Open Documents to upload and verify evidence</a>. Return here after verification.</p> : null}
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -267,7 +254,7 @@ export function ServiceCentre({ audience, userId }: { audience: Audience; userId
       {error ? <p role="alert" className="rounded-lg border border-red-300 p-3 text-sm text-red-700">{error}</p> : null}
 
       <section id="service-my-service-requests" className="scroll-mt-24 space-y-3">
-        <h3 className="font-semibold">My Service Requests</h3>
+        <div><p className="text-xs font-semibold uppercase tracking-wide text-accent">Step 2</p><h3 className="mt-1 font-semibold">My Requests</h3><p className="mt-1 text-sm text-muted">Each request below contains its current status, quote, payment, provider and delivery history.</p></div>
         {requestsQuery.isPending ? <p className="text-sm text-muted">Loading your service requests…</p> : null}
         {requestsQuery.isError ? <div role="alert" className="text-sm text-red-600"><p>Service requests could not be loaded. No request status is assumed.</p><button type="button" onClick={() => void requestsQuery.refetch()} disabled={requestsQuery.isFetching} className="mt-1 font-semibold underline">{requestsQuery.isFetching ? "Retrying…" : "Retry service requests"}</button></div> : null}
         {requests.length ? requests.map((request: any) => (
@@ -312,21 +299,13 @@ export function ServiceCentre({ audience, userId }: { audience: Audience; userId
         )) : !requestsQuery.isPending && !requestsQuery.isError ? <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">No service requests yet. Submitting a service request will create the first record.</p> : null}
       </section>
 
-      <section id="service-service-progress" className="scroll-mt-24">
-        <h3 className="font-semibold">Service Progress</h3>
-        {requestsQuery.isError ? <p role="alert" className="mt-2 text-sm text-muted">Service progress is unavailable until the request feed loads.</p> : active.length ? <ul className="mt-2 divide-y divide-line rounded-lg border border-line">{active.map((request: any) => <li key={request.id} className="flex flex-wrap justify-between gap-2 p-3 text-sm"><span>{request.titleName} · {request.category}</span><strong>{request.status.replaceAll("_", " ")}</strong></li>)}</ul> : !requestsQuery.isPending ? <p className="mt-2 text-sm text-muted">No active service work is currently recorded.</p> : null}
-      </section>
 
-      <section id="service-completed-services" className="scroll-mt-24">
-        <h3 className="font-semibold">Completed Services</h3>
-        {requestsQuery.isError ? <p role="alert" className="mt-2 text-sm text-muted">Completed services are unavailable until the request feed loads.</p> : completed.length ? <ul className="mt-2 divide-y divide-line rounded-lg border border-line">{completed.map((request: any) => <li key={request.id} className="p-3 text-sm"><strong>{request.titleName}</strong> · {request.category} · {request.invoice?.number ?? "Invoice unavailable"}</li>)}</ul> : !requestsQuery.isPending ? <p className="mt-2 text-sm text-muted">No completed service requests yet.</p> : null}
-      </section>
 
-      <section id="service-notifications" className="scroll-mt-24">
-        <h3 className="font-semibold">Notifications</h3>
+      <section id="service-notifications" className="scroll-mt-24 rounded-xl border border-line p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Notifications</h3>{!requestsQuery.isPending && !requestsQuery.isError ? <span className="text-xs text-muted">{notifications.filter((item: any) => !item.readAt).length} unread</span> : null}</div>
         {requestsQuery.isError ? <p role="alert" className="mt-2 text-sm text-muted">Notifications are unavailable until the request feed loads.</p> : notifications.length ? <ul className="mt-2 divide-y divide-line rounded-lg border border-line">{notifications.map((item: any) => <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 p-3"><div><p className="text-sm font-semibold">{item.title}</p><p className="text-sm text-muted">{item.message}</p><p className="mt-1 text-xs text-muted">{formatDate(item.createdAt)}</p></div>{!item.readAt ? <button type="button" onClick={() => readMutation.mutate(item.id)} className="text-xs font-semibold text-accent underline">Mark read</button> : <span className="text-xs text-muted">Read</span>}</li>)}</ul> : !requestsQuery.isPending ? <p className="mt-2 text-sm text-muted">No service notifications yet.</p> : null}
       </section>
-      <p className="border-t border-line pt-3 text-xs text-muted">Payment is confirmed only after server-side Razorpay signature and captured-payment verification. Service payment is not title licensing revenue.</p>
+      {requests.some((request: any) => request.quote || request.order) ? <p className="border-t border-line pt-3 text-xs text-muted">Payment is confirmed only after server-side Razorpay signature and captured-payment verification. Service payment is not title licensing revenue.</p> : null}
     </section>
   );
 }

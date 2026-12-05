@@ -22,8 +22,9 @@ import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
+import { listTitleDocumentEvidence } from "@/lib/bridge/creator-documents";
 
-const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
+const stages = ["Prepare", "Legal & License", "Distribution", "Revenue"] as const;
 export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
   const [stage, setStage] = useState<(typeof stages)[number]>("Prepare");
   const [settlementRef, setSettlementRef] = useState("");
@@ -42,6 +43,12 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     queryKey: ["loop-pub", title.id],
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
+  });
+  const titleEvidence = useQuery({
+    queryKey: ["title-document-evidence", title.id, actor.userId],
+    queryFn: () => listTitleDocumentEvidence({ data: { titleId: title.id } }),
+    enabled: stage === "Legal & License" && (Boolean(actor.internalRole) || actor.accountType !== "buyer"),
+    retry: 1,
   });
   const ownerSubmission = useQuery({
     queryKey: ["owner-submission-readiness", title.id],
@@ -75,11 +82,13 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   });
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
-  const [exclusive, setExclusive] = useState(false);
+  const [exclusivity, setExclusivity] = useState<"EXCLUSIVE" | "NON_EXCLUSIVE" | "">("");
   const [agreement, setAgreement] = useState("");
   const [ownership, setOwnership] = useState("");
   const [ownerShare, setOwnerShare] = useState("");
+  const [distributorShare, setDistributorShare] = useState("");
   const [selectedGrantByAgreement, setSelectedGrantByAgreement] = useState<Record<string, string>>({});
+  const ownerOrStudio = !actor.internalRole && ["independent_creator", "studio"].includes(actor.accountType);
   function downloadStatement() {
     const safe = (v: string) =>
       '"' + (/^[=+@-]/.test(v) ? "'" : "") + v.replaceAll('"', '""') + '"';
@@ -107,6 +116,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     URL.revokeObjectURL(url);
   }
   const grants = workflow.data?.grants ?? [];
+  const linkedEvidence = titleEvidence.data?.evidence ?? [];
+  const agreementDocuments = linkedEvidence.filter((doc) => doc.document_type === "DISTRIBUTION_AGREEMENT");
+  const ownershipDocuments = linkedEvidence.filter((doc) => ["OWNERSHIP_CHAIN_OF_TITLE", "AUTHOR_ASSIGNMENT"].includes(doc.document_type));
   const grantsByAgreement = grants.reduce<Record<string, typeof grants>>((groups, grant) => {
     const reference = grant.evidence[0]?.agreementReference ?? "Not recorded";
     (groups[reference] ??= []).push(grant);
@@ -141,7 +153,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
       <h2 className="font-display text-xl">Title operations</h2>
       <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
-        {stages.map((s) => (
+        {stages.filter((s) => !ownerOrStudio || s === "Prepare" || s === "Legal & License").map((s) => (
           <button
             type="button"
             key={s}
@@ -254,11 +266,13 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               ))}
             </div>
           ) : null}
-          {stage === "Business" ? (
+          {stage === "Legal & License" ? (
             <div className="space-y-4">
-              <details className="rounded-xl border border-line p-3">
+              {!ownerOrStudio ? <details className="rounded-xl border border-line p-3">
                 <summary className="cursor-pointer text-sm font-semibold">＋ Create TVOD license draft</summary>
-                <p className="mt-2 text-xs text-muted">Worldwide · {title.language}. Legal evidence is required before review.</p>
+                <p className="mt-2 text-xs text-muted">Create a draft for Crayons Loop TVOD. The current Loop workflow supports Worldwide territory; title language is reused from Film Details. Confirm commercial terms and select verified documents.</p>
+                {titleEvidence.isPending ? <p className="text-xs text-muted">Loading verified title documents…</p> : null}
+                {titleEvidence.isError ? <p role="alert" className="text-xs text-red-500">Verified documents could not be loaded: {titleEvidence.error.message}</p> : null}
                 {canOperateOnTitle(actor, title, "title.update_own", "title.license") ? (
                   <form
                     className="mt-3 grid gap-3 sm:grid-cols-2"
@@ -272,11 +286,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             languages: [title.language],
                             windowStart: new Date(start).toISOString(),
                             windowEnd: new Date(end).toISOString(),
-                            exclusivity: exclusive ? "EXCLUSIVE" : "NON_EXCLUSIVE",
+                            exclusivity: exclusivity as "EXCLUSIVE" | "NON_EXCLUSIVE",
                             agreementReference: agreement,
                             ownershipReference: ownership,
                             rightsOwnerSharePct: Number(ownerShare),
-                            distributorSharePct: 100 - Number(ownerShare),
+                            distributorSharePct: Number(distributorShare),
                           },
                         }),
                       );
@@ -284,39 +298,59 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   >
                     {input("License starts", start, setStart, "datetime-local")}
                     {input("License ends", end, setEnd, "datetime-local")}
-                    {input("Agreement reference", agreement, setAgreement)}
-                    {input("Ownership evidence reference", ownership, setOwnership)}
+                    <label className="grid gap-1 text-sm">
+                      Verified distribution agreement
+                      <select value={agreement} onChange={(e) => setAgreement(e.target.value)} required className="rounded-lg border border-line bg-elevated p-2">
+                        <option value="">Select linked evidence</option>
+                        {agreementDocuments.map((doc) => <option key={doc.document_id} value={doc.document_id}>{doc.file_name}</option>)}
+                      </select>
+                      <span className="text-xs text-muted">Upload and link a verified Distribution agreement in the Legal tab first.</span>
+                    </label>
+                    <label className="grid gap-1 text-sm">
+                      Verified ownership evidence
+                      <select value={ownership} onChange={(e) => setOwnership(e.target.value)} required className="rounded-lg border border-line bg-elevated p-2">
+                        <option value="">Select linked evidence</option>
+                        {ownershipDocuments.map((doc) => <option key={doc.document_id} value={doc.document_id}>{doc.file_name}</option>)}
+                      </select>
+                      <span className="text-xs text-muted">Use chain-of-title or author-assignment evidence linked to this film.</span>
+                    </label>
                     {input("Rights owner share (%)", ownerShare, setOwnerShare, "number")}
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={exclusive}
-                        onChange={(e) => setExclusive(e.target.checked)}
-                      />
-                      Exclusive license
+                    {input("Distributor share (%)", distributorShare, setDistributorShare, "number")}
+                    <p className="text-xs text-muted sm:col-span-2">Both shares must be entered by you and total exactly 100%. Bridge does not choose the commercial split.</p>
+                    <label className="grid gap-1 text-sm">
+                      Exclusivity (as stated in the signed agreement)
+                      <select value={exclusivity} onChange={(e) => setExclusivity(e.target.value as "EXCLUSIVE" | "NON_EXCLUSIVE" | "")} required className="rounded-lg border border-line bg-elevated p-2">
+                        <option value="">Select agreement term</option>
+                        <option value="NON_EXCLUSIVE">Non-exclusive</option>
+                        <option value="EXCLUSIVE">Exclusive</option>
+                      </select>
                     </label>
                     <button
-                      disabled={action.isPending || !start || !end || agreement.trim().length < 8 || ownership.trim().length < 8 || ownerShare === ""}
+                      disabled={action.isPending || titleEvidence.isPending || titleEvidence.isError || !start || !end || !agreement || !ownership || !exclusivity || ownerShare === "" || distributorShare === "" || !Number.isInteger(Number(ownerShare)) || !Number.isInteger(Number(distributorShare)) || Number(ownerShare) < 0 || Number(ownerShare) > 100 || Number(distributorShare) < 0 || Number(distributorShare) > 100 || Number(ownerShare) + Number(distributorShare) !== 100}
                       className="rounded-lg border border-line px-4 py-2 text-sm sm:col-span-2"
                     >
                       {action.isPending ? "Saving…" : "Save draft"}
                     </button>
                   </form>
                 ) : null}
-              </details>
-              {input("Legal review note", note, setNote)}
-              <p className="text-xs text-muted" aria-live="polite">
-                {note.trim().length < 8
-                  ? `Enter at least 8 characters (${note.trim().length}/8).`
-                  : "Review note meets the minimum length."}
-              </p>
+              </details> : null}
+              {hasPermission(actor, "title.rights_review") ? (
+                <>
+                  {input("Legal review note", note, setNote)}
+                  <p className="text-xs text-muted" aria-live="polite">
+                    {note.trim().length < 8
+                      ? `Enter at least 8 characters (${note.trim().length}/8).`
+                      : "Review note meets the minimum length."}
+                  </p>
+                </>
+              ) : null}
               {Object.entries(grantsByAgreement).map(([reference, agreementGrants]) => {
                 const selectedId = selectedGrantByAgreement[reference] ?? agreementGrants[0]?.id ?? "";
                 const selectedGrant = agreementGrants.find((grant) => grant.id === selectedId) ?? agreementGrants[0];
                 return (
                   <section key={reference} className="space-y-3 rounded-xl border border-line p-3">
                     <div>
-                      <h3 className="font-medium">Agreement: {reference}</h3>
+                      <h3 className="font-medium">Agreement: {linkedEvidence.find((doc) => doc.document_id === reference)?.file_name ?? "Linked verified document"}</h3>
                       <p className="text-xs text-muted">
                         {agreementGrants.length} license records · Select one record to review
                       </p>
@@ -398,8 +432,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                   ))}
                                 </ul>
                                 <div className="grid gap-1 border-t border-line pt-2 text-xs text-muted sm:grid-cols-2">
-                                  <p>Ownership ref: {evidence?.ownershipReference || "Not recorded"}</p>
-                                  <p>Agreement ref: {evidence?.agreementReference || "Not recorded"}</p>
+                                  <p>Ownership evidence: {linkedEvidence.find((doc) => doc.document_id === evidence?.ownershipReference)?.file_name ?? (evidence?.ownershipReference ? "Linked document" : "Not recorded")}</p>
+                                  <p>Agreement evidence: {linkedEvidence.find((doc) => doc.document_id === evidence?.agreementReference)?.file_name ?? (evidence?.agreementReference ? "Linked document" : "Not recorded")}</p>
                                   <p>Rights owner share: {typeof ownerShare === "number" && Number.isInteger(ownerShare) ? `${ownerShare}%` : "Not recorded"}</p>
                                   <p>Distributor share: {typeof distributorShare === "number" && Number.isInteger(distributorShare) ? `${distributorShare}%` : "Not recorded"}</p>
                                 </div>
@@ -454,7 +488,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               {!grants.length ? <p>No license draft recorded.</p> : null}
             </div>
           ) : null}
-          {stage === "Distribution" ? (
+          {stage === "Distribution" && !ownerOrStudio ? (
             <div className="space-y-3">
               {publication.isError ? (
                 <p role="alert">Publication unavailable: {publication.error.message}</p>
@@ -515,7 +549,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               ) : null}
             </div>
           ) : null}
-          {stage === "Revenue" ? (
+          {stage === "Revenue" && !ownerOrStudio ? (
             <div className="space-y-3">
               {!canFinance ? (
                 <p>Revenue access requires title ownership or finance permission.</p>

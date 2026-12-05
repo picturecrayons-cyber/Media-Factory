@@ -10,10 +10,11 @@ import {
   submitMyOwnershipLegalPackage,
 } from "@/lib/bridge/ownership-legal-submission";
 import { listCreatorDocuments } from "@/lib/bridge/creator-documents";
+import type { BridgeTitle } from "@/lib/bridge/types";
 
 type Payload = {
   legalName:string; contactEmail:string; contactPhone:string; banner:string;
-  capacity:"PRODUCER_AND_OWNER"|"AUTHORIZED_RIGHTSHOLDER"|"PRODUCER_ONLY"|"ASSIGNEE"|"OTHER";
+  capacity:""|"PRODUCER_AND_OWNER"|"AUTHORIZED_RIGHTSHOLDER"|"PRODUCER_ONLY"|"ASSIGNEE"|"OTHER";
   capacityDetails:string;
   agreementDate:string; signatoryCapacity:string; agreementTerms:string;
   metadataConfirmed:boolean; assetsConfirmed:boolean;
@@ -27,13 +28,13 @@ type Payload = {
   evidenceDocumentIds:string[];
 };
 const blank:Payload={
-  legalName:"",contactEmail:"",contactPhone:"",banner:"New Darsan Creations",capacity:"PRODUCER_AND_OWNER",capacityDetails:"",
-  agreementDate:"",signatoryCapacity:"Producer and authorized signatory",agreementTerms:"",
+  legalName:"",contactEmail:"",contactPhone:"",banner:"",capacity:"",capacityDetails:"",
+  agreementDate:"",signatoryCapacity:"",agreementTerms:"",
   metadataConfirmed:false,assetsConfirmed:false,
   ownershipHistory:[{holder:"",event:"ORIGINAL_CREATION",effectiveDate:"",reference:""}],
-  territories:["WORLDWIDE"],rightsTypes:["TVOD","SVOD","AVOD","FVOD","TV_SATELLITE","THEATRICAL","AIRLINE"],
-  platforms:["TVOD"],languages:["Malayalam"],rightsStart:"",rightsEnd:"",exclusivity:"NOT_GRANTED",restrictions:"",
-  metadata:{title:"",year:2014,language:"Malayalam",runtimeMinutes:129,synopsis:"",director:"",producer:"K. M. Mathew Kuttampuzha",cast:[]},
+  territories:[],rightsTypes:[],
+  platforms:[],languages:[],rightsStart:"",rightsEnd:"",exclusivity:"NOT_GRANTED",restrictions:"",
+  metadata:{title:"",year:0,language:"",runtimeMinutes:0,synopsis:"",director:"",producer:"",cast:[]},
   evidenceDocumentIds:[],
 };
 const inputClass="mt-1 w-full rounded-lg border border-line bg-elevated px-3 py-2 text-sm";
@@ -43,20 +44,21 @@ function Field({label,value,onChange,type="text"}:{label:string;value:string|num
 function Area({label,value,onChange}:{label:string;value:string;onChange:(v:string)=>void}) {
   return <label className="block text-sm">{label}<textarea className={inputClass} rows={3} value={value} onChange={e=>onChange(e.target.value)} /></label>;
 }
-export function CreatorOwnershipLegalSubmission() {
+export function CreatorOwnershipLegalSubmission({ initialTitleId, initialTitle }: { initialTitleId?: string; initialTitle?: BridgeTitle } = {}) {
   const qc=useQueryClient();
   const claimsQ=useQuery({queryKey:["my-ownership-legal-claims"],queryFn:()=>listMyOwnershipLegalClaims(),retry:false});
   const docsQ=useQuery({queryKey:["creator-documents"],queryFn:()=>listCreatorDocuments(),retry:false});
   const claims=claimsQ.data?.claims??[];
-  const [titleId,setTitleId]=useState("");
+  const [titleId,setTitleId]=useState(initialTitleId ?? "");
   const [payload,setPayload]=useState<Payload>(blank);
   const [signature,setSignature]=useState("");
   const [saved,setSaved]=useState(false);
   const [message,setMessage]=useState("");
-  const claim=claims.find(c=>c.title_id===titleId)??claims[0];
+  const claim=claims.find(c=>c.title_id===titleId)??(initialTitleId?undefined:claims[0]);
   const canEdit = !!claim &&
     !["UNDER_LEGAL_REVIEW","APPROVED","REJECTED"].includes(claim.package_status??"") &&
     (claim.package_status == null || claim.package_status === "CORRECTIONS_REQUESTED" || claim.intake_status === "CORRECTIONS_REQUESTED");
+  useEffect(()=>{ if(initialTitleId) setTitleId(initialTitleId); },[initialTitleId]);
   useEffect(()=>{
     if(claim){
       const savedDraft = claim.draft_payload as Partial<Payload> | null;
@@ -72,22 +74,25 @@ export function CreatorOwnershipLegalSubmission() {
         languages: savedDraft?.languages?.length ? savedDraft.languages : blank.languages,
         metadata: {
           ...blank.metadata,
-          title: claim.title_name,
-          year: claim.year ?? 2014,
-          language: claim.language ?? "Malayalam",
-          runtimeMinutes: claim.runtime_minutes ?? 129,
-          synopsis: claim.synopsis ?? "",
+          title: initialTitle?.name ?? claim.title_name,
+          year: initialTitle?.year ?? claim.year ?? 0,
+          language: initialTitle?.language ?? claim.language ?? "",
+          runtimeMinutes: initialTitle?.runtimeMinutes ?? claim.runtime_minutes ?? 0,
+          synopsis: initialTitle?.synopsis ?? claim.synopsis ?? "",
+          director: initialTitle?.credits.filter((item) => item.role === "Director").map((item) => item.name).join(", ") ?? "",
+          producer: initialTitle?.credits.filter((item) => item.role === "Producer").map((item) => item.name).join(", ") ?? "",
+          cast: initialTitle?.credits.filter((item) => item.role === "Cast").map((item) => item.name) ?? [],
           ...(savedDraft?.metadata ?? {}),
         },
       });
       setSignature("");
     }
-  },[claim]);
+  },[claim, initialTitle]);
   const docs=(docsQ.data?.documents??[]).filter(d=>d.status==="VERIFIED");
   const save=useMutation({mutationFn:()=>saveMyOwnershipLegalDraft({data:{titleId:claim!.title_id,payload}}),onSuccess:async()=>{setSaved(true);setMessage("Draft saved securely. Review the agreement before signing.");await qc.invalidateQueries({queryKey:["my-ownership-legal-claims"]});},onError:e=>setMessage(e instanceof Error?e.message:"Draft could not be saved.")});
   const submit=useMutation({mutationFn:()=>submitMyOwnershipLegalPackage({data:{titleId:claim!.title_id,signedName:signature,confirmTruth:true,confirmAuthority:true,confirmElectronicSignature:true}}),onSuccess:async r=>{setSaved(false);setMessage("Submitted to Bridge Legal review as package version "+r.packageVersion+". Canonical ownership is unchanged.");await qc.invalidateQueries({queryKey:["my-ownership-legal-claims"]});},onError:e=>setMessage(e instanceof Error?e.message:"Submission failed.")});
   const update=<K extends keyof Payload>(key:K,value:Payload[K])=>{setSaved(false);setPayload(p=>({...p,[key]:value}));};
-  const updateMeta=(key:keyof Payload["metadata"],value:string)=>{setSaved(false);setPayload(p=>({...p,metadata:{...p.metadata,[key]:key==="year"||key==="runtimeMinutes"?Number(value):key==="cast"?value.split(",").map(x=>x.trim()).filter(Boolean):value} as Payload["metadata"]}));};
+  const updateMeta=(key:keyof Payload["metadata"],value:string)=>{setSaved(false);setPayload(p=>({...p,metadata:{...p.metadata,[key]:key==="year"||key==="runtimeMinutes"?(value===""?0:Number(value)):key==="cast"?value.split(",").map(x=>x.trim()).filter(Boolean):value} as Payload["metadata"]}));};
   const agreementPreview = [
     "CRAYONS BRIDGE — PRODUCER / OWNERSHIP DECLARATION",
     "Declaration version: CRAYONS-BRIDGE-OWNER-DECLARATION-1.1",
@@ -114,9 +119,9 @@ export function CreatorOwnershipLegalSubmission() {
   return <section className="space-y-5 rounded-2xl border border-line bg-surface p-5">
     <header><p className="text-xs font-semibold uppercase tracking-widest text-accent">Private Creator workflow</p><h2 className="mt-1 font-display text-2xl font-semibold">Creator Ownership & Legal Submission</h2><p className="mt-1 text-sm text-muted">{claim.title_name} · {claim.title_status} · Legal: {claim.package_status??"Draft"} · Super Admin intake: {claim.intake_status??"Not submitted"}</p></header>
     {!canEdit?<p className="rounded-lg border border-line p-3 text-sm text-muted">This package is locked while Super Admin intake or independent Legal review is pending or complete. It can be edited only after a correction request.</p>:null}
-    {claims.length>1?<label className="block text-sm">Claimed title<select className={inputClass} value={claim.title_id} onChange={e=>setTitleId(e.target.value)}>{claims.map(c=><option key={c.title_id} value={c.title_id}>{c.title_name}</option>)}</select></label>:null}
+    {!initialTitleId && claims.length>1?<label className="block text-sm">Claimed title<select className={inputClass} value={claim.title_id} onChange={e=>setTitleId(e.target.value)}>{claims.map(c=><option key={c.title_id} value={c.title_id}>{c.title_name}</option>)}</select></label>:null}
     <div className="grid gap-3 sm:grid-cols-2"><Field label="Legal name" value={payload.legalName} onChange={v=>update("legalName",v)}/><Field label="Banner / production company" value={payload.banner} onChange={v=>update("banner",v)}/><Field label="Contact email" value={payload.contactEmail} onChange={v=>update("contactEmail",v)}/><Field label="Contact phone" value={payload.contactPhone} onChange={v=>update("contactPhone",v)}/></div>
-    <label className="block text-sm">Declared capacity<select className={inputClass} value={payload.capacity} onChange={e=>update("capacity",e.target.value as Payload["capacity"])}><option value="PRODUCER_AND_OWNER">Producer and owner</option><option value="AUTHORIZED_RIGHTSHOLDER">Authorized rightsholder</option><option value="PRODUCER_ONLY">Producer only</option><option value="ASSIGNEE">Assignee</option><option value="OTHER">Other</option></select></label>
+    <label className="block text-sm">Your legal capacity<select required className={inputClass} value={payload.capacity} onChange={e=>update("capacity",e.target.value as Payload["capacity"])}><option value="">Select your legal capacity</option><option value="PRODUCER_AND_OWNER">Producer and owner</option><option value="AUTHORIZED_RIGHTSHOLDER">Authorized rightsholder</option><option value="PRODUCER_ONLY">Producer only</option><option value="ASSIGNEE">Assignee</option><option value="OTHER">Other</option></select></label>
     <Area label="Explain authority / capacity (if needed)" value={payload.capacityDetails} onChange={v=>update("capacityDetails",v)}/>
     <div className="space-y-3 rounded-xl border border-line p-3">
       <h3 className="font-semibold">Chain of title</h3>
@@ -131,14 +136,15 @@ export function CreatorOwnershipLegalSubmission() {
       <button type="button" disabled={payload.ownershipHistory.length>=30} onClick={()=>update("ownershipHistory",[...payload.ownershipHistory,{holder:"",event:"ASSIGNMENT",effectiveDate:"",reference:""}])} className="rounded-full border border-line px-3 py-2 text-xs font-semibold">+ Add chain event</button>
     </div>
     <div className="space-y-3 rounded-xl border border-line p-3"><h3 className="font-semibold">Rights declaration</h3><Field label="Rights types (comma-separated: THEATRICAL, TV_SATELLITE, TVOD, SVOD, AVOD, FVOD, AIRLINE, ANCILLARY, OVERSEAS, OTHER)" value={payload.rightsTypes.join(", ")} onChange={v=>update("rightsTypes",v.split(",").map(x=>x.trim().toUpperCase()).filter(Boolean) as Payload["rightsTypes"])}/><Field label="Territories (comma-separated)" value={payload.territories.join(", ")} onChange={v=>update("territories",v.split(",").map(x=>x.trim()).filter(Boolean))}/><Field label="Platforms (comma-separated: TVOD, SVOD, AVOD, FVOD, SATELLITE, THEATRICAL, AIRLINE, OTHER)" value={payload.platforms.join(", ")} onChange={v=>update("platforms",v.split(",").map(x=>x.trim().toUpperCase()).filter(Boolean) as Payload["platforms"])}/><Field label="Rights languages (comma-separated)" value={payload.languages.join(", ")} onChange={v=>update("languages",v.split(",").map(x=>x.trim()).filter(Boolean))}/><div className="grid gap-3 sm:grid-cols-2"><Field label="Rights period starts" type="date" value={payload.rightsStart} onChange={v=>update("rightsStart",v)}/><Field label="Rights period ends (optional)" type="date" value={payload.rightsEnd} onChange={v=>update("rightsEnd",v)}/></div><label className="block text-sm">Exclusivity<select className={inputClass} value={payload.exclusivity} onChange={e=>update("exclusivity",e.target.value as Payload["exclusivity"])}><option value="NOT_GRANTED">Declaration only — no grant</option><option value="NON_EXCLUSIVE">Non-exclusive</option><option value="EXCLUSIVE">Exclusive</option></select></label><Area label="Restrictions, encumbrances and existing licences" value={payload.restrictions} onChange={v=>update("restrictions",v)}/></div>
-    <div className="space-y-3 rounded-xl border border-line p-3"><h3 className="font-semibold">Film metadata</h3><div className="grid gap-3 sm:grid-cols-2"><Field label="Title" value={payload.metadata.title} onChange={v=>updateMeta("title",v)}/><Field label="Year" type="number" value={payload.metadata.year} onChange={v=>updateMeta("year",v)}/><Field label="Language" value={payload.metadata.language} onChange={v=>updateMeta("language",v)}/><Field label="Runtime (minutes)" type="number" value={payload.metadata.runtimeMinutes} onChange={v=>updateMeta("runtimeMinutes",v)}/><Field label="Director" value={payload.metadata.director} onChange={v=>updateMeta("director",v)}/><Field label="Producer" value={payload.metadata.producer} onChange={v=>updateMeta("producer",v)}/></div><Area label="Synopsis" value={payload.metadata.synopsis} onChange={v=>updateMeta("synopsis",v)}/><Field label="Cast (comma-separated)" value={payload.metadata.cast.join(", ")} onChange={v=>updateMeta("cast",v)}/></div>
+    <details className="rounded-xl border border-line p-3"><summary className="cursor-pointer font-semibold">Review film details (reused from Film Workspace)</summary><div className="mt-3 space-y-3"><div className="grid gap-3 sm:grid-cols-2"><Field label="Title" value={payload.metadata.title} onChange={v=>updateMeta("title",v)}/><Field label="Year" type="number" value={payload.metadata.year || ""} onChange={v=>updateMeta("year",v)}/><Field label="Language" value={payload.metadata.language} onChange={v=>updateMeta("language",v)}/><Field label="Runtime (minutes)" type="number" value={payload.metadata.runtimeMinutes || ""} onChange={v=>updateMeta("runtimeMinutes",v)}/><Field label="Director" value={payload.metadata.director} onChange={v=>updateMeta("director",v)}/><Field label="Producer" value={payload.metadata.producer} onChange={v=>updateMeta("producer",v)}/></div><Area label="Synopsis" value={payload.metadata.synopsis} onChange={v=>updateMeta("synopsis",v)}/><Field label="Cast (comma-separated)" value={payload.metadata.cast.join(", ")} onChange={v=>updateMeta("cast",v)}/>
+    </div></details>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={payload.metadataConfirmed} onChange={e=>update("metadataConfirmed",e.target.checked)}/> I have reviewed and confirm the film metadata and credits above</label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={payload.assetsConfirmed} onChange={e=>update("assetsConfirmed",e.target.checked)}/> I have reviewed the title's linked assets and confirm or disclose any correction</label>
     <div className="space-y-2 rounded-xl border border-line p-3"><h3 className="font-semibold">Attach verified legal evidence</h3><p className="text-xs text-muted">Upload PDFs in the Creator Document Vault first. Only verified documents owned by this Creator account can be attached.</p>{docsQ.isError?<p role="alert" className="text-sm text-red-500">Document list unavailable.</p>:docs.map(d=><label key={d.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={payload.evidenceDocumentIds.includes(d.id)} onChange={e=>update("evidenceDocumentIds",e.target.checked?[...payload.evidenceDocumentIds,d.id]:payload.evidenceDocumentIds.filter(id=>id!==d.id))}/>{d.file_name} · {d.document_type} · {d.status}</label>)}</div>
     {payload.evidenceDocumentIds.length===0?<p className="text-xs text-muted">At least one verified ownership, chain-of-title or producer-agreement document is required before final submission. Upload it in the Creator Document Vault, wait for verification, then select it above.</p>:null}
     <div className="space-y-2 rounded-xl border border-line p-3"><h3 className="font-semibold">Producer agreement & electronic signature</h3><p className="text-sm text-muted">Review the generated declaration below. Signing attests to this complete package and its SHA-256 digest; it is not independent proof of copyright or a substitute for a qualified e-signature provider where one is legally required.</p><div className="grid gap-3 sm:grid-cols-2"><Field label="Agreement date" type="date" value={payload.agreementDate} onChange={v=>update("agreementDate",v)}/><Field label="Signatory legal capacity" value={payload.signatoryCapacity} onChange={v=>update("signatoryCapacity",v)}/></div><Area label="Producer agreement terms, consideration, obligations and warranties" value={payload.agreementTerms} onChange={v=>update("agreementTerms",v)}/><details className="rounded-lg border border-line p-3"><summary className="cursor-pointer text-sm font-semibold">Preview generated agreement</summary><pre className="mt-2 whitespace-pre-wrap text-xs">{agreementPreview}</pre></details><Field label="Type your full legal name to sign" value={signature} onChange={setSignature}/><p className="text-xs text-muted">By submitting, you confirm the information is accurate, you are authorized to make this declaration, and you consent to electronic signature capture.</p></div>
     {message?<p role="status" className="rounded-lg border border-line p-3 text-sm">{message}</p>:null}
-    <div className="flex flex-wrap gap-2"><button type="button" disabled={!canEdit||save.isPending} onClick={()=>{setSaved(false);save.mutate();}} className="rounded-full border border-line px-4 py-2 text-sm font-semibold">{save.isPending?"Saving…":"Save draft"}</button><button type="button" disabled={!canEdit||!saved||!payload.legalName||!payload.agreementDate||!payload.rightsStart||payload.evidenceDocumentIds.length===0||payload.agreementTerms.trim().length<10||!payload.metadataConfirmed||!payload.assetsConfirmed||signature.trim().toLowerCase()!==payload.legalName.trim().toLowerCase()||submit.isPending} onClick={()=>submit.mutate()} className="rounded-full bg-fg px-4 py-2 text-sm font-semibold text-bg disabled:opacity-40">{submit.isPending?"Submitting…":"Sign & submit to Bridge Legal"}</button></div>
+    <div className="flex flex-wrap gap-2"><button type="button" disabled={!canEdit||save.isPending} onClick={()=>{setSaved(false);save.mutate();}} className="rounded-full border border-line px-4 py-2 text-sm font-semibold">{save.isPending?"Saving…":"Save draft"}</button><button type="button" disabled={!canEdit||!saved||!payload.legalName||!payload.capacity||!payload.agreementDate||!payload.rightsStart||payload.evidenceDocumentIds.length===0||payload.agreementTerms.trim().length<10||!payload.metadataConfirmed||!payload.assetsConfirmed||signature.trim().toLowerCase()!==payload.legalName.trim().toLowerCase()||submit.isPending} onClick={()=>submit.mutate()} className="rounded-full bg-fg px-4 py-2 text-sm font-semibold text-bg disabled:opacity-40">{submit.isPending?"Submitting…":"Sign & submit to Bridge Legal"}</button></div>
     <p className="text-xs text-muted">Submission does not transfer canonical ownership, create a rights grant, approve QC, or authorize Loop publication.</p>
   </section>;
 }

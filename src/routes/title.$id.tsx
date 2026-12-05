@@ -22,6 +22,7 @@ import {
 } from "@/lib/bridge/assets";
 import { getLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeActor } from "@/lib/bridge/session";
+import type { BridgeTitle } from "@/lib/bridge/types";
 import { MASTER_LANGUAGES, type MasterLanguage } from "@/lib/bridge/types";
 import {
   OTT_INGEST_SPEC,
@@ -41,13 +42,15 @@ import {
   sessionStorageKey,
 } from "@/lib/bridge/multipart-upload";
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
+import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault";
+import { CreatorOwnershipLegalSubmission } from "@/components/bridge/creator-ownership-legal-submission";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
   component: TitlePage,
 });
 
-const WORKSPACE_TABS = ["Overview", "Files", "Production"] as const;
+const WORKSPACE_TABS = ["Overview", "Files", "Production", "Legal"] as const;
 type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
 
 function LaneStore({ titleId, stored, locked }: { titleId: string; stored: string; locked: boolean }) {
@@ -143,10 +146,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const assets = assetsQ.data?.assets ?? [];
   const productionAssets = productionAssetsQ.data?.assets ?? [];
   const pub = pubQ.data?.publication;
-  const activeTab: WorkspaceTab = buyerView
-    ? "Overview"
-    : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
-  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS;
+  const activeTab: WorkspaceTab = buyerView ? "Overview" : chosenTab ?? "Overview";
+  const visibleTabs = buyerView ? (["Overview"] as const) : canSubmitOwnerPackage ? WORKSPACE_TABS : (["Overview", "Files", "Production"] as const);
 
   if (titleQ.isPending) return <p className="text-sm text-muted">Loading title workspace…</p>;
   if (titleQ.isError)
@@ -197,6 +198,13 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 {title.status}
               </span>
             </div>
+            {titleQ.data?.submission ? (
+              <div className="mt-3 rounded-lg border border-line bg-elevated px-3 py-2 text-xs text-muted">
+                <p>Submitted: {new Date(titleQ.data.submission.submittedAt).toLocaleString()}</p>
+                <p>Submitter ID: {titleQ.data.submission.submittedBy ?? "unrecorded"}</p>
+                <p>Declaration: {titleQ.data.submission.declarationVersion ?? "Legacy declaration unrecorded"}</p>
+              </div>
+            ) : null}
             {title.synopsis ? (
               <p className="mt-4 max-w-3xl text-sm leading-6 text-muted">{title.synopsis}</p>
             ) : null}
@@ -270,7 +278,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       </nav>
 
       {activeTab === "Overview" ? (
-        <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+        <section className="space-y-5 rounded-2xl border border-line bg-surface p-5 sm:p-6">
+          {!buyerView ? <TitleMetadataEditor title={title} actor={actor} /> : null}
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Metadata</p>
@@ -302,6 +311,21 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             </>
           ) : null}
         </section>
+      ) : activeTab === "Legal" && canSubmitOwnerPackage ? (
+        <section className="space-y-5">
+          <header className="rounded-2xl border border-line bg-surface p-5">
+            <p className="text-xs font-semibold uppercase tracking-widest text-accent">Title-specific legal workflow</p>
+            <h2 className="mt-1 font-display text-2xl font-semibold">Ownership & Legal Evidence</h2>
+            <p className="mt-2 text-sm text-muted">Upload signed evidence, link it to this film and submit the ownership declaration. This does not approve ownership, create a valid rights grant or publish the film.</p>
+          </header>
+          <details className="rounded-2xl border border-line bg-surface p-4">
+            <summary className="cursor-pointer font-semibold">Upload or link supporting documents</summary>
+            <div className="mt-4">
+              <CreatorDocumentVault userId={actor.userId} initialTitleId={id} />
+            </div>
+          </details>
+          <CreatorOwnershipLegalSubmission initialTitleId={id} initialTitle={title} />
+        </section>
       ) : activeTab === "Files" && !buyerView ? (
         <FilesPanel
           canUpload={
@@ -323,6 +347,87 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
         />
       ) : null}
     </div>
+  );
+}
+function TitleMetadataEditor({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
+  const qc = useQueryClient();
+  const [name, setName] = useState(title.name);
+  const [nameMl, setNameMl] = useState(title.nameMl ?? "");
+  const [synopsis, setSynopsis] = useState(title.synopsis ?? "");
+  const [language, setLanguage] = useState(title.language);
+  const [masterLanguage, setMasterLanguage] = useState(title.masterLanguage ?? "");
+  const [contentType, setContentType] = useState(title.contentType);
+  const [year, setYear] = useState(title.year ? String(title.year) : "");
+  const [runtimeMinutes, setRuntimeMinutes] = useState(title.runtimeMinutes ? String(title.runtimeMinutes) : "");
+  const [country, setCountry] = useState(title.countryOfOrigin ?? "");
+  const [releaseDate, setReleaseDate] = useState(title.releaseDate?.slice(0, 10) ?? "");
+  const [director, setDirector] = useState(title.credits.filter((c) => c.role === "Director").map((c) => c.name).join(", "));
+  const [producer, setProducer] = useState(title.credits.filter((c) => c.role === "Producer").map((c) => c.name).join(", "));
+  const [cast, setCast] = useState(title.credits.filter((c) => c.role === "Cast").map((c) => c.name).join(", "));
+  const editableStatus = ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status);
+  const canEdit = canOperateOnTitle(actor, title, "title.update_own", "title.license") && (Boolean(actor.internalRole) || editableStatus);
+  const update = useMutation({
+    mutationFn: () => updateTitle({ data: {
+      id: title.id, name, nameMl, synopsis, language,
+      masterLanguage: masterLanguage ? masterLanguage as MasterLanguage : null,
+      contentType, year: year ? Number(year) : null,
+      runtimeMinutes: runtimeMinutes ? Number(runtimeMinutes) : null,
+      countryOfOrigin: country || null, releaseDate: releaseDate || null,
+      director, producer, cast: cast.split(",").map((v) => v.trim()).filter(Boolean),
+    }}),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["bridge-title", title.id] }),
+        qc.invalidateQueries({ queryKey: ["bridge-titles"] }),
+        qc.invalidateQueries({ queryKey: ["title-workflow", title.id] }),
+      ]);
+    },
+  });
+  useEffect(() => {
+    setName(title.name); setNameMl(title.nameMl ?? ""); setSynopsis(title.synopsis ?? "");
+    setLanguage(title.language); setMasterLanguage(title.masterLanguage ?? "");
+    setContentType(title.contentType); setYear(title.year ? String(title.year) : "");
+    setRuntimeMinutes(title.runtimeMinutes ? String(title.runtimeMinutes) : "");
+    setCountry(title.countryOfOrigin ?? ""); setReleaseDate(title.releaseDate?.slice(0, 10) ?? "");
+    setDirector(title.credits.filter((c) => c.role === "Director").map((c) => c.name).join(", "));
+    setProducer(title.credits.filter((c) => c.role === "Producer").map((c) => c.name).join(", "));
+    setCast(title.credits.filter((c) => c.role === "Cast").map((c) => c.name).join(", "));
+  }, [title]);
+  const fieldClass = "mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3 text-sm disabled:opacity-60";
+  return (
+    <section className="rounded-xl border border-line bg-bg p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-accent">Film information</p>
+          <h2 className="mt-1 font-display text-xl font-semibold">Film details</h2>
+          <p className="mt-1 text-xs text-muted">Bridge reuses these details in review and legal documents. Add only what is missing.</p>
+        </div>
+        {!canEdit ? <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">Editing locked</span> : null}
+      </div>
+      <form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); update.mutate(); }}>
+        <label className="text-sm sm:col-span-2">Film title<input required maxLength={160} disabled={!canEdit || update.isPending} value={name} onChange={(e) => setName(e.target.value)} className={fieldClass}/></label>
+        <label className="text-sm">Original title<input maxLength={160} disabled={!canEdit || update.isPending} value={nameMl} onChange={(e) => setNameMl(e.target.value)} className={fieldClass}/></label>
+        <label className="text-sm">Main language<input required maxLength={40} disabled={!canEdit || update.isPending} value={language} onChange={(e) => setLanguage(e.target.value)} className={fieldClass}/></label>
+        <label className="text-sm sm:col-span-2">Short synopsis<textarea maxLength={4000} rows={3} disabled={!canEdit || update.isPending} value={synopsis} onChange={(e) => setSynopsis(e.target.value)} className="mt-1 w-full rounded-lg border border-line-strong bg-elevated px-3 py-2 text-sm disabled:opacity-60"/></label>
+        <details className="sm:col-span-2 rounded-lg border border-line p-3">
+          <summary className="cursor-pointer text-sm font-semibold">More film details (optional)</summary>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="text-sm">Master language<select disabled={!canEdit || update.isPending} value={masterLanguage} onChange={(e) => setMasterLanguage(e.target.value)} className={fieldClass}><option value="">Not set</option>{MASTER_LANGUAGES.map((v) => <option key={v} value={v}>{v}</option>)}</select></label>
+            <label className="text-sm">Content type<select disabled={!canEdit || update.isPending} value={contentType} onChange={(e) => setContentType(e.target.value)} className={fieldClass}>{BRIDGE_LOOP_LANES.map((lane) => <option key={lane.id} value={lane.loopType}>{lane.label}</option>)}</select></label>
+            <label className="text-sm">Release year<input type="number" min={1895} max={2100} disabled={!canEdit || update.isPending} value={year} onChange={(e) => setYear(e.target.value)} className={fieldClass}/></label>
+            <label className="text-sm">Runtime (minutes)<input type="number" min={1} max={600} disabled={!canEdit || update.isPending} value={runtimeMinutes} onChange={(e) => setRuntimeMinutes(e.target.value)} className={fieldClass}/></label>
+            <label className="text-sm">Country of origin<input maxLength={80} disabled={!canEdit || update.isPending} value={country} onChange={(e) => setCountry(e.target.value)} className={fieldClass}/></label>
+            <label className="text-sm">Release date<input type="date" disabled={!canEdit || update.isPending} value={releaseDate} onChange={(e) => setReleaseDate(e.target.value)} className={fieldClass}/></label>
+            <label className="text-sm">Director<input maxLength={160} disabled={!canEdit || update.isPending} value={director} onChange={(e) => setDirector(e.target.value)} className={fieldClass}/></label>
+            <label className="text-sm">Producer / production<input maxLength={200} disabled={!canEdit || update.isPending} value={producer} onChange={(e) => setProducer(e.target.value)} className={fieldClass}/></label>
+            <label className="text-sm sm:col-span-2">Cast (comma-separated)<input disabled={!canEdit || update.isPending} value={cast} onChange={(e) => setCast(e.target.value)} className={fieldClass}/></label>
+          </div>
+        </details>
+        {update.isError ? <p role="alert" className="text-sm text-red-500 sm:col-span-2">{update.error instanceof Error ? update.error.message : "Film details could not be saved."}</p> : null}
+        {update.isSuccess ? <p role="status" className="text-sm text-muted sm:col-span-2">Film details saved. The same metadata will be reused in the legal submission.</p> : null}
+        <div className="sm:col-span-2"><button type="submit" disabled={!canEdit || update.isPending || !name.trim() || !language.trim()} className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-bg disabled:opacity-50">{update.isPending ? "Saving…" : "Save film details"}</button></div>
+      </form>
+    </section>
   );
 }
 function Metric({ label, value }: { label: string; value: string }) {

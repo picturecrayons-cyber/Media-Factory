@@ -66,6 +66,11 @@ const candidateMigrations = new Set([
   "20261204113643_harden_dit_trigger_search_path.sql",
   "20261204121155_bridge_immutable_owner_submission_packages_testing.sql",
   "20261204124917_bridge_creator_ownership_legal_submissions_testing.sql",
+  "20261204162229_bridge_distribution_interest_requests_20261204.sql",
+  "20261204162232_bridge_production_operations_schema_parity_20261204.sql",
+  "20261204203100_bridge_distribution_interest_explicit_deny_policies.sql",
+  "20261205090000_bridge_shared_notifications.sql",
+  "20261205100000_bridge_public_submission_authority.sql",
 ]);
 const candidateNames = allMigrationNames.filter((name) => candidateMigrations.has(name));
 const names = allMigrationNames.filter((name) => !candidateMigrations.has(name));
@@ -774,6 +779,12 @@ try {
     "public.bridge_dit_copy_verifications",
     "private.bridge_inbound_mail_events",
     "public.bridge_production_assets",
+    "public.bridge_production_projects",
+    "public.bridge_production_title_links",
+    "public.bridge_production_shoot_days",
+    "public.bridge_production_schedule_events",
+    "public.bridge_distribution_interest_requests",
+    "public.bridge_distribution_interest_events",
     "public.bridge_delivery_jobs",
     "public.bridge_creator_documents",
     "public.bridge_title_document_links",
@@ -801,6 +812,60 @@ try {
         missingTables.map((row) => row.name).join(", "),
     );
   }
+
+  const productionOpsRls = await client.query(`
+    select c.relname,c.relrowsecurity as rls_enabled,
+      exists(select 1 from pg_policy p where p.polrelid=c.oid
+        and p.polname=case c.relname
+          when 'bridge_production_projects' then 'deny_anon_authenticated_bridge_production_projects'
+          when 'bridge_production_title_links' then 'deny_anon_authenticated_bridge_production_title_links'
+          when 'bridge_production_shoot_days' then 'deny_anon_authenticated_bridge_production_shoot_days'
+          when 'bridge_production_schedule_events' then 'deny_browser_access'
+        end and p.polcmd='*'
+        and coalesce(pg_get_expr(p.polqual,p.polrelid),'')='false'
+        and coalesce(pg_get_expr(p.polwithcheck,p.polrelid),'')='false') as deny_policy_valid,
+      has_table_privilege('anon',c.oid,'SELECT') as anon_select,
+      has_table_privilege('authenticated',c.oid,'SELECT') as authenticated_select,
+      has_table_privilege('service_role',c.oid,'SELECT') as service_select,
+      has_table_privilege('service_role',c.oid,'INSERT') as service_insert,
+      has_table_privilege('service_role',c.oid,'UPDATE') as service_update
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relname=any($1::text[])
+    order by c.relname
+  `, [[
+    "bridge_production_projects","bridge_production_title_links",
+    "bridge_production_shoot_days","bridge_production_schedule_events"
+  ]]);
+  if (productionOpsRls.rows.length!==4 || productionOpsRls.rows.some(row =>
+    !row.rls_enabled || !row.deny_policy_valid || row.anon_select ||
+    row.authenticated_select || !row.service_select || !row.service_insert || !row.service_update
+  )) {
+    throw new Error("Studio production server-only RLS/grants verification failed: "+JSON.stringify(productionOpsRls.rows));
+  }
+  console.log("[migration-replay] PASS: Studio production project, title-link, shoot-day and schedule tables enforce deny-client RLS and server-role grants");
+
+  const distributionInterestRls = await client.query(`
+    select c.relname,c.relrowsecurity as rls_enabled,
+      has_table_privilege('anon',c.oid,'SELECT') as anon_select,
+      has_table_privilege('authenticated',c.oid,'SELECT') as authenticated_select,
+      has_table_privilege('service_role',c.oid,'SELECT') as service_select,
+      has_table_privilege('service_role',c.oid,'INSERT') as service_insert,
+      has_table_privilege('service_role',c.oid,'UPDATE') as service_update
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relname=any($1::text[])
+    order by c.relname
+  `, [["bridge_distribution_interest_requests","bridge_distribution_interest_events"]]);
+  const requestTable=distributionInterestRls.rows.find(row=>row.relname==="bridge_distribution_interest_requests");
+  const eventTable=distributionInterestRls.rows.find(row=>row.relname==="bridge_distribution_interest_events");
+  if(distributionInterestRls.rows.length!==2 ||
+    !requestTable?.rls_enabled || requestTable.anon_select || requestTable.authenticated_select ||
+    !requestTable.service_select || !requestTable.service_insert || !requestTable.service_update ||
+    !eventTable?.rls_enabled || eventTable.anon_select || eventTable.authenticated_select ||
+    !eventTable.service_select || !eventTable.service_insert || eventTable.service_update
+  ) {
+    throw new Error("Distribution interest server-only RLS/grants verification failed: "+JSON.stringify(distributionInterestRls.rows));
+  }
+  console.log("[migration-replay] PASS: distribution-interest request and immutable event tables are server-only with RLS enabled");
 
   const financeRls = await client.query(`
     select c.relname,c.relrowsecurity as rls_enabled,

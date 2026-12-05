@@ -48,8 +48,16 @@ function Account() {
                 <section className="border-t border-line pt-8">
                   <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted">Internal access</p>
                   <p className="mt-2 text-sm text-muted">
-                    {actor.internalRole?.replaceAll("_", " ")}
+                    {actor.internalRole === "super_admin"
+                      ? "super admin · includes legal reviewer permissions"
+                      : actor.internalRole?.replaceAll("_", " ")}
                   </p>
+                  {actor.internalRole === "super_admin" ? (
+                    <p className="mt-2 text-xs text-muted">
+                      Legal review actions are available to this account through its existing Super Admin permission set.
+                      This does not make the account an independent Legal Reviewer for role-isolation testing.
+                    </p>
+                  ) : null}
                   <div className="mt-4 flex flex-wrap gap-3">
                     {actor.internalRole === "admin" || actor.internalRole === "super_admin" ? (
                       <Link to="/admin"><Button>Open Admin</Button></Link>

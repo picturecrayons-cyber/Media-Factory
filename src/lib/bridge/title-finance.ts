@@ -6,6 +6,7 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission } from "./rbac";
 import { assertAllocationsWithinNetRevenue, assertOwnerInterestShares, ownerEntitlementPaise, investorRemainingCap } from "./title-finance-policy";
 import { writeAudit } from "./audit";
+import { dispatchPendingBridgeEmails, recordBridgeNotification } from "./notifications";
 import { assertNotDevUser } from "./guards";
 
 const httpsUrl = z.string().url().refine((value) => new URL(value).protocol === "https:", "Evidence must use HTTPS.");
@@ -244,6 +245,13 @@ export const approveInvestmentAgreement = createServerFn({ method: "POST" })
     );
     if (!row[0]) throw new Error("Only a pending investment agreement can be approved.");
     await writeAudit({ actorUserId: actor.userId, action: "finance.investment_agreement_approved", entityType: "bridge_investment_agreement", entityId: row[0].id, metadata: { titleId: row[0].title_id, investorUserId: row[0].investor_user_id } });
+    await recordBridgeNotification(sql, {
+      eventKey: `investment-agreement-approved:${row[0].id}`, recipientUserId: row[0].investor_user_id,
+      category: "investment", title: "Investment agreement approved",
+      message: "Your investment agreement has been approved and is now recorded in your Investor workspace.",
+      targetPath: "/investor", sourceType: "bridge_investment_agreement", sourceId: row[0].id, sendEmail: true,
+    });
+    await dispatchPendingBridgeEmails(sql, 5);
     return { agreementId: row[0].id, status: "APPROVED" as const };
   });
 

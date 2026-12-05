@@ -5,6 +5,7 @@ import { RedirectToSignIn } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { completeOnboarding } from "@/lib/bridge/profiles";
 import { createTitle } from "@/lib/bridge/titles";
+import { BRIDGE_TITLE_DECLARATION_VERSION } from "@/lib/bridge/submission-declaration";
 import { getBridgeSession } from "@/lib/bridge/session";
 import { retryWorkspaceSession } from "@/lib/auth/workspace-session-retry";
 import { supabase } from "@/lib/supabase";
@@ -320,6 +321,7 @@ function Onboarding() {
           rightsBasis,
           authorizationAttested,
           authorizationEvidenceType,
+          declarationVersion: BRIDGE_TITLE_DECLARATION_VERSION,
           publicSubmission: true,
           screenerAccess: "SCREENER_PENDING",
           intendedDestinations: destinations,
@@ -477,7 +479,7 @@ function Onboarding() {
               </label>
               <label className="flex items-start gap-3 rounded-xl border border-line bg-elevated p-4 text-sm">
                 <input required type="checkbox" checked={authorizationAttested} onChange={(e) => setAuthorizationAttested(e.target.checked)} className="mt-0.5 accent-current" />
-                <span>I confirm that I am authorized to submit and license the selected rights. I understand Bridge will require supporting authorization / chain-of-title evidence before Licensing Ready.</span>
+                <span>I confirm that I am authorized to submit and license the selected rights. I understand Bridge will require supporting authorization / chain-of-title evidence before Licensing Ready.</span><span className="mt-1 block text-xs text-muted">Declaration version: {BRIDGE_TITLE_DECLARATION_VERSION}</span>
               </label>
               <label className="text-sm font-medium">Screener upload
                 <select value="SCREENER_PENDING" disabled className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5">

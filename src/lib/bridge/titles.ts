@@ -10,6 +10,7 @@ import { assertPermission, canMutateTitle, canReadTitle, hasPermission, hasStaff
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
+import { BRIDGE_TITLE_DECLARATION_VERSION } from "./submission-declaration";
 import { loopStageType } from "./loop-lanes";
 import { isFinishedFilmSubmission } from "./studio-title-classification";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
@@ -27,7 +28,7 @@ type TitleRow = {
   status: string;
   synopsis: string;
   language: string;
-  master_language?: MasterLanguage | null;
+  original_language?: string | null;
   year: number | null;
   runtime_minutes: number | null;
   licensing_fee_paise: number;
@@ -58,7 +59,7 @@ export function mapTitle(r: TitleRow): BridgeTitle {
     status: r.status as TitleStatus,
     synopsis: r.synopsis,
     language: r.language,
-    masterLanguage: r.master_language ?? null,
+    masterLanguage: (r.original_language && MASTER_LANGUAGES.includes(r.original_language as MasterLanguage) ? r.original_language as MasterLanguage : null),
     year: r.year,
     runtimeMinutes: r.runtime_minutes,
     licensingFeePaise: Number(r.licensing_fee_paise ?? 0),
@@ -261,6 +262,7 @@ export const createTitle = createServerFn({ method: "POST" })
       authorizationAttested: z.boolean().optional(),
       authorizationEvidenceType: z.enum(["RIGHTS_AGREEMENT", "CHAIN_OF_TITLE", "AUTHORIZATION_LETTER", "DISTRIBUTION_AGREEMENT", "OTHER"]).optional(),
       publicSubmission: z.boolean().optional(),
+      declarationVersion: z.literal(BRIDGE_TITLE_DECLARATION_VERSION).optional(),
       screenerAccess: z.enum(["BRIDGE_PRIVATE_SCREENER", "SCREENER_PENDING"]).optional(),
       intendedDestinations: z.array(z.string().min(2).max(80)).min(1).max(20).optional(),
     }),
@@ -284,6 +286,7 @@ export const createTitle = createServerFn({ method: "POST" })
         !data.rightsBasis ||
         !data.authorizationEvidenceType ||
         data.authorizationAttested !== true ||
+        data.declarationVersion !== BRIDGE_TITLE_DECLARATION_VERSION ||
         !data.intendedDestinations?.length
       ) {
         throw new Error("Complete the rights package and authorization evidence details before submitting.");
@@ -357,12 +360,12 @@ export const createTitle = createServerFn({ method: "POST" })
         await tx`
           insert into bridge_title_submission_intake (
             title_id, authority_type, authorization_evidence_type,
-            authorization_confirmed, buyer_channels, screener_mode, screener_url
+            authorization_confirmed, buyer_channels, screener_mode, screener_url, submitted_by, declaration_version
           ) values (
             ${id}, ${authorityType[rightsPackage.rightsBasis]},
             ${rightsPackage.evidenceType}, true,
             ${JSON.stringify(rightsPackage.destinations)}::jsonb,
-            'NONE', null
+            'NONE', null, ${actor.userId}, ${data.declarationVersion}
           )
         `;
       }
@@ -379,12 +382,22 @@ export const createTitle = createServerFn({ method: "POST" })
         action: isPublicSubmission ? "title.public_submission" : "title.create",
         entityType: "bridge_title",
         entityId: id,
-        metadata: { publicSubmission: isPublicSubmission, rightsGrantStatus: isPublicSubmission ? "DRAFT" : undefined },
+        metadata: { publicSubmission: isPublicSubmission, rightsGrantStatus: isPublicSubmission ? "DRAFT" : undefined, declarationVersion: isPublicSubmission ? data.declarationVersion : undefined },
       }, tx);
     });
     const title = await loadTitle(id);
     if (!title) throw new Error("Title create failed");
-    return { title, submission: isPublicSubmission };
+    const submissionRows = isPublicSubmission ? await sql<{ submitted_at: string | Date; submitted_by: string; declaration_version: string }>`
+      select submitted_at, submitted_by, declaration_version
+      from bridge_title_submission_intake where title_id = ${id}
+    ` : [];
+    const submissionRecord = submissionRows[0] ? {
+      submittedAt: new Date(submissionRows[0].submitted_at).toISOString(),
+      submittedBy: submissionRows[0].submitted_by,
+      declarationVersion: submissionRows[0].declaration_version,
+    } : null;
+    if (isPublicSubmission && !submissionRecord) throw new Error("Submission record was not persisted");
+    return { title, submission: isPublicSubmission, submissionRecord };
   });
 
 export const listTitles = createServerFn({ method: "GET" })
@@ -418,9 +431,21 @@ export const listTitles = createServerFn({ method: "GET" })
       assertPermission(actor, "title.read_own");
       rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
     }
+    const submissionRows = actor.accountType === "buyer" || !rows.length ? [] : await sql<{
+      title_id: string; submitted_at: string | Date; submitted_by: string | null; declaration_version: string | null;
+    }>`
+      select title_id, submitted_at, submitted_by, declaration_version
+      from bridge_title_submission_intake
+      where title_id = any(${rows.map((row) => row.id)}::text[])
+    `;
+    const submissionByTitle = new Map(submissionRows.map((row) => [row.title_id, {
+      submittedAt: new Date(row.submitted_at).toISOString(),
+      submittedBy: row.submitted_by,
+      declarationVersion: row.declaration_version,
+    }]));
     return { titles: rows.flatMap((row) => {
       try {
-        return [mapTitle(row)];
+        return [{ ...mapTitle(row), submission: submissionByTitle.get(row.id) ?? null }];
       } catch (error) {
         console.error("[bridge] skipped unreadable title", row?.id, error);
         return [];
@@ -461,10 +486,22 @@ export const getTitle = createServerFn({ method: "GET" })
       select from_status, to_status, actor_user_id, note, created_at
       from bridge_title_events where title_id = ${title.id} order by created_at asc
     `;
+    const submissionRows = buyerView ? [] : await sql<{
+      submitted_at: string | Date; submitted_by: string | null; declaration_version: string | null;
+    }>`
+      select submitted_at, submitted_by, declaration_version
+      from bridge_title_submission_intake where title_id = ${title.id}
+    `;
+    const submission = submissionRows[0] ? {
+      submittedAt: new Date(submissionRows[0].submitted_at).toISOString(),
+      submittedBy: submissionRows[0].submitted_by,
+      declarationVersion: submissionRows[0].declaration_version,
+    } : null;
     return {
       title: buyerView
         ? { ...title, ownerUserId: "", ownerOrganizationId: null, posterKey: null, masterKey: null }
         : title,
+      submission,
       events: events.map((e) => ({
         from: e.from_status,
         to: e.to_status,
@@ -489,6 +526,11 @@ export const updateTitle = createServerFn({ method: "POST" })
       runtimeMinutes: z.number().int().min(1).max(600).nullable().optional(),
       licensingFeePaise: z.number().int().min(0).max(2_000_000_000).optional(),
       contentType: z.string().min(1).max(80).optional(),
+      countryOfOrigin: z.string().max(80).nullable().optional(),
+      releaseDate: z.string().max(40).nullable().optional(),
+      director: z.string().max(160).optional(),
+      producer: z.string().max(200).optional(),
+      cast: z.array(z.string().min(1).max(160)).max(100).optional(),
     }),
   )
   .handler(async ({ context, data }) => {
@@ -507,6 +549,14 @@ export const updateTitle = createServerFn({ method: "POST" })
     ) {
       throw new Error("Title is locked after prepare");
     }
+    const credits = data.director !== undefined || data.producer !== undefined || data.cast !== undefined
+      ? [
+          ...title.credits.filter((credit) => !["Director", "Producer", "Cast"].includes(credit.role)),
+          ...(data.director?.trim() ? [{ role: "Director", name: data.director.trim() }] : []),
+          ...(data.producer?.trim() ? [{ role: "Producer", name: data.producer.trim() }] : []),
+          ...(data.cast ?? []).map((name) => ({ role: "Cast", name })),
+        ]
+      : title.credits;
     const sql = await getSql();
     await sql`
       update bridge_titles set
@@ -514,11 +564,14 @@ export const updateTitle = createServerFn({ method: "POST" })
         name_ml = ${data.nameMl ?? title.nameMl},
         synopsis = ${data.synopsis ?? title.synopsis},
         language = ${data.language ?? title.language},
-        master_language = ${data.masterLanguage === undefined ? title.masterLanguage ?? null : data.masterLanguage},
+        original_language = ${data.masterLanguage === undefined ? title.masterLanguage ?? title.language : data.masterLanguage},
         year = ${data.year === undefined ? title.year : data.year},
         runtime_minutes = ${data.runtimeMinutes === undefined ? title.runtimeMinutes : data.runtimeMinutes},
         licensing_fee_paise = ${data.licensingFeePaise ?? title.licensingFeePaise},
         content_type = ${data.contentType ? loopStageType(data.contentType) : title.contentType},
+        country_of_origin = ${data.countryOfOrigin === undefined ? title.countryOfOrigin : data.countryOfOrigin},
+        release_date = ${data.releaseDate === undefined ? title.releaseDate : data.releaseDate},
+        credits = ${JSON.stringify(credits)}::jsonb,
         updated_at = now()
       where id = ${title.id}
     `;

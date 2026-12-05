@@ -85,7 +85,21 @@ async function fixture() {
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
-    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);`);
+    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);
+    -- Minimal isolated evidence fixtures used by workflow.ts. Production schema is not touched.
+    create table bridge_creator_documents(
+      id text primary key,
+      document_type text not null,
+      status text not null
+    );
+    create table bridge_title_document_links(
+      id text primary key,
+      title_id text not null references bridge_titles(id) on delete cascade,
+      document_id text not null references bridge_creator_documents(id) on delete cascade,
+      evidence_type text not null,
+      linked_by text not null,
+      unique(title_id,document_id,evidence_type)
+    );`);
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
@@ -94,6 +108,12 @@ async function fixture() {
     );
     await db.exec(`insert into bridge_titles(id,owner_user_id,status,master_key,poster_key,updated_at)
       values('title-123','owner','QC_REVIEW','sealed/master','sealed/poster',now());
+    insert into bridge_creator_documents(id,document_type,status) values
+      ('agreement-123','DISTRIBUTION_AGREEMENT','VERIFIED'),
+      ('ownership-123','OWNERSHIP_CHAIN_OF_TITLE','VERIFIED');
+    insert into bridge_title_document_links(id,title_id,document_id,evidence_type,linked_by) values
+      ('link-agreement','title-123','agreement-123','DISTRIBUTION_AGREEMENT','owner'),
+      ('link-ownership','title-123','ownership-123','OWNERSHIP_CHAIN_OF_TITLE','owner');
     insert into bridge_assets values
       ('master','title-123','master','sealed/master',100),
       ('legacy-poster','title-123','poster','older/unreferenced-poster',100),
@@ -380,5 +400,130 @@ test("Submit for QC advances PREPARING with the referenced vertical poster and w
     );
   } finally {
     await f.db.close();
+  }
+});
+
+
+test("public submission paths use one transaction and never accept a client timestamp", () => {
+  const rightsSource = readFileSync(new URL("./submissions.ts", import.meta.url), "utf8");
+  const titlesSource = readFileSync(new URL("./titles.ts", import.meta.url), "utf8");
+  assert.match(rightsSource, /sql\.transaction\(async \(tx\)/);
+  assert.match(rightsSource, /writeAudit\([\s\S]*?\},\s*tx\)/);
+  assert.match(rightsSource, /submitted_by, declaration_version/);
+  assert.match(titlesSource, /await sql\.transaction\(async \(tx\)/);
+  assert.match(titlesSource, /data\.declarationVersion !== BRIDGE_TITLE_DECLARATION_VERSION/);
+  assert.match(titlesSource, /submitted_by, declaration_version/);
+  const rightsValidator = rightsSource.slice(0, rightsSource.indexOf("export const createRightsReadySubmission"));
+  const titleStart = titlesSource.indexOf("export const createTitle");
+  const titleValidator = titlesSource.slice(titlesSource.indexOf(".validator(", titleStart), titlesSource.indexOf(".handler(async", titleStart));
+  assert.doesNotMatch(rightsValidator, /submittedAt\s*:/);
+  assert.doesNotMatch(titleValidator, /submittedAt\s*:/);
+});
+
+test("database owns submission time and prevents submitted identity/version tampering", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      create table public.bridge_titles (id text primary key);
+      create table public.bridge_title_submission_intake (
+        title_id text primary key references public.bridge_titles(id) on delete cascade,
+        authority_type text not null,
+        authorization_evidence_type text not null,
+        authorization_confirmed boolean not null default false,
+        buyer_channels jsonb not null default '[]'::jsonb,
+        screener_mode text not null default 'NONE',
+        screener_url text,
+        submitted_at timestamptz not null default now(),
+        updated_at timestamptz not null default now(),
+        constraint bridge_submission_screener_url_chk check (
+          (screener_mode = 'SECURE_EXTERNAL' and screener_url is not null)
+          or (screener_mode <> 'SECURE_EXTERNAL')
+        )
+      );
+    `);
+    const migration = readFileSync(
+      new URL("../../../supabase/migrations/20261205100000_bridge_public_submission_authority.sql", import.meta.url),
+      "utf8",
+    );
+    await db.exec(migration);
+    await db.exec("insert into public.bridge_titles(id) values ('timestamp-test-title')");
+    const forged = "2000-01-01T00:00:00.000Z";
+    const inserted = await db.query<{ submitted_at: string | Date; submitted_by: string; declaration_version: string }>(`
+      insert into public.bridge_title_submission_intake (
+        title_id, authority_type, authorization_evidence_type, authorization_confirmed,
+        submitted_at, submitted_by, declaration_version
+      ) values ($1, 'RIGHTS_OWNER', 'RIGHTS_AGREEMENT', true, $2, $3, $4)
+      returning submitted_at, submitted_by, declaration_version
+    `, ["timestamp-test-title", forged, "authenticated-user-1", "BRIDGE_RIGHTS_DECLARATION_2026-12-05_V1"]);
+    assert.notEqual(new Date(String(inserted.rows[0].submitted_at)).toISOString(), forged);
+    assert.equal(inserted.rows[0].submitted_by, "authenticated-user-1");
+    assert.equal(inserted.rows[0].declaration_version, "BRIDGE_RIGHTS_DECLARATION_2026-12-05_V1");
+    await assert.rejects(
+      db.exec("update public.bridge_title_submission_intake set submitted_at = '2001-01-01T00:00:00Z' where title_id = 'timestamp-test-title'"),
+      /immutable/,
+    );
+    await assert.rejects(
+      db.exec("update public.bridge_title_submission_intake set declaration_version = 'FORGED' where title_id = 'timestamp-test-title'"),
+      /immutable/,
+    );
+    await assert.rejects(
+      db.exec(`
+        insert into public.bridge_title_submission_intake (
+          title_id, authority_type, authorization_evidence_type, submitted_by, declaration_version
+        ) values ('timestamp-test-title', 'RIGHTS_OWNER', 'RIGHTS_AGREEMENT', null, 'v1')
+      `),
+      /submitted_by/,
+    );
+  } finally {
+    await db.close();
+  }
+});
+
+test("failed public submission transaction rolls back title and intake rows", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      create table public.bridge_titles (id text primary key);
+      create table public.bridge_title_submission_intake (
+        title_id text primary key references public.bridge_titles(id) on delete cascade,
+        authority_type text not null,
+        authorization_evidence_type text not null,
+        authorization_confirmed boolean not null default false,
+        buyer_channels jsonb not null default '[]'::jsonb,
+        screener_mode text not null default 'NONE',
+        screener_url text,
+        submitted_at timestamptz not null default now(),
+        updated_at timestamptz not null default now(),
+        constraint bridge_submission_screener_url_chk check (
+          (screener_mode = 'SECURE_EXTERNAL' and screener_url is not null)
+          or (screener_mode <> 'SECURE_EXTERNAL')
+        )
+      );
+      create table public.bridge_audit_logs (id integer check (id = 1));
+    `);
+    const migration = readFileSync(
+      new URL("../../../supabase/migrations/20261205100000_bridge_public_submission_authority.sql", import.meta.url),
+      "utf8",
+    );
+    await db.exec(migration);
+    await db.exec("begin");
+    try {
+      await db.exec("insert into public.bridge_titles(id) values ('rollback-title')");
+      await db.query(`
+        insert into public.bridge_title_submission_intake (
+          title_id, authority_type, authorization_evidence_type, submitted_by, declaration_version
+        ) values ('rollback-title', 'RIGHTS_OWNER', 'RIGHTS_AGREEMENT', 'actor-1', 'BRIDGE_RIGHTS_DECLARATION_2026-12-05_V1')
+      `);
+      await db.exec("insert into public.bridge_audit_logs(id) values (2)");
+      await db.exec("commit");
+    } catch {
+      await db.exec("rollback");
+    }
+    const titles = await db.query("select id from public.bridge_titles where id='rollback-title'");
+    const intake = await db.query("select title_id from public.bridge_title_submission_intake where title_id='rollback-title'");
+    assert.equal(titles.rows.length, 0);
+    assert.equal(intake.rows.length, 0);
+  } finally {
+    await db.close();
   }
 });
