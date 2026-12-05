@@ -44,7 +44,9 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-workstations"] }),
   });
 
-  const visibleTabs = actor.internalRole === "super_admin" ? TABS : TABS.filter((tab) => tab !== "Review Reports");
+  const visibleTabs = actor.internalRole === "super_admin"
+    ? TABS
+    : TABS.filter((tab) => !["Review Reports", "Buyers", "Deliveries"].includes(tab));
   const data = query.data;
   if (query.isLoading) return <div className="p-8 text-sm text-muted">Loading Admin…</div>;
   if (query.isError || !data) return <div className="rounded-2xl border border-line bg-surface p-8 text-sm">Unable to load the Bridge operational backend.</div>;
