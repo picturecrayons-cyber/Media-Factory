@@ -128,6 +128,10 @@ export const inviteOpportunityParticipant = createServerFn({ method: "POST" })
         (data.participantClass === "INVESTOR" && target.account_type !== "investor")) {
         throw new Error("Participant account type is not eligible");
       }
+      await tx`update bridge_opportunity_participants set grant_status='EXPIRED'
+        where opportunity_id=${opportunity.id} and participant_user_id=${target.user_id}
+          and participant_class=${data.participantClass} and grant_status='ACTIVE'
+          and expires_at is not null and expires_at<=now()`;
       const [grant] = await tx<{ id: string }>`
         insert into bridge_opportunity_participants
           (opportunity_id,participant_user_id,participant_class,granted_by,grant_source,expires_at)
@@ -198,6 +202,7 @@ export const listMyOpportunityEnquiries = createServerFn({ method: "GET" })
             o.owner_user_id,t.owner_organization_id,t.name as title_name
           from public.bridge_opportunity_enquiries e
           join public.bridge_commercial_opportunities o on o.id=e.opportunity_id
+          join public.bridge_opportunity_participants p on p.id=e.participant_id
           join public.bridge_titles t on t.id=o.source_title_id
           order by e.created_at desc limit 200`
       : await sql`
@@ -206,7 +211,7 @@ export const listMyOpportunityEnquiries = createServerFn({ method: "GET" })
           from public.bridge_opportunity_enquiries e
           join public.bridge_commercial_opportunities o on o.id=e.opportunity_id
           join public.bridge_titles t on t.id=o.source_title_id
-          where e.participant_user_id=${actor.userId}
+          where (e.participant_user_id=${actor.userId} and p.grant_status='ACTIVE' and (p.expires_at is null or p.expires_at>now()))
              or o.owner_user_id=${actor.userId}
              or (t.owner_organization_id=${studioOrganizationScope}::uuid and ${studioOrganizationScope}::uuid is not null)
           order by e.created_at desc limit 200`;
