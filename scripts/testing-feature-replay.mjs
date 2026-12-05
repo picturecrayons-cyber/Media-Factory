@@ -15,7 +15,6 @@ import pg from "pg";
 const { Pool } = pg;
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIR = join(ROOT, "supabase/testing-recovered-migrations");
-const FIXTURE = join(ROOT, "supabase/testing-replay-fixtures/bridge_rights_evidence_baseline.sql");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
 
 if (!DATABASE_URL) throw new Error("SUPABASE_REPLAY_DATABASE_URL is required");
@@ -65,30 +64,6 @@ try {
   console.log("[testing-feature-replay] local disposable baseline", JSON.stringify(state));
   if (!state.auth_users_ready || !state.bridge_titles_ready || !state.bridge_profiles_ready) {
     throw new Error("Required local Supabase/Bridge baseline objects are missing");
-  }
-
-  // The recovered 20261130111741 Testing migration binds evidence to the
-  // pre-existing bridge_rights_evidence table. The Production baseline does
-  // not contain that Testing-only table, so establish its verified Testing
-  // schema from a clearly separated disposable replay fixture first.
-  const fixture = await readFile(FIXTURE, "utf8");
-  const fixtureSql = fixture
-    .replace(/^(?:(?:\\s*--[^\\n]*(?:\\n|$))|\\s)*begin\\s*;\\s*/i, "")
-    .replace(/\\s*commit\\s*;\\s*$/i, "");
-  try {
-    await client.query("BEGIN");
-    await client.query(fixtureSql);
-    await client.query("COMMIT");
-    const prerequisite = await client.query(
-      "select to_regclass('public.bridge_rights_evidence') is not null as ready",
-    );
-    if (prerequisite.rows[0]?.ready !== true) {
-      throw new Error("bridge_rights_evidence prerequisite was not created");
-    }
-    console.log("[testing-feature-replay] PASS disposable bridge_rights_evidence prerequisite fixture");
-  } catch (error) {
-    try { await client.query("ROLLBACK"); } catch {}
-    throw new Error(`Testing replay prerequisite fixture failed: ${error instanceof Error ? error.message : String(error)}`);
   }
 
   for (const name of EXPECTED) {
