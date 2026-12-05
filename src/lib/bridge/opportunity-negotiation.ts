@@ -302,11 +302,13 @@ export const reviewOpportunityAgreementLegal = createServerFn({ method: "POST" }
       }
     }
     return sql.transaction(async (tx) => {
-      const [row] = await tx<{ id: string; opportunity_id: string; agreement_status: string; created_by: string; owner_user_id: string; document_reference: string | null }>`
-        select a.id,a.opportunity_id,a.agreement_status,a.created_by,o.owner_user_id,a.document_reference
+      const [row] = await tx<{ id: string; opportunity_id: string; agreement_status: string; created_by: string; owner_user_id: string; participant_user_id: string; owner_organization_id: string | null; document_reference: string | null }>`
+        select a.id,a.opportunity_id,a.agreement_status,a.created_by,o.owner_user_id,e.participant_user_id,t.owner_organization_id,a.document_reference
         from bridge_opportunity_agreements a join bridge_commercial_opportunities o on o.id=a.opportunity_id
+        join bridge_opportunity_enquiries e on e.id=a.enquiry_id join bridge_titles t on t.id=o.source_title_id
         where a.id=${data.agreementId} for update`;
-      if (!row || row.document_reference !== document?.document_reference || row.agreement_status !== "LEGAL_REVIEW" || row.created_by === actor.userId || row.owner_user_id === actor.userId) {
+      if (!row || row.document_reference !== document?.document_reference || row.agreement_status !== "LEGAL_REVIEW" || row.created_by === actor.userId || row.owner_user_id === actor.userId || row.participant_user_id === actor.userId ||
+        (actor.organizationId && row.owner_organization_id === actor.organizationId)) {
         throw new Error("Independent Legal review is required");
       }
       const status = data.decision === "APPROVED" ? "LEGAL_APPROVED" : "REJECTED";
@@ -576,7 +578,9 @@ export const listLegalOpportunityAgreements = createServerFn({ method: "GET" })
       from bridge_opportunity_agreements a
       join bridge_commercial_opportunities o on o.id=a.opportunity_id
       join bridge_titles t on t.id=o.source_title_id
-      where a.agreement_status='LEGAL_REVIEW'
+      where a.agreement_status='LEGAL_REVIEW' and a.created_by<>${actor.userId}
+        and o.owner_user_id<>${actor.userId} and e.participant_user_id<>${actor.userId}
+        and t.owner_organization_id is distinct from ${actor.organizationId ?? null}
       order by a.created_at asc limit 100`;
     return { agreements };
   });
@@ -627,14 +631,14 @@ export const reviewOpportunitySourceClearance = createServerFn({ method: "POST" 
     }
     const sql = await getSql();
     return sql.transaction(async (tx) => {
-      const [row] = await tx<{ id: string; owner_user_id: string; opportunity_kind: string; curation_status: string; introduced_to_buyers_at: Date | null }>`
-        select o.id,o.owner_user_id,o.opportunity_kind,sc.curation_status,sc.introduced_to_buyers_at
-        from bridge_commercial_opportunities o
+      const [row] = await tx<{ id: string; owner_user_id: string; owner_organization_id: string | null; opportunity_kind: string; curation_status: string; introduced_to_buyers_at: Date | null }>`
+        select o.id,o.owner_user_id,t.owner_organization_id,o.opportunity_kind,sc.curation_status,sc.introduced_to_buyers_at
+        from bridge_commercial_opportunities o join bridge_titles t on t.id=o.source_title_id
         join bridge_story_concept_submissions sc on sc.title_id=o.source_title_id
         where o.id=${data.opportunityId} for update`;
       if (!row || row.opportunity_kind !== "STORY_CONCEPT" ||
         row.curation_status !== "INTRODUCED_TO_BUYERS" || !row.introduced_to_buyers_at ||
-        row.owner_user_id === actor.userId) throw new Error("Independent Legal clearance is not eligible");
+        row.owner_user_id === actor.userId || (actor.organizationId && row.owner_organization_id === actor.organizationId)) throw new Error("Independent Legal clearance is not eligible");
       const [review] = await tx<{ id: string }>`
         insert into bridge_opportunity_source_clearance_reviews
           (opportunity_id,rights_status,legal_status,evidence_reference,evidence_byte_size,evidence_etag,evidence_sha256,reviewer_user_id,reviewer_note)
@@ -667,6 +671,7 @@ export const listOpportunitySourceClearanceQueue = createServerFn({ method: "GET
         where r.opportunity_id=o.id order by r.reviewed_at desc limit 1
       ) latest on true
       where o.opportunity_kind='STORY_CONCEPT' and sc.curation_status='INTRODUCED_TO_BUYERS'
+        and o.owner_user_id<>${actor.userId} and t.owner_organization_id is distinct from ${actor.organizationId ?? null}
       order by sc.introduced_to_buyers_at asc limit 100`;
     return { opportunities };
   });
