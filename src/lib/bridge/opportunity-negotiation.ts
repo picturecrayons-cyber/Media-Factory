@@ -6,6 +6,7 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
+import { assertBuyerPublishable } from "./buyer-visibility";
 
 const id = z.string().uuid();
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
@@ -41,29 +42,54 @@ export const publishCommercialOpportunity = createServerFn({ method: "POST" })
     
     const sql = await getSql();
     return sql.transaction(async (tx) => {
-      const [op] = await tx<{ id: string; opportunity_kind: string; source_title_id: string; status: string; owner_user_id: string; title_owner_user_id: string; publication_state: string }>`
-        select o.id,o.opportunity_kind,o.source_title_id,t.status,o.owner_user_id,t.owner_user_id as title_owner_user_id,o.publication_state
+      const [op] = await tx<{ id: string; opportunity_kind: string; source_title_id: string; status: string; owner_user_id: string; title_owner_user_id: string; owner_account_type: string; owner_organization_id: string | null; publication_state: string }>`
+        select o.id,o.opportunity_kind,o.source_title_id,t.status,o.owner_user_id,
+          t.owner_user_id as title_owner_user_id,t.owner_account_type,t.owner_organization_id,o.publication_state
         from bridge_commercial_opportunities o join bridge_titles t on t.id=o.source_title_id
         where o.id=${data.opportunityId} for update`;
-      if (!op || op.owner_user_id !== op.title_owner_user_id) throw new Error("Opportunity ownership no longer matches its canonical title");
+      if (!op) throw new Error("Opportunity not found");
+      const [ownership] = await tx<{ authorized: boolean }>`
+        select (
+          ${op.owner_user_id}=${op.title_owner_user_id}
+          or (
+            ${op.owner_account_type}='studio'
+            and ${op.owner_organization_id}::uuid is not null
+            and exists (
+              select 1 from bridge_organization_memberships m
+              where m.organization_id=${op.owner_organization_id}::uuid
+                and m.user_id=${op.owner_user_id}
+                and m.status='active'
+                and m.membership_role in ('owner','admin')
+            )
+          )
+        ) as authorized`;
+      if (!ownership?.authorized) throw new Error("Opportunity creator is not an authorized owner/admin of the canonical title organization");
       if (["CLOSED","WITHDRAWN"].includes(op.publication_state)) throw new Error("Closed or withdrawn opportunities cannot be republished");
-      if (op.opportunity_kind === "FINISHED_FILM") {
-        if (op.status !== "LIVE_FOR_BUYERS") throw new Error("Finished Film buyer publication gates are not currently satisfied");
-      } else {
+      if (op.opportunity_kind === "FINISHED_FILM" && data.buyerVisible) {
+        await assertBuyerPublishable(op.source_title_id);
+      }
+      if (op.opportunity_kind === "STORY_CONCEPT") {
         const [concept] = await tx<{ curation_status: string; introduced_to_buyers_at: Date | null }>`
           select curation_status,introduced_to_buyers_at
           from bridge_story_concept_submissions where title_id=${op.source_title_id} for update`;
         if (!concept || concept.curation_status !== "INTRODUCED_TO_BUYERS" || !concept.introduced_to_buyers_at) {
           throw new Error("Story / Concept must complete the existing curation and buyer-introduction workflow");
         }
-        const [clearance] = await tx<{ rights_status: string; legal_status: string; evidence_reference: string; reviewer_user_id: string }>`
-          select rights_status,legal_status,evidence_reference,reviewer_user_id
-          from bridge_opportunity_source_clearance_reviews where opportunity_id=${op.id}
-          order by reviewed_at desc limit 1`;
-        if (!clearance || clearance.rights_status !== "APPROVED" || clearance.legal_status !== "APPROVED" ||
-          !clearance.evidence_reference || clearance.reviewer_user_id === op.owner_user_id) {
-          throw new Error("Independent Legal rights-clearance evidence is required before Story / Concept publication");
+        if (data.buyerVisible) {
+          const [clearance] = await tx<{ rights_status: string; legal_status: string; evidence_reference: string; reviewer_user_id: string }>`
+            select rights_status,legal_status,evidence_reference,reviewer_user_id
+            from bridge_opportunity_source_clearance_reviews where opportunity_id=${op.id}
+            order by reviewed_at desc, id desc limit 1`;
+          if (!clearance || clearance.rights_status !== "APPROVED" || clearance.legal_status !== "APPROVED" ||
+            !clearance.evidence_reference || clearance.reviewer_user_id === op.owner_user_id) {
+            throw new Error("Independent Legal rights-clearance evidence is required before Story / Concept buyer publication");
+          }
         }
+      }
+      if (data.investorVisible) {
+        const [investorGate] = await tx<{ eligible: boolean }>`
+          select public.bridge_commercial_opportunity_is_eligible(${op.id}::uuid,'INVESTOR') as eligible`;
+        if (!investorGate?.eligible) throw new Error("Independent Legal investor-eligibility approval is required before Investor publication");
       }
       const state = data.buyerVisible ? "BUYER_DISCOVERABLE" : data.investorVisible ? "INVESTOR_DISCOVERABLE" : "DRAFT";
       await tx`update bridge_commercial_opportunities set publication_state=${state},
