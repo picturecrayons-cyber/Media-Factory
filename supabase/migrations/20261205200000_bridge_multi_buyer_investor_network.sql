@@ -166,7 +166,8 @@ create index if not exists bridge_commercial_legal_reviews_version_idx
 create table if not exists public.bridge_commercial_signatories (
   id uuid primary key default gen_random_uuid(),
   agreement_version_id uuid not null references public.bridge_commercial_agreement_versions(id) on delete restrict,
-  participant_id uuid not null references public.bridge_commercial_participants(id) on delete restrict,
+  participant_id uuid null references public.bridge_commercial_participants(id) on delete restrict,
+  signatory_party text not null check (signatory_party in ('OWNER','PARTICIPANT')),
   signatory_user_id text not null,
   signatory_name text not null,
   authority_reference text null,
@@ -174,6 +175,98 @@ create table if not exists public.bridge_commercial_signatories (
     check (signature_status in ('PENDING','SIGNED','DECLINED','REVOKED')),
   signed_at timestamptz null,
   signature_evidence_key text null,
+  signature_evidence_sha256 text null check (signature_evidence_sha256 is null or signature_evidence_sha256 ~ '^[a-f0-9]{64} timestamptz not null default now(),
+  constraint bridge_commercial_signatory_signature_ck check (
+    (signature_status='SIGNED') = (signed_at is not null and signature_evidence_key is not null and signature_evidence_sha256 is not null)
+  ),
+  constraint bridge_commercial_signatory_version_user_uq unique(agreement_version_id,signatory_user_id)
+);
+
+-- All new records are RLS-protected. Direct client writes are deliberately not granted;
+-- authenticated reads are limited to opportunity owners, active participants and authorized
+-- internal staff. Mutations must pass server-side permission/state-machine checks.
+do $$
+declare t text;
+begin
+  foreach t in array array[
+    'bridge_commercial_opportunities','bridge_commercial_participants',
+    'bridge_commercial_enquiries','bridge_commercial_offers',
+    'bridge_commercial_negotiation_events','bridge_commercial_agreements',
+    'bridge_commercial_agreement_versions','bridge_commercial_legal_reviews','bridge_commercial_signatories'
+  ] loop
+    execute format('alter table public.%I enable row level security',t);
+    execute format('revoke all on table public.%I from anon, authenticated',t);
+    execute format('grant select on table public.%I to authenticated',t);
+  end loop;
+end $$;
+
+create or replace function public.bridge_commercial_can_read(p_opportunity_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1
+    from public.bridge_commercial_opportunities o
+    where o.id=p_opportunity_id
+      and (
+        o.owner_user_id=auth.uid()::text
+        or exists (
+          select 1 from public.bridge_commercial_participants p
+          where p.opportunity_id=o.id and p.user_id=auth.uid()::text
+            and p.access_status='ACTIVE'
+            and (p.expires_at is null or p.expires_at>now())
+        )
+        or exists (
+          select 1 from public.bridge_profiles bp
+          where bp.user_id=auth.uid()::text
+            and bp.internal_role in ('admin','super_admin')
+        )
+      )
+  );
+$$;
+revoke all on function public.bridge_commercial_can_read(uuid) from public, anon;
+grant execute on function public.bridge_commercial_can_read(uuid) to authenticated;
+
+create policy bridge_commercial_opportunities_read on public.bridge_commercial_opportunities
+for select to authenticated using (public.bridge_commercial_can_read(id));
+create policy bridge_commercial_participants_read on public.bridge_commercial_participants
+for select to authenticated using (public.bridge_commercial_can_read(opportunity_id));
+create policy bridge_commercial_enquiries_read on public.bridge_commercial_enquiries
+for select to authenticated using (public.bridge_commercial_can_read(opportunity_id));
+create policy bridge_commercial_offers_read on public.bridge_commercial_offers
+for select to authenticated using (public.bridge_commercial_can_read(opportunity_id));
+create policy bridge_commercial_events_read on public.bridge_commercial_negotiation_events
+for select to authenticated using (public.bridge_commercial_can_read(opportunity_id));
+create policy bridge_commercial_agreements_read on public.bridge_commercial_agreements
+for select to authenticated using (
+  public.bridge_commercial_can_read(opportunity_id)
+  or exists(select 1 from public.bridge_profiles bp where bp.user_id=auth.uid()::text and bp.internal_role in ('legal_reviewer','super_admin'))
+);
+create policy bridge_commercial_agreement_versions_read on public.bridge_commercial_agreement_versions
+for select to authenticated using (
+  exists(select 1 from public.bridge_commercial_agreements a
+    where a.id=agreement_id and (
+      public.bridge_commercial_can_read(a.opportunity_id)
+      or exists(select 1 from public.bridge_profiles bp where bp.user_id=auth.uid()::text and bp.internal_role in ('legal_reviewer','super_admin'))
+    ))
+);
+create policy bridge_commercial_legal_reviews_read on public.bridge_commercial_legal_reviews
+for select to authenticated using (
+  exists(select 1 from public.bridge_profiles bp where bp.user_id=auth.uid()::text and bp.internal_role in ('legal_reviewer','super_admin'))
+);
+create policy bridge_commercial_signatories_read on public.bridge_commercial_signatories
+for select to authenticated using (
+  exists(select 1 from public.bridge_commercial_agreement_versions v
+    join public.bridge_commercial_agreements a on a.id=v.agreement_id
+    where v.id=agreement_version_id and public.bridge_commercial_can_read(a.opportunity_id))
+  or exists(select 1 from public.bridge_profiles bp where bp.user_id=auth.uid()::text and bp.internal_role in ('legal_reviewer','super_admin'))
+);
+
+commit;
+),
   created_at timestamptz not null default now(),
   constraint bridge_commercial_signatory_signature_ck check (
     (signature_status='SIGNED') = (signed_at is not null and signature_evidence_key is not null)
