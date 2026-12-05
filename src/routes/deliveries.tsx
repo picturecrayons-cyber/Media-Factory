@@ -30,7 +30,9 @@ function Deliveries() {
     <RequireBridge>
       {(actor) => (
         <BridgeShell actor={actor} title="Deliveries">
-          <VendorJobs actor={actor} />
+          {actor.internalRole && hasPermission(actor, "title.deliver") ? (
+            <VendorJobs actor={actor} />
+          ) : null}
           <DeliveryList />
         </BridgeShell>
       )}
@@ -40,8 +42,8 @@ function Deliveries() {
 
 function VendorJobs({ actor }: { actor: Actor }) {
   const queryClient = useQueryClient();
-  const canRequest = hasPermission(actor, "title.deliver") || hasPermission(actor, "title.create");
-  const canManage = hasPermission(actor, "title.deliver");
+  const canRequest = Boolean(actor.internalRole) && hasPermission(actor, "title.deliver");
+  const canManage = Boolean(actor.internalRole) && hasPermission(actor, "title.deliver");
   const canApprove = hasPermission(actor, "loop.publish");
   const [type, setType] = useState<VendorJobType>("human_qc");
   const [titleId, setTitleId] = useState("");
