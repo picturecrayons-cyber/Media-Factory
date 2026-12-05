@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
+import { OpportunityNetworkWorkspace } from "@/components/bridge/opportunity-network";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listInvestorInvestments } from "@/lib/bridge/investor";
 
@@ -11,7 +12,7 @@ function Investor() {
     <RequireBridge allow="investor">
       {(actor) => (
         <BridgeShell actor={actor} title="Investor desk">
-          <InvestorBody userId={actor.userId} />
+          <div className="space-y-8"><OpportunityNetworkWorkspace userId={actor.userId} audience="INVESTOR" /><InvestorBody userId={actor.userId} /></div>
         </BridgeShell>
       )}
     </RequireBridge>
