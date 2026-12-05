@@ -87,10 +87,10 @@ export const listMyCommercialOpportunities = createServerFn({ method: "GET" })
     }
     const rows = await sql<{
       id: string; opportunity_kind: string; source_title_id: string; title_name: string;
-      publication_state: string; buyer_visibility: boolean; investor_visibility: boolean; created_at: string | Date;
+      publication_state: string; buyer_visibility: boolean; investor_visibility: boolean; created_at: string;
     }>`
       select o.id, o.opportunity_kind, o.source_title_id, t.name as title_name,
-             o.publication_state, o.buyer_visibility, o.investor_visibility, o.created_at
+             o.publication_state, o.buyer_visibility, o.investor_visibility, o.created_at::text as created_at
       from public.bridge_commercial_opportunities o
       join public.bridge_titles t on t.id = o.source_title_id
       where o.owner_user_id = ${actor.userId}
