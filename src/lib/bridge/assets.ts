@@ -281,7 +281,7 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
     const entitled = await hasLicenseEntitlement(actor.userId, title.id);
     const decision = downloadDecision({
       kind: asset.kind,
-      actorIsOwner: title.ownerUserId === actor.userId,
+      actorIsOwner: canOperateOnTitle(actor, title, "asset.sign_download", "asset.sign_download"),
       actorIsInternal: Boolean(actor.internalRole),
       accountType: actor.accountType,
       hasLicenseEntitlement: entitled,
