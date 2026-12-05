@@ -64,7 +64,7 @@ export function NewSubmissionPanel({ initialPath = "none" }: { initialPath?: Exc
           <div className="rounded-xl border border-dashed border-line p-4 text-left opacity-60">
             <p className="font-medium">Story / Concept</p>
             <p className="mt-1 text-xs leading-relaxed text-muted">
-              Coming soon. Enable after migration + STORY_CONCEPT_ENABLED.
+              Submission is disabled until the Testing feature flag and authenticated workflow checks are verified.
             </p>
           </div>
         )}
