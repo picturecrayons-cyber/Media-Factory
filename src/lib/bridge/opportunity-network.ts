@@ -117,7 +117,8 @@ export const inviteOpportunityParticipant = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "super_admin") throw new Error("Super Admin invitation required");
-    if (new Date(data.expiresAt) <= new Date()) throw new Error("Invitation expiry must be in the future");
+    const expiryTime = Date.parse(data.expiresAt);
+    if (!Number.isFinite(expiryTime) || expiryTime <= Date.now()) throw new Error("Invitation expiry must be a valid future timestamp");
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const [opportunity] = await tx<{ id: string; publication_state: string; buyer_visibility: boolean; investor_visibility: boolean }>`
