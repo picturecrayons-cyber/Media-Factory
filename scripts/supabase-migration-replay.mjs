@@ -58,6 +58,9 @@ const allMigrationNames = (await readdir(MIGRATIONS_DIR))
 // recovered Production migration ledger. Replay the 70 ledger files first,
 // then apply this candidate only to the disposable local replay database.
 const candidateMigrations = new Set([
+  "20261202100000_bridge_founder_super_admin_identity_preflight.sql",
+  "20261203000000_bridge_studio_title_fixture_classification.sql",
+  "20261204201235_bridge_audit_logs_append_only.sql",
   "20261123120000_bridge_homepage_carousel.sql",
   "20261123170000_bridge_legal_acceptances.sql",
   "20261123190000_bridge_service_request_workflow.sql",
@@ -71,7 +74,7 @@ const candidateMigrations = new Set([
   "20261204203100_bridge_distribution_interest_explicit_deny_policies.sql",
   "20261205090000_bridge_shared_notifications.sql",
   "20261205100000_bridge_public_submission_authority.sql",
-  "20261205001500_bridge_creator_studio_schema_reconciliation.sql",
+  "20261205020000_bridge_creator_studio_schema_reconciliation.sql",
 ]);
 const candidateNames = allMigrationNames.filter((name) => candidateMigrations.has(name));
 const names = allMigrationNames.filter((name) => !candidateMigrations.has(name));
