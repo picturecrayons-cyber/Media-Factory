@@ -34,7 +34,7 @@ function Internal() {
             canInvite={hasPermission(actor, "users.invite_internal")}
             canPublish={hasPermission(actor, "loop.publish")}
             canRevoke={hasPermission(actor, "loop.revoke")}
-            canReviewLegal={hasPermission(actor, "title.rights_review")}
+            canReviewLegal={actor.internalRole === "legal_reviewer"}
           />
         </BridgeShell>
       )}
