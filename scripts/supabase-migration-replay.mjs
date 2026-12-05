@@ -79,6 +79,7 @@ const candidateMigrations = new Set([
   "20261205090000_bridge_shared_notifications.sql",
   "20261205100000_bridge_public_submission_authority.sql",
   "20261205110000_bridge_creator_studio_schema_reconciliation.sql",
+  "20261205153000_loop_immutable_analytics_events.sql",
 ]);
 const candidateNames = allMigrationNames.filter((name) => candidateMigrations.has(name));
 const names = allMigrationNames.filter((name) => !candidateMigrations.has(name));
