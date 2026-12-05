@@ -25,7 +25,7 @@ export const Route = createFileRoute("/api/bridge/asset")({
         try {
           assertSameSiteRequest();
           const authorization = request.headers.get("authorization") ?? "";
-          const bearerToken = /^Bearer\\s+(.+)$/i.exec(authorization)?.[1];
+          const bearerToken = /^Bearer\s+(.+)$/i.exec(authorization)?.[1];
           if (!bearerToken) return new Response(null, { status: 401 });
 
           const user = await requireUser(bearerToken);
