@@ -119,8 +119,21 @@ test("atomic state transition: migration queue and title master/poster only adva
       );
     `);
 
-    // Migration 0021 creates the Production register table. Reuse that schema
-    // here rather than defining a second, drifting test-only copy.
+    // The historical local fixture migrations do not include the canonical
+    // hosted Production-register migration. Define only the columns exercised
+    // by persistVerifiedAsset so this unit test remains self-contained.
+    await db.exec(`
+      create table bridge_production_assets (
+        id uuid primary key default gen_random_uuid(),
+        title_id text not null references bridge_titles(id),
+        category text not null,
+        file_name text not null,
+        file_path text not null,
+        file_size bigint not null,
+        content_type text,
+        tags jsonb not null default '{}'::jsonb
+      );
+    `);
 
     await db.exec(`
       insert into bridge_titles (id, slug, name, owner_user_id, owner_account_type, status)
