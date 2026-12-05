@@ -55,3 +55,28 @@ test("report endpoint is read-only and cannot authorize Loop publication", () =>
   assert.match(source, /publicationAuthorized: Boolean/);
   assert.match(source, /independent Bridge publication workflow remains authoritative/);
 });
+
+
+test("Creator and Studio title workspace exposes guided metadata and upload submission", async () => {
+  const workspace = await readFile(new URL("../src/routes/title.$id.tsx", import.meta.url), "utf8");
+  assert.match(workspace, /SubmissionWorkspace/);
+  assert.match(workspace, /Save metadata/);
+  assert.match(workspace, /Open Files \/ Uploads/);
+  assert.match(workspace, /Legal & Ownership documents/);
+  assert.match(workspace, /Required files/);
+});
+
+test("Super Admin reports include metadata completeness and asset presence without storage keys", () => {
+  assert.match(source, /metadataComplete/);
+  assert.match(source, /submissionMissing/);
+  assert.match(source, /bridge_assets/);
+  assert.doesNotMatch(source, /select[^\x60]*s3_key[^\x60]*from bridge_assets/s);
+});
+
+test("Marketplace buyer visibility and delivery workstation are Super Admin-only", async () => {
+  const rbac = await readFile(new URL("../src/lib/bridge/rbac.ts", import.meta.url), "utf8");
+  const adminBlock = rbac.match(/admin:\s*\[([\s\S]*?)\],\s*super_admin:/)?.[1] ?? "";
+  assert.doesNotMatch(adminBlock, /title\.license|title\.deliver/);
+  const adminUi = await readFile(new URL("../src/routes/admin/workstations.tsx", import.meta.url), "utf8");
+  assert.match(adminUi, /!\["Review Reports", "Buyers", "Deliveries"\]\.includes\(tab\)/);
+});
