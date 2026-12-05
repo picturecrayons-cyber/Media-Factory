@@ -144,20 +144,7 @@ export const listAuthorizedCommercialOpportunities = createServerFn({ method: "G
         and ((${participantClass}='BUYER' and o.buyer_visibility)
           or (${participantClass}='INVESTOR' and o.investor_visibility))
         and o.publication_state not in ('CLOSED','WITHDRAWN')
-        and (
-          (o.opportunity_kind='FINISHED_FILM' and t.status='LIVE_FOR_BUYERS')
-          or (o.opportunity_kind='STORY_CONCEPT' and exists (
-            select 1 from bridge_story_concept_submissions s
-            join lateral (
-              select r.rights_status,r.legal_status
-              from bridge_opportunity_source_clearance_reviews r
-              where r.opportunity_id=o.id order by r.reviewed_at desc limit 1
-            ) clearance on true
-            where s.title_id=t.id and s.curation_status='INTRODUCED_TO_BUYERS'
-              and s.introduced_to_buyers_at is not null
-              and clearance.rights_status='APPROVED' and clearance.legal_status='APPROVED'
-          ))
-        )
+        and public.bridge_commercial_opportunity_is_eligible(o.id, ${participantClass})
       order by o.updated_at desc limit 100`;
     return { opportunities: rows };
   });
