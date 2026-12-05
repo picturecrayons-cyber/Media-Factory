@@ -77,7 +77,8 @@ create index if not exists bridge_commercial_enquiries_opportunity_idx
 create table if not exists public.bridge_commercial_offers (
   id uuid primary key default gen_random_uuid(),
   opportunity_id uuid not null references public.bridge_commercial_opportunities(id) on delete restrict,
-  participant_id uuid not null references public.bridge_commercial_participants(id) on delete restrict,
+  participant_id uuid null references public.bridge_commercial_participants(id) on delete restrict,
+  submitter_role text not null check (submitter_role in ('OWNER','PARTICIPANT')),
   enquiry_id uuid null references public.bridge_commercial_enquiries(id) on delete restrict,
   parent_offer_id uuid null references public.bridge_commercial_offers(id) on delete restrict,
   offer_version integer not null check (offer_version > 0),
@@ -91,7 +92,7 @@ create table if not exists public.bridge_commercial_offers (
   responded_at timestamptz null,
   response_note text null,
   created_at timestamptz not null default now(),
-  constraint bridge_commercial_offer_version_uq unique(participant_id,offer_version)
+  constraint bridge_commercial_offer_version_uq unique(opportunity_id,offer_version)
 );
 create index if not exists bridge_commercial_offers_opportunity_idx
   on public.bridge_commercial_offers(opportunity_id,submitted_at desc);
@@ -102,7 +103,7 @@ create table if not exists public.bridge_commercial_negotiation_events (
   participant_id uuid null references public.bridge_commercial_participants(id) on delete restrict,
   offer_id uuid null references public.bridge_commercial_offers(id) on delete restrict,
   event_type text not null check (event_type in (
-    'ENQUIRY_SUBMITTED','ENQUIRY_ACKNOWLEDGED','OFFER_SUBMITTED','COUNTEROFFER_SUBMITTED',
+    'OPPORTUNITY_OPENED','ENQUIRY_SUBMITTED','ENQUIRY_ACKNOWLEDGED','OFFER_SUBMITTED','COUNTEROFFER_SUBMITTED',
     'OFFER_ACCEPTED_IN_PRINCIPLE','OFFER_DECLINED','OFFER_WITHDRAWN',
     'PARTICIPANT_INVITED','PARTICIPANT_ACTIVATED','PARTICIPANT_REVOKED',
     'AGREEMENT_DRAFTED','AGREEMENT_SUBMITTED_FOR_LEGAL','LEGAL_APPROVED','LEGAL_REJECTED',
