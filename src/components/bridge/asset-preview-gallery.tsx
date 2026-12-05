@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { requestAssetDownload } from "@/lib/bridge/assets";
 import { getBearerToken } from "@/lib/auth/client";
 
 type PreviewAsset = {
