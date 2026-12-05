@@ -583,6 +583,40 @@ try {
   `);
   console.log("[migration-replay] restored verified pre-ledger DIT trigger functions locally");
 
+  // The immutable title-relationship event ledger is also a verified hosted
+  // Testing baseline that predates the recovered Production migration set.
+  // Restore an empty, structurally compatible table and its immutable trigger
+  // only in this disposable local replay database.
+  await client.query(`
+    create table if not exists public.bridge_title_relationship_events (
+      id uuid primary key default gen_random_uuid(),
+      relationship_id uuid not null,
+      title_id text not null,
+      event_type text not null,
+      previous_status text,
+      new_status text not null,
+      actor_user_id text not null,
+      reason text,
+      event_metadata jsonb not null default '{}'::jsonb,
+      created_at timestamptz not null default now()
+    );
+    create or replace function public.bridge_title_relationship_events_immutable()
+    returns trigger
+    language plpgsql
+    set search_path = ''
+    as $function$
+    begin
+      raise exception 'Title relationship audit events are append-only';
+    end;
+    $function$;
+    drop trigger if exists bridge_title_relationship_events_immutable_trg
+      on public.bridge_title_relationship_events;
+    create trigger bridge_title_relationship_events_immutable_trg
+      before update or delete on public.bridge_title_relationship_events
+      for each row execute function public.bridge_title_relationship_events_immutable();
+  `);
+  console.log("[migration-replay] restored empty immutable title-relationship event baseline locally");
+
   // Apply candidate-only migrations after the recovered Production ledger.
   // This is an isolated local replay database, never a hosted STAGING/PRODUCTION DB.
   for (const name of candidateNames) {
