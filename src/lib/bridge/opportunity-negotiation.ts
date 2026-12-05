@@ -492,3 +492,40 @@ export const searchEligibleOpportunityParticipants = createServerFn({ method: "G
       order by display_name,email limit 30`;
     return { participants: rows };
   });
+
+
+export const listMyOpportunityAgreements = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ enquiryId: id }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    const [thread] = await sql<{ id: string; owner_user_id: string; participant_user_id: string; participant_class: string; grant_status: string; expires_at: Date | null; owner_organization_id: string | null }>`
+      select e.id,o.owner_user_id,e.participant_user_id,e.participant_class,p.grant_status,p.expires_at,t.owner_organization_id
+      from bridge_opportunity_enquiries e
+      join bridge_commercial_opportunities o on o.id=e.opportunity_id
+      join bridge_titles t on t.id=o.source_title_id
+      join bridge_opportunity_participants p on p.id=e.participant_id
+      where e.id=${data.enquiryId}`;
+    if (!thread) throw new Error("Not found");
+    const isParticipant = thread.participant_user_id === actor.userId &&
+      actor.accountType === thread.participant_class.toLowerCase() && thread.grant_status === "ACTIVE" &&
+      (!thread.expires_at || new Date(thread.expires_at) > new Date());
+    let studioManager = false;
+    if (actor.accountType === "studio" && actor.organizationId && actor.organizationId === thread.owner_organization_id) {
+      const membership = await sql<{ membership_role: string }>`
+        select membership_role from bridge_organization_memberships
+        where organization_id=${actor.organizationId}::uuid and user_id=${actor.userId} and status='active' limit 1`;
+      studioManager = ["owner","admin"].includes(membership[0]?.membership_role ?? "");
+    }
+    if (actor.userId !== thread.owner_user_id && !isParticipant && !studioManager) throw new Error("Not found");
+    const agreements = await sql`
+      select a.id,a.version,a.agreement_status,a.terms,a.document_reference,a.created_at,
+        coalesce((select jsonb_agg(jsonb_build_object('party',s.signatory_party,'status',s.signature_status,'name',s.signatory_name)
+          order by s.signatory_party) from bridge_opportunity_agreement_signatories s where s.agreement_id=a.id),'[]'::jsonb) as signatures
+      from bridge_opportunity_agreements a
+      where a.enquiry_id=${data.enquiryId}
+      order by a.version desc`;
+    return { agreements };
+  });
