@@ -1,7 +1,7 @@
 export const RELEASE_FILMS = [
-  { id: "cb8c141dc72d727a53a4f35d8851e100", name: "Jananam", language: "Malayalam" },
-  { id: "f15e0a5385aaf8365f6ad730de747da0", name: "Pranayam", language: "Telugu" },
-  { id: "858f0ec5a11bc9acd2e9c20266541a3a", name: "Malayalakkara", language: "Malayalam" },
+  { id: "cb8c141dc72d727a53a4f35d8851e100", name: "Jananam", language: "Malayalam", slug: "jananam" },
+  { id: "f15e0a5385aaf8365f6ad730de747da0", name: "Pranayam", language: "Telugu", slug: "pranayam" },
+  { id: "858f0ec5a11bc9acd2e9c20266541a3a", name: "Malayalakkara", language: "Malayalam", slug: "malayalakkara" },
 ];
 
 export function hasWorldwideTvodGrant(grant, language, now = new Date()) {
@@ -30,6 +30,6 @@ export function ditCopiesMatch(session, copies) {
   });
 }
 
-export function gate(status, detail = "") {
-  return { status, detail };
+export function gate(status, detail = "", evidence = null) {
+  return { status, detail, evidence };
 }
