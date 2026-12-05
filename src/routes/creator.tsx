@@ -6,7 +6,6 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
-import { ServiceCentre } from "@/components/bridge/service-centre";
 import { listTitles } from "@/lib/bridge/titles";
 import { OwnerDistributionInterestDesk } from "@/components/bridge/distribution-interest-desk";
 import { TitleFinanceWorkspace } from "@/components/bridge/title-finance-workspace";
@@ -19,10 +18,9 @@ const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVI
 
 const NAV = [
   ["overview", "Overview"],
-  ["add", "Add Film"],
+  ["add", "Submit"],
   ["documents", "Documents"],
   ["distribution", "Distribution"],
-  ["services", "Services"],
   ["finance", "Finance"],
 ] as const;
 
@@ -150,8 +148,8 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
           <Panel title="Add Film">
             <NewSubmissionPanel initialPath={submissionPath} />
             <details className="mt-3 rounded-lg border border-line p-3">
-              <summary className="cursor-pointer text-sm font-medium">Story / concept submissions</summary>
-              <div className="mt-3"><MyStoryConcepts userId={actor.userId} /></div>
+              <summary className="cursor-pointer text-sm font-medium">Story & Concept for Originals</summary>
+              <div className="mt-3"><MyStoryConcepts /></div>
             </details>
           </Panel>
         ) : null}
@@ -165,9 +163,6 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
         ) : null}
 
         {section === "services" ? (
-          <Panel title="Services"><ServiceCentre audience="Creator" userId={actor.userId} /></Panel>
-        ) : null}
-
         {section === "finance" ? (
           <Panel title="Finance"><TitleFinanceWorkspace actor={actor} /></Panel>
         ) : null}
