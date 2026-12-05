@@ -71,6 +71,7 @@ const candidateMigrations = new Set([
   "20261204203100_bridge_distribution_interest_explicit_deny_policies.sql",
   "20261205090000_bridge_shared_notifications.sql",
   "20261205100000_bridge_public_submission_authority.sql",
+  "20261205001500_bridge_creator_studio_schema_reconciliation.sql",
 ]);
 const candidateNames = allMigrationNames.filter((name) => candidateMigrations.has(name));
 const names = allMigrationNames.filter((name) => !candidateMigrations.has(name));
@@ -1016,6 +1017,21 @@ try {
   if (!carouselReady.rows[0]?.column_ready || !carouselReady.rows[0]?.constraint_ready) {
     throw new Error("Homepage carousel column/array constraint is incomplete");
   }
+
+  const creatorStudioParity = await client.query(`
+    select
+      exists(select 1 from information_schema.columns where table_schema='public' and table_name='loop_titles' and column_name='playback_path') as playback_path,
+      exists(select 1 from information_schema.columns where table_schema='public' and table_name='bridge_title_submission_intake' and column_name='submitted_by') as submitted_by,
+      exists(select 1 from information_schema.columns where table_schema='public' and table_name='bridge_title_submission_intake' and column_name='declaration_version') as declaration_version,
+      exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname='bridge_notifications' and c.relrowsecurity) as notifications_rls,
+      exists(select 1 from pg_trigger t join pg_class c on c.oid=t.tgrelid where c.oid='public.bridge_audit_logs'::regclass and t.tgname='bridge_audit_logs_append_only' and not t.tgisinternal) as audit_append_only,
+      exists(select 1 from pg_trigger t join pg_class c on c.oid=t.tgrelid where c.oid='public.bridge_title_relationship_events'::regclass and t.tgname='bridge_title_relationship_events_immutable_trg' and not t.tgisinternal) as relationship_events_immutable
+  `);
+  const parity = creatorStudioParity.rows[0];
+  if (!parity || Object.values(parity).some((value) => value !== true)) {
+    throw new Error("Creator/Studio forward migration parity or append-only guard verification failed: " + JSON.stringify(parity));
+  }
+  console.log("[migration-replay] PASS: Creator/Studio schema parity and append-only audit/event guards");
 
   const fixtureCheck = await client.query(
     `select
