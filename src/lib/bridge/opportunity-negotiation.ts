@@ -44,13 +44,19 @@ export const publishCommercialOpportunity = createServerFn({ method: "POST" })
       if (op.opportunity_kind === "FINISHED_FILM") {
         if (op.status !== "LIVE_FOR_BUYERS") throw new Error("Finished Film buyer publication gates are not currently satisfied");
       } else {
-        const [concept] = await tx<{ curation_status: string; legal_status: string; editorial_status: string; fee_certified_at: Date | null; rights_declaration_accepted_at: Date | null }>`
-          select curation_status,legal_status,editorial_status,fee_certified_at,rights_declaration_accepted_at
+        const [concept] = await tx<{ curation_status: string; introduced_to_buyers_at: Date | null }>`
+          select curation_status,introduced_to_buyers_at
           from bridge_story_concept_submissions where title_id=${op.source_title_id} for update`;
-        if (!concept || !["APPROVED","INTRODUCED_TO_BUYERS"].includes(concept.curation_status) ||
-          concept.legal_status !== "APPROVED" || concept.editorial_status !== "APPROVED" ||
-          !concept.fee_certified_at || !concept.rights_declaration_accepted_at) {
-          throw new Error("Story / Concept curation, rights declaration, Legal, editorial and fee gates must pass");
+        if (!concept || concept.curation_status !== "INTRODUCED_TO_BUYERS" || !concept.introduced_to_buyers_at) {
+          throw new Error("Story / Concept must complete the existing curation and buyer-introduction workflow");
+        }
+        const [clearance] = await tx<{ rights_status: string; legal_status: string; evidence_reference: string; reviewer_user_id: string }>`
+          select rights_status,legal_status,evidence_reference,reviewer_user_id
+          from bridge_opportunity_source_clearance_reviews where opportunity_id=${op.id}
+          order by reviewed_at desc limit 1`;
+        if (!clearance || clearance.rights_status !== "APPROVED" || clearance.legal_status !== "APPROVED" ||
+          !clearance.evidence_reference || clearance.reviewer_user_id === op.owner_user_id) {
+          throw new Error("Independent Legal rights-clearance evidence is required before Story / Concept publication");
         }
       }
       const state = data.buyerVisible && data.investorVisible ? "BUYER_AND_INVESTOR_DISCOVERABLE"
@@ -569,4 +575,65 @@ export const listCommercialAgreementAdminQueue = createServerFn({ method: "GET" 
       where a.agreement_status in ('DRAFT','LEGAL_APPROVED')
       order by a.created_at asc limit 100`;
     return { agreements };
+  });
+
+
+const sourceClearanceInput = z.object({
+  opportunityId: id,
+  rightsStatus: z.enum(["APPROVED","REJECTED"]),
+  legalStatus: z.enum(["APPROVED","REJECTED"]),
+  evidenceReference: z.string().trim().min(8).max(500).refine(privateObjectKey,"Use a private evidence object key"),
+  note: z.string().trim().min(8).max(4000),
+});
+export const reviewOpportunitySourceClearance = createServerFn({ method: "POST" })
+  .middleware([authMiddleware]).validator(sourceClearanceInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "legal_reviewer") throw new Error("Independent Legal Reviewer permission required");
+    assertPermission(actor,"title.rights_review");
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [row] = await tx<{ id: string; owner_user_id: string; opportunity_kind: string; curation_status: string; introduced_to_buyers_at: Date | null }>`
+        select o.id,o.owner_user_id,o.opportunity_kind,sc.curation_status,sc.introduced_to_buyers_at
+        from bridge_commercial_opportunities o
+        join bridge_story_concept_submissions sc on sc.title_id=o.source_title_id
+        where o.id=${data.opportunityId} for update`;
+      if (!row || row.opportunity_kind !== "STORY_CONCEPT" ||
+        row.curation_status !== "INTRODUCED_TO_BUYERS" || !row.introduced_to_buyers_at ||
+        row.owner_user_id === actor.userId) throw new Error("Independent Legal clearance is not eligible");
+      const [review] = await tx<{ id: string }>`
+        insert into bridge_opportunity_source_clearance_reviews
+          (opportunity_id,rights_status,legal_status,evidence_reference,reviewer_user_id,reviewer_note)
+        values(${row.id},${data.rightsStatus},${data.legalStatus},${data.evidenceReference},${actor.userId},${data.note})
+        returning id`;
+      await writeAudit({actorUserId:actor.userId,action:"opportunity.source_legal_clearance",
+        entityType:"bridge_commercial_opportunity",entityId:row.id,
+        metadata:{rightsStatus:data.rightsStatus,legalStatus:data.legalStatus,reviewId:review.id}},tx);
+      return { reviewId: review.id, rightsStatus: data.rightsStatus, legalStatus: data.legalStatus };
+    });
+  });
+
+export const listOpportunitySourceClearanceQueue = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "legal_reviewer") throw new Error("Independent Legal Reviewer permission required");
+    assertPermission(actor,"title.rights_review");
+    const sql = await getSql();
+    const opportunities = await sql`
+      select o.id,o.owner_user_id,t.name as title_name,sc.curation_status,sc.introduced_to_buyers_at,
+        latest.rights_status,latest.legal_status,latest.evidence_reference,latest.reviewed_at
+      from bridge_commercial_opportunities o
+      join bridge_titles t on t.id=o.source_title_id
+      join bridge_story_concept_submissions sc on sc.title_id=o.source_title_id
+      left join lateral (
+        select r.rights_status,r.legal_status,r.evidence_reference,r.reviewed_at
+        from bridge_opportunity_source_clearance_reviews r
+        where r.opportunity_id=o.id order by r.reviewed_at desc limit 1
+      ) latest on true
+      where o.opportunity_kind='STORY_CONCEPT' and sc.curation_status='INTRODUCED_TO_BUYERS'
+      order by sc.introduced_to_buyers_at asc limit 100`;
+    return { opportunities };
   });
