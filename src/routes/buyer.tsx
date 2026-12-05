@@ -226,10 +226,10 @@ function BuyerBody({ userId }: { userId: string }) {
   });
 
   const artworkByTitle = postersQ.data ?? new Map<string, Blob>();
-  if (titlesQ.isPending || entQ.isPending) {
+  if (tab !== "network" && (titlesQ.isPending || entQ.isPending)) {
     return <p role="status" aria-live="polite">Loading your Buyer catalogue and licenses…</p>;
   }
-  if (titlesQ.isError || entQ.isError) {
+  if (tab !== "network" && (titlesQ.isError || entQ.isError)) {
     return (
       <section role="alert" className="space-y-3 rounded-sm border border-line p-4">
         <p className="font-medium">Buyer data could not be loaded.</p>
