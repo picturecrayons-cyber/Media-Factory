@@ -83,8 +83,15 @@ create index if not exists bridge_opportunity_agreement_signatories_idx
 
 -- All records remain server-only. The base migration revoked browser roles; repeat
 -- revocations for the extension tables and newly added review/signature records.
+alter table public.bridge_opportunity_agreement_legal_reviews enable row level security;
+alter table public.bridge_opportunity_agreement_signatories enable row level security;
 revoke all on table public.bridge_opportunity_agreement_legal_reviews from public,anon,authenticated;
 revoke all on table public.bridge_opportunity_agreement_signatories from public,anon,authenticated;
+
+drop trigger if exists bridge_opportunity_agreement_legal_reviews_immutable on public.bridge_opportunity_agreement_legal_reviews;
+create trigger bridge_opportunity_agreement_legal_reviews_immutable
+before update or delete on public.bridge_opportunity_agreement_legal_reviews
+for each row execute function public.bridge_reject_commercial_history_mutation();
 
 -- Agreement execution is deliberately not inferred from offer acceptance or
 -- signature metadata. A separate evidence-verification and execution gate is required.
