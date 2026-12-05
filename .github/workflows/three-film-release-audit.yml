@@ -1,0 +1,28 @@
+name: Three-film release readiness audit
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    if: ${{ secrets.BRIDGE_STAGING_DATABASE_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      DATABASE_URL: ${{ secrets.BRIDGE_STAGING_DATABASE_URL }}
+      BRIDGE_RELEASE_AUDIT_TARGET: staging
+      BRIDGE_RELEASE_AUDIT_EXPECTED_PROJECT_REF: jbymleftneggcgutlcqu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Run read-only release audit
+        run: node scripts/three-film-release-audit.mjs
