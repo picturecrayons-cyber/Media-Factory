@@ -41,7 +41,8 @@ function Studio() {
             <nav aria-label="Studio workspace sections" className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1">
               {[
                 ["home", "Overview"],
-                ["studio-titles", "Titles"],
+                ["studio-titles", "My Films"],
+                ["studio-story-concepts", "Story & Concept"],
                 ["studio-add-title", "Add Title"],
                 ["studio-artwork", "Artwork"],
                 ["studio-operations", "Production & DIT"],
@@ -95,13 +96,17 @@ function Studio() {
 
             <section id="studio-titles" className="space-y-4">
               <div>
-                <h3 className="font-display text-xl font-semibold">Finished films</h3>
+                <h3 className="font-display text-xl font-semibold">My Films</h3>
                 <p className="mt-1 text-sm text-muted">Only titles authorized for this studio account should appear here.</p>
               </div>
               <TitleList empty="No finished films are currently returned for this studio account." />
-              <MyStoryConcepts />
             </section>
 
+
+            <section id="studio-story-concepts" className="space-y-4">
+              <div><h3 className="font-display text-xl font-semibold">Story & Concept · Originals</h3><p className="mt-1 text-sm text-muted">Manage original story and concept submissions separately from finished-film title records.</p></div>
+              <MyStoryConcepts />
+            </section>
 
             <section id="studio-members" className="space-y-3">
               <div>
