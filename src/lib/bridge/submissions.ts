@@ -134,7 +134,8 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
         rightsGrantId: rightsRows[0]?.id ?? null,
         screenerMode: data.screenerMode,
         buyerChannels: data.buyerChannels,
-      }, tx);
+      },
+    }, tx);
 
       const [submission] = await tx<{ submitted_at: string | Date; submitted_by: string; declaration_version: string }>`
         select submitted_at, submitted_by, declaration_version
