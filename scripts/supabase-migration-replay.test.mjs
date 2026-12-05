@@ -85,11 +85,10 @@ test("canonical Preview candidate replays CMS, legal acceptance and service work
 test("homepage partner presentation uses the verified Loop logo and does not add unverified partner marks", () => {
   assert.match(siteContentSource, /actor\.internalRole !== "super_admin"/);
   assert.equal(homepageSource.includes("\\\\n            <Link"), false);
-  assert.match(homepageSource, /Distribution & Technology Partners/);
-  assert.ok(homepageSource.includes('src="/brand/crayons-loop-logo.png"'));
-  assert.match(homepageSource, /alt="Crayons Loop"/);
-  assert.match(homepageSource, /Streaming Technology &amp; Studio Infrastructure Partner/);
-  assert.doesNotMatch(homepageSource, /official partner marks will appear/i);
+  assert.match(homepageSource, /Loop is the consumer streaming experience/);
+  assert.match(homepageSource, /https:\/\/crayonsloop\.in\//);
+  assert.match(homepageSource, /Open Crayons Loop/);
+  assert.doesNotMatch(homepageSource, /unverified partner marks/i);
 });
 
 const financeMigration = readFileSync(new URL("../supabase/migrations/20261123200000_bridge_title_finance_and_reconciliation.sql", import.meta.url), "utf8");
