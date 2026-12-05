@@ -75,3 +75,46 @@ test("Super Admin cannot replace independent Legal review", () => {
   assert.match(negotiationApi, /requireLegalReviewer\(actor\)/);
   assert.match(negotiationApi, /reviewOpportunitySourceClearance/);
 });
+
+test("Studio owner/admin can publish only opportunities created under their active organization membership", () => {
+  assert.match(participantApi, /membership_role in \\('owner','admin'\\)/);
+  assert.match(negotiationApi, /Opportunity creator is not an authorized owner\\/admin of the canonical title organization/);
+  assert.match(negotiationApi, /m\\.organization_id=\\$\\{op\\.owner_organization_id\\}/);
+  assert.match(negotiationApi, /m\\.user_id=\\$\\{op\\.owner_user_id\\}/);
+});
+
+test("Buyer and Investor eligibility are independent and rechecked on publication and discovery", () => {
+  assert.match(extensionMigration, /bridge_opportunity_investor_eligibility_reviews/);
+  assert.match(extensionMigration, /bridge_commercial_opportunity_is_eligible/);
+  assert.match(extensionMigration, /bridge_title_buyer_visibility/);
+  assert.match(negotiationApi, /assertBuyerPublishable/);
+  assert.match(negotiationApi, /bridge_commercial_opportunity_is_eligible\\(o\\.id, \\$\\{participantClass\\}\\)/);
+  assert.match(negotiationApi, /reviewOpportunityInvestorEligibility/);
+  assert.match(legalWorkspace, /Independent Investor eligibility/);
+  assert.match(legalWorkspace, /reviewOpportunityInvestorEligibility/);
+});
+
+test("cross-row relations prevent mixing opportunities, enquiries, participants and offers", () => {
+  assert.match(extensionMigration, /bridge_opportunity_enquiries_participant_opportunity_fk/);
+  assert.match(extensionMigration, /bridge_opportunity_offers_enquiry_participant_fk/);
+  assert.match(extensionMigration, /bridge_opportunity_agreements_enquiry_participant_fk/);
+  assert.match(extensionMigration, /bridge_opportunity_events_enquiry_opportunity_fk/);
+  assert.match(extensionMigration, /bridge_opportunity_agreement_signatories_participant_match_fk/);
+});
+
+test("offer version allocation is serialized and protected by a unique thread version", () => {
+  assert.match(baseMigration, /unique \(enquiry_id, version\)/);
+  assert.match(extensionMigration, /bridge_opportunity_offers_parent_thread_fk/);
+  assert.match(participantApi, /select coalesce\\(max\\(version\\),0\\)\\+1 as next_version from bridge_opportunity_offers where enquiry_id=\\$\\{enquiry\\.id\\}/);
+  assert.match(participantApi, /for update of e,p,o/);
+  assert.match(negotiationApi, /select coalesce\\(max\\(version\\),0\\)\\+1 as next_version from bridge_opportunity_offers where enquiry_id=\\$\\{data\\.enquiryId\\}/);
+  assert.match(negotiationApi, /where e\\.id=\\$\\{data\\.enquiryId\\} and p\\.grant_status='ACTIVE'/);
+});
+
+test("revocation and expiry block participant commercial actions and signatory execution", () => {
+  assert.match(negotiationApi, /grant_status='REVOKED'/);
+  assert.match(participantApi, /p\\.grant_status='ACTIVE'/);
+  assert.match(negotiationApi, /p\\.grant_status='ACTIVE'/);
+  assert.match(negotiationApi, /p\\.expires_at is null or p\\.expires_at>now\\(\\)/);
+  assert.match(negotiationApi, /participant_grant_status !== "ACTIVE"/);
+});
