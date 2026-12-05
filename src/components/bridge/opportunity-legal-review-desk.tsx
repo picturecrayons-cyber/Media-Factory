@@ -15,17 +15,21 @@ export function OpportunityLegalReviewDesk() {
   const agreementQ=useQuery({queryKey:agreementKey,queryFn:()=>listLegalOpportunityAgreements(),retry:1});
   const sourceQ=useQuery({queryKey:sourceKey,queryFn:()=>listOpportunitySourceClearanceQueue(),retry:1});
   const [notes,setNotes]=useState<Record<string,string>>({});
+  const [documentHashes,setDocumentHashes]=useState<Record<string,string>>({});
+  const [documentSizes,setDocumentSizes]=useState<Record<string,string>>({});
   const [sourceEvidence,setSourceEvidence]=useState<Record<string,string>>({});
+  const [sourceHashes,setSourceHashes]=useState<Record<string,string>>({});
+  const [sourceSizes,setSourceSizes]=useState<Record<string,string>>({});
   const [sourceNotes,setSourceNotes]=useState<Record<string,string>>({});
   const agreementReview=useMutation({
     mutationFn:({agreementId,decision,note}:{agreementId:string;decision:"APPROVED"|"REJECTED";note:string})=>
-      reviewOpportunityAgreementLegal({data:{agreementId,decision,note}}),
+      reviewOpportunityAgreementLegal({data:{agreementId,decision,note,documentSha256:documentHashes[agreementId],documentByteSize:Number(documentSizes[agreementId])}}),
     onSuccess:(_result,variables)=>{toast("Independent Legal decision recorded");setNotes((current)=>({...current,[variables.agreementId]:""}));void qc.invalidateQueries({queryKey:agreementKey});},
     onError:(error)=>toast(error instanceof Error?error.message:"Legal review failed"),
   });
   const sourceReview=useMutation({
     mutationFn:({opportunityId,decision,evidenceReference,note}:{opportunityId:string;decision:"APPROVED"|"REJECTED";evidenceReference:string;note:string})=>
-      reviewOpportunitySourceClearance({data:{opportunityId,rightsStatus:decision,legalStatus:decision,evidenceReference,note}}),
+      reviewOpportunitySourceClearance({data:{opportunityId,rightsStatus:decision,legalStatus:decision,evidenceReference,evidenceSha256:sourceHashes[opportunityId],evidenceByteSize:Number(sourceSizes[opportunityId]),note}}),
     onSuccess:()=>{toast("Story / Concept rights and Legal clearance recorded");void qc.invalidateQueries({queryKey:sourceKey});},
     onError:(error)=>toast(error instanceof Error?error.message:"Source clearance failed"),
   });
@@ -39,10 +43,14 @@ export function OpportunityLegalReviewDesk() {
       <div className="flex flex-wrap justify-between gap-2"><div><h3 className="font-semibold">{row.title_name}</h3><p className="text-xs text-muted">Agreement v{row.version} · Owner {row.owner_user_id}</p></div><span className="rounded-sm border border-line px-2 py-1 text-xs">{row.agreement_status}</span></div>
       <div className="rounded-sm bg-surface p-3"><p className="text-xs font-semibold">Proposed agreement terms</p><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap text-xs text-muted">{JSON.stringify(row.terms,null,2)}</pre></div>
       {row.document_reference?<p className="text-xs text-muted">Private document reference: {row.document_reference}. Verify the stored document in the approved evidence workflow; do not expose a public URL.</p>:<p className="text-xs text-accent">BLOCKED — No agreement document reference supplied.</p>}
+      <label className="block text-xs font-medium">Document SHA-256</label>
+      <input value={documentHashes[row.id]??""} onChange={(event)=>setDocumentHashes((current)=>({...current,[row.id]:event.target.value}))} className="w-full rounded-sm border border-line bg-transparent p-2 text-xs font-mono" placeholder="64-character lowercase SHA-256"/>
+      <label className="block text-xs font-medium">Document byte size</label>
+      <input inputMode="numeric" value={documentSizes[row.id]??""} onChange={(event)=>setDocumentSizes((current)=>({...current,[row.id]:event.target.value}))} className="w-full rounded-sm border border-line bg-transparent p-2 text-sm" placeholder="Verified byte size"/>
       <label className="block text-xs font-medium">Legal review note (minimum 8 characters)</label>
       <textarea value={notes[row.id]??""} onChange={(event)=>setNotes((current)=>({...current,[row.id]:event.target.value}))} rows={3} maxLength={4000} className="w-full rounded-sm border border-line bg-transparent p-2 text-sm" placeholder="Record the legal basis for approval or rejection"/>
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={!row.document_reference||!notes[row.id]?.trim()||notes[row.id].trim().length<8||agreementReview.isPending} onClick={()=>agreementReview.mutate({agreementId:row.id,decision:"APPROVED",note:notes[row.id].trim()})} className="rounded-sm border border-accent px-3 py-2 text-sm text-accent">Approve Legal</button>
+        <button type="button" disabled={!row.document_reference||!(/^[a-f0-9]{64}$/.test(documentHashes[row.id]??""))||!(Number(documentSizes[row.id])>0)||!row.document_reference||!(/^[a-f0-9]{64}$/.test(documentHashes[row.id]??""))||!(Number(documentSizes[row.id])>0)||!notes[row.id]?.trim()||notes[row.id].trim().length<8||agreementReview.isPending} onClick={()=>agreementReview.mutate({agreementId:row.id,decision:"APPROVED",note:notes[row.id].trim()})} className="rounded-sm border border-accent px-3 py-2 text-sm text-accent">Approve Legal</button>
         <button type="button" disabled={!notes[row.id]?.trim()||notes[row.id].trim().length<8||agreementReview.isPending} onClick={()=>agreementReview.mutate({agreementId:row.id,decision:"REJECTED",note:notes[row.id].trim()})} className="rounded-sm border border-line px-3 py-2 text-sm">Reject</button>
       </div>
     </article>)}
@@ -53,10 +61,14 @@ export function OpportunityLegalReviewDesk() {
         <p className="text-xs text-muted">Owner {row.owner_user_id} · Latest rights {row.rights_status??"NOT REVIEWED"} · Legal {row.legal_status??"NOT REVIEWED"}</p>
         <label className="block text-xs font-medium">Private evidence object reference</label>
         <input value={sourceEvidence[row.id]??""} onChange={(event)=>setSourceEvidence((current)=>({...current,[row.id]:event.target.value}))} className="w-full rounded-sm border border-line bg-transparent p-2 text-sm" placeholder="Private object key / evidence reference"/>
+        <label className="block text-xs font-medium">Evidence SHA-256</label>
+        <input value={sourceHashes[row.id]??""} onChange={(event)=>setSourceHashes((current)=>({...current,[row.id]:event.target.value}))} className="w-full rounded-sm border border-line bg-transparent p-2 text-xs font-mono" placeholder="64-character lowercase SHA-256"/>
+        <label className="block text-xs font-medium">Evidence byte size</label>
+        <input inputMode="numeric" value={sourceSizes[row.id]??""} onChange={(event)=>setSourceSizes((current)=>({...current,[row.id]:event.target.value}))} className="w-full rounded-sm border border-line bg-transparent p-2 text-sm" placeholder="Verified byte size"/>
         <label className="block text-xs font-medium">Independent Legal review note</label>
         <textarea value={sourceNotes[row.id]??""} onChange={(event)=>setSourceNotes((current)=>({...current,[row.id]:event.target.value}))} rows={3} className="w-full rounded-sm border border-line bg-transparent p-2 text-sm" placeholder="Record rights and Legal basis"/>
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={!sourceEvidence[row.id]?.trim()||!sourceNotes[row.id]?.trim()||sourceNotes[row.id].trim().length<8||sourceReview.isPending} onClick={()=>sourceReview.mutate({opportunityId:row.id,decision:"APPROVED",evidenceReference:sourceEvidence[row.id].trim(),note:sourceNotes[row.id].trim()})} className="rounded-sm border border-accent px-3 py-2 text-sm text-accent">Approve rights & Legal</button>
+          <button type="button" disabled={!sourceEvidence[row.id]?.trim()||!(/^[a-f0-9]{64}$/.test(sourceHashes[row.id]??""))||!(Number(sourceSizes[row.id])>0)||!sourceNotes[row.id]?.trim()||sourceNotes[row.id].trim().length<8||sourceReview.isPending} onClick={()=>sourceReview.mutate({opportunityId:row.id,decision:"APPROVED",evidenceReference:sourceEvidence[row.id].trim(),evidenceSha256:sourceHashes[row.id],evidenceByteSize:Number(sourceSizes[row.id]),note:sourceNotes[row.id].trim()})} className="rounded-sm border border-accent px-3 py-2 text-sm text-accent">Approve rights & Legal</button>
           <button type="button" disabled={!sourceEvidence[row.id]?.trim()||!sourceNotes[row.id]?.trim()||sourceNotes[row.id].trim().length<8||sourceReview.isPending} onClick={()=>sourceReview.mutate({opportunityId:row.id,decision:"REJECTED",evidenceReference:sourceEvidence[row.id].trim(),note:sourceNotes[row.id].trim()})} className="rounded-sm border border-line px-3 py-2 text-sm">Reject clearance</button>
         </div>
       </article>)}
