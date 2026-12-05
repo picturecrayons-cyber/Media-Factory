@@ -296,15 +296,15 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
       });
       throw new Error(decision.reason);
     }
-    const { signDownload } = await import("./oci-object-storage.server");
-    const signed = await signDownload({ key: asset.s3_key });
+    // The browser receives only a same-origin endpoint, never an OCI PAR URL,
+    // object key, bucket, or namespace. The streaming route repeats all checks.
     await writeAudit({
       actorUserId: actor.userId,
-      action: "asset.download_signed",
+      action: "asset.download_authorized",
       entityType: "bridge_asset",
       entityId: asset.id,
     });
-    return signed;
+    return { url: `/api/bridge/asset?id=${encodeURIComponent(asset.id)}`, method: "GET" as const };
   });
 
 export const listTitleAssets = createServerFn({ method: "GET" })
@@ -333,7 +333,8 @@ export const listTitleAssets = createServerFn({ method: "GET" })
         .map((r) => ({
           id: r.id,
           kind: r.kind,
-          key: buyer ? null : r.s3_key,
+          // Never disclose provider object keys to any browser role.
+          key: null,
           contentType: r.content_type,
           byteSize: r.byte_size,
           verified: Number(r.byte_size) > 0,
