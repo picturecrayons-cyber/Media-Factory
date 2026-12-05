@@ -32,14 +32,15 @@ export const publishCommercialOpportunity = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     requireSuperAdmin(actor);
-    if (!data.buyerVisible && !data.investorVisible) throw new Error("At least one audience must be selected");
+    
     const sql = await getSql();
     return sql.transaction(async (tx) => {
-      const [op] = await tx<{ id: string; opportunity_kind: string; source_title_id: string; status: string; owner_user_id: string; title_owner_user_id: string }>`
-        select o.id,o.opportunity_kind,o.source_title_id,t.status,o.owner_user_id,t.owner_user_id as title_owner_user_id
+      const [op] = await tx<{ id: string; opportunity_kind: string; source_title_id: string; status: string; owner_user_id: string; title_owner_user_id: string; publication_state: string }>`
+        select o.id,o.opportunity_kind,o.source_title_id,t.status,o.owner_user_id,t.owner_user_id as title_owner_user_id,o.publication_state
         from bridge_commercial_opportunities o join bridge_titles t on t.id=o.source_title_id
         where o.id=${data.opportunityId} for update`;
       if (!op || op.owner_user_id !== op.title_owner_user_id) throw new Error("Opportunity ownership no longer matches its canonical title");
+      if (["CLOSED","WITHDRAWN"].includes(op.publication_state)) throw new Error("Closed or withdrawn opportunities cannot be republished");
       if (op.opportunity_kind === "FINISHED_FILM") {
         if (op.status !== "LIVE_FOR_BUYERS") throw new Error("Finished Film buyer publication gates are not currently satisfied");
       } else {
@@ -53,10 +54,10 @@ export const publishCommercialOpportunity = createServerFn({ method: "POST" })
         }
       }
       const state = data.buyerVisible && data.investorVisible ? "BUYER_AND_INVESTOR_DISCOVERABLE"
-        : data.buyerVisible ? "BUYER_DISCOVERABLE" : "INVESTOR_DISCOVERABLE";
+        : data.buyerVisible ? "BUYER_DISCOVERABLE" : data.investorVisible ? "INVESTOR_DISCOVERABLE" : "DRAFT";
       await tx`update bridge_commercial_opportunities set publication_state=${state},
         buyer_visibility=${data.buyerVisible},investor_visibility=${data.investorVisible},
-        published_by=${actor.userId},published_at=now(),updated_by=${actor.userId},updated_at=now()
+        published_by=${actor.userId},published_at=${data.buyerVisible || data.investorVisible ? new Date().toISOString() : null},updated_by=${actor.userId},updated_at=now()
         where id=${data.opportunityId}`;
       await tx`insert into bridge_commercial_network_audit(opportunity_id,actor_user_id,action,entity_type,entity_id,metadata)
         values(${data.opportunityId},${actor.userId},'opportunity.published','bridge_commercial_opportunity',
