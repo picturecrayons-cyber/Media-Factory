@@ -192,7 +192,7 @@ function StudioWorkspace({ actor }: { actor: BridgeActor }) {
                   View the verified membership roster for this Studio organization. Invitations and role changes remain disabled until the approved membership workflow is enabled.
                 </p>
               </div>
-              <StudioMemberDesk />
+              <StudioMemberDesk actor={actor} />
             </section>
           ) : null}
         </section>
