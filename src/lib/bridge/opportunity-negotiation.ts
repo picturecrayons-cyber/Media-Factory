@@ -386,8 +386,8 @@ export const listOpportunityNegotiationThread = createServerFn({ method: "GET" }
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
-    const [thread] = await sql<{ id: string; opportunity_id: string; participant_user_id: string; owner_user_id: string; grant_status: string; expires_at: Date | null }>`
-      select e.id,e.opportunity_id,e.participant_user_id,o.owner_user_id,p.grant_status,p.expires_at
+    const [thread] = await sql<{ id: string; opportunity_id: string; participant_user_id: string; participant_class: string; owner_user_id: string; grant_status: string; expires_at: Date | null }>`
+      select e.id,e.opportunity_id,e.participant_user_id,e.participant_class,o.owner_user_id,p.grant_status,p.expires_at
       from bridge_opportunity_enquiries e
       join bridge_commercial_opportunities o on o.id=e.opportunity_id
       join bridge_opportunity_participants p on p.id=e.participant_id
@@ -396,7 +396,7 @@ export const listOpportunityNegotiationThread = createServerFn({ method: "GET" }
     const isActiveParticipant = Boolean(thread && actor.userId === thread.participant_user_id &&
       thread.grant_status === "ACTIVE" &&
       (!thread.expires_at || new Date(thread.expires_at) > new Date()) &&
-      !actor.internalRole && ["buyer", "investor"].includes(actor.accountType));
+      !actor.internalRole && actor.accountType === thread.participant_class.toLowerCase());
     if (!thread || (!isOwner && !isActiveParticipant)) throw new Error("Not found");
     const offers = await sql`select id,version,offer_status,terms,proposer_user_id,proposer_role,created_at,responded_at,response_note
       from bridge_opportunity_offers where enquiry_id=${data.enquiryId} order by version asc`;
