@@ -16,6 +16,13 @@ alter table public.bridge_commercial_opportunities
   add column if not exists published_by text references public.bridge_profiles(user_id) on delete restrict,
   add column if not exists published_at timestamptz;
 
+alter table public.bridge_opportunity_agreements
+  drop constraint if exists bridge_opportunity_agreements_check;
+alter table public.bridge_opportunity_agreements
+  add constraint bridge_opportunity_agreements_legal_audit_check
+  check ((agreement_status in ('LEGAL_APPROVED','REJECTED','EXECUTED')) =
+    (legal_reviewed_at is not null and legal_reviewed_by is not null));
+
 alter table public.bridge_opportunity_offers
   add column if not exists proposer_role text not null default 'PARTICIPANT'
     check (proposer_role in ('OWNER','PARTICIPANT')),
