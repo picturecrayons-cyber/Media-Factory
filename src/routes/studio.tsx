@@ -20,7 +20,8 @@ import { BridgeNotificationCentre } from "@/components/bridge/notification-centr
 export const Route = createFileRoute("/studio")({ component: Studio });
 
 function Studio() {
-  const [activeWorkspace, setActiveWorkspace] = useState("home");\n  const [submissionPath, setSubmissionPath] = useState<"finished_film" | "story_concept">("finished_film");
+  const [activeWorkspace, setActiveWorkspace] = useState("home");
+  const [submissionPath, setSubmissionPath] = useState<"finished_film" | "story_concept">("finished_film");
   return (
     <RequireBridge allow="studio">
       {(actor) => (
