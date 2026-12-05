@@ -427,8 +427,14 @@ export const respondToOpportunityEnquiry = createServerFn({ method: "POST" })
         join bridge_titles t on t.id=o.source_title_id
         where e.id=${data.enquiryId} for update`;
       if (!row) throw new Error("Not found");
-      const isOwner = actor.userId === row.owner_user_id ||
-        (actor.accountType === "studio" && Boolean(actor.organizationId) && actor.organizationId === row.owner_organization_id);
+      let studioManager = false;
+      if (actor.accountType === "studio" && actor.organizationId && actor.organizationId === row.owner_organization_id) {
+        const memberships = await tx<{ membership_role: string }>`
+          select membership_role from bridge_organization_memberships
+          where organization_id=${actor.organizationId}::uuid and user_id=${actor.userId} and status='active' for update`;
+        studioManager = ["owner","admin"].includes(memberships[0]?.membership_role ?? "");
+      }
+      const isOwner = actor.userId === row.owner_user_id || studioManager;
       if (!isOwner && actor.internalRole !== "super_admin") throw new Error("Forbidden");
       if (["WITHDRAWN","CLOSED"].includes(row.status)) throw new Error("Enquiry is closed");
       await tx`update bridge_opportunity_enquiries set status=${data.status},
