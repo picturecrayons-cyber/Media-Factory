@@ -210,7 +210,7 @@ export const listMyOpportunityEnquiries = createServerFn({ method: "GET" })
     const rows = actor.internalRole === "super_admin"
       ? await sql`
           select e.id,e.opportunity_id,e.participant_user_id,e.participant_class,e.message,e.owner_response,e.status,e.created_at,
-            o.owner_user_id,t.name as title_name
+            o.owner_user_id,t.owner_organization_id,t.name as title_name
           from public.bridge_opportunity_enquiries e
           join public.bridge_commercial_opportunities o on o.id=e.opportunity_id
           join public.bridge_titles t on t.id=o.source_title_id
