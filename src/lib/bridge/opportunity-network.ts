@@ -38,8 +38,15 @@ export const createCommercialOpportunity = createServerFn({ method: "POST" })
       from public.bridge_titles where id = ${data.sourceTitleId} limit 1`;
     const source = title[0];
     if (!source) throw new Error("Not found");
+    let studioManager = false;
+    if (actor.accountType === "studio" && actor.organizationId) {
+      const memberships = await sql<{ membership_role: string }>`
+        select membership_role from bridge_organization_memberships
+        where organization_id=${actor.organizationId}::uuid and user_id=${actor.userId} and status='active' limit 1`;
+      studioManager = ["owner","admin"].includes(memberships[0]?.membership_role ?? "");
+    }
     const owns = source.owner_user_id === actor.userId ||
-      (actor.accountType === "studio" && source.owner_account_type === "studio" &&
+      (studioManager && source.owner_account_type === "studio" &&
        Boolean(actor.organizationId) && source.owner_organization_id === actor.organizationId);
     if (!owns) throw new Error("Forbidden");
 
@@ -72,7 +79,15 @@ export const listMyCommercialOpportunities = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || !["independent_creator","studio"].includes(actor.accountType)) throw new Error("Creator or Studio account required");
     const sql = await getSql();
+    if (actor.accountType === "studio") {
+      if (!actor.organizationId) throw new Error("Studio organization membership required");
+      const memberships = await sql<{ membership_role: string }>`
+        select membership_role from bridge_organization_memberships
+        where organization_id=${actor.organizationId}::uuid and user_id=${actor.userId} and status='active' limit 1`;
+      if (!["owner","admin"].includes(memberships[0]?.membership_role ?? "")) throw new Error("Studio owner or admin membership required");
+    }
     const rows = await sql<{
       id: string; opportunity_kind: string; source_title_id: string; title_name: string;
       publication_state: string; buyer_visibility: boolean; investor_visibility: boolean; created_at: string | Date;
@@ -207,6 +222,13 @@ export const listMyOpportunityEnquiries = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole && actor.internalRole !== "super_admin") throw new Error("Forbidden");
     const sql = await getSql();
+    let studioOrganizationScope: string | null = null;
+    if (actor.accountType === "studio" && actor.organizationId) {
+      const memberships = await sql<{ membership_role: string }>`
+        select membership_role from bridge_organization_memberships
+        where organization_id=${actor.organizationId}::uuid and user_id=${actor.userId} and status='active' limit 1`;
+      if (["owner","admin"].includes(memberships[0]?.membership_role ?? "")) studioOrganizationScope = actor.organizationId;
+    }
     const rows = actor.internalRole === "super_admin"
       ? await sql`
           select e.id,e.opportunity_id,e.participant_user_id,e.participant_class,e.message,e.owner_response,e.status,e.created_at,
@@ -223,8 +245,7 @@ export const listMyOpportunityEnquiries = createServerFn({ method: "GET" })
           join public.bridge_titles t on t.id=o.source_title_id
           where e.participant_user_id=${actor.userId}
              or o.owner_user_id=${actor.userId}
-             or (${actor.accountType}='studio' and ${actor.organizationId ?? null}::uuid is not null
-                 and t.owner_organization_id=${actor.organizationId ?? null})
+             or (t.owner_organization_id=${studioOrganizationScope}::uuid and ${studioOrganizationScope}::uuid is not null)
           order by e.created_at desc limit 200`;
     return { enquiries: rows };
   });
