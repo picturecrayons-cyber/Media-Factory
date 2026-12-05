@@ -282,17 +282,27 @@ export const reviewOpportunityAgreementLegal = createServerFn({ method: "POST" }
     const actor = await requireVerifiedActor(context.userId);
     requireLegalReviewer(actor);
     const sql = await getSql();
+    const [document] = await sql<{ document_reference: string | null }>`
+      select document_reference from bridge_opportunity_agreements where id=${data.agreementId}`;
+    if (!document?.document_reference || !privateObjectKey(document.document_reference)) {
+      throw new Error("A private agreement document object is required for Legal review");
+    }
+    const { verifyObject } = await import("./oci-object-storage.server");
+    const verifiedDocument = await verifyObject(document.document_reference);
+    if (!verifiedDocument.byteSize || verifiedDocument.byteSize <= 0 || !verifiedDocument.etag) {
+      throw new Error("Agreement document evidence could not be verified in OCI");
+    }
     return sql.transaction(async (tx) => {
-      const [row] = await tx<{ id: string; opportunity_id: string; agreement_status: string; created_by: string; owner_user_id: string }>`
-        select a.id,a.opportunity_id,a.agreement_status,a.created_by,o.owner_user_id
+      const [row] = await tx<{ id: string; opportunity_id: string; agreement_status: string; created_by: string; owner_user_id: string; document_reference: string | null }>`
+        select a.id,a.opportunity_id,a.agreement_status,a.created_by,o.owner_user_id,a.document_reference
         from bridge_opportunity_agreements a join bridge_commercial_opportunities o on o.id=a.opportunity_id
         where a.id=${data.agreementId} for update`;
-      if (!row || row.agreement_status !== "LEGAL_REVIEW" || row.created_by === actor.userId || row.owner_user_id === actor.userId) {
+      if (!row || row.document_reference !== document.document_reference || row.agreement_status !== "LEGAL_REVIEW" || row.created_by === actor.userId || row.owner_user_id === actor.userId) {
         throw new Error("Independent Legal review is required");
       }
       const status = data.decision === "APPROVED" ? "LEGAL_APPROVED" : "REJECTED";
       await tx`update bridge_opportunity_agreements set agreement_status=${status},
-        legal_reviewed_by=${actor.userId},legal_reviewed_at=now() where id=${row.id}`;
+        legal_reviewed_by=${actor.userId},legal_reviewed_at=now(),document_byte_size=${verifiedDocument.byteSize},document_etag=${verifiedDocument.etag} where id=${row.id}`;
       await tx`insert into bridge_opportunity_agreement_legal_reviews(agreement_id,decision,reviewer_user_id,reviewer_note)
         values(${row.id},${data.decision},${actor.userId},${data.note})`;
       await tx`insert into bridge_opportunity_negotiation_events
@@ -357,6 +367,11 @@ export const recordOpportunitySignature = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    const { verifyObject } = await import("./oci-object-storage.server");
+    const verifiedSignature = await verifyObject(data.evidenceObjectKey);
+    if (!verifiedSignature.byteSize || verifiedSignature.byteSize <= 0 || !verifiedSignature.etag) {
+      throw new Error("Signature evidence could not be verified in OCI");
+    }
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const [row] = await tx<{ id: string; agreement_id: string; opportunity_id: string; enquiry_id: string; signatory_user_id: string; signature_status: string; agreement_status: string; signatory_party: string; participant_grant_status: string | null; participant_expires_at: Date | null }>`
@@ -372,7 +387,7 @@ export const recordOpportunitySignature = createServerFn({ method: "POST" })
         throw new Error("Assigned signatory and Legal-approved agreement are required");
       }
       await tx`update bridge_opportunity_agreement_signatories set signature_status='SIGNED',
-        signed_at=now(),signature_object_key=${data.evidenceObjectKey},signature_sha256=${data.evidenceSha256}
+        signed_at=now(),signature_object_key=${data.evidenceObjectKey},signature_sha256=${data.evidenceSha256},signature_byte_size=${verifiedSignature.byteSize},signature_etag=${verifiedSignature.etag}
         where id=${row.id}`;
       await tx`insert into bridge_opportunity_negotiation_events
         (opportunity_id,enquiry_id,actor_user_id,event_type,event_payload)
@@ -592,6 +607,11 @@ export const reviewOpportunitySourceClearance = createServerFn({ method: "POST" 
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "legal_reviewer") throw new Error("Independent Legal Reviewer permission required");
     assertPermission(actor,"title.rights_review");
+    const { verifyObject } = await import("./oci-object-storage.server");
+    const verifiedEvidence = await verifyObject(data.evidenceReference);
+    if (!verifiedEvidence.byteSize || verifiedEvidence.byteSize <= 0 || !verifiedEvidence.etag) {
+      throw new Error("Source rights evidence could not be verified in OCI");
+    }
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const [row] = await tx<{ id: string; owner_user_id: string; opportunity_kind: string; curation_status: string; introduced_to_buyers_at: Date | null }>`
@@ -604,8 +624,8 @@ export const reviewOpportunitySourceClearance = createServerFn({ method: "POST" 
         row.owner_user_id === actor.userId) throw new Error("Independent Legal clearance is not eligible");
       const [review] = await tx<{ id: string }>`
         insert into bridge_opportunity_source_clearance_reviews
-          (opportunity_id,rights_status,legal_status,evidence_reference,reviewer_user_id,reviewer_note)
-        values(${row.id},${data.rightsStatus},${data.legalStatus},${data.evidenceReference},${actor.userId},${data.note})
+          (opportunity_id,rights_status,legal_status,evidence_reference,evidence_byte_size,evidence_etag,reviewer_user_id,reviewer_note)
+        values(${row.id},${data.rightsStatus},${data.legalStatus},${data.evidenceReference},${verifiedEvidence.byteSize},${verifiedEvidence.etag},${actor.userId},${data.note})
         returning id`;
       await writeAudit({actorUserId:actor.userId,action:"opportunity.source_legal_clearance",
         entityType:"bridge_commercial_opportunity",entityId:row.id,
