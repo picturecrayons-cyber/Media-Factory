@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { inviteOpportunityParticipant } from "@/lib/bridge/opportunity-network";
+import { OpportunityAgreementAdminDesk } from "@/components/bridge/opportunity-agreement-admin-desk";
 import {
   listCommercialOpportunityQueue,
   publishCommercialOpportunity,
@@ -70,6 +71,7 @@ export function OpportunityAdminDesk() {
         {grant.grant_status==="ACTIVE"?<button type="button" disabled={revoke.isPending} onClick={()=>revoke.mutate(grant.id)} className="text-red-600 underline">Revoke</button>:null}
       </div>)}
     </div>
+    <OpportunityAgreementAdminDesk />
     <p className="text-xs text-muted">Participant access does not grant title ownership, rights, screeners, playback, payment entitlement, delivery or publication. Legal approval and signed agreements remain separate.</p>
   </section>;
 }
