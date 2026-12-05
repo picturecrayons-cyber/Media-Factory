@@ -33,7 +33,7 @@ export function OwnerDistributionInterestDesk({ userId }: { userId: string }) {
     onError: e => toast.error(e instanceof Error ? e.message : "Request could not be submitted"),
   });
   const respond = useMutation({
-    mutationFn:(input:{requestId:string;response:string})=>respondToDistributionInterestRequest({data:input}),
+    mutationFn:(input:{requestId:string;response:string})=>respondToDistributionInterestRequest({data:{data:input}}),
     onSuccess:async()=>{toast.success("Your information has been sent to Bridge");await qc.invalidateQueries({queryKey:["my-distribution-interest"]});},
     onError:e=>toast.error(e instanceof Error?e.message:"Response could not be sent"),
   });
@@ -75,7 +75,7 @@ export function DistributionInterestReviewQueue() {
   const [messages,setMessages]=useState<Record<string,string>>({});
   const queue=useQuery({queryKey:["distribution-interest-review-queue"],queryFn:()=>listDistributionInterestReviewQueue(),retry:false,refetchInterval:30000});
   const decision=useMutation({
-    mutationFn:(input:{requestId:string;decision:"START_REVIEW"|"REQUEST_INFORMATION"|"OPEN_DISCUSSION"|"DECLINE"|"CLOSE";ownerMessage?:string;reviewerNote?:string})=>decideDistributionInterestRequest({data:input}),
+    mutationFn:(input:{requestId:string;decision:"START_REVIEW"|"REQUEST_INFORMATION"|"OPEN_DISCUSSION"|"DECLINE"|"CLOSE";ownerMessage?:string;reviewerNote?:string})=>decideDistributionInterestRequest({data:{data:input}}),
     onSuccess:async()=>{toast.success("Distribution request decision recorded");await qc.invalidateQueries({queryKey:["distribution-interest-review-queue"]});},
     onError:e=>toast.error(e instanceof Error?e.message:"Review decision failed"),
   });
