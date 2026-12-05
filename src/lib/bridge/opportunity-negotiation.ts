@@ -35,11 +35,11 @@ export const publishCommercialOpportunity = createServerFn({ method: "POST" })
     if (!data.buyerVisible && !data.investorVisible) throw new Error("At least one audience must be selected");
     const sql = await getSql();
     return sql.transaction(async (tx) => {
-      const [op] = await tx<{ id: string; opportunity_kind: string; source_title_id: string; status: string }>`
-        select o.id,o.opportunity_kind,o.source_title_id,t.status
+      const [op] = await tx<{ id: string; opportunity_kind: string; source_title_id: string; status: string; owner_user_id: string; title_owner_user_id: string }>`
+        select o.id,o.opportunity_kind,o.source_title_id,t.status,o.owner_user_id,t.owner_user_id as title_owner_user_id
         from bridge_commercial_opportunities o join bridge_titles t on t.id=o.source_title_id
         where o.id=${data.opportunityId} for update`;
-      if (!op) throw new Error("Not found");
+      if (!op || op.owner_user_id !== op.title_owner_user_id) throw new Error("Opportunity ownership no longer matches its canonical title");
       if (op.opportunity_kind === "FINISHED_FILM") {
         if (op.status !== "LIVE_FOR_BUYERS") throw new Error("Finished Film buyer publication gates are not currently satisfied");
       } else {
@@ -118,8 +118,8 @@ export const submitOpportunityCounteroffer = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
     return sql.transaction(async (tx) => {
-      const [thread] = await tx<{ id: string; opportunity_id: string; participant_id: string; participant_user_id: string; owner_user_id: string; grant_status: string; expires_at: Date | null }>`
-        select e.id,e.opportunity_id,e.participant_id,e.participant_user_id,o.owner_user_id,p.grant_status,p.expires_at
+      const [thread] = await tx<{ id: string; opportunity_id: string; participant_id: string; participant_user_id: string; participant_class: string; owner_user_id: string; grant_status: string; expires_at: Date | null }>`
+        select e.id,e.opportunity_id,e.participant_id,e.participant_user_id,e.participant_class,o.owner_user_id,p.grant_status,p.expires_at
         from bridge_opportunity_enquiries e
         join bridge_commercial_opportunities o on o.id=e.opportunity_id
         join bridge_opportunity_participants p on p.id=e.participant_id
@@ -127,8 +127,7 @@ export const submitOpportunityCounteroffer = createServerFn({ method: "POST" })
       if (!thread) throw new Error("Not found");
       const isOwner = actor.userId === thread.owner_user_id;
       const isParticipant = actor.userId === thread.participant_user_id &&
-        actor.accountType === (actor.accountType === "buyer" ? "buyer" : "investor") &&
-        ["buyer","investor"].includes(actor.accountType) && thread.grant_status === "ACTIVE" &&
+        actor.accountType === thread.participant_class.toLowerCase() && ["buyer","investor"].includes(actor.accountType) && thread.grant_status === "ACTIVE" &&
         (!thread.expires_at || new Date(thread.expires_at) > new Date());
       if (!isOwner && !isParticipant) throw new Error("Forbidden");
       const [parent] = await tx<{ id: string; proposer_user_id: string; proposer_role: string; offer_status: string }>`
@@ -168,9 +167,9 @@ export const respondToOpportunityOffer = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
     return sql.transaction(async (tx) => {
-      const [row] = await tx<{ id: string; enquiry_id: string; opportunity_id: string; participant_user_id: string; owner_user_id: string; proposer_user_id: string; proposer_role: string; offer_status: string; participant_id: string; grant_status: string; expires_at: Date | null }>`
+      const [row] = await tx<{ id: string; enquiry_id: string; opportunity_id: string; participant_user_id: string; participant_class: string; owner_user_id: string; proposer_user_id: string; proposer_role: string; offer_status: string; participant_id: string; grant_status: string; expires_at: Date | null }>`
         select f.id,f.enquiry_id,f.opportunity_id,e.participant_user_id,o.owner_user_id,
-          f.proposer_user_id,f.proposer_role,f.offer_status,e.participant_id,p.grant_status,p.expires_at
+          f.proposer_user_id,f.proposer_role,f.offer_status,e.participant_id,e.participant_class,p.grant_status,p.expires_at
         from bridge_opportunity_offers f
         join bridge_opportunity_enquiries e on e.id=f.enquiry_id
         join bridge_commercial_opportunities o on o.id=f.opportunity_id
@@ -179,7 +178,7 @@ export const respondToOpportunityOffer = createServerFn({ method: "POST" })
       if (!row || row.offer_status !== "SUBMITTED" || row.proposer_user_id === actor.userId) throw new Error("Offer is not available for response");
       const isOwner = actor.userId === row.owner_user_id;
       const isParticipant = actor.userId === row.participant_user_id &&
-        ["buyer","investor"].includes(actor.accountType) && row.grant_status === "ACTIVE" &&
+        actor.accountType === row.participant_class.toLowerCase() && ["buyer","investor"].includes(actor.accountType) && row.grant_status === "ACTIVE" &&
         (!row.expires_at || new Date(row.expires_at) > new Date());
       if (!isOwner && !isParticipant) throw new Error("Forbidden");
       if ((row.proposer_role === "PARTICIPANT" && !isOwner) || (row.proposer_role === "OWNER" && !isParticipant)) {
@@ -341,16 +340,16 @@ export const recordOpportunitySignature = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
     return sql.transaction(async (tx) => {
-      const [row] = await tx<{ id: string; agreement_id: string; opportunity_id: string; enquiry_id: string; signatory_user_id: string; signature_status: string; agreement_status: string; signatory_party: string; participant_grant_status: string | null }>`
+      const [row] = await tx<{ id: string; agreement_id: string; opportunity_id: string; enquiry_id: string; signatory_user_id: string; signature_status: string; agreement_status: string; signatory_party: string; participant_grant_status: string | null; participant_expires_at: Date | null }>`
         select s.id,s.agreement_id,a.opportunity_id,a.enquiry_id,s.signatory_user_id,s.signature_status,
-          a.agreement_status,s.signatory_party,p.grant_status as participant_grant_status
+          a.agreement_status,s.signatory_party,p.grant_status as participant_grant_status,p.expires_at as participant_expires_at
         from bridge_opportunity_agreement_signatories s
         join bridge_opportunity_agreements a on a.id=s.agreement_id
         left join bridge_opportunity_participants p on p.id=s.participant_id
         where s.id=${data.signatoryId} for update`;
       if (!row || row.signatory_user_id !== actor.userId || row.signature_status !== "PENDING" ||
         row.agreement_status !== "LEGAL_APPROVED" ||
-        (row.signatory_party === "PARTICIPANT" && row.participant_grant_status !== "ACTIVE")) {
+        (row.signatory_party === "PARTICIPANT" && (row.participant_grant_status !== "ACTIVE" || (row.participant_expires_at && new Date(row.participant_expires_at) <= new Date())))) {
         throw new Error("Assigned signatory and Legal-approved agreement are required");
       }
       await tx`update bridge_opportunity_agreement_signatories set signature_status='SIGNED',
