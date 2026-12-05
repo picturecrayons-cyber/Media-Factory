@@ -17,7 +17,7 @@ const { Pool } = pg;
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
-const EXPECTED_MIGRATIONS = 70;
+const EXPECTED_MIGRATIONS = 72;
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -731,8 +731,150 @@ try {
     throw new Error("The one-time Studio owner mapping did not complete in replay");
   }
 
+  const legalCasePolicy = await client.query(`
+    select
+      c.relrowsecurity as rls_enabled,
+      p.polname,
+      p.polcmd,
+      p.polpermissive,
+      p.polroles = ARRAY[(select oid from pg_roles where rolname = 'authenticated')] as exact_authenticated_role,
+      pg_get_expr(p.polqual, p.polrelid) as policy_expression,
+      (
+        select count(*)::integer
+        from pg_policy other_policy
+        where other_policy.polrelid = c.oid
+          and other_policy.polpermissive
+          and other_policy.polcmd in ('r', '*')
+      ) as permissive_select_policy_count
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    left join pg_policy p
+      on p.polrelid = c.oid
+     and p.polname = 'bridge_legal_cases_internal_legal_read'
+    where n.nspname = 'public'
+      and c.relname = 'bridge_legal_cases'
+  `);
+  const legalPolicy = legalCasePolicy.rows[0];
+  const legalExpression = legalPolicy?.policy_expression || '';
+  if (
+    !legalPolicy?.rls_enabled ||
+    legalPolicy.polname !== 'bridge_legal_cases_internal_legal_read' ||
+    legalPolicy.polcmd !== 'r' ||
+    legalPolicy.polpermissive !== true ||
+    !legalPolicy.exact_authenticated_role ||
+    legalPolicy.permissive_select_policy_count !== 1 ||
+    !legalExpression.includes('private.bridge_current_internal_role') ||
+    !legalExpression.includes('legal_reviewer') ||
+    !legalExpression.includes('admin') ||
+    !legalExpression.includes('super_admin') ||
+    legalExpression.includes('qc_reviewer') ||
+    legalExpression.includes('finance') ||
+    legalExpression.includes('bridge_can_read_title')
+  ) {
+    throw new Error(
+      "Legal evidence RLS policy verification failed (including alternate permissive SELECT/ALL policies): " +
+        JSON.stringify(legalCasePolicy.rows),
+    );
+  }
+  console.log("[migration-replay] verified legal-case evidence is readable only by authenticated Legal Reviewer/Admin/Super Admin roles");
+
+  const legalVault = await client.query(`
+    select
+      c.relname,
+      c.relrowsecurity as rls_enabled,
+      c.relforcerowsecurity as force_rls,
+      not has_table_privilege('anon', c.oid, 'select') as anon_select_blocked,
+      not has_table_privilege('authenticated', c.oid, 'select') as authenticated_select_blocked,
+      not has_table_privilege('authenticated', c.oid, 'insert') as authenticated_insert_blocked,
+      not has_table_privilege('authenticated', c.oid, 'update') as authenticated_update_blocked,
+      not has_table_privilege('authenticated', c.oid, 'delete') as authenticated_delete_blocked,
+      has_table_privilege('service_role', c.oid, 'select') as service_select,
+      has_table_privilege('service_role', c.oid, 'insert') as service_insert,
+      case when c.relname = 'bridge_legal_evidence_documents'
+        then has_table_privilege('service_role', c.oid, 'update')
+        else not has_table_privilege('service_role', c.oid, 'update')
+      end as service_update_valid,
+      not has_table_privilege('service_role', c.oid, 'delete') as service_delete_blocked,
+      not exists (select 1 from pg_policy p where p.polrelid = c.oid) as no_client_policies,
+      case c.relname
+        when 'bridge_legal_evidence_documents' then
+          exists (select 1 from pg_trigger t where t.tgrelid = c.oid and not t.tgisinternal
+            and t.tgname = 'bridge_legal_evidence_documents_guard_update')
+          and exists (select 1 from pg_trigger t where t.tgrelid = c.oid and not t.tgisinternal
+            and t.tgname = 'bridge_legal_evidence_documents_no_delete')
+        when 'bridge_legal_evidence_events' then
+          exists (select 1 from pg_trigger t where t.tgrelid = c.oid and not t.tgisinternal
+            and t.tgname = 'bridge_legal_evidence_events_immutable')
+        when 'bridge_legal_review_events' then
+          exists (select 1 from pg_trigger t where t.tgrelid = c.oid and not t.tgisinternal
+            and t.tgname = 'bridge_legal_review_events_immutable')
+      end as expected_guard_triggers
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relname = any($1::text[])
+    order by c.relname
+  `, [[
+    'bridge_legal_evidence_documents',
+    'bridge_legal_evidence_events',
+    'bridge_legal_review_events',
+  ]]);
+  if (
+    legalVault.rows.length !== 3 ||
+    legalVault.rows.some((row) =>
+      !row.rls_enabled ||
+      !row.force_rls ||
+      !row.anon_select_blocked ||
+      !row.authenticated_select_blocked ||
+      !row.authenticated_insert_blocked ||
+      !row.authenticated_update_blocked ||
+      !row.authenticated_delete_blocked ||
+      !row.service_select ||
+      !row.service_insert ||
+      !row.service_update_valid ||
+      !row.service_delete_blocked ||
+      !row.no_client_policies ||
+      !row.expected_guard_triggers
+    )
+  ) {
+    throw new Error(
+      "Legal evidence vault RLS/grants/append-only trigger verification failed: " +
+        JSON.stringify(legalVault.rows),
+    );
+  }
+
+  const legalTriggerPrivileges = await client.query(`
+    select
+      not has_function_privilege('anon', 'private.bridge_reject_legal_evidence_event_mutation()', 'execute')
+        and not has_function_privilege('authenticated', 'private.bridge_reject_legal_evidence_event_mutation()', 'execute')
+        and has_function_privilege('service_role', 'private.bridge_reject_legal_evidence_event_mutation()', 'execute')
+        as event_trigger_privileges,
+      not has_function_privilege('anon', 'private.bridge_guard_legal_evidence_document_update()', 'execute')
+        and not has_function_privilege('authenticated', 'private.bridge_guard_legal_evidence_document_update()', 'execute')
+        and has_function_privilege('service_role', 'private.bridge_guard_legal_evidence_document_update()', 'execute')
+        as update_trigger_privileges,
+      not has_function_privilege('anon', 'private.bridge_reject_legal_evidence_document_delete()', 'execute')
+        and not has_function_privilege('authenticated', 'private.bridge_reject_legal_evidence_document_delete()', 'execute')
+        and has_function_privilege('service_role', 'private.bridge_reject_legal_evidence_document_delete()', 'execute')
+        as delete_trigger_privileges
+  `);
+  const triggerPrivileges = legalTriggerPrivileges.rows[0];
+  if (
+    !triggerPrivileges?.event_trigger_privileges ||
+    !triggerPrivileges?.update_trigger_privileges ||
+    !triggerPrivileges?.delete_trigger_privileges
+  ) {
+    throw new Error(
+      "Legal evidence trigger execution privileges are not service-role-only: " +
+        JSON.stringify(legalTriggerPrivileges.rows),
+    );
+  }
+  console.log("[migration-replay] verified private legal evidence vault RLS, zero browser grants, and immutable event triggers");
+
+
+
   console.log(
-    `[migration-replay] PASS: all ${names.length} Production-ledger migrations replayed in a fresh local Supabase stack.`,
+    `[migration-replay] PASS: all ${names.length} active migration-source files replayed in a fresh local Supabase stack (including the proposed legal-evidence migration).`,
   );
 } finally {
   client.release();

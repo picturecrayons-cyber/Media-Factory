@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, canSubmitLegalEvidence, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -307,5 +307,25 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
+  });
+});
+
+describe("legal evidence submission authorization", () => {
+  const owned = { ownerUserId: "creator-a", ownerAccountType: "independent_creator" as const };
+  it("allows only the verified owner Creator or Studio to submit evidence", () => {
+    assert.equal(canSubmitLegalEvidence(creator(), owned), true);
+    assert.equal(canSubmitLegalEvidence(studio(), { ownerUserId: "studio-a", ownerAccountType: "studio" }), true);
+    assert.equal(canSubmitLegalEvidence(actor("creator-a", "independent_creator", null, false), owned), false);
+    assert.equal(canSubmitLegalEvidence(actor("studio-a", "studio", null, false), { ownerUserId: "studio-a", ownerAccountType: "studio" }), false);
+  });
+  it("denies Buyer, Investor, QC, Finance, Legal, Admin and Super Admin upload", () => {
+    const owner = { ownerUserId: "creator-a", ownerAccountType: "independent_creator" as const };
+    for (const candidate of [buyer(), investor(), qc, finance, legal, admin(), superAdmin(), viewer()]) {
+      assert.equal(canSubmitLegalEvidence(candidate, owner), false, candidate.internalRole ?? candidate.accountType);
+    }
+  });
+  it("denies an otherwise eligible Creator or Studio against another title", () => {
+    assert.equal(canSubmitLegalEvidence(creator(), { ownerUserId: "someone-else" }), false);
+    assert.equal(canSubmitLegalEvidence(studio(), { ownerUserId: "someone-else", ownerAccountType: "studio" }), false);
   });
 });

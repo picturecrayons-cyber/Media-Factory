@@ -116,6 +116,11 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
       values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
       ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
+    await tx`
+      insert into bridge_legal_review_events
+        (title_id,grant_id,reviewer_user_id,decision,reviewer_note)
+      values (${data.titleId},${data.grantId},${actor.userId},${data.decision},${data.note})
+    `;
     await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
   }
   const next =
@@ -203,6 +208,15 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       reviewed_at: string | Date;
     }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
 
+    const legalReviewHistory = canReadLegal ? await sql<{
+      decision: string;
+      reviewer_note: string;
+      reviewer_user_id: string;
+      created_at: string | Date;
+    }>`select decision,reviewer_note,reviewer_user_id,created_at
+      from bridge_legal_review_events where title_id=${data.titleId}
+      order by created_at desc limit 100` : [];
+
     return {
       grants: grants.map((g) => ({
         ...g,
@@ -213,7 +227,14 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         ? { ...qcFindings[0], reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString() }
         : qcStatus[0] ? { status: qcStatus[0].status, reviewer_findings: [] } : null,
       legal: canReadLegal && legal[0]
-        ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
+        ? {
+            ...legal[0],
+            reviewed_at: new Date(legal[0].reviewed_at).toISOString(),
+            reviewHistory: legalReviewHistory.map((event) => ({
+              ...event,
+              created_at: new Date(event.created_at).toISOString(),
+            })),
+          }
         : null,
     };
   });
