@@ -204,10 +204,14 @@ export const submitCommercialOffer = createServerFn({ method: "POST" })
       }
       if (data.offerKind === "COUNTER" && !data.parentOfferId) throw new Error("Counteroffer must reference the prior offer");
       if (data.parentOfferId) {
-        const [parent] = await tx<{ opportunity_id: string; status: string; submitted_by: string }>`
-          select opportunity_id,status,submitted_by from bridge_commercial_offers where id=${data.parentOfferId} for update`;
+        const [parent] = await tx<{ opportunity_id: string; status: string; submitted_by: string; submitter_role: string; participant_id: string | null; counterparty_participant_id: string | null }>`
+          select opportunity_id,status,submitted_by,submitter_role,participant_id,counterparty_participant_id from bridge_commercial_offers where id=${data.parentOfferId} for update`;
         if (!parent || parent.opportunity_id !== data.opportunityId || parent.status !== "SUBMITTED" ||
-          parent.submitted_by === actor.userId) throw new Error("Counteroffer target is not eligible");
+          parent.submitted_by === actor.userId ||
+          (parent.submitter_role === "OWNER" && (isOwner || parent.counterparty_participant_id !== participant?.id)) ||
+          (parent.submitter_role === "PARTICIPANT" && (!isOwner || parent.participant_id === null))) {
+          throw new Error("Counteroffer target is not eligible for this counterparty");
+        }
       }
       if (data.enquiryId) {
         const [enquiry] = await tx<{ opportunity_id: string; participant_id: string }>`
@@ -297,11 +301,11 @@ export const createCommercialAgreementDraft = createServerFn({ method: "POST" })
     requireInternalCommercialOperator(actor);
     const sql = await getSql();
     return sql.transaction(async (tx) => {
-      const [participant] = await tx<{ id: string; opportunity_id: string; access_status: string }>`
-        select id,opportunity_id,access_status from bridge_commercial_participants where id=${data.participantId} for update`;
+      const [participant] = await tx<{ id: string; opportunity_id: string; access_status: string; expires_at: Date | null }>`
+        select id,opportunity_id,access_status,expires_at from bridge_commercial_participants where id=${data.participantId} for update`;
       const [offer] = await tx<{ id: string; opportunity_id: string; participant_id: string | null; counterparty_participant_id: string | null; submitter_role: string; status: string }>`
         select id,opportunity_id,participant_id,counterparty_participant_id,submitter_role,status from bridge_commercial_offers where id=${data.acceptedOfferId} for update`;
-      if (!participant || participant.opportunity_id !== data.opportunityId || participant.access_status !== "ACTIVE" ||
+      if (!participant || participant.opportunity_id !== data.opportunityId || participant.access_status !== "ACTIVE" || (participant.expires_at && new Date(participant.expires_at) <= new Date()) ||
         !offer || offer.opportunity_id !== data.opportunityId ||
         !(offer.participant_id === participant.id || (offer.counterparty_participant_id === participant.id && offer.submitter_role === "OWNER")) ||
         offer.status !== "ACCEPTED_IN_PRINCIPLE") throw new Error("Agreement requires an active counterparty and an accepted-in-principle offer");
@@ -464,13 +468,15 @@ export const signCommercialAgreement = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
     return sql.transaction(async (tx) => {
-      const [row] = await tx<{ id: string; agreement_id: string; opportunity_id: string; legal_status: string; signatory_status: string; signatory_user_id: string }>`
-        select s.id,a.id as agreement_id,a.opportunity_id,v.legal_status,s.signature_status as signatory_status,s.signatory_user_id
+      const [row] = await tx<{ id: string; agreement_id: string; opportunity_id: string; legal_status: string; agreement_status: string; signatory_status: string; signatory_user_id: string; signatory_party: string; participant_status: string | null }>`
+        select s.id,a.id as agreement_id,a.opportunity_id,v.legal_status,a.status as agreement_status,s.signature_status as signatory_status,s.signatory_user_id,s.signatory_party,p.access_status as participant_status
         from bridge_commercial_signatories s
         join bridge_commercial_agreement_versions v on v.id=s.agreement_version_id
         join bridge_commercial_agreements a on a.id=v.agreement_id
+        left join bridge_commercial_participants p on p.id=s.participant_id
         where s.id=${data.signatoryId} for update`;
-      if (!row || row.signatory_user_id !== actor.userId || row.signatory_status !== "PENDING" || row.legal_status !== "APPROVED") {
+      if (!row || row.signatory_user_id !== actor.userId || row.signatory_status !== "PENDING" || row.legal_status !== "APPROVED" || row.agreement_status !== "SIGNING" ||
+        (row.signatory_party === "PARTICIPANT" && row.participant_status !== "ACTIVE")) {
         throw new Error("Only the assigned signatory can sign a Legal-approved agreement version");
       }
       await tx`update bridge_commercial_signatories set signature_status='SIGNED',signed_at=now(),
