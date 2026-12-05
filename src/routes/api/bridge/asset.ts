@@ -34,7 +34,7 @@ export const Route = createFileRoute("/api/bridge/asset")({
           assertPermission(actor, "asset.sign_download");
 
           const assetId = new URL(request.url).searchParams.get("id");
-          if (!assetId || !/^[a-f0-9]{32}$/i.test(assetId)) {
+          if (!assetId || !/^(?:[a-f0-9]{32}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.test(assetId)) {
             return new Response(null, { status: 404 });
           }
 
