@@ -197,7 +197,7 @@ export const listTitleReviewReports = createServerFn({ method: "GET" })
         submission: {
           metadataComplete: metadataChecks.every(([, ok]) => ok),
           metadata: { contentType: title.content_type, language: title.language, synopsisPresent: Boolean(String(title.synopsis ?? "").trim()), year: title.year, runtimeMinutes: title.runtime_minutes },
-          assetChecks: Object.fromEntries(assetChecks),
+          assetChecks: assetChecks.map(([label, present]) => ({ label: String(label), present: Boolean(present) })),
           completeItems: metadataChecks.filter(([, ok]) => ok).length + assetChecks.filter(([, ok]) => ok).length,
           requiredItems: metadataChecks.length + assetChecks.length,
           missing: submissionMissing,
