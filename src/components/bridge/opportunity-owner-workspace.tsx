@@ -5,7 +5,7 @@ import { listTitles } from "@/lib/bridge/titles";
 import { createCommercialOpportunity, listMyCommercialOpportunities, listMyOpportunityEnquiries } from "@/lib/bridge/opportunity-network";
 import { respondToOpportunityEnquiry } from "@/lib/bridge/opportunity-negotiation";
 
-export function OpportunityOwnerWorkspace({ userId }: { userId: string }) {
+export function OpportunityOwnerWorkspace({ userId, organizationId }: { userId: string; organizationId?: string | null }) {
   const qc = useQueryClient();
   const [sourceTitleId, setSourceTitleId] = useState("");
   const [kind, setKind] = useState<"FINISHED_FILM" | "STORY_CONCEPT">("FINISHED_FILM");
@@ -29,7 +29,7 @@ export function OpportunityOwnerWorkspace({ userId }: { userId: string }) {
   if(titlesQ.isError||opportunitiesQ.isError||enquiriesQ.isError) return <p role="alert" className="rounded-sm border border-line p-4 text-sm">Commercial workspace data is unavailable. {titlesQ.error?.message??opportunitiesQ.error?.message??enquiriesQ.error?.message}</p>;
   const titles=titlesQ.data?.titles??[];
   const opportunities=opportunitiesQ.data?.opportunities??[];
-  const enquiries=(enquiriesQ.data?.enquiries??[]).filter((item)=>item.owner_user_id===userId);
+  const enquiries=(enquiriesQ.data?.enquiries??[]).filter((item)=>item.owner_user_id===userId || Boolean(organizationId && item.owner_organization_id===organizationId));
   return <section className="space-y-5">
     <header><p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Commercial network</p><h2 className="mt-1 font-display text-2xl font-semibold">Your opportunities and enquiries</h2><p className="mt-2 text-sm text-muted">Your Creator / Studio submission paths remain unchanged. Creating an opportunity draft does not publish it or grant rights.</p></header>
     <div className="rounded-sm border border-line p-4 space-y-3">
