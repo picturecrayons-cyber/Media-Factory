@@ -251,7 +251,7 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
 
       <div className="space-y-2 border-t border-line pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-semibold">Your documents</h3>
+          <h3 className="font-semibold">{initialTitleId ? "Other private documents" : "Your documents"}</h3>
           <span className="text-xs text-muted">Private to your Creator account or Studio organization</span>
         </div>
         {documentsQ.isPending ? <p className="text-sm text-muted">Loading documents…</p> : null}
@@ -264,10 +264,17 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
             </button>
           </div>
         ) : null}
-        {!documentsQ.isPending && !documentsQ.isError && !documentsQ.data?.documents.length
-          ? <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">No documents yet. Upload your first PDF above.</p>
+        {!documentsQ.isPending && !documentsQ.isError &&
+          !(documentsQ.data?.documents ?? []).some((doc) =>
+            !initialTitleId || !(evidenceQ.data?.evidence ?? []).some((item) => item.document_id === doc.id)
+          )
+          ? <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">
+              {initialTitleId ? "No other private documents." : "No documents yet. Upload your first PDF above."}
+            </p>
           : null}
-        {(documentsQ.data?.documents ?? []).map((doc) => (
+        {(documentsQ.data?.documents ?? []).filter((doc) =>
+          !initialTitleId || !(evidenceQ.data?.evidence ?? []).some((item) => item.document_id === doc.id)
+        ).map((doc) => (
           <div key={doc.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line p-3">
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{doc.file_name}</p>
