@@ -16,7 +16,7 @@ create table if not exists public.bridge_commercial_opportunities (
   updated_by text not null references public.bridge_profiles(user_id) on delete restrict,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  check (buyer_visibility or investor_visibility or publication_state not in ('BUYER_DISCOVERABLE','INVESTOR_DISCOVERABLE'))
+  check ((publication_state <> 'BUYER_DISCOVERABLE' or buyer_visibility) and (publication_state <> 'INVESTOR_DISCOVERABLE' or investor_visibility))
 );
 create index if not exists bridge_commercial_opportunities_source_idx
   on public.bridge_commercial_opportunities(source_title_id);
@@ -110,7 +110,7 @@ create table if not exists public.bridge_opportunity_agreements (
   created_by text not null references public.bridge_profiles(user_id) on delete restrict,
   created_at timestamptz not null default now(),
   unique (enquiry_id, version),
-  check ((agreement_status = 'LEGAL_APPROVED') = (legal_reviewed_at is not null and legal_reviewed_by is not null)),
+  check ((agreement_status in ('LEGAL_APPROVED','EXECUTED')) = (legal_reviewed_at is not null and legal_reviewed_by is not null)),
   check ((agreement_status = 'EXECUTED') = (executed_at is not null))
 );
 create index if not exists bridge_opportunity_agreements_thread_idx
