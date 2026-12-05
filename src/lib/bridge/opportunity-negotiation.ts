@@ -614,9 +614,13 @@ export const listLegalOpportunityAgreements = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     requireLegalReviewer(actor);
     const sql = await getSql();
-    const agreements = await sql`
-      select a.id,a.opportunity_id,a.enquiry_id,a.version,a.agreement_status,a.terms,a.document_reference,
-        a.created_by,a.created_at,t.name as title_name,o.owner_user_id
+    const rows = await sql<{
+      id:string; opportunity_id:string; enquiry_id:string; version:number; agreement_status:string;
+      terms_json:string; document_reference:string|null; created_by:string; created_at:string;
+      title_name:string; owner_user_id:string;
+    }>`
+      select a.id,a.opportunity_id,a.enquiry_id,a.version,a.agreement_status,a.terms::text as terms_json,
+        a.document_reference,a.created_by,a.created_at::text as created_at,t.name as title_name,o.owner_user_id
       from bridge_opportunity_agreements a
       join bridge_commercial_opportunities o on o.id=a.opportunity_id
       join bridge_titles t on t.id=o.source_title_id
@@ -625,6 +629,12 @@ export const listLegalOpportunityAgreements = createServerFn({ method: "GET" })
         and o.owner_user_id<>${actor.userId} and e.participant_user_id<>${actor.userId}
         and (${actor.organizationId ?? null}::uuid is null or t.owner_organization_id is distinct from ${actor.organizationId ?? null}::uuid)
       order by a.created_at asc limit 100`;
+    const agreements = rows.map(row => ({
+      id:row.id,opportunity_id:row.opportunity_id,enquiry_id:row.enquiry_id,version:row.version,
+      agreement_status:row.agreement_status,terms:JSON.parse(row.terms_json) as JsonValue,
+      document_reference:row.document_reference,created_by:row.created_by,created_at:row.created_at,
+      title_name:row.title_name,owner_user_id:row.owner_user_id
+    }));
     return { agreements };
   });
 
