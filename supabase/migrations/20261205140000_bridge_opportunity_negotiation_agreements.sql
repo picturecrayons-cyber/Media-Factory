@@ -44,6 +44,20 @@ alter table public.bridge_opportunity_negotiation_events
     'AGREEMENT_LEGAL_REJECTED','AGREEMENT_SIGNATURE_RECORDED'
   ));
 
+create table if not exists public.bridge_opportunity_source_clearance_reviews (
+  id uuid primary key default gen_random_uuid(),
+  opportunity_id uuid not null references public.bridge_commercial_opportunities(id) on delete restrict,
+  rights_status text not null check (rights_status in ('APPROVED','REJECTED')),
+  legal_status text not null check (legal_status in ('APPROVED','REJECTED')),
+  evidence_reference text not null check (length(trim(evidence_reference)) between 8 and 500),
+  reviewer_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
+  reviewer_note text not null check (length(trim(reviewer_note)) between 8 and 4000),
+  reviewed_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+create index if not exists bridge_opportunity_source_clearance_reviews_idx
+  on public.bridge_opportunity_source_clearance_reviews(opportunity_id,reviewed_at desc);
+
 create table if not exists public.bridge_opportunity_agreement_legal_reviews (
   id uuid primary key default gen_random_uuid(),
   agreement_id uuid not null references public.bridge_opportunity_agreements(id) on delete restrict,
@@ -83,10 +97,17 @@ create index if not exists bridge_opportunity_agreement_signatories_idx
 
 -- All records remain server-only. The base migration revoked browser roles; repeat
 -- revocations for the extension tables and newly added review/signature records.
+alter table public.bridge_opportunity_source_clearance_reviews enable row level security;
 alter table public.bridge_opportunity_agreement_legal_reviews enable row level security;
 alter table public.bridge_opportunity_agreement_signatories enable row level security;
+revoke all on table public.bridge_opportunity_source_clearance_reviews from public,anon,authenticated;
 revoke all on table public.bridge_opportunity_agreement_legal_reviews from public,anon,authenticated;
 revoke all on table public.bridge_opportunity_agreement_signatories from public,anon,authenticated;
+
+drop trigger if exists bridge_opportunity_source_clearance_reviews_immutable on public.bridge_opportunity_source_clearance_reviews;
+create trigger bridge_opportunity_source_clearance_reviews_immutable
+before update or delete on public.bridge_opportunity_source_clearance_reviews
+for each row execute function public.bridge_reject_commercial_history_mutation();
 
 drop trigger if exists bridge_opportunity_agreement_legal_reviews_immutable on public.bridge_opportunity_agreement_legal_reviews;
 create trigger bridge_opportunity_agreement_legal_reviews_immutable
