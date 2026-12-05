@@ -39,3 +39,11 @@ jobs:
       - name: Run read-only release audit
         if: env.DATABASE_URL != ''
         run: node scripts/three-film-release-audit.mjs
+      - name: Upload separate film evidence reports
+        if: always() && env.DATABASE_URL != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: three-film-release-evidence
+          path: artifacts/three-film-release-audit/*.json
+          if-no-files-found: error
+          retention-days: 30
