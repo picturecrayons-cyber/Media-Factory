@@ -5,6 +5,22 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { persistVerifiedAsset } from "./asset-confirmation.ts";
 
+async function createProductionAssetRegister(db: PGlite) {
+  await db.exec(`
+    create table bridge_production_assets (
+      id uuid primary key default gen_random_uuid(),
+      title_id text not null,
+      category text not null,
+      file_name text not null,
+      file_path text not null,
+      file_size bigint not null,
+      content_type text,
+      tags jsonb default '{}'::jsonb,
+      created_at timestamptz not null default now()
+    );
+  `);
+}
+
 test("only a verified upload sets the master reference, once, with an audit event", async () => {
   const db = new PGlite();
   try {
@@ -12,6 +28,7 @@ test("only a verified upload sets the master reference, once, with an audit even
     await db.exec("create role anon; create role authenticated;");
     await db.exec(readFileSync(join(process.cwd(), "migrations/0004_bridge.sql"), "utf8"));
     await db.exec(readFileSync(join(process.cwd(), "migrations/0021_bridge_organizations.sql"), "utf8"));
+    await createProductionAssetRegister(db);
     await db.exec(`insert into bridge_titles (id,slug,name,owner_user_id,owner_account_type)
       values ('title1234','title','Title','creator','independent_creator');
       insert into bridge_assets (id,title_id,kind,s3_key,content_type,created_by)
@@ -49,6 +66,16 @@ test("only a verified upload sets the master reference, once, with an audit even
     assert.equal(metadata.checksum, "etag-1");
     assert.equal(metadata.titleId, "title1234");
     assert.equal(metadata.kind, "master");
+    const production = await db.query<{ category: string; file_name: string; file_path: string; source_asset_id: string }>(`
+      select category,file_name,file_path,tags->>'source_asset_id' as source_asset_id
+      from bridge_production_assets where title_id='title1234'
+    `);
+    assert.deepEqual(production.rows, [{
+      category: "raw_video",
+      file_name: "video.mp4",
+      file_path: "bridge/creator/title1234/master/video.mp4.verified/uuid-1",
+      source_asset_id: "asset1234",
+    }]);
   } finally {
     await db.close();
   }
@@ -62,6 +89,7 @@ test("same-organization verified Studio member can confirm upload, other organiz
     await db.exec("create role anon; create role authenticated;");
     await db.exec(readFileSync(join(process.cwd(), "migrations/0004_bridge.sql"), "utf8"));
     await db.exec(readFileSync(join(process.cwd(), "migrations/0021_bridge_organizations.sql"), "utf8"));
+    await createProductionAssetRegister(db);
     await db.exec(`
       insert into bridge_profiles (user_id,email,display_name,account_type,email_verified)
       values
@@ -132,6 +160,7 @@ test("title owner can confirm an upload when organization tables are absent", as
     await db.waitReady;
     await db.exec("create role anon; create role authenticated;");
     await db.exec(readFileSync(join(process.cwd(), "migrations/0004_bridge.sql"), "utf8"));
+    await createProductionAssetRegister(db);
     await db.exec(`insert into bridge_titles (id,slug,name,owner_user_id,owner_account_type,status)
       values ('title1234','title','Title','creator','independent_creator','PREPARING');
       insert into bridge_assets (id,title_id,kind,s3_key,content_type,created_by)
