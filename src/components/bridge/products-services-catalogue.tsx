@@ -1,31 +1,33 @@
-const serviceGroups = [
-  ["Production & DIT", "Production planning and coordination"],
-  ["Editing & Post-production", "Editing, media preparation and delivery"],
-  ["Film Quality Check", "Picture, sound, subtitle and delivery checks"],
-  ["Rights & Legal", "Ownership records, agreements and rights evidence"],
-  ["OTT & Distribution", "Explore suitable distribution opportunities"],
-  ["Subtitles & Translation", "Subtitles, translation and dubbing coordination"],
-  ["Accessibility", "Captions and accessibility preparation"],
-  ["Colour & Sound", "Final picture and sound finishing"],
-  ["Marketing", "Posters, stills and promotional materials"],
-  ["Backup & Archive", "Secure backup and long-term media storage"],
-];
-
 export function ProductsServicesCatalogue({ audience }: { audience: "Creator" | "Studio" }) {
+  const cards = [
+    {
+      title: "Finished Film · Ullu",
+      description: "Submit completed films for buyer consideration. This is a channel selection, not a claim of Ullu integration or acceptance.",
+      href: "#studio-add-title",
+    },
+    {
+      title: "Story & Concept · Originals",
+      description: "Submit original stories and concepts for curation and potential development. Pitching does not guarantee selection or funding.",
+      href: "#studio-titles",
+    },
+    ...(audience === "Studio"
+      ? [{
+          title: "Production & DIT",
+          description: "Studio-only production operations, camera-card manifests, checksum verification and Primary / Recovery evidence.",
+          href: "#studio-operations",
+        }]
+      : []),
+  ];
   return (
     <section id="products-services" className="scroll-mt-24 space-y-3">
-      <details className="rounded-xl border border-line bg-surface p-4">
-        <summary className="cursor-pointer font-semibold">What can Bridge help with?</summary>
-        <p className="mt-2 text-sm text-muted">{audience}s can request support for their own authorised films. The team confirms availability, scope, price and timeline before any work begins.</p>
-        <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-          {serviceGroups.map(([name, description]) => (
-            <li key={name} className="rounded-lg border border-line p-3">
-              <p className="font-medium">{name}</p>
-              <p className="mt-1 text-xs text-muted">{description}</p>
-            </li>
-          ))}
-        </ul>
-      </details>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {cards.map((card) => (
+          <a key={card.title} href={card.href} className="rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
+            <p className="font-semibold">{card.title}</p>
+            <p className="mt-2 text-sm text-muted">{card.description}</p>
+          </a>
+        ))}
+      </div>
       <p className="text-xs text-muted">No service is booked or charged until you review and accept an approved quote.</p>
     </section>
   );
