@@ -84,7 +84,7 @@ function Studio() {
               <DitAgentDesk actor={actor} />
             </section>
 
-            <section id="commercial-network" className="space-y-3"><OpportunityOwnerWorkspace userId={actor.userId} /></section>
+            <section id="commercial-network" className="space-y-3"><OpportunityOwnerWorkspace userId={actor.userId} organizationId={actor.organizationId} /></section>
 
             <section id="studio-operations" className="space-y-3">
               <div>
