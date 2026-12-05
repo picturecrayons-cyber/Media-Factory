@@ -20,7 +20,7 @@ import { BridgeNotificationCentre } from "@/components/bridge/notification-centr
 export const Route = createFileRoute("/studio")({ component: Studio });
 
 function Studio() {
-  const [activeWorkspace, setActiveWorkspace] = useState("home");
+  const [activeWorkspace, setActiveWorkspace] = useState("home");\n  const [submissionPath, setSubmissionPath] = useState<"finished_film" | "story_concept">("finished_film");
   return (
     <RequireBridge allow="studio">
       {(actor) => (
@@ -74,7 +74,7 @@ function Studio() {
                 <h3 className="font-display text-xl font-semibold">Add a studio title</h3>
                 <p className="mt-1 text-sm text-muted">Add a finished film. QC, rights and licensing checks still apply.</p>
               </div>
-              <NewSubmissionPanel />
+              <NewSubmissionPanel key={submissionPath} initialPath={submissionPath} />
             </section>
 
             <section id="studio-titles" hidden={activeWorkspace !== "studio-titles"} className="space-y-4">
