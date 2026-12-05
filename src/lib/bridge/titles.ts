@@ -381,7 +381,7 @@ export const createTitle = createServerFn({ method: "POST" })
         action: isPublicSubmission ? "title.public_submission" : "title.create",
         entityType: "bridge_title",
         entityId: id,
-        metadata: { publicSubmission: isPublicSubmission, rightsGrantStatus: isPublicSubmission ? "DRAFT" : undefined },
+        metadata: { publicSubmission: isPublicSubmission, rightsGrantStatus: isPublicSubmission ? "DRAFT" : undefined, declarationVersion: isPublicSubmission ? data.declarationVersion : undefined },
       }, tx);
     });
     const title = await loadTitle(id);
