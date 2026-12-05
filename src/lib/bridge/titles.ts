@@ -261,6 +261,7 @@ export const createTitle = createServerFn({ method: "POST" })
       authorizationAttested: z.boolean().optional(),
       authorizationEvidenceType: z.enum(["RIGHTS_AGREEMENT", "CHAIN_OF_TITLE", "AUTHORIZATION_LETTER", "DISTRIBUTION_AGREEMENT", "OTHER"]).optional(),
       publicSubmission: z.boolean().optional(),
+      declarationVersion: z.literal(BRIDGE_TITLE_DECLARATION_VERSION).optional(),
       screenerAccess: z.enum(["BRIDGE_PRIVATE_SCREENER", "SCREENER_PENDING"]).optional(),
       intendedDestinations: z.array(z.string().min(2).max(80)).min(1).max(20).optional(),
     }),
@@ -284,6 +285,7 @@ export const createTitle = createServerFn({ method: "POST" })
         !data.rightsBasis ||
         !data.authorizationEvidenceType ||
         data.authorizationAttested !== true ||
+        data.declarationVersion !== BRIDGE_TITLE_DECLARATION_VERSION ||
         !data.intendedDestinations?.length
       ) {
         throw new Error("Complete the rights package and authorization evidence details before submitting.");
@@ -357,12 +359,12 @@ export const createTitle = createServerFn({ method: "POST" })
         await tx`
           insert into bridge_title_submission_intake (
             title_id, authority_type, authorization_evidence_type,
-            authorization_confirmed, buyer_channels, screener_mode, screener_url
+            authorization_confirmed, buyer_channels, screener_mode, screener_url, submitted_by, declaration_version
           ) values (
             ${id}, ${authorityType[rightsPackage.rightsBasis]},
             ${rightsPackage.evidenceType}, true,
             ${JSON.stringify(rightsPackage.destinations)}::jsonb,
-            'NONE', null
+            'NONE', null, ${actor.userId}, ${data.declarationVersion}
           )
         `;
       }
@@ -384,7 +386,17 @@ export const createTitle = createServerFn({ method: "POST" })
     });
     const title = await loadTitle(id);
     if (!title) throw new Error("Title create failed");
-    return { title, submission: isPublicSubmission };
+    const submissionRows = isPublicSubmission ? await sql<{ submitted_at: string | Date; submitted_by: string; declaration_version: string }>`
+      select submitted_at, submitted_by, declaration_version
+      from bridge_title_submission_intake where title_id = ${id}
+    ` : [];
+    const submissionRecord = submissionRows[0] ? {
+      submittedAt: new Date(submissionRows[0].submitted_at).toISOString(),
+      submittedBy: submissionRows[0].submitted_by,
+      declarationVersion: submissionRows[0].declaration_version,
+    } : null;
+    if (isPublicSubmission && !submissionRecord) throw new Error("Submission record was not persisted");
+    return { title, submission: isPublicSubmission, submissionRecord };
   });
 
 export const listTitles = createServerFn({ method: "GET" })
