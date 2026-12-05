@@ -107,7 +107,7 @@ function rightsReport(grants: Row[], legalCases: Row[], legalEvents: Row[], lega
   const evidence = [{
     grantId: item.id, grantType: item.grant_type, status: item.status, territories: item.territories, media: item.media,
     languages: item.languages, windowStart: item.window_start, windowEnd: item.window_end, exclusivity: item.exclusivity,
-    checks: { active: normalized(item.status) === "ACTIVE", currentWindow, worldwide, tvod, legalApproved,
+    checks: { active: normalized(item.status) === "VALID", currentWindow, worldwide, tvod, legalApproved,
       linkedVerifiedEvidence: grantDocs.length > 0 && grantDocs.every((doc) => normalized(doc.status) === "VERIFIED" && doc.confirmed_by && doc.verified_at && doc.checksum_sha256) },
   }];
   if (["REVOKED", "REJECTED", "EXPIRED"].includes(normalized(item.status))) {
@@ -116,7 +116,7 @@ function rightsReport(grants: Row[], legalCases: Row[], legalEvents: Row[], lega
   const verifiedGrantDocs = grantDocs.length > 0 && grantDocs.every((doc) =>
     normalized(doc.status) === "VERIFIED" && Boolean(doc.confirmed_by && doc.verified_at && doc.checksum_sha256));
   const missing = [
-    ...(normalized(item.status) === "ACTIVE" ? [] : ["Rights grant ACTIVE"]),
+    ...(normalized(item.status) === "VALID" ? [] : ["Rights grant VALID"]),
     ...(currentWindow ? [] : ["Current, bounded rights window"]),
     ...(worldwide ? [] : ["Worldwide territory explicitly recorded"]),
     ...(tvod ? [] : ["TVOD exploitation explicitly recorded"]),
@@ -125,7 +125,7 @@ function rightsReport(grants: Row[], legalCases: Row[], legalEvents: Row[], lega
   ];
   return missing.length
     ? makeReport("RIGHTS", "BLOCKED", "Rights scope or supporting legal evidence is incomplete.", evidence, missing)
-    : makeReport("RIGHTS", "PASS", "Active worldwide TVOD rights and linked legal approval are evidenced.", evidence);
+    : makeReport("RIGHTS", "PASS", "Valid worldwide TVOD rights and linked legal approval are evidenced.", evidence);
 }
 
 export const listTitleReviewReports = createServerFn({ method: "GET" })

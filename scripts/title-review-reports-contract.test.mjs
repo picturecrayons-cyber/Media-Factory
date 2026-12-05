@@ -36,7 +36,7 @@ test("Rights PASS requires active current worldwide TVOD rights and grant-linked
   for (const required of ["currentWindow", "worldwide", "tvod", "legalApproved", "verifiedGrantDocs"]) {
     assert.ok(source.includes(required), `missing rights check: ${required}`);
   }
-  assert.match(source, /normalized\(item\.status\) === "ACTIVE"/);
+  assert.match(source, /normalized\(item\.status\) === "VALID"/);
 });
 
 test("package and publication queries use Testing schema columns", () => {
