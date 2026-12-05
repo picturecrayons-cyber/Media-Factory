@@ -17,8 +17,8 @@ test("opportunity network remains additive and server-only", () => {
   assert.match(baseMigration, /bridge_opportunity_enquiries/);
   assert.match(baseMigration, /bridge_opportunity_offers/);
   assert.match(baseMigration, /bridge_opportunity_agreements/);
-  assert.match(baseMigration, /ALTER TABLE %I ENABLE ROW LEVEL SECURITY/i);
-  assert.match(baseMigration, /REVOKE ALL ON TABLE %I FROM anon, authenticated/i);
+  assert.match(baseMigration, /alter table public\\.%I enable row level security/i);
+  assert.match(baseMigration, /revoke all on table public\\.%I from public, anon, authenticated/i);
   assert.doesNotMatch(baseMigration, /grant .* to authenticated/i);
 });
 
@@ -59,7 +59,7 @@ test("counteroffers, independent Legal review and signatory evidence are recorde
 
 test("Buyer and Investor workspace warns that access does not grant rights", () => {
   assert.match(workspace, /audience === "BUYER"/);
-  assert.match(workspace, /audience === "INVESTOR"/);
+  assert.match(workspace, /Investor network/);
   assert.match(workspace, /Enquiries and negotiation history remain private/);
   assert.match(workspace, /Access does not grant title ownership, rights, playback, delivery, or Loop publication/);
   assert.match(ownerWorkspace, /Incoming buyer \/ investor enquiries/);
