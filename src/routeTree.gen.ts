@@ -24,6 +24,7 @@ import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as InternalRouteImport } from './routes/internal'
 import { Route as InvestorRouteImport } from './routes/investor'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as LegalSlugRouteImport } from './routes/legal.$slug'
 import { Route as LoopCmsRouteImport } from './routes/loop-cms'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as PrivacyRouteImport } from './routes/privacy'
@@ -116,6 +117,11 @@ const InvestorRoute = InvestorRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LegalSlugRoute = LegalSlugRouteImport.update({
+  id: '/legal/$slug',
+  path: '/legal/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoopCmsRoute = LoopCmsRouteImport.update({
@@ -225,6 +231,7 @@ export interface FileRoutesByFullPath {
   '/internal': typeof InternalRoute
   '/investor': typeof InvestorRoute
   '/login': typeof LoginRoute
+  '/legal/$slug': typeof LegalSlugRoute
   '/loop-cms': typeof LoopCmsRoute
   '/onboarding': typeof OnboardingRoute
   '/privacy': typeof PrivacyRoute
@@ -260,6 +267,7 @@ export interface FileRoutesByTo {
   '/internal': typeof InternalRoute
   '/investor': typeof InvestorRoute
   '/login': typeof LoginRoute
+  '/legal/$slug': typeof LegalSlugRoute
   '/loop-cms': typeof LoopCmsRoute
   '/onboarding': typeof OnboardingRoute
   '/privacy': typeof PrivacyRoute
@@ -333,6 +341,7 @@ export interface FileRouteTypes {
     | '/internal'
     | '/investor'
     | '/login'
+    | '/legal/$slug'
     | '/loop-cms'
     | '/onboarding'
     | '/privacy'
@@ -439,6 +448,7 @@ export interface RootRouteChildren {
   InternalRoute: typeof InternalRoute
   InvestorRoute: typeof InvestorRoute
   LoginRoute: typeof LoginRoute
+  LegalSlugRoute: typeof LegalSlugRoute
   LoopCmsRoute: typeof LoopCmsRoute
   OnboardingRoute: typeof OnboardingRoute
   PrivacyRoute: typeof PrivacyRoute
@@ -563,6 +573,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/legal/$slug': {
+      id: '/legal/$slug'
+      path: '/legal/$slug'
+      fullPath: '/legal/$slug'
+      preLoaderRoute: typeof LegalSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/loop-cms': {
@@ -720,6 +737,7 @@ const rootRouteChildren: RootRouteChildren = {
   InternalRoute: InternalRoute,
   InvestorRoute: InvestorRoute,
   LoginRoute: LoginRoute,
+  LegalSlugRoute: LegalSlugRoute,
   LoopCmsRoute: LoopCmsRoute,
   OnboardingRoute: OnboardingRoute,
   PrivacyRoute: PrivacyRoute,
