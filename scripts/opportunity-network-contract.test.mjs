@@ -118,3 +118,9 @@ test("revocation and expiry block participant commercial actions and signatory e
   assert.match(negotiationApi, /p\\.expires_at is null or p\\.expires_at>now\\(\\)/);
   assert.match(negotiationApi, /participant_grant_status !== "ACTIVE"/);
 });
+
+test("Studio owners and admins can negotiate only within their own active organization", () => {
+  assert.match(negotiationApi, /hasOpportunityOwnerScope/);
+  assert.match(negotiationApi, /membership_role in \\('owner','admin'\\)/);
+  assert.match(negotiationApi, /Owner, Studio owner\\/admin or Super Admin permission required/);
+});
