@@ -27,6 +27,32 @@ describe("private asset access scope", () => {
     assert.equal(canOperateOnTitle(actor, studioTitle, "asset.sign_download", "asset.sign_download"), true);
   });
 
+  it("allows an active Studio organization member who is not the individual title owner to pass the download owner gate", () => {
+    const actor = studioActor("studio-member-1", "org-1");
+    const actorIsOwner = canOperateOnTitle(actor, studioTitle, "asset.sign_download", "asset.sign_download");
+    assert.equal(actorIsOwner, true);
+    assert.equal(downloadDecision({
+      kind: "master",
+      actorIsOwner,
+      actorIsInternal: false,
+      accountType: actor.accountType,
+      hasLicenseEntitlement: false,
+    }).allow, true);
+  });
+
+  it("does not let a member of another Studio pass the download owner gate", () => {
+    const actor = studioActor("studio-member-2", "org-2");
+    const actorIsOwner = canOperateOnTitle(actor, studioTitle, "asset.sign_download", "asset.sign_download");
+    assert.equal(actorIsOwner, false);
+    assert.equal(downloadDecision({
+      kind: "master",
+      actorIsOwner,
+      actorIsInternal: false,
+      accountType: actor.accountType,
+      hasLicenseEntitlement: false,
+    }).allow, false);
+  });
+
   it("denies another Studio even when the asset ID is known", () => {
     const actor = studioActor("studio-member-2", "org-2");
     assert.equal(canReadTitle(actor, studioTitle), false);
