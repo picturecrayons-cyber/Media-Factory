@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import {
   createOpportunityOffer,
   listMyOpportunityEnquiries,
+  submitOpportunityEnquiry,
 } from "@/lib/bridge/opportunity-network";
 import {
   listAuthorizedCommercialOpportunities,
@@ -65,7 +66,6 @@ function EnquiryForm({ opportunityId, userId, audience }: { opportunityId: strin
   const [message, setMessage] = useState("");
   const mutation = useMutation({
     mutationFn: async () => {
-      const { submitOpportunityEnquiry } = await import("@/lib/bridge/opportunity-network");
       return submitOpportunityEnquiry({ data: { opportunityId, message } });
     },
     onSuccess: () => {
