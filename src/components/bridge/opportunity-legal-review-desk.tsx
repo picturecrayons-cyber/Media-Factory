@@ -24,7 +24,7 @@ export function OpportunityLegalReviewDesk() {
   const [sourceSizes,setSourceSizes]=useState<Record<string,string>>({});
   const [sourceNotes,setSourceNotes]=useState<Record<string,string>>({});
   const agreementReview=useMutation({
-    mutationFn:({agreementId,decision,note}:{agreementId:string;decision:"APPROVED"|"REJECTED";note:string})=>
+    mutationFn:({agreementId,decision,note,documentSha256,documentByteSize}:{agreementId:string;decision:"APPROVED"|"REJECTED";note:string;documentSha256?:string;documentByteSize?:number})=>
       reviewOpportunityAgreementLegal({data:{agreementId,decision,note,documentSha256:documentHashes[agreementId],documentByteSize:Number(documentSizes[agreementId])}}),
     onSuccess:(_result,variables)=>{toast("Independent Legal decision recorded");setNotes((current)=>({...current,[variables.agreementId]:""}));void qc.invalidateQueries({queryKey:agreementKey});},
     onError:(error)=>toast(error instanceof Error?error.message:"Legal review failed"),
