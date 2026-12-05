@@ -15,7 +15,7 @@ function requireSuperAdmin(actor: { internalRole: string | null; emailVerified: 
 }
 
 function requireLegalReviewer(actor: { internalRole: string | null; emailVerified: boolean; userId: string }) {
-  if (!actor.emailVerified || !["legal_reviewer", "super_admin"].includes(actor.internalRole ?? "")) {
+  if (!actor.emailVerified || actor.internalRole !== "legal_reviewer") {
     throw new Error("Legal Reviewer permission required");
   }
   assertPermission(actor as Parameters<typeof assertPermission>[0], "title.rights_review");
