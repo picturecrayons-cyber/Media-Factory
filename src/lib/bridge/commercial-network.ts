@@ -175,6 +175,7 @@ const offerInput = z.object({
   enquiryId: z.string().uuid().optional(),
   parentOfferId: z.string().uuid().optional(),
   offerKind: z.enum(["INITIAL","COUNTER","REVISION"]),
+  counterpartyParticipantId: z.string().uuid().optional(),
   terms: z.record(z.string(),z.unknown()),
 });
 export const submitCommercialOffer = createServerFn({ method: "POST" })
@@ -189,6 +190,18 @@ export const submitCommercialOffer = createServerFn({ method: "POST" })
       const isOwner = op.owner_user_id === actor.userId;
       const participant = isOwner ? null : await requireParticipant(tx,actor,data.opportunityId);
       if (!isOwner && !participant) throw new Error("Opportunity access is not active");
+      let counterpartyParticipantId: string | null = null;
+      if (isOwner) {
+        if (!data.counterpartyParticipantId) throw new Error("Owner offers must target one authorized participant");
+        const [target] = await tx<{ id: string }>`
+          select id from bridge_commercial_participants where id=${data.counterpartyParticipantId}
+            and opportunity_id=${data.opportunityId} and access_status='ACTIVE'
+            and (expires_at is null or expires_at>now()) for update`;
+        if (!target) throw new Error("Target participant is not active for this opportunity");
+        counterpartyParticipantId = target.id;
+      } else if (data.counterpartyParticipantId) {
+        throw new Error("Participants cannot choose another participant as the offer recipient");
+      }
       if (data.offerKind === "COUNTER" && !data.parentOfferId) throw new Error("Counteroffer must reference the prior offer");
       if (data.parentOfferId) {
         const [parent] = await tx<{ opportunity_id: string; status: string; submitted_by: string }>`
@@ -206,11 +219,11 @@ export const submitCommercialOffer = createServerFn({ method: "POST" })
       }
       const [version] = await tx<{ next_version: number }>`
         select coalesce(max(offer_version),0)+1 as next_version from bridge_commercial_offers
-        where opportunity_id=${data.opportunityId} for update`;
+        where opportunity_id=${data.opportunityId}`;
       const [offer] = await tx<{ id: string }>`
         insert into bridge_commercial_offers
-          (opportunity_id,participant_id,submitter_role,enquiry_id,parent_offer_id,offer_version,offer_kind,terms,submitted_by)
-        values (${data.opportunityId},${participant?.id ?? null},${isOwner ? "OWNER" : "PARTICIPANT"},
+          (opportunity_id,participant_id,counterparty_participant_id,submitter_role,enquiry_id,parent_offer_id,offer_version,offer_kind,terms,submitted_by)
+        values (${data.opportunityId},${participant?.id ?? null},${counterpartyParticipantId},${isOwner ? "OWNER" : "PARTICIPANT"},
           ${data.enquiryId ?? null},${data.parentOfferId ?? null},${version.next_version},
           ${data.offerKind},${JSON.stringify(data.terms)}::jsonb,${actor.userId}) returning id`;
       if (data.parentOfferId) await tx`update bridge_commercial_offers set status='COUNTERED' where id=${data.parentOfferId}`;
@@ -229,8 +242,8 @@ export const respondToCommercialOffer = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
     return sql.transaction(async (tx) => {
-      const [offer] = await tx<{ id: string; opportunity_id: string; participant_id: string | null; submitter_role: string; submitted_by: string; status: string }>`
-        select id,opportunity_id,participant_id,submitter_role,submitted_by,status
+      const [offer] = await tx<{ id: string; opportunity_id: string; participant_id: string | null; counterparty_participant_id: string | null; submitter_role: string; submitted_by: string; status: string }>`
+        select id,opportunity_id,participant_id,counterparty_participant_id,submitter_role,submitted_by,status
         from bridge_commercial_offers where id=${data.offerId} for update`;
       if (!offer || offer.submitted_by === actor.userId || offer.status !== "SUBMITTED") throw new Error("Offer cannot be responded to by this account");
       const [op] = await tx<{ owner_user_id: string }>`select owner_user_id from bridge_commercial_opportunities where id=${offer.opportunity_id}`;
@@ -241,6 +254,7 @@ export const respondToCommercialOffer = createServerFn({ method: "POST" })
       } else {
         if (isOwner) throw new Error("Offer response must come from the invited counterparty");
         participant = await requireParticipant(tx,actor,offer.opportunity_id);
+        if (participant.id !== offer.counterparty_participant_id) throw new Error("Offer is addressed to a different participant");
       }
       const status = data.decision === "ACCEPT_IN_PRINCIPLE" ? "ACCEPTED_IN_PRINCIPLE" : "DECLINED";
       await tx`update bridge_commercial_offers set status=${status},responded_by=${actor.userId},responded_at=now(),response_note=${data.note} where id=${offer.id}`;
@@ -285,11 +299,11 @@ export const createCommercialAgreementDraft = createServerFn({ method: "POST" })
     return sql.transaction(async (tx) => {
       const [participant] = await tx<{ id: string; opportunity_id: string; access_status: string }>`
         select id,opportunity_id,access_status from bridge_commercial_participants where id=${data.participantId} for update`;
-      const [offer] = await tx<{ id: string; opportunity_id: string; participant_id: string; status: string }>`
-        select id,opportunity_id,participant_id,submitter_role,status from bridge_commercial_offers where id=${data.acceptedOfferId} for update`;
+      const [offer] = await tx<{ id: string; opportunity_id: string; participant_id: string | null; counterparty_participant_id: string | null; submitter_role: string; status: string }>`
+        select id,opportunity_id,participant_id,counterparty_participant_id,submitter_role,status from bridge_commercial_offers where id=${data.acceptedOfferId} for update`;
       if (!participant || participant.opportunity_id !== data.opportunityId || participant.access_status !== "ACTIVE" ||
         !offer || offer.opportunity_id !== data.opportunityId ||
-        !(offer.participant_id === participant.id || (offer.participant_id === null && offer.submitter_role === "OWNER")) ||
+        !(offer.participant_id === participant.id || (offer.counterparty_participant_id === participant.id && offer.submitter_role === "OWNER")) ||
         offer.status !== "ACCEPTED_IN_PRINCIPLE") throw new Error("Agreement requires an active counterparty and an accepted-in-principle offer");
       const [agreement] = await tx<{ id: string }>`
         insert into bridge_commercial_agreements(opportunity_id,participant_id,accepted_offer_id,created_by)
