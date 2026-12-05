@@ -13,7 +13,29 @@ export const Route = createFileRoute("/creator")({ component: Creator });
 const LIVE = new Set(["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"]);
 const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"]);
 
+function Creator() {
+  return (
+    <RequireBridge allow="creator">
+      {(actor) => (
+        <BridgeShell actor={actor} title="Creator workspace">
+          <CreatorDashboard actor={actor} />
+        </BridgeShell>
+      )}
+    </RequireBridge>
+  );
+}
 
+function CreatorDashboard({
+  actor,
+}: {
+  actor: { userId: string; organizationId?: string | null };
+}) {
+  const titlesQ = useQuery({
+    queryKey: ["bridge-titles", actor.userId, actor.organizationId],
+    queryFn: () => listTitles(),
+    retry: 1,
+  });
+  const titles = titlesQ.data?.titles ?? [];
   const inProgress = titles.filter((title) => IN_PROGRESS.has(title.status));
   const licensingReady = titles.filter((title) => title.status === "LICENSING_READY");
   const live = titles.filter((title) => LIVE.has(title.status));
