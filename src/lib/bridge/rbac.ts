@@ -17,7 +17,7 @@ const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
   independent_creator: [
     "title.create", "title.read_own", "title.update_own", "title.advance_upload",
     "service.quote_create", "service.order_create", "asset.sign_upload", "asset.sign_download",
-    "entitlement.read_own", "delivery.read", "delivery.read_finance",
+    "entitlement.read_own", "delivery.read", "delivery.read_finance", "finance.read_own",
   ],
   studio: [
     "title.create", "title.read_own", "title.update_own", "title.advance_upload",
