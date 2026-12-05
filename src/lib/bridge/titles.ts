@@ -430,9 +430,21 @@ export const listTitles = createServerFn({ method: "GET" })
       assertPermission(actor, "title.read_own");
       rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
     }
+    const submissionRows = actor.accountType === "buyer" || !rows.length ? [] : await sql<{
+      title_id: string; submitted_at: string | Date; submitted_by: string; declaration_version: string;
+    }>`
+      select title_id, submitted_at, submitted_by, declaration_version
+      from bridge_title_submission_intake
+      where title_id = any(${rows.map((row) => row.id)}::text[])
+    `;
+    const submissionByTitle = new Map(submissionRows.map((row) => [row.title_id, {
+      submittedAt: new Date(row.submitted_at).toISOString(),
+      submittedBy: row.submitted_by,
+      declarationVersion: row.declaration_version,
+    }]));
     return { titles: rows.flatMap((row) => {
       try {
-        return [mapTitle(row)];
+        return [{ ...mapTitle(row), submission: submissionByTitle.get(row.id) ?? null }];
       } catch (error) {
         console.error("[bridge] skipped unreadable title", row?.id, error);
         return [];
@@ -473,10 +485,22 @@ export const getTitle = createServerFn({ method: "GET" })
       select from_status, to_status, actor_user_id, note, created_at
       from bridge_title_events where title_id = ${title.id} order by created_at asc
     `;
+    const submissionRows = buyerView ? [] : await sql<{
+      submitted_at: string | Date; submitted_by: string; declaration_version: string;
+    }>`
+      select submitted_at, submitted_by, declaration_version
+      from bridge_title_submission_intake where title_id = ${title.id}
+    `;
+    const submission = submissionRows[0] ? {
+      submittedAt: new Date(submissionRows[0].submitted_at).toISOString(),
+      submittedBy: submissionRows[0].submitted_by,
+      declarationVersion: submissionRows[0].declaration_version,
+    } : null;
     return {
       title: buyerView
         ? { ...title, ownerUserId: "", ownerOrganizationId: null, posterKey: null, masterKey: null }
         : title,
+      submission,
       events: events.map((e) => ({
         from: e.from_status,
         to: e.to_status,
