@@ -428,22 +428,46 @@ export const listOpportunityNegotiationThread = createServerFn({ method: "GET" }
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
-    const [thread] = await sql<{ id: string; opportunity_id: string; participant_user_id: string; participant_class: string; owner_user_id: string; grant_status: string; expires_at: Date | null }>`
-      select e.id,e.opportunity_id,e.participant_user_id,e.participant_class,o.owner_user_id,p.grant_status,p.expires_at
+    const [thread] = await sql<{
+      id:string; opportunity_id:string; participant_user_id:string; participant_class:string;
+      owner_user_id:string; owner_organization_id:string|null; grant_status:string; expires_at:string|null;
+    }>`
+      select e.id,e.opportunity_id,e.participant_user_id,e.participant_class,o.owner_user_id,
+        t.owner_organization_id,p.grant_status,p.expires_at::text as expires_at
       from bridge_opportunity_enquiries e
       join bridge_commercial_opportunities o on o.id=e.opportunity_id
+      join bridge_titles t on t.id=o.source_title_id
       join bridge_opportunity_participants p on p.id=e.participant_id
       where e.id=${data.enquiryId}`;
     const isOwner = Boolean(thread && actor.userId === thread.owner_user_id);
+    let studioManager = false;
+    if (thread?.owner_organization_id && actor.accountType === "studio" && actor.organizationId === thread.owner_organization_id) {
+      const memberships = await sql<{ membership_role:string }>`
+        select membership_role from bridge_organization_memberships
+        where organization_id=${actor.organizationId}::uuid and user_id=${actor.userId} and status='active' limit 1`;
+      studioManager = ["owner","admin"].includes(memberships[0]?.membership_role ?? "");
+    }
     const isActiveParticipant = Boolean(thread && actor.userId === thread.participant_user_id &&
-      thread.grant_status === "ACTIVE" &&
-      (!thread.expires_at || new Date(thread.expires_at) > new Date()) &&
+      thread.grant_status === "ACTIVE" && (!thread.expires_at || new Date(thread.expires_at) > new Date()) &&
       !actor.internalRole && actor.accountType === thread.participant_class.toLowerCase());
-    if (!thread || (!isOwner && !isActiveParticipant)) throw new Error("Not found");
-    const offers = await sql`select id,version,offer_status,terms,proposer_user_id,proposer_role,created_at,responded_at,response_note
+    if (!thread || (!isOwner && !isActiveParticipant && !studioManager)) throw new Error("Not found");
+    const offerRows = await sql<OfferListRow>`
+      select id,version,offer_status,terms::text as terms_json,proposer_user_id,proposer_role,
+        created_at::text as created_at,responded_at::text as responded_at,response_note
       from bridge_opportunity_offers where enquiry_id=${data.enquiryId} order by version asc`;
-    const events = await sql`select id,event_type,event_payload,actor_user_id,created_at
-      from bridge_opportunity_negotiation_events where enquiry_id=${data.enquiryId} order by created_at asc,id asc`;
+    const eventRows = await sql<EventListRow>`
+      select id,event_type,event_payload::text as event_payload_json,actor_user_id,created_at::text as created_at
+      from bridge_opportunity_negotiation_events where enquiry_id=${data.enquiryId}
+      order by created_at asc,id asc`;
+    const offers = offerRows.map(row => ({
+      id:row.id,version:row.version,offer_status:row.offer_status,terms:JSON.parse(row.terms_json) as JsonValue,
+      proposer_user_id:row.proposer_user_id,proposer_role:row.proposer_role,created_at:row.created_at,
+      responded_at:row.responded_at,response_note:row.response_note
+    }));
+    const events = eventRows.map(row => ({
+      id:row.id,event_type:row.event_type,event_payload:JSON.parse(row.event_payload_json) as JsonValue,
+      actor_user_id:row.actor_user_id,created_at:row.created_at
+    }));
     return { offers, events };
   });
 
