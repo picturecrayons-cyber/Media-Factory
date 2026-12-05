@@ -179,7 +179,7 @@ export function ServiceCentre({ audience, userId }: { audience: Audience; userId
     onError: (reason) => setError(reason instanceof Error ? reason.message : "Payment could not be started"),
   });
   const readMutation = useMutation({
-    mutationFn: (notificationId: string) => markBridgeServiceNotificationRead({ data: { notificationId } }),
+    mutationFn: (notificationId: string) => markBridgeServiceNotificationRead({ data: { data: { notificationId } } }),
     onSuccess: refresh,
   });
 
@@ -320,12 +320,12 @@ export function ServiceRequestQueue() {
   const [error, setError] = useState("");
   const refresh = () => client.invalidateQueries({ queryKey: ["super-admin-service-request-queue"] });
   const transition = useMutation({
-    mutationFn: (data: { requestId: string; toStatus: any; provider?: string; deliveryEvidenceUrl?: string; note?: string }) => transitionBridgeServiceRequest({ data }),
+    mutationFn: (data: { requestId: string; toStatus: any; provider?: string; deliveryEvidenceUrl?: string; note?: string }) => transitionBridgeServiceRequest({ data: { data } }),
     onSuccess: refresh,
     onError: (reason) => setError(reason instanceof Error ? reason.message : "Service request update failed"),
   });
   const quote = useMutation({
-    mutationFn: (data: { requestId: string; serviceCode: string; description: string; subtotalPaise: number }) => createBridgeServiceRequestQuote({ data }),
+    mutationFn: (data: { requestId: string; serviceCode: string; description: string; subtotalPaise: number }) => createBridgeServiceRequestQuote({ data: { data } }),
     onSuccess: refresh,
     onError: (reason) => setError(reason instanceof Error ? reason.message : "Quote creation failed"),
   });
