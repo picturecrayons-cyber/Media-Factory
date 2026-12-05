@@ -57,6 +57,7 @@ function AdminBody({ actor }: { actor: any }) {
             <Command href="/cms?tab=ingest" title="Direct Ingest / Create Title" detail="Create canonical title · Upload masters" />
             <Command href="/cms?tab=licensing" title="Licensing Desk" detail="Rights · Agreements · Commercial terms" />
             <Command href="/cms?tab=publishing" title="Publishing Desk" detail="Bridge authorization → Loop delivery" />
+            <Command href="/admin/storage" title="OCI Storage Control" detail="Primary Vault · Recovery Vault · DIT · Loop publishing status" />
             <Command href="/internal" title="Users & Access" detail="Internal users · Roles · Permissions" />
             <Command href="/admin-cms" title="Website CMS" detail="Public website content" />
           </div>
