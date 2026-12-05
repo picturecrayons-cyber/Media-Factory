@@ -231,6 +231,12 @@ export const createOpportunityAgreementDraft = createServerFn({ method: "POST" }
         from bridge_opportunity_enquiries e join bridge_commercial_opportunities o on o.id=e.opportunity_id
         where e.id=${data.enquiryId} for update`;
       if (!thread || (actor.userId !== thread.owner_user_id && actor.internalRole !== "super_admin")) throw new Error("Owner or Super Admin permission required");
+      const [latestAgreement] = await tx<{ agreement_status: string }>`
+        select agreement_status from bridge_opportunity_agreements
+        where enquiry_id=${data.enquiryId} order by version desc limit 1 for update`;
+      if (latestAgreement && latestAgreement.agreement_status !== "REJECTED") {
+        throw new Error("A new agreement version can only be drafted after Legal rejection");
+      }
       const [offer] = await tx<{ id: string; offer_status: string; opportunity_id: string; enquiry_id: string }>`
         select id,offer_status,opportunity_id,enquiry_id from bridge_opportunity_offers
         where id=${data.offerId} and enquiry_id=${data.enquiryId} for update`;
