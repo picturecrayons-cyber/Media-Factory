@@ -223,8 +223,8 @@ export const listMyOpportunityEnquiries = createServerFn({ method: "GET" })
           join public.bridge_titles t on t.id=o.source_title_id
           where e.participant_user_id=${actor.userId}
              or o.owner_user_id=${actor.userId}
-             or (actor.organizationId is not null and actor.accountType='studio'
-                 and t.owner_organization_id=${actor.organizationId})
+             or (${actor.accountType}='studio' and ${actor.organizationId ?? null}::uuid is not null
+                 and t.owner_organization_id=${actor.organizationId ?? null})
           order by e.created_at desc limit 200`;
     return { enquiries: rows };
   });
