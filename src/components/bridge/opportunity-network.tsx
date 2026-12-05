@@ -98,8 +98,8 @@ function NegotiationThread({ enquiryId, actorId, onCreateInitialOffer, isCreatin
   isCreatingOffer: boolean;
 }) {
   const qc = useQueryClient();
-  const [initialTerms, setInitialTerms] = useState('{"commercialProposal":"Initial offer","currency":"INR","amount":0,"territories":[],"languages":[],"rights":[],"termMonths":0,"exclusivity":"NON_EXCLUSIVE","conditions":[]}');
-  const [counterTerms, setCounterTerms] = useState('{"commercialProposal":"Counteroffer","currency":"INR","amount":0,"territories":[],"languages":[],"rights":[],"termMonths":0,"exclusivity":"NON_EXCLUSIVE","conditions":[]}');
+  const [initialTerms, setInitialTerms] = useState('{}');
+  const [counterTerms, setCounterTerms] = useState('{}');
   const [showCounter, setShowCounter] = useState(false);
   const threadKey = ["bridge-opportunity-thread", enquiryId] as const;
   const threadQ = useQuery({ queryKey: threadKey, queryFn: () => listOpportunityNegotiationThread({ data: { enquiryId } }), retry: 1 });
@@ -128,7 +128,7 @@ function NegotiationThread({ enquiryId, actorId, onCreateInitialOffer, isCreatin
       <button type="button" disabled={isCreatingOffer} onClick={() => {
         try {
           const value: unknown = JSON.parse(initialTerms);
-          if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Terms must be a JSON object");
+          if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length===0) throw new Error("Enter non-empty commercial terms as a JSON object");
           onCreateInitialOffer(value as Record<string, unknown>);
         } catch (error) { toast(error instanceof Error ? error.message : "Invalid offer terms"); }
       }} className="rounded-sm border border-accent px-3 py-2 text-sm text-accent">Submit initial offer</button>
