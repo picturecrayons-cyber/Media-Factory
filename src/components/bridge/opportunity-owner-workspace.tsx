@@ -55,7 +55,7 @@ export function OpportunityOwnerWorkspace({ userId, organizationId }: { userId: 
     </div>
     <div className="space-y-3">
       <h3 className="font-semibold">Your opportunity records</h3>
-      {!opportunities.length?<p className="rounded-sm border border-dashed border-line p-4 text-sm text-muted">No commercial opportunity drafts yet.</p>:opportunities.map((op)=> <article key={op.id} className="rounded-sm border border-line p-3"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{op.source_title_id}</span><span className="text-xs text-muted">{op.publication_state}</span></div><p className="mt-1 text-xs text-muted">{op.opportunity_kind.replaceAll("_"," ")} · {op.buyer_visibility?"Buyer visible":"Buyer hidden"} · {op.investor_visibility?"Investor visible":"Investor hidden"}</p></article>)}
+      {!opportunities.length?<p className="rounded-sm border border-dashed border-line p-4 text-sm text-muted">No commercial opportunity drafts yet.</p>:opportunities.map((op)=> <article key={op.id} className="rounded-sm border border-line p-3"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{op.title_name}</span><span className="text-xs text-muted">{op.publication_state}</span></div><p className="mt-1 text-xs text-muted">{op.opportunity_kind.replaceAll("_"," ")} · {op.buyer_visibility?"Buyer visible":"Buyer hidden"} · {op.investor_visibility?"Investor visible":"Investor hidden"}</p></article>)}
     </div>
     <div className="space-y-3">
       <h3 className="font-semibold">Incoming buyer / investor enquiries</h3>
