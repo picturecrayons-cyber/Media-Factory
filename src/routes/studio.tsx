@@ -20,18 +20,6 @@ import { BridgeNotificationCentre } from "@/components/bridge/notification-centr
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
-const studioModules = [
-  ["Organization", "Studio profile and organization workspace.", "Organization data is shown only when the verified organization mapping is available."],
-  ["Members & Roles", "Manage approved studio members and access roles.", "Membership management is not enabled in this dashboard yet."],
-  ["Productions", "Track title lifecycle activity for this verified Studio organization.", "Live title events are shown in Production tracking & activity below."],
-  ["QC & Rights", "Follow quality-control and rights-review progress.", "Use the status shown on each title; separate review approvals remain authoritative."],
-  ["Deliveries", "Track approved delivery packages.", "Open the current Deliveries workspace for available records."],
-  ["Schedule", "Coordinate future production and delivery milestones.", "A shared scheduling backend is not connected; no placeholder dates are shown."],
-  ["Statements", "Review verified licensing allocations and statement status.", "See verified title earnings & statements above; no estimated values are shown."],
-  ["Insights", "Review title pipeline counts for your organization.", "Live portfolio counts are available in Studio operations below; no estimated revenue is included."],
-  ["Help", "Get help with studio onboarding and production workflows.", "Use the existing Bridge support channel."],
-] as const;
-
 function Studio() {
   return (
     <RequireBridge allow="studio">
@@ -61,7 +49,7 @@ function Studio() {
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Studio workspace</p>
                 <h2 className="mt-1 font-display text-2xl font-semibold sm:text-3xl">{actor.organizationName || actor.displayName}</h2>
-                <p className="mt-1 max-w-2xl text-sm text-muted">Manage studio-owned titles and coordinate organization, production and DIT work. Member access and title visibility remain server-authorized.</p>
+                <p className="mt-1 max-w-2xl text-sm text-muted">Your films, submissions and studio work in one place.</p>
               </div>
               <Link to="/deliveries" className="rounded-sm border border-line px-4 py-2 text-sm font-semibold">View deliveries</Link>
             </section>
@@ -75,7 +63,7 @@ function Studio() {
             <section id="studio-artwork" className="space-y-3">
               <div>
                 <h3 className="font-display text-xl font-semibold">Verified artwork gallery</h3>
-                <p className="mt-1 text-sm text-muted">Only verified image assets from the server-authorized Studio catalogue are previewed.</p>
+                <p className="mt-1 text-sm text-muted">Verified posters and artwork from your Studio titles.</p>
               </div>
               <TitleAssetGallery userId={actor.userId} scopeLabel="Studio" />
             </section>
@@ -89,7 +77,7 @@ function Studio() {
             <section id="studio-add-title" className="scroll-mt-24 space-y-4">
               <div>
                 <h3 className="font-display text-xl font-semibold">Add a studio title</h3>
-                <p className="mt-1 text-sm text-muted">Finished films and story concepts remain separate. A title upload does not bypass QC, rights or licensing approvals.</p>
+                <p className="mt-1 text-sm text-muted">Add a finished film. QC, rights and licensing checks still apply.</p>
               </div>
               <NewSubmissionPanel />
             </section>
@@ -97,21 +85,21 @@ function Studio() {
             <section id="studio-titles" className="space-y-4">
               <div>
                 <h3 className="font-display text-xl font-semibold">My Films</h3>
-                <p className="mt-1 text-sm text-muted">Only titles authorized for this studio account should appear here.</p>
+                <p className="mt-1 text-sm text-muted">Your authorized finished-film titles.</p>
               </div>
               <TitleList empty="No finished films are currently returned for this studio account." />
             </section>
 
 
             <section id="studio-story-concepts" className="space-y-4">
-              <div><h3 className="font-display text-xl font-semibold">Story & Concept · Originals</h3><p className="mt-1 text-sm text-muted">Manage original story and concept submissions separately from finished-film title records.</p></div>
+              <div><h3 className="font-display text-xl font-semibold">Story & Concept · Originals</h3><p className="mt-1 text-sm text-muted">Your original story and concept submissions.</p></div>
               <MyStoryConcepts />
             </section>
 
             <section id="studio-members" className="space-y-3">
               <div>
                 <h3 className="font-display text-xl font-semibold">Members & Roles</h3>
-                <p className="mt-1 text-sm text-muted">Read-only roster for verified Studio owners and administrators. Role changes and invitations remain disabled until separately approved.</p>
+                <p className="mt-1 text-sm text-muted">View members in your verified Studio organization.</p>
               </div>
               <StudioMemberDesk />
             </section>
@@ -129,22 +117,15 @@ function Studio() {
             </section>
 
             <section id="studio-operations" className="space-y-3">
-              <div>
-                <h3 className="font-display text-xl font-semibold">Studio operations</h3>
-                <p className="mt-1 text-sm text-muted">The modules below define the intended Studio dashboard. Unimplemented data sources are explicitly marked; no synthetic members, productions or financial values are displayed.</p>
-              </div>
-              <StudioProductionProjectsDesk />
-              <StudioOperationsWorkspace />
-              <StudioProductionTimeline />
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {studioModules.map(([name, description, status]) => (
-                  <article key={name} className="rounded-sm border border-line p-4">
-                    <h4 className="font-semibold">{name}</h4>
-                    <p className="mt-1 text-sm">{description}</p>
-                    <p className="mt-3 text-xs text-muted">{status}</p>
-                  </article>
-                ))}
-              </div>
+              <h3 className="font-display text-xl font-semibold">Production planning</h3>
+              <details className="rounded-xl border border-line bg-surface p-4">
+                <summary className="cursor-pointer text-sm font-semibold">Projects, schedule & activity</summary>
+                <div className="mt-4 space-y-4">
+                  <StudioProductionProjectsDesk />
+                  <StudioOperationsWorkspace />
+                  <StudioProductionTimeline />
+                </div>
+              </details>
             </section>
             </div>
           </div>
@@ -165,7 +146,7 @@ function StudioOwnerSubmissionStatus({ userId, organizationId }: { userId: strin
   return (
     <section aria-labelledby="studio-owner-submission-status-title" className="rounded-sm border border-line bg-surface p-5">
       <h2 id="studio-owner-submission-status-title" className="font-display text-xl font-semibold">Bridge Admin Submission Status</h2>
-      <p className="mt-1 text-sm text-muted">Only submissions belonging to your verified Studio organization are shown. Admin decisions and internal notes are not exposed.</p>
+      <p className="mt-1 text-sm text-muted">Track your Bridge submissions.</p>
       {statusQ.isPending ? <p className="mt-3 text-sm text-muted">Loading your submission status…</p> : null}
       {statusQ.isError ? (
         <div role="alert" className="mt-3 text-sm text-muted">
