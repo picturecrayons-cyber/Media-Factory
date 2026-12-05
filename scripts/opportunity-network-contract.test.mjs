@@ -7,6 +7,9 @@ const extensionMigration = readFileSync(new URL("../supabase/migrations/20261205
 const participantApi = readFileSync(new URL("../src/lib/bridge/opportunity-network.ts", import.meta.url), "utf8");
 const negotiationApi = readFileSync(new URL("../src/lib/bridge/opportunity-negotiation.ts", import.meta.url), "utf8");
 const workspace = readFileSync(new URL("../src/components/bridge/opportunity-network.tsx", import.meta.url), "utf8");
+const ownerWorkspace = readFileSync(new URL("../src/components/bridge/opportunity-owner-workspace.tsx", import.meta.url), "utf8");
+const adminWorkspace = readFileSync(new URL("../src/components/bridge/opportunity-admin-desk.tsx", import.meta.url), "utf8");
+const legalWorkspace = readFileSync(new URL("../src/components/bridge/opportunity-legal-review-desk.tsx", import.meta.url), "utf8");
 
 test("opportunity network remains additive and server-only", () => {
   assert.match(baseMigration, /bridge_commercial_opportunities/);
@@ -43,6 +46,9 @@ test("counteroffers, independent Legal review and signatory evidence are recorde
   assert.match(extensionMigration, /enable row level security/);
   assert.match(extensionMigration, /evidence_sha256/);
   assert.match(extensionMigration, /signature_sha256/);
+  assert.match(extensionMigration, /bridge_opportunity_offers_parent_thread_fk/);
+  assert.match(extensionMigration, /bridge_opportunity_agreements_enquiry_participant_fk/);
+  assert.match(extensionMigration, /enable row level security/);
   assert.match(negotiationApi, /submitOpportunityCounteroffer/);
   assert.match(negotiationApi, /reviewOpportunityAgreementLegal/);
   assert.match(negotiationApi, /recordOpportunitySignature/);
@@ -56,6 +62,12 @@ test("Buyer and Investor workspace warns that access does not grant rights", () 
   assert.match(workspace, /audience === "INVESTOR"/);
   assert.match(workspace, /Enquiries and negotiation history remain private/);
   assert.match(workspace, /Access does not grant title ownership, rights, playback, delivery, or Loop publication/);
+  assert.match(ownerWorkspace, /Incoming buyer \/ investor enquiries/);
+  assert.match(ownerWorkspace, /Create an opportunity draft/);
+  assert.match(adminWorkspace, /Publish to Buyers/);
+  assert.match(adminWorkspace, /Grant access/);
+  assert.match(legalWorkspace, /Approve Legal/);
+  assert.match(legalWorkspace, /Super Admin cannot bypass this decision/);
 });
 
 test("Super Admin cannot replace independent Legal review", () => {
