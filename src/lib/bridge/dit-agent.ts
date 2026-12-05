@@ -254,6 +254,20 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
       organizationId: actor.organizationId,
       primaryStorageReady: primaryStorage.ready,
       primaryStorageMessage: primaryStorage.message,
+      recoveryStorageReady: Boolean(
+        primaryStorage.ready &&
+        process.env.VERCEL_ENV === "preview" &&
+        process.env.BRIDGE_DATABASE_TARGET === "staging" &&
+        bridgeEnv.ociRecoveryBucket() &&
+        bridgeEnv.ociRecoveryBucket() !== bridgeEnv.ociBucket()
+      ),
+      recoveryStorageMessage: !primaryStorage.ready
+        ? "Recovery is blocked until the Testing-only Primary configuration is ready."
+        : process.env.VERCEL_ENV !== "preview" || process.env.BRIDGE_DATABASE_TARGET !== "staging"
+          ? "Recovery is restricted to Testing Preview."
+          : !bridgeEnv.ociRecoveryBucket() || bridgeEnv.ociRecoveryBucket() === bridgeEnv.ociBucket()
+            ? "A distinct OCI Testing Recovery bucket is not configured."
+            : "Distinct Testing Recovery bucket configured; objects will be read back and SHA-256 verified independently.",
       titles,
       sessions: sessions.map((session) => ({
         ...session,
