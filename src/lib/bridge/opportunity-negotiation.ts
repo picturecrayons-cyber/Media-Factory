@@ -1,0 +1,388 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { authMiddleware } from "@/lib/auth/middleware";
+import { getSql } from "@/lib/db";
+import { requireVerifiedActor } from "./session";
+import { assertPermission } from "./rbac";
+import { assertNotDevUser } from "./guards";
+import { writeAudit } from "./audit";
+
+const id = z.string().uuid();
+const termsSchema = z.record(z.string(), z.unknown());
+
+function requireSuperAdmin(actor: { internalRole: string | null; emailVerified: boolean }) {
+  if (!actor.emailVerified || actor.internalRole !== "super_admin") throw new Error("Super Admin permission required");
+}
+
+function requireLegalReviewer(actor: { internalRole: string | null; emailVerified: boolean; userId: string }) {
+  if (!actor.emailVerified || !["legal_reviewer", "super_admin"].includes(actor.internalRole ?? "")) {
+    throw new Error("Legal Reviewer permission required");
+  }
+  assertPermission(actor as Parameters<typeof assertPermission>[0], "title.rights_review");
+}
+
+function privateObjectKey(value: string) {
+  return value.length <= 500 && !/^https?:\/\//i.test(value) && !value.includes("..") && !value.startsWith("/");
+}
+
+export const publishCommercialOpportunity = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ opportunityId: id, buyerVisible: z.boolean(), investorVisible: z.boolean() }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireSuperAdmin(actor);
+    if (!data.buyerVisible && !data.investorVisible) throw new Error("At least one audience must be selected");
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [op] = await tx<{ id: string; opportunity_kind: string; source_title_id: string; status: string }>`
+        select o.id,o.opportunity_kind,o.source_title_id,t.status
+        from bridge_commercial_opportunities o join bridge_titles t on t.id=o.source_title_id
+        where o.id=${data.opportunityId} for update`;
+      if (!op) throw new Error("Not found");
+      if (op.opportunity_kind === "FINISHED_FILM") {
+        if (op.status !== "LIVE_FOR_BUYERS") throw new Error("Finished Film buyer publication gates are not currently satisfied");
+      } else {
+        const [concept] = await tx<{ curation_status: string; legal_status: string; editorial_status: string; fee_certified_at: Date | null; rights_declaration_accepted_at: Date | null }>`
+          select curation_status,legal_status,editorial_status,fee_certified_at,rights_declaration_accepted_at
+          from bridge_story_concept_submissions where title_id=${op.source_title_id} for update`;
+        if (!concept || !["APPROVED","INTRODUCED_TO_BUYERS"].includes(concept.curation_status) ||
+          concept.legal_status !== "APPROVED" || concept.editorial_status !== "APPROVED" ||
+          !concept.fee_certified_at || !concept.rights_declaration_accepted_at) {
+          throw new Error("Story / Concept curation, rights declaration, Legal, editorial and fee gates must pass");
+        }
+      }
+      const state = data.buyerVisible && data.investorVisible ? "BUYER_AND_INVESTOR_DISCOVERABLE"
+        : data.buyerVisible ? "BUYER_DISCOVERABLE" : "INVESTOR_DISCOVERABLE";
+      await tx`update bridge_commercial_opportunities set publication_state=${state},
+        buyer_visibility=${data.buyerVisible},investor_visibility=${data.investorVisible},
+        published_by=${actor.userId},published_at=now(),updated_by=${actor.userId},updated_at=now()
+        where id=${data.opportunityId}`;
+      await tx`insert into bridge_commercial_network_audit(opportunity_id,actor_user_id,action,entity_type,entity_id,metadata)
+        values(${data.opportunityId},${actor.userId},'opportunity.published','bridge_commercial_opportunity',
+          ${data.opportunityId},${JSON.stringify({buyerVisible:data.buyerVisible,investorVisible:data.investorVisible})}::jsonb)`;
+      return { publicationState: state };
+    });
+  });
+
+export const revokeOpportunityParticipant = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ participantGrantId: id, reason: z.string().trim().min(8).max(1000) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireSuperAdmin(actor);
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [grant] = await tx<{ id: string; opportunity_id: string; grant_status: string }>`
+        select id,opportunity_id,grant_status from bridge_opportunity_participants where id=${data.participantGrantId} for update`;
+      if (!grant || grant.grant_status !== "ACTIVE") throw new Error("Active participant grant not found");
+      await tx`update bridge_opportunity_participants set grant_status='REVOKED',revoked_at=now() where id=${grant.id}`;
+      await tx`insert into bridge_commercial_network_audit(opportunity_id,actor_user_id,action,entity_type,entity_id,metadata)
+        values(${grant.opportunity_id},${actor.userId},'participant.revoked','bridge_opportunity_participant',
+          ${grant.id},${JSON.stringify({reason:data.reason})}::jsonb)`;
+      return { revoked: true };
+    });
+  });
+
+export const listAuthorizedCommercialOpportunities = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || !["buyer","investor"].includes(actor.accountType)) throw new Error("Buyer or Investor account required");
+    const participantClass = actor.accountType === "buyer" ? "BUYER" : "INVESTOR";
+    const sql = await getSql();
+    const rows = await sql`
+      select o.id,o.opportunity_kind,t.name as title_name,t.language,t.year,
+        o.publication_state,p.id as participant_grant_id,p.expires_at
+      from bridge_opportunity_participants p
+      join bridge_commercial_opportunities o on o.id=p.opportunity_id
+      join bridge_titles t on t.id=o.source_title_id
+      where p.participant_user_id=${actor.userId}
+        and p.participant_class=${participantClass}
+        and p.grant_status='ACTIVE'
+        and (p.expires_at is null or p.expires_at>now())
+        and ((${participantClass}='BUYER' and o.buyer_visibility)
+          or (${participantClass}='INVESTOR' and o.investor_visibility))
+        and o.publication_state not in ('CLOSED','WITHDRAWN')
+      order by o.updated_at desc limit 100`;
+    return { opportunities: rows };
+  });
+
+const counterofferInput = z.object({ enquiryId: id, parentOfferId: id, terms: termsSchema, expiresAt: z.string().datetime().optional() });
+export const submitOpportunityCounteroffer = createServerFn({ method: "POST" })
+  .middleware([authMiddleware]).validator(counterofferInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [thread] = await tx<{ id: string; opportunity_id: string; participant_id: string; participant_user_id: string; owner_user_id: string; grant_status: string; expires_at: Date | null }>`
+        select e.id,e.opportunity_id,e.participant_id,e.participant_user_id,o.owner_user_id,p.grant_status,p.expires_at
+        from bridge_opportunity_enquiries e
+        join bridge_commercial_opportunities o on o.id=e.opportunity_id
+        join bridge_opportunity_participants p on p.id=e.participant_id
+        where e.id=${data.enquiryId} for update`;
+      if (!thread) throw new Error("Not found");
+      const isOwner = actor.userId === thread.owner_user_id;
+      const isParticipant = actor.userId === thread.participant_user_id &&
+        actor.accountType === (actor.accountType === "buyer" ? "buyer" : "investor") &&
+        ["buyer","investor"].includes(actor.accountType) && thread.grant_status === "ACTIVE" &&
+        (!thread.expires_at || new Date(thread.expires_at) > new Date());
+      if (!isOwner && !isParticipant) throw new Error("Forbidden");
+      const [parent] = await tx<{ id: string; proposer_user_id: string; proposer_role: string; offer_status: string }>`
+        select id,proposer_user_id,proposer_role,offer_status from bridge_opportunity_offers
+        where id=${data.parentOfferId} and enquiry_id=${data.enquiryId} for update`;
+      if (!parent || parent.offer_status !== "SUBMITTED" || parent.proposer_user_id === actor.userId ||
+        (parent.proposer_role === "OWNER" && (isOwner || !isParticipant)) ||
+        (parent.proposer_role === "PARTICIPANT" && !isOwner)) {
+        throw new Error("Counteroffer must come from the other authorized party");
+      }
+      if (data.expiresAt && new Date(data.expiresAt) <= new Date()) throw new Error("Offer expiry must be in the future");
+      const [version] = await tx<{ next_version: number }>`
+        select coalesce(max(version),0)+1 as next_version from bridge_opportunity_offers where enquiry_id=${data.enquiryId}`;
+      const [offer] = await tx<{ id: string }>`
+        insert into bridge_opportunity_offers
+          (opportunity_id,enquiry_id,participant_id,proposer_user_id,proposer_role,version,terms,expires_at,parent_offer_id)
+        values (${thread.opportunity_id},${thread.id},${thread.participant_id},${actor.userId},
+          ${isOwner ? "OWNER" : "PARTICIPANT"},${version.next_version},${JSON.stringify(data.terms)}::jsonb,
+          ${data.expiresAt ?? null},${parent.id}) returning id`;
+      await tx`update bridge_opportunity_offers set offer_status='COUNTERED' where id=${parent.id}`;
+      await tx`insert into bridge_opportunity_negotiation_events
+        (opportunity_id,enquiry_id,offer_id,actor_user_id,event_type,event_payload)
+        values(${thread.opportunity_id},${thread.id},${offer.id},${actor.userId},
+          'COUNTEROFFER_SUBMITTED',${JSON.stringify({version:version.next_version})}::jsonb)`;
+      await tx`insert into bridge_commercial_network_audit(opportunity_id,actor_user_id,action,entity_type,entity_id,metadata)
+        values(${thread.opportunity_id},${actor.userId},'offer.countered','bridge_opportunity_offer',
+          ${offer.id},${JSON.stringify({version:version.next_version,parentOfferId:parent.id})}::jsonb)`;
+      return { offerId: offer.id, version: version.next_version };
+    });
+  });
+
+const respondOfferInput = z.object({ offerId: id, decision: z.enum(["ACCEPT_IN_PRINCIPLE","REJECT"]), note: z.string().trim().min(8).max(2000) });
+export const respondToOpportunityOffer = createServerFn({ method: "POST" })
+  .middleware([authMiddleware]).validator(respondOfferInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [row] = await tx<{ id: string; enquiry_id: string; opportunity_id: string; participant_user_id: string; owner_user_id: string; proposer_user_id: string; proposer_role: string; offer_status: string; participant_id: string; grant_status: string; expires_at: Date | null }>`
+        select f.id,f.enquiry_id,f.opportunity_id,e.participant_user_id,o.owner_user_id,
+          f.proposer_user_id,f.proposer_role,f.offer_status,e.participant_id,p.grant_status,p.expires_at
+        from bridge_opportunity_offers f
+        join bridge_opportunity_enquiries e on e.id=f.enquiry_id
+        join bridge_commercial_opportunities o on o.id=f.opportunity_id
+        join bridge_opportunity_participants p on p.id=e.participant_id
+        where f.id=${data.offerId} for update`;
+      if (!row || row.offer_status !== "SUBMITTED" || row.proposer_user_id === actor.userId) throw new Error("Offer is not available for response");
+      const isOwner = actor.userId === row.owner_user_id;
+      const isParticipant = actor.userId === row.participant_user_id &&
+        ["buyer","investor"].includes(actor.accountType) && row.grant_status === "ACTIVE" &&
+        (!row.expires_at || new Date(row.expires_at) > new Date());
+      if (!isOwner && !isParticipant) throw new Error("Forbidden");
+      if ((row.proposer_role === "PARTICIPANT" && !isOwner) || (row.proposer_role === "OWNER" && !isParticipant)) {
+        throw new Error("Only the counterparty may respond to this offer");
+      }
+      const status = data.decision === "ACCEPT_IN_PRINCIPLE" ? "ACCEPTED_IN_PRINCIPLE" : "REJECTED";
+      await tx`update bridge_opportunity_offers set offer_status=${status},responded_by=${actor.userId},
+        responded_at=now(),response_note=${data.note} where id=${row.id}`;
+      await tx`insert into bridge_opportunity_negotiation_events
+        (opportunity_id,enquiry_id,offer_id,actor_user_id,event_type,event_payload)
+        values(${row.opportunity_id},${row.enquiry_id},${row.id},${actor.userId},
+          ${data.decision === "ACCEPT_IN_PRINCIPLE" ? "OFFER_ACCEPTED_IN_PRINCIPLE" : "OFFER_REJECTED"},
+          ${JSON.stringify({note:data.note})}::jsonb)`;
+      await tx`insert into bridge_commercial_network_audit(opportunity_id,actor_user_id,action,entity_type,entity_id,metadata)
+        values(${row.opportunity_id},${actor.userId},'offer.responded','bridge_opportunity_offer',
+          ${row.id},${JSON.stringify({decision:data.decision})}::jsonb)`;
+      return { status };
+    });
+  });
+
+const agreementInput = z.object({ enquiryId: id, offerId: id, terms: termsSchema, documentReference: z.string().max(500).optional() });
+export const createOpportunityAgreementDraft = createServerFn({ method: "POST" })
+  .middleware([authMiddleware]).validator(agreementInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [thread] = await tx<{ id: string; opportunity_id: string; participant_id: string; owner_user_id: string; participant_user_id: string }>`
+        select e.id,e.opportunity_id,e.participant_id,o.owner_user_id,e.participant_user_id
+        from bridge_opportunity_enquiries e join bridge_commercial_opportunities o on o.id=e.opportunity_id
+        where e.id=${data.enquiryId} for update`;
+      if (!thread || (actor.userId !== thread.owner_user_id && actor.internalRole !== "super_admin")) throw new Error("Owner or Super Admin permission required");
+      const [offer] = await tx<{ id: string; offer_status: string; opportunity_id: string; enquiry_id: string }>`
+        select id,offer_status,opportunity_id,enquiry_id from bridge_opportunity_offers
+        where id=${data.offerId} and enquiry_id=${data.enquiryId} for update`;
+      if (!offer || offer.offer_status !== "ACCEPTED_IN_PRINCIPLE" || offer.opportunity_id !== thread.opportunity_id) {
+        throw new Error("Agreement requires an accepted-in-principle offer");
+      }
+      const [version] = await tx<{ next_version: number }>`
+        select coalesce(max(version),0)+1 as next_version from bridge_opportunity_agreements where enquiry_id=${data.enquiryId}`;
+      const [agreement] = await tx<{ id: string }>`
+        insert into bridge_opportunity_agreements
+          (opportunity_id,enquiry_id,offer_id,version,terms,document_reference,created_by)
+        values(${thread.opportunity_id},${thread.id},${offer.id},${version.next_version},
+          ${JSON.stringify(data.terms)}::jsonb,${data.documentReference ?? null},${actor.userId}) returning id`;
+      await tx`insert into bridge_opportunity_negotiation_events
+        (opportunity_id,enquiry_id,actor_user_id,event_type,event_payload)
+        values(${thread.opportunity_id},${thread.id},${actor.userId},'AGREEMENT_CREATED',
+          ${JSON.stringify({agreementId:agreement.id,version:version.next_version})}::jsonb)`;
+      await tx`insert into bridge_commercial_network_audit(opportunity_id,actor_user_id,action,entity_type,entity_id,metadata)
+        values(${thread.opportunity_id},${actor.userId},'agreement.drafted','bridge_opportunity_agreement',
+          ${agreement.id},${JSON.stringify({version:version.next_version})}::jsonb)`;
+      return { agreementId: agreement.id, version: version.next_version, status: "DRAFT" as const };
+    });
+  });
+
+const legalSubmitInput = z.object({ agreementId: id });
+export const submitOpportunityAgreementForLegal = createServerFn({ method: "POST" })
+  .middleware([authMiddleware]).validator(legalSubmitInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (!actor.internalRole || !["admin","super_admin"].includes(actor.internalRole)) throw new Error("Admin permission required");
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [row] = await tx<{ id: string; opportunity_id: string; agreement_status: string }>`
+        select id,opportunity_id,agreement_status from bridge_opportunity_agreements where id=${data.agreementId} for update`;
+      if (!row || row.agreement_status !== "DRAFT") throw new Error("Only draft agreements can be submitted for Legal review");
+      await tx`update bridge_opportunity_agreements set agreement_status='LEGAL_REVIEW' where id=${row.id}`;
+      await tx`insert into bridge_commercial_network_audit(opportunity_id,actor_user_id,action,entity_type,entity_id)
+        values(${row.opportunity_id},${actor.userId},'agreement.submitted_for_legal','bridge_opportunity_agreement',${row.id})`;
+      return { submitted: true };
+    });
+  });
+
+const legalDecisionInput = z.object({ agreementId: id, decision: z.enum(["APPROVED","REJECTED"]), note: z.string().trim().min(8).max(4000) });
+export const reviewOpportunityAgreementLegal = createServerFn({ method: "POST" })
+  .middleware([authMiddleware]).validator(legalDecisionInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireLegalReviewer(actor);
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [row] = await tx<{ id: string; opportunity_id: string; agreement_status: string; created_by: string; owner_user_id: string }>`
+        select a.id,a.opportunity_id,a.agreement_status,a.created_by,o.owner_user_id
+        from bridge_opportunity_agreements a join bridge_commercial_opportunities o on o.id=a.opportunity_id
+        where a.id=${data.agreementId} for update`;
+      if (!row || row.agreement_status !== "LEGAL_REVIEW" || row.created_by === actor.userId || row.owner_user_id === actor.userId) {
+        throw new Error("Independent Legal review is required");
+      }
+      const status = data.decision === "APPROVED" ? "LEGAL_APPROVED" : "REJECTED";
+      await tx`update bridge_opportunity_agreements set agreement_status=${status},
+        legal_reviewed_by=${actor.userId},legal_reviewed_at=now() where id=${row.id}`;
+      await tx`insert into bridge_opportunity_agreement_legal_reviews(agreement_id,decision,reviewer_user_id,reviewer_note)
+        values(${row.id},${data.decision},${actor.userId},${data.note})`;
+      await tx`insert into bridge_opportunity_negotiation_events
+        (opportunity_id,enquiry_id,actor_user_id,event_type,event_payload)
+        select ${row.opportunity_id},a.enquiry_id,${actor.userId},
+          ${data.decision === "APPROVED" ? "AGREEMENT_LEGAL_APPROVED" : "AGREEMENT_LEGAL_REJECTED"},
+          ${JSON.stringify({agreementId:row.id})}::jsonb
+        from bridge_opportunity_agreements a where a.id=${row.id}`;
+      await tx`insert into bridge_commercial_network_audit(opportunity_id,actor_user_id,action,entity_type,entity_id,metadata)
+        values(${row.opportunity_id},${actor.userId},'agreement.legal_review','bridge_opportunity_agreement',
+          ${row.id},${JSON.stringify({decision:data.decision})}::jsonb)`;
+      return { status };
+    });
+  });
+
+const signatoryInput = z.object({ agreementId: id, ownerSignatoryUserId: z.string().min(1).max(160) });
+export const assignOpportunitySignatories = createServerFn({ method: "POST" })
+  .middleware([authMiddleware]).validator(signatoryInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireSuperAdmin(actor);
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [row] = await tx<{ id: string; opportunity_id: string; owner_user_id: string; enquiry_id: string; participant_id: string; participant_user_id: string; agreement_status: string }>`
+        select a.id,a.opportunity_id,o.owner_user_id,a.enquiry_id,e.participant_id,e.participant_user_id,a.agreement_status
+        from bridge_opportunity_agreements a
+        join bridge_commercial_opportunities o on o.id=a.opportunity_id
+        join bridge_opportunity_enquiries e on e.id=a.enquiry_id
+        join bridge_opportunity_participants p on p.id=e.participant_id
+        where a.id=${data.agreementId} and p.grant_status='ACTIVE'
+          and (p.expires_at is null or p.expires_at>now()) for update`;
+      if (!row || row.agreement_status !== "LEGAL_APPROVED" || row.owner_user_id !== data.ownerSignatoryUserId) {
+        throw new Error("Legal-approved agreement and owner signatory are required");
+      }
+      const [owner] = await tx<{ user_id: string; display_name: string; email_verified: boolean }>`
+        select user_id,display_name,email_verified from bridge_profiles where user_id=${row.owner_user_id}`;
+      const [participant] = await tx<{ user_id: string; display_name: string; email_verified: boolean }>`
+        select user_id,display_name,email_verified from bridge_profiles where user_id=${row.participant_user_id}`;
+      if (!owner?.email_verified || !participant?.email_verified) throw new Error("Both signatories require verified Bridge accounts");
+      await tx`insert into bridge_opportunity_agreement_signatories
+        (agreement_id,participant_id,signatory_party,signatory_user_id,signatory_name)
+        values(${row.id},null,'OWNER',${owner.user_id},${owner.display_name})
+        on conflict(agreement_id,signatory_user_id) do nothing`;
+      await tx`insert into bridge_opportunity_agreement_signatories
+        (agreement_id,participant_id,signatory_party,signatory_user_id,signatory_name)
+        values(${row.id},${row.participant_id},'PARTICIPANT',${participant.user_id},${participant.display_name})
+        on conflict(agreement_id,signatory_user_id) do nothing`;
+      await writeAudit({actorUserId:actor.userId,action:"opportunity.agreement.signatories_assigned",
+        entityType:"bridge_opportunity_agreement",entityId:row.id},tx);
+      return { assigned: true };
+    });
+  });
+
+const signatureInput = z.object({
+  signatoryId: id,
+  evidenceObjectKey: z.string().min(8).max(500).refine(privateObjectKey,"A private storage object key is required"),
+  evidenceSha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export const recordOpportunitySignature = createServerFn({ method: "POST" })
+  .middleware([authMiddleware]).validator(signatureInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [row] = await tx<{ id: string; agreement_id: string; opportunity_id: string; enquiry_id: string; signatory_user_id: string; signature_status: string; agreement_status: string; signatory_party: string; participant_grant_status: string | null }>`
+        select s.id,s.agreement_id,a.opportunity_id,a.enquiry_id,s.signatory_user_id,s.signature_status,
+          a.agreement_status,s.signatory_party,p.grant_status as participant_grant_status
+        from bridge_opportunity_agreement_signatories s
+        join bridge_opportunity_agreements a on a.id=s.agreement_id
+        left join bridge_opportunity_participants p on p.id=s.participant_id
+        where s.id=${data.signatoryId} for update`;
+      if (!row || row.signatory_user_id !== actor.userId || row.signature_status !== "PENDING" ||
+        row.agreement_status !== "LEGAL_APPROVED" ||
+        (row.signatory_party === "PARTICIPANT" && row.participant_grant_status !== "ACTIVE")) {
+        throw new Error("Assigned signatory and Legal-approved agreement are required");
+      }
+      await tx`update bridge_opportunity_agreement_signatories set signature_status='SIGNED',
+        signed_at=now(),signature_object_key=${data.evidenceObjectKey},signature_sha256=${data.evidenceSha256}
+        where id=${row.id}`;
+      await tx`insert into bridge_opportunity_negotiation_events
+        (opportunity_id,enquiry_id,actor_user_id,event_type,event_payload)
+        values(${row.opportunity_id},${row.enquiry_id},${actor.userId},'AGREEMENT_SIGNATURE_RECORDED',
+          ${JSON.stringify({agreementId:row.agreement_id})}::jsonb)`;
+      await writeAudit({actorUserId:actor.userId,action:"opportunity.agreement.signature_recorded",
+        entityType:"bridge_opportunity_agreement",entityId:row.agreement_id,
+        metadata:{evidenceSha256:data.evidenceSha256}},tx);
+      // Signature evidence is not independently verified here. Do not set EXECUTED.
+      return { recorded: true, agreementExecuted: false };
+    });
+  });
+
+export const listOpportunityNegotiationThread = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ enquiryId: id }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    const [thread] = await sql<{ id: string; opportunity_id: string; participant_user_id: string; owner_user_id: string }>`
+      select e.id,e.opportunity_id,e.participant_user_id,o.owner_user_id
+      from bridge_opportunity_enquiries e join bridge_commercial_opportunities o on o.id=e.opportunity_id
+      where e.id=${data.enquiryId}`;
+    if (!thread || (actor.userId !== thread.owner_user_id && actor.userId !== thread.participant_user_id)) throw new Error("Not found");
+    const offers = await sql`select id,version,offer_status,terms,proposer_user_id,proposer_role,created_at,responded_at,response_note
+      from bridge_opportunity_offers where enquiry_id=${data.enquiryId} order by version asc`;
+    const events = await sql`select id,event_type,event_payload,actor_user_id,created_at
+      from bridge_opportunity_negotiation_events where enquiry_id=${data.enquiryId} order by created_at asc,id asc`;
+    return { offers, events };
+  });
