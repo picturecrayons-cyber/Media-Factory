@@ -38,7 +38,7 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId, context.aal);
+    const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "asset.sign_upload");
     const title = await loadTitle(data.titleId);
     if (!title) throw new Error("Not found");
@@ -160,7 +160,7 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId, context.aal);
+    const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "asset.sign_upload");
     const sql = await getSql();
     const rows = await sql<{
@@ -262,7 +262,7 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
   .validator(z.object({ assetId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId, context.aal);
+    const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "asset.sign_download");
     const sql = await getSql();
     const rows = await sql<{
@@ -296,22 +296,22 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
       });
       throw new Error(decision.reason);
     }
-    const { signDownload } = await import("./oci-object-storage.server");
-    const signed = await signDownload({ key: asset.s3_key });
+    // The browser receives only a same-origin endpoint, never an OCI PAR URL,
+    // object key, bucket, or namespace. The streaming route repeats all checks.
     await writeAudit({
       actorUserId: actor.userId,
-      action: "asset.download_signed",
+      action: "asset.download_authorized",
       entityType: "bridge_asset",
       entityId: asset.id,
     });
-    return signed;
+    return { url: `/api/bridge/asset?id=${encodeURIComponent(asset.id)}`, method: "GET" as const };
   });
 
 export const listTitleAssets = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId, context.aal);
+    const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
     const sql = await getSql();
@@ -333,7 +333,8 @@ export const listTitleAssets = createServerFn({ method: "GET" })
         .map((r) => ({
           id: r.id,
           kind: r.kind,
-          key: buyer ? null : r.s3_key,
+          // Never disclose provider object keys to any browser role.
+          key: null,
           contentType: r.content_type,
           byteSize: r.byte_size,
           verified: Number(r.byte_size) > 0,
@@ -354,7 +355,7 @@ export const listProductionAssets = createServerFn({ method: "GET" })
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId, context.aal);
+    const actor = await requireVerifiedActor(context.userId);
     if (actor.accountType === "buyer" && !actor.internalRole) throw new Error("Not found");
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
