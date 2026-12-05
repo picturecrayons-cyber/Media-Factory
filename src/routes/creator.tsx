@@ -71,7 +71,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
                 <h1 className="font-display text-2xl font-semibold tracking-tight">Home</h1>
                 <p className="mt-1 text-sm text-muted">Your films and next steps</p>
               </div>
-              <button type="button" onClick={() => { setSubmissionPath("finished_film"); setSection("add"); }} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-bg">+ Add film</button>
+              <div className="flex flex-wrap gap-2">\n                <button type="button" onClick={() => { setSubmissionPath("finished_film"); setSection("add"); }} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-bg">Submit Finished Film</button>\n                <button type="button" onClick={() => { setSubmissionPath("story_concept"); setSection("add"); }} className="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-semibold hover:border-accent">Pitch Story / Concept</button>\n              </div>
             </header>
             {titlesQ.isPending ? <p className="text-sm text-muted">Loading films…</p> : null}
                 <section className="rounded-xl border border-line bg-surface p-4">
