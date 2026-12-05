@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { bridgeEnv } from "./env";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertInternalAal2 } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
@@ -208,7 +209,8 @@ export const listTitleDocumentEvidence = createServerFn({ method: "GET" })
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
+    assertInternalAal2(actor, context.bearerToken);
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
     const reviewerAccess = canReadLinkedTitleEvidence(actor);
@@ -247,7 +249,8 @@ export const requestCreatorDocumentDownload = createServerFn({ method: "POST" })
   .validator(z.object({ documentId: z.string().min(16) }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
+    assertInternalAal2(actor, context.bearerToken);
     const sql = await getSql();
     const rows = await sql<{
       id: string; owner_user_id: string; owner_account_type: string;
