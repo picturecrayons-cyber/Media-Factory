@@ -669,6 +669,16 @@ export const listCommercialAgreementAdminQueue = createServerFn({ method: "GET" 
     return { agreements };
   });
 
+const sourceClearanceInput = z.object({
+  opportunityId: id,
+  rightsStatus: z.enum(["APPROVED","REJECTED"]),
+  legalStatus: z.enum(["APPROVED","REJECTED"]),
+  evidenceReference: z.string().trim().min(8).max(500).refine(privateObjectKey,"Use a private evidence object key"),
+  evidenceSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  evidenceByteSize: z.number().int().positive(),
+  note: z.string().trim().min(8).max(4000),
+});
+
 export const reviewOpportunitySourceClearance = createServerFn({ method: "POST" })
   .middleware([authMiddleware]).validator(sourceClearanceInput)
   .handler(async ({ context, data }) => {
