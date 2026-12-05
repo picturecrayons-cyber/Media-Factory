@@ -135,8 +135,8 @@ export const listTitleReviewReports = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId, context.aal);
     if (!canAccessDashboard(actor)) throw new Error("Forbidden");
     const sql = await getSql();
-    const [titles, qcCases, legalCases, rightsGrants, genericLinks, legalDocuments, legalReviewEvents, packages, publications] = await Promise.all([
-      sql`select id, name, status, owner_account_type, language, updated_at from bridge_titles order by updated_at desc limit 300`,
+    const [titles, qcCases, legalCases, rightsGrants, genericLinks, legalDocuments, legalReviewEvents, packages, publications, assets] = await Promise.all([
+      sql`select id, name, status, owner_account_type, language, content_type, synopsis, year, runtime_minutes, country_of_origin, master_key, poster_key, updated_at from bridge_titles order by updated_at desc limit 300`,
       sql`select c.id, c.title_id, c.asset_version_id, c.status, c.automated_findings, c.reviewer_findings, c.reviewed_by, c.reviewed_at, c.created_at, p.internal_role as reviewer_role
           from bridge_qc_cases c left join bridge_profiles p on p.user_id = c.reviewed_by order by c.created_at desc limit 1000`,
       sql`select id, title_id, status, classification, reviewed_by, reviewed_at, created_at, rights_grant_id
@@ -155,6 +155,7 @@ export const listTitleReviewReports = createServerFn({ method: "GET" })
           from bridge_destination_packages order by created_at desc limit 500`,
       sql`select id, bridge_title_id, loop_title_id, authorization_status, territories, languages, exploitation_models, window_start, window_end, approved_by, approved_at, revoked_at, updated_at
           from bridge_loop_publications order by updated_at desc limit 500`,
+      sql`select id, title_id, kind, content_type, byte_size, created_at from bridge_assets order by created_at desc limit 2000`,
     ]);
     const now = Date.now();
     const latestPackages = latestBy(packages, "title_id");
@@ -166,14 +167,38 @@ export const listTitleReviewReports = createServerFn({ method: "GET" })
       const pkg = latestPackages.get(title.id) ?? null;
       const pkgReady = Boolean(pkg && normalized(pkg.readiness_state) === "READY" && pkg.authorized_by && pkg.authorized_at);
       const publication = latestPublications.get(title.id) ?? null;
+      const titleAssets = assets.filter((asset: Row) => asset.title_id === title.id);
       const files = [
         ...genericLinks.filter((doc: Row) => doc.title_id === title.id).map((doc: Row) => ({ ...doc, evidenceSource: "TITLE_DOCUMENT_LINK" })),
         ...legalDocuments.filter((doc: Row) => doc.title_id === title.id).map((doc: Row) => ({ ...doc, evidenceSource: "LEGAL_EVIDENCE_DOCUMENT" })),
+        ...titleAssets.map((asset: Row) => ({ id: asset.id, file_name: asset.kind, document_type: asset.kind, status: "REGISTERED", evidenceSource: "TITLE_ASSET", content_type: asset.content_type, byte_size: asset.byte_size, created_at: asset.created_at })),
+      ];
+      const metadataChecks = [
+        ["Title name", Boolean(String(title.name ?? "").trim())],
+        ["Content type", Boolean(String(title.content_type ?? "").trim())],
+        ["Primary language", Boolean(String(title.language ?? "").trim())],
+        ["Synopsis", String(title.synopsis ?? "").trim().length >= 20],
+        ["Release year", Boolean(title.year)],
+        ["Runtime", Boolean(title.runtime_minutes)],
+      ];
+      const requiredAssetKinds = ["master", "poster", "poster_vertical", "screener"];
+      const assetChecks = requiredAssetKinds.map((kind) => [kind, titleAssets.some((asset: Row) => asset.kind === kind && Number(asset.byte_size ?? 0) > 0)]);
+      const submissionMissing = [
+        ...metadataChecks.filter(([, ok]) => !ok).map(([label]) => String(label)),
+        ...assetChecks.filter(([, ok]) => !ok).map(([label]) => String(label)),
       ];
       const corePass = [qc.status, legal.status, rights.status].every((status) => status === "PASS") && pkgReady;
       return {
         title: { id: title.id, name: title.name, lifecycleStatus: title.status, ownerAccountType: title.owner_account_type, language: title.language, updatedAt: title.updated_at },
         reports: { qc, legal, rights },
+        submission: {
+          metadataComplete: metadataChecks.every(([, ok]) => ok),
+          metadata: { contentType: title.content_type, language: title.language, synopsisPresent: Boolean(String(title.synopsis ?? "").trim()), year: title.year, runtimeMinutes: title.runtime_minutes },
+          assetChecks: Object.fromEntries(assetChecks),
+          completeItems: metadataChecks.filter(([, ok]) => ok).length + assetChecks.filter(([, ok]) => ok).length,
+          requiredItems: metadataChecks.length + assetChecks.length,
+          missing: submissionMissing,
+        },
         files,
         package: pkg ? { id: pkg.id, destination: pkg.destination, readinessState: pkg.readiness_state, rightsGrantId: pkg.rights_grant_id,
           qcCaseId: pkg.qc_case_id, legalCaseId: pkg.legal_case_id, authorizedByRecorded: Boolean(pkg.authorized_by), authorizedAt: pkg.authorized_at } : null,
