@@ -523,17 +523,23 @@ export const listCommercialOpportunityQueue = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     requireSuperAdmin(actor);
     const sql = await getSql();
-    const opportunities = await sql`
+    const opportunities = await sql<{
+      id:string; opportunity_kind:string; source_title_id:string; title_name:string; owner_user_id:string;
+      publication_state:string; buyer_visibility:boolean; investor_visibility:boolean; created_at:string; active_participants:number;
+    }>`
       select o.id,o.opportunity_kind,o.source_title_id,t.name as title_name,o.owner_user_id,
-        o.publication_state,o.buyer_visibility,o.investor_visibility,o.created_at,
+        o.publication_state,o.buyer_visibility,o.investor_visibility,o.created_at::text as created_at,
         (select count(*)::int from bridge_opportunity_participants p where p.opportunity_id=o.id and p.grant_status='ACTIVE' and (p.expires_at is null or p.expires_at>now())) as active_participants
       from bridge_commercial_opportunities o
       join bridge_titles t on t.id=o.source_title_id
       order by o.created_at desc limit 200`;
-    const participants = await sql`
+    const participants = await sql<{
+      id:string; opportunity_id:string; participant_user_id:string; participant_class:string;
+      grant_status:string; expires_at:string|null; email:string; display_name:string|null;
+    }>`
       select p.id,p.opportunity_id,p.participant_user_id,p.participant_class,
-        case when p.grant_status='ACTIVE' and p.expires_at is not null and p.expires_at<=now() then 'EXPIRED' else p.grant_status end as grant_status,p.expires_at,
-        bp.email,bp.display_name
+        case when p.grant_status='ACTIVE' and p.expires_at is not null and p.expires_at<=now() then 'EXPIRED' else p.grant_status end as grant_status,
+        p.expires_at::text as expires_at,bp.email,bp.display_name
       from bridge_opportunity_participants p
       join bridge_profiles bp on bp.user_id=p.participant_user_id
       order by p.created_at desc limit 500`;
@@ -549,7 +555,7 @@ export const searchEligibleOpportunityParticipants = createServerFn({ method: "G
     requireSuperAdmin(actor);
     const sql = await getSql();
     const pattern = `%${data.search}%`;
-    const rows = await sql`
+    const rows = await sql<{user_id:string;email:string;display_name:string|null;account_type:string}>`
       select user_id,email,display_name,account_type
       from bridge_profiles
       where account_type=${data.participantClass.toLowerCase()}
@@ -560,116 +566,6 @@ export const searchEligibleOpportunityParticipants = createServerFn({ method: "G
   });
 
 
-export const listMyOpportunityAgreements = createServerFn({ method: "GET" })
-  .middleware([authMiddleware])
-  .validator(z.object({ enquiryId: id }))
-  .handler(async ({ context, data }) => {
-    assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
-    const sql = await getSql();
-    const [thread] = await sql<{
-      id:string; owner_user_id:string; participant_user_id:string; participant_class:string;
-      grant_status:string; expires_at:string|null; owner_organization_id:string|null;
-    }>`
-      select e.id,o.owner_user_id,e.participant_user_id,e.participant_class,p.grant_status,
-        p.expires_at::text as expires_at,t.owner_organization_id
-      from bridge_opportunity_enquiries e
-      join bridge_commercial_opportunities o on o.id=e.opportunity_id
-      join bridge_titles t on t.id=o.source_title_id
-      join bridge_opportunity_participants p on p.id=e.participant_id
-      where e.id=${data.enquiryId}`;
-    if (!thread) throw new Error("Not found");
-    const isParticipant = thread.participant_user_id === actor.userId &&
-      actor.accountType === thread.participant_class.toLowerCase() && thread.grant_status === "ACTIVE" &&
-      (!thread.expires_at || new Date(thread.expires_at) > new Date());
-    let studioManager = false;
-    if (actor.accountType === "studio" && actor.organizationId && actor.organizationId === thread.owner_organization_id) {
-      const membership = await sql<{ membership_role:string }>`
-        select membership_role from bridge_organization_memberships
-        where organization_id=${actor.organizationId}::uuid and user_id=${actor.userId} and status='active' limit 1`;
-      studioManager = ["owner","admin"].includes(membership[0]?.membership_role ?? "");
-    }
-    if (actor.userId !== thread.owner_user_id && !isParticipant && !studioManager) throw new Error("Not found");
-    const rows = await sql<AgreementListRow>`
-      select a.id,a.version,a.agreement_status,a.terms::text as terms_json,a.document_reference,
-        a.created_at::text as created_at,
-        coalesce((select jsonb_agg(jsonb_build_object('party',s.signatory_party,'status',s.signature_status,'name',s.signatory_name)
-          order by s.signatory_party) from bridge_opportunity_agreement_signatories s where s.agreement_id=a.id),'[]'::jsonb)::text as signatures_json
-      from bridge_opportunity_agreements a
-      where a.enquiry_id=${data.enquiryId}
-      order by a.version desc`;
-    const agreements = rows.map(row => ({
-      id:row.id,version:row.version,agreement_status:row.agreement_status,
-      terms:JSON.parse(row.terms_json) as JsonValue,document_reference:row.document_reference,
-      created_at:row.created_at,signatures:JSON.parse(row.signatures_json) as Array<{party:string;status:string;name:string}>
-    }));
-    return { agreements };
-  });
-
-
-export const listLegalOpportunityAgreements = createServerFn({ method: "GET" })
-  .middleware([authMiddleware])
-  .handler(async ({ context }) => {
-    assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
-    requireLegalReviewer(actor);
-    const sql = await getSql();
-    const rows = await sql<{
-      id:string; opportunity_id:string; enquiry_id:string; version:number; agreement_status:string;
-      terms_json:string; document_reference:string|null; created_by:string; created_at:string;
-      title_name:string; owner_user_id:string;
-    }>`
-      select a.id,a.opportunity_id,a.enquiry_id,a.version,a.agreement_status,a.terms::text as terms_json,
-        a.document_reference,a.created_by,a.created_at::text as created_at,t.name as title_name,o.owner_user_id
-      from bridge_opportunity_agreements a
-      join bridge_commercial_opportunities o on o.id=a.opportunity_id
-      join bridge_titles t on t.id=o.source_title_id
-      join bridge_opportunity_enquiries e on e.id=a.enquiry_id
-      where a.agreement_status='LEGAL_REVIEW' and a.created_by<>${actor.userId}
-        and o.owner_user_id<>${actor.userId} and e.participant_user_id<>${actor.userId}
-        and (${actor.organizationId ?? null}::uuid is null or t.owner_organization_id is distinct from ${actor.organizationId ?? null}::uuid)
-      order by a.created_at asc limit 100`;
-    const agreements = rows.map(row => ({
-      id:row.id,opportunity_id:row.opportunity_id,enquiry_id:row.enquiry_id,version:row.version,
-      agreement_status:row.agreement_status,terms:JSON.parse(row.terms_json) as JsonValue,
-      document_reference:row.document_reference,created_by:row.created_by,created_at:row.created_at,
-      title_name:row.title_name,owner_user_id:row.owner_user_id
-    }));
-    return { agreements };
-  });
-
-
-export const listCommercialAgreementAdminQueue = createServerFn({ method: "GET" })
-  .middleware([authMiddleware])
-  .handler(async ({ context }) => {
-    assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
-    requireSuperAdmin(actor);
-    const sql = await getSql();
-    const agreements = await sql`
-      select a.id,a.enquiry_id,a.version,a.agreement_status,a.created_at,t.name as title_name,
-        o.owner_user_id,e.participant_user_id,e.participant_class,
-        (select count(*)::int from bridge_opportunity_agreement_signatories s where s.agreement_id=a.id) as signatory_count,
-        (select count(*)::int from bridge_opportunity_agreement_signatories s where s.agreement_id=a.id and s.signature_status='SIGNED') as signed_count
-      from bridge_opportunity_agreements a
-      join bridge_commercial_opportunities o on o.id=a.opportunity_id
-      join bridge_titles t on t.id=o.source_title_id
-      join bridge_opportunity_enquiries e on e.id=a.enquiry_id
-      where a.agreement_status in ('DRAFT','LEGAL_APPROVED')
-      order by a.created_at asc limit 100`;
-    return { agreements };
-  });
-
-
-const sourceClearanceInput = z.object({
-  opportunityId: id,
-  rightsStatus: z.enum(["APPROVED","REJECTED"]),
-  legalStatus: z.enum(["APPROVED","REJECTED"]),
-  evidenceReference: z.string().trim().min(8).max(500).refine(privateObjectKey,"Use a private evidence object key"),
-  evidenceSha256: z.string().regex(/^[a-f0-9]{64}$/),
-  evidenceByteSize: z.number().int().positive(),
-  note: z.string().trim().min(8).max(4000),
-});
 export const reviewOpportunitySourceClearance = createServerFn({ method: "POST" })
   .middleware([authMiddleware]).validator(sourceClearanceInput)
   .handler(async ({ context, data }) => {
