@@ -448,14 +448,14 @@ test("database owns submission time and prevents submitted identity/version tamp
     await db.exec(migration);
     await db.exec("insert into public.bridge_titles(id) values ('timestamp-test-title')");
     const forged = "2000-01-01T00:00:00.000Z";
-    const inserted = await db.query(`
+    const inserted = await db.query<{ submitted_at: string | Date; submitted_by: string; declaration_version: string }>(`
       insert into public.bridge_title_submission_intake (
         title_id, authority_type, authorization_evidence_type, authorization_confirmed,
         submitted_at, submitted_by, declaration_version
       ) values ($1, 'RIGHTS_OWNER', 'RIGHTS_AGREEMENT', true, $2, $3, $4)
       returning submitted_at, submitted_by, declaration_version
     `, ["timestamp-test-title", forged, "authenticated-user-1", "BRIDGE_RIGHTS_DECLARATION_2026-12-05_V1"]);
-    assert.notEqual(new Date(inserted.rows[0].submitted_at as string).toISOString(), forged);
+    assert.notEqual(new Date(String(inserted.rows[0].submitted_at)).toISOString(), forged);
     assert.equal(inserted.rows[0].submitted_by, "authenticated-user-1");
     assert.equal(inserted.rows[0].declaration_version, "BRIDGE_RIGHTS_DECLARATION_2026-12-05_V1");
     await assert.rejects(
