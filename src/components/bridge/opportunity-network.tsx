@@ -23,14 +23,15 @@ export function OpportunityNetworkWorkspace({ userId, audience }: { userId: stri
   const enquiriesQ = useQuery({ queryKey: enquiriesKey, queryFn: () => listMyOpportunityEnquiries(), retry: 1 });
   const submitOffer = useMutation({
     mutationFn: (enquiryId: string) => createOpportunityOffer({ data: { enquiryId, terms: { proposal: "Initial commercial offer — terms to be completed with the rights holder" } } }),
-    onSuccess: () => toast("Initial offer submitted"),
+    onSuccess: (_result, enquiryId) => { toast("Initial offer submitted"); void qc.invalidateQueries({ queryKey: ["bridge-opportunity-thread", enquiryId] }); },
     onError: (error) => toast(error instanceof Error ? error.message : "Offer could not be submitted"),
   });
   if (opportunitiesQ.isPending || enquiriesQ.isPending) return <p role="status" className="text-sm text-muted">Loading authorized {audience.toLowerCase()} opportunities…</p>;
   if (opportunitiesQ.isError || enquiriesQ.isError) return <p role="alert" className="rounded-sm border border-line p-4 text-sm">Opportunity data is unavailable. {opportunitiesQ.error?.message ?? enquiriesQ.error?.message}</p>;
   const opportunities = opportunitiesQ.data?.opportunities ?? [];
   const enquiries = enquiriesQ.data?.enquiries ?? [];
-  const ownEnquiries = new Map(enquiries.map((enquiry) => [enquiry.opportunity_id, enquiry]));
+  const ownEnquiries = new Map<string, (typeof enquiries)[number]>();
+  for (const enquiry of enquiries) if (!ownEnquiries.has(enquiry.opportunity_id)) ownEnquiries.set(enquiry.opportunity_id, enquiry);
   return (
     <section className="space-y-5">
       <header>
@@ -50,8 +51,7 @@ export function OpportunityNetworkWorkspace({ userId, audience }: { userId: stri
             <p className="text-xs text-muted">{opportunity.language ?? "Language details pending"}{opportunity.year ? ` · ${opportunity.year}` : ""}</p>
             {enquiry ? <div className="space-y-3 border-t border-line pt-3">
               <p className="text-sm">Your enquiry: <span className="font-medium">{enquiry.status}</span></p>
-              <button type="button" disabled={submitOffer.isPending} onClick={() => submitOffer.mutate(enquiry.id)} className="rounded-sm border border-accent px-3 py-2 text-sm text-accent">Submit initial offer</button>
-              <NegotiationThread enquiryId={enquiry.id} actorId={userId} />
+              <NegotiationThread enquiryId={enquiry.id} actorId={userId} onCreateInitialOffer={() => submitOffer.mutate(enquiry.id)} isCreatingOffer={submitOffer.isPending} />
             </div> : <EnquiryForm opportunityId={opportunity.id} userId={userId} audience={audience} />}
             <p className="border-t border-line pt-3 text-xs text-muted">Access does not grant title ownership, rights, playback, delivery, or Loop publication.</p>
           </article>;
@@ -82,7 +82,7 @@ function EnquiryForm({ opportunityId, userId, audience }: { opportunityId: strin
   </div>;
 }
 
-function NegotiationThread({ enquiryId, actorId }: { enquiryId: string; actorId: string }) {
+function NegotiationThread({ enquiryId, actorId, onCreateInitialOffer, isCreatingOffer }: { enquiryId: string; actorId: string; onCreateInitialOffer: () => void; isCreatingOffer: boolean }) {
   const qc = useQueryClient();
   const [counterTerms, setCounterTerms] = useState('{"proposal":"Counteroffer terms"}');
   const [showCounter, setShowCounter] = useState(false);
@@ -105,6 +105,7 @@ function NegotiationThread({ enquiryId, actorId }: { enquiryId: string; actorId:
   const pending = [...offers].reverse().find((offer) => offer.offer_status === "SUBMITTED" && offer.proposer_user_id !== actorId);
   return <div className="space-y-2">
     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Negotiation history</p>
+    {!offers.length ? <button type="button" disabled={isCreatingOffer} onClick={onCreateInitialOffer} className="rounded-sm border border-accent px-3 py-2 text-sm text-accent">Submit initial offer</button> : null}
     {offers.map((offer) => <div key={offer.id} className="rounded-sm border border-line p-2 text-xs">
       <div className="flex justify-between gap-2"><span>Offer v{offer.version}</span><span>{offer.offer_status}</span></div>
       <p className="mt-1 text-muted">Submitted by {offer.proposer_role === "OWNER" ? "rights holder" : "your account"}</p>
