@@ -404,3 +404,41 @@ export const listOpportunityNegotiationThread = createServerFn({ method: "GET" }
       from bridge_opportunity_negotiation_events where enquiry_id=${data.enquiryId} order by created_at asc,id asc`;
     return { offers, events };
   });
+
+
+const enquiryResponseInput = z.object({
+  enquiryId: id,
+  status: z.enum(["UNDER_REVIEW","RESPONDED","CLOSED"]),
+  response: z.string().trim().max(8000).optional(),
+});
+export const respondToOpportunityEnquiry = createServerFn({ method: "POST" })
+  .middleware([authMiddleware]).validator(enquiryResponseInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole && actor.internalRole !== "super_admin") throw new Error("Forbidden");
+    if (data.status === "RESPONDED" && !data.response?.trim()) throw new Error("A written response is required");
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [row] = await tx<{ id: string; opportunity_id: string; owner_user_id: string; owner_organization_id: string | null; status: string }>`
+        select e.id,e.opportunity_id,o.owner_user_id,t.owner_organization_id,e.status
+        from bridge_opportunity_enquiries e
+        join bridge_commercial_opportunities o on o.id=e.opportunity_id
+        join bridge_titles t on t.id=o.source_title_id
+        where e.id=${data.enquiryId} for update`;
+      if (!row) throw new Error("Not found");
+      const isOwner = actor.userId === row.owner_user_id ||
+        (actor.accountType === "studio" && Boolean(actor.organizationId) && actor.organizationId === row.owner_organization_id);
+      if (!isOwner && actor.internalRole !== "super_admin") throw new Error("Forbidden");
+      if (["WITHDRAWN","CLOSED"].includes(row.status)) throw new Error("Enquiry is closed");
+      await tx`update bridge_opportunity_enquiries set status=${data.status},
+        owner_response=${data.response?.trim() ?? null},updated_at=now() where id=${row.id}`;
+      await tx`insert into bridge_opportunity_negotiation_events
+        (opportunity_id,enquiry_id,actor_user_id,event_type,event_payload)
+        values(${row.opportunity_id},${row.id},${actor.userId},'ENQUIRY_STATUS_CHANGED',
+          ${JSON.stringify({status:data.status,response:data.response?.trim() ?? null})}::jsonb)`;
+      await writeAudit({actorUserId:actor.userId,action:"opportunity.enquiry.respond",
+        entityType:"bridge_opportunity_enquiry",entityId:row.id,metadata:{status:data.status}},tx);
+      return { status: data.status };
+    });
+  });
