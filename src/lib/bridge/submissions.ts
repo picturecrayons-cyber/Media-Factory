@@ -7,6 +7,7 @@ import { assertPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
+import { BRIDGE_TITLE_DECLARATION_VERSION } from "./submission-declaration";
 
 const submissionSchema = z.object({
   name: z.string().trim().min(1).max(160),
@@ -38,6 +39,7 @@ const submissionSchema = z.object({
     "OTHER",
   ]),
   authorizationConfirmed: z.literal(true),
+  declarationVersion: z.literal(BRIDGE_TITLE_DECLARATION_VERSION),
   buyerChannels: z.array(z.string().trim().min(2).max(80)).max(30),
   screenerMode: z.enum(["NONE", "PRIVATE_BRIDGE", "SECURE_EXTERNAL"]),
   screenerUrl: z.string().url().max(2000).optional(),
@@ -66,7 +68,8 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
     const slug = `${data.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "title"}-${id.slice(0, 6)}`;
     const sql = await getSql();
 
-    await sql`
+    const persisted = await sql.transaction(async (tx) => {
+      await tx`
       insert into bridge_titles (
         id, slug, name, original_title, owner_user_id, owner_account_type, status,
         synopsis, long_synopsis, language, original_language, year, runtime_minutes,
@@ -79,7 +82,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
       )
     `;
 
-    const rightsRows = await sql<{ id: string }>`
+    const rightsRows = await tx<{ id: string }>`
       insert into bridge_rights_grants (
         title_id, grant_type, territories, languages, media, window_start, window_end,
         exclusivity, evidence, status, created_by
@@ -93,7 +96,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
       returning id::text
     `;
 
-    await sql`
+    await tx`
       insert into bridge_legal_cases (title_id, status, evidence)
       values (
         ${id}, 'PENDING',
@@ -106,17 +109,18 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
       )
     `;
 
-    await sql`
+    await tx`
       insert into bridge_title_submission_intake (
         title_id, authority_type, authorization_evidence_type, authorization_confirmed,
-        buyer_channels, screener_mode, screener_url
+        buyer_channels, screener_mode, screener_url, submitted_by, declaration_version
       ) values (
         ${id}, ${data.authorityType}, ${data.authorizationEvidenceType}, ${data.authorizationConfirmed},
-        ${JSON.stringify(data.buyerChannels)}::jsonb, ${data.screenerMode}, ${data.screenerUrl ?? null}
+        ${JSON.stringify(data.buyerChannels)}::jsonb, ${data.screenerMode}, ${data.screenerUrl ?? null},
+        ${actor.userId}, ${data.declarationVersion}
       )
     `;
 
-    await sql`
+    await tx`
       insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note)
       values (${id}, null, 'DRAFT', ${actor.userId}, 'rights-ready public submission')
     `;
@@ -130,8 +134,23 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
         rightsGrantId: rightsRows[0]?.id ?? null,
         screenerMode: data.screenerMode,
         buyerChannels: data.buyerChannels,
-      },
+      }, tx);
+
+      const [submission] = await tx<{ submitted_at: string | Date; submitted_by: string; declaration_version: string }>`
+        select submitted_at, submitted_by, declaration_version
+        from bridge_title_submission_intake where title_id = ${id}
+      `;
+      if (!submission) throw new Error("Submission record was not persisted");
+      return submission;
     });
 
-    return { titleId: id, status: "DRAFT" as const };
+    return {
+      titleId: id,
+      status: "DRAFT" as const,
+      submission: {
+        submittedAt: new Date(persisted.submitted_at).toISOString(),
+        submittedBy: persisted.submitted_by,
+        declarationVersion: persisted.declaration_version,
+      },
+    };
   });
