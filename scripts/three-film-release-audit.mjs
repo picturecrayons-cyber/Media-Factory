@@ -142,8 +142,8 @@ try {
 const report={audit:"CRAYONS_BRIDGE_THREE_FILM_RELEASE",target:"staging",mode:"READ_ONLY",generatedAt:now.toISOString(),readyCount:results.filter(x=>x.overall==="READY").length,filmCount:results.length,films:results};
 const outDir=process.env.BRIDGE_RELEASE_AUDIT_OUTPUT_DIR||"artifacts/three-film-release-audit";
 await mkdir(outDir,{recursive:true});
-await writeFile(`${outDir}/summary.json`,JSON.stringify(report,null,2)+"\\n");
-for(const film of results) await writeFile(`${outDir}/${film.slug}.json`,JSON.stringify({audit:report.audit,target:report.target,mode:report.mode,generatedAt:report.generatedAt,...film},null,2)+"\\n");
+await writeFile(`${outDir}/summary.json`,JSON.stringify(report,null,2)+"\n");
+for(const film of results) await writeFile(`${outDir}/${film.slug}.json`,JSON.stringify({audit:report.audit,target:report.target,mode:report.mode,generatedAt:report.generatedAt,...film},null,2)+"\n");
 console.log(JSON.stringify(report,null,2));
 if(results.length!==RELEASE_FILMS.length||results.some(x=>x.overall!=="READY")) {
   console.error("RELEASE_HOLD: one or more release gates are BLOCKED or NOT VERIFIED.");
