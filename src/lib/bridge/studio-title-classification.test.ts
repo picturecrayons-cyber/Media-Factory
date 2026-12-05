@@ -16,5 +16,5 @@ test("only explicitly classified finished films appear in Studio Finished Films"
 test("owned title query enforces server-side finished-film and concept-link exclusion", () => {
   assert.match(titlesSource, /submission_type = 'finished_film'/);
   assert.match(titlesSource, /bridge_story_concept_submissions/);
-  assert.match(titlesSource, /isFinishedFilmSubmission/);
+  assert.match(titlesSource, /not exists \([\s\S]*?bridge_story_concept_submissions/);
 });
