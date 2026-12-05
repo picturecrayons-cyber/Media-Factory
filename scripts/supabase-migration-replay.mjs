@@ -64,8 +64,11 @@ const candidateMigrations = new Set([
   "20261123200000_bridge_title_finance_and_reconciliation.sql",
   "20261123220000_bridge_owner_submission_intake_only.sql",
   "20261204113643_harden_dit_trigger_search_path.sql",
+  "20261204140000_unified_title_relationship_register.sql",
   "20261204170000_bridge_immutable_owner_submission_packages.sql",
+  "20261204190000_bridge_creator_ownership_legal_submissions.sql",
   "20261204210000_bridge_title_ownership_commercial_mapping.sql",
+  "20261205090000_bridge_studio_operations_workspace.sql",
 ]);
 const candidateNames = allMigrationNames.filter((name) => candidateMigrations.has(name));
 const names = allMigrationNames.filter((name) => !candidateMigrations.has(name));
