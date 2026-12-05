@@ -118,6 +118,7 @@ function TitleQueue({ titles, review }: { titles: any[]; review: any }) {
             <div>
               <p className="font-medium">{title.name}</p>
               <p className="mt-1 text-xs text-muted">{STATUS_LABELS[title.status] ?? title.status} · {title.language}</p>
+              {title.submitted_at ? <p className="mt-1 text-[11px] text-muted">Submitted {new Date(title.submitted_at).toLocaleString()} · {title.declaration_version ?? "Legacy declaration unrecorded"}</p> : null}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {title.status === "PREPARING" ? <ActionButton label="Accept → QC" onClick={() => review.mutate({ data: { titleId: title.id, decision: "ACCEPT" } })} disabled={review.isPending} /> : null}
