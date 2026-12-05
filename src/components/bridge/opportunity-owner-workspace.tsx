@@ -75,6 +75,7 @@ function OwnerNegotiationThread({enquiryId}:{enquiryId:string}) {
   const qc=useQueryClient();
   const key=["bridge-opportunity-thread",enquiryId] as const;
   const [counterTerms,setCounterTerms]=useState('{"commercialProposal":"Rights-holder counteroffer","currency":"INR","amount":0,"territories":[],"languages":[],"rights":[],"termMonths":0,"exclusivity":"NON_EXCLUSIVE","conditions":[]}');
+  const [documentReference,setDocumentReference]=useState("");
   const [agreementTerms,setAgreementTerms]=useState('{"parties":[],"rightsGranted":[],"territories":[],"languages":[],"termMonths":0,"revenueShare":{},"paymentTerms":{},"deliveryConditions":[],"terminationConditions":[]}');
   const [counterParent,setCounterParent]=useState<string|null>(null);
   const threadQ=useQuery({queryKey:key,queryFn:()=>listOpportunityNegotiationThread({data:{enquiryId}}),retry:1});
@@ -93,7 +94,7 @@ function OwnerNegotiationThread({enquiryId}:{enquiryId:string}) {
   });
   const draft=useMutation({
     mutationFn:({offerId,terms}:{offerId:string;terms:Record<string,unknown>})=>
-      createOpportunityAgreementDraft({data:{enquiryId,offerId,terms}}),
+      createOpportunityAgreementDraft({data:{enquiryId,offerId,terms,documentReference:documentReference.trim()||undefined}}),
     onSuccess:()=>{toast("Agreement draft created. It is not executed or rights-granting.");void qc.invalidateQueries({queryKey:["bridge-opportunity-agreements",enquiryId]});},
     onError:(error)=>toast(error instanceof Error?error.message:"Agreement draft failed"),
   });
@@ -120,6 +121,7 @@ function OwnerNegotiationThread({enquiryId}:{enquiryId:string}) {
     {accepted.map((offer)=><div key={offer.id} className="space-y-2 rounded-sm border border-line p-3">
       <p className="text-xs font-medium">Offer v{offer.version} accepted in principle</p>
       <textarea value={agreementTerms} onChange={(event)=>setAgreementTerms(event.target.value)} rows={4} className="w-full rounded-sm border border-line bg-transparent p-2 font-mono text-xs"/>
+      <input value={documentReference} onChange={(event)=>setDocumentReference(event.target.value)} className="w-full rounded-sm border border-line bg-transparent p-2 text-xs" placeholder="Private OCI agreement document object key"/>
       <button type="button" disabled={draft.isPending} onClick={()=>{try{const value:unknown=JSON.parse(agreementTerms);if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("Agreement terms must be a JSON object");draft.mutate({offerId:offer.id,terms:value as Record<string,unknown>});}catch(error){toast(error instanceof Error?error.message:"Invalid agreement terms");}}} className="rounded-sm border border-accent px-2 py-1 text-xs text-accent">Create agreement draft</button>
     </div>)}
     {(agreementsQ.data?.agreements??[]).map((agreement)=><div key={agreement.id} className="rounded-sm border border-line p-3 text-xs">
