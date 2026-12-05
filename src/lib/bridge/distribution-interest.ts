@@ -169,7 +169,7 @@ export const respondToDistributionInterestRequest = createServerFn({ method: "PO
     const actor = await requireCreatorOrStudio(context.userId, context.aal);
     const sql = await getSql();
     const result = await sql.transaction(async (tx) => {
-      const rows = await tx<{ id: string; status: string; owner_user_id: string; owner_organization_id: string | null }>`
+      const rows = await tx<{ id: string; status: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null }>`
         select id::text, status, owner_user_id, owner_account_type, owner_organization_id::text
         from bridge_distribution_interest_requests
         where id = ${data.data.requestId}::uuid
