@@ -85,6 +85,36 @@ async function persistVerifiedAssetScoped(
         master_key = case when v.kind = 'master' then v.s3_key else t.master_key end,
         updated_at = now()
       from verified v where t.id = v.title_id returning t.id
+    ), production_register as (
+      -- The verified Bridge asset is the source of truth. Register a reference
+      -- in Production in the same statement; never ask the owner to upload twice.
+      insert into bridge_production_assets
+        (title_id, category, file_name, file_path, file_size, content_type, tags)
+      select
+        v.title_id,
+        case
+          when v.kind in ('master', 'screener') then 'raw_video'
+          when v.kind in ('poster', 'poster_vertical', 'poster_horizontal', 'thumbnail') then 'stills'
+          else 'documents'
+        end,
+        $10::text,
+        v.s3_key,
+        $1,
+        $2,
+        jsonb_build_object(
+          'source_asset_id', v.id,
+          'source_kind', v.kind,
+          'checksum', $9::text,
+          'verified', true
+        )
+      from verified v
+      join title_set t on t.id = v.title_id
+      where not exists (
+        select 1 from bridge_production_assets existing
+        where existing.title_id = v.title_id
+          and existing.tags->>'source_asset_id' = v.id
+      )
+      returning id
     )
     insert into bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
     select $4, 'asset.upload_verified', 'bridge_asset', v.id,
@@ -92,7 +122,8 @@ async function persistVerifiedAssetScoped(
         'titleId', v.title_id,
         'kind', v.kind,
         'byteSize', $1,
-        'checksum', $9::text
+        'checksum', $9::text,
+        'productionRegistered', exists (select 1 from production_register)
       )
     from verified v join title_set t on t.id = v.title_id
     returning entity_id
@@ -106,6 +137,7 @@ async function persistVerifiedAssetScoped(
     opts.sourceKey,
     opts.titleId,
     opts.checksum,
+    opts.sourceKey.split("/").filter(Boolean).at(-1) || opts.assetId,
   ]);
   return Boolean(rows[0]);
 }
