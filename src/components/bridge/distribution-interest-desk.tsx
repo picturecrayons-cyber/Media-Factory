@@ -19,12 +19,12 @@ export function OwnerDistributionInterestDesk({ userId }: { userId: string }) {
   const [notes,setNotes] = useState("");
   const [responses,setResponses] = useState<Record<string,string>>({});
   const submit = useMutation({
-    mutationFn: () => submitDistributionInterestRequest({data:{
+    mutationFn: () => submitDistributionInterestRequest({data:{data:{
       titleId,targetPlatform:platform,
       territories:territories.split(",").map(v=>v.trim()).filter(Boolean),
       languages:languages.split(",").map(v=>v.trim()).filter(Boolean),
       exploitationTypes:types as (typeof exploitationOptions)[number][],ownerNotes:notes,
-    }}),
+    }}}),
     onSuccess: async () => {
       toast.success("Distribution interest sent to Bridge for review");
       setPlatform("");setTerritories("");setLanguages("");setTypes(["SVOD"]);setNotes("");
