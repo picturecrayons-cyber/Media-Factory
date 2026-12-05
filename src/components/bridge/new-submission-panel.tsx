@@ -7,8 +7,8 @@ import { STORY_CONCEPT_ENABLED } from "@/lib/bridge/story-concept";
 
 type SubmissionPath = "none" | "finished_film" | "story_concept";
 
-export function NewSubmissionPanel() {
-  const [path, setPath] = useState<SubmissionPath>("none");
+export function NewSubmissionPanel({ initialPath = "none" }: { initialPath?: Exclude<SubmissionPath, "none"> | "none" }) {
+  const [path, setPath] = useState<SubmissionPath>(initialPath);
 
   if (path === "none") {
     return (
