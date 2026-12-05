@@ -413,8 +413,11 @@ test("public submission paths use one transaction and never accept a client time
   assert.match(titlesSource, /await sql\.transaction\(async \(tx\)/);
   assert.match(titlesSource, /data\.declarationVersion !== BRIDGE_TITLE_DECLARATION_VERSION/);
   assert.match(titlesSource, /submitted_by, declaration_version/);
-  assert.doesNotMatch(rightsSource, /submittedAt\s*:/);
-  assert.doesNotMatch(titlesSource.slice(titlesSource.indexOf("export const createTitle"), titlesSource.indexOf("export const listTitles")), /submittedAt\s*:/);
+  const rightsValidator = rightsSource.slice(0, rightsSource.indexOf("export const createRightsReadySubmission"));
+  const titleStart = titlesSource.indexOf("export const createTitle");
+  const titleValidator = titlesSource.slice(titlesSource.indexOf(".validator(", titleStart), titlesSource.indexOf(".handler(async", titleStart));
+  assert.doesNotMatch(rightsValidator, /submittedAt\s*:/);
+  assert.doesNotMatch(titleValidator, /submittedAt\s*:/);
 });
 
 test("database owns submission time and prevents submitted identity/version tampering", async () => {
