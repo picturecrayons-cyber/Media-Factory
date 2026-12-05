@@ -13,18 +13,6 @@ export const Route = createFileRoute("/creator")({ component: Creator });
 const LIVE = new Set(["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"]);
 const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"]);
 
-const SECTIONS = [
-  ["Overview", "#overview"],
-  ["My Titles", "#my-titles"],
-  ["Add New Title", "#add-title"],
-  ["Metadata & Credits", "#metadata"],
-  ["Rights & Ownership", "#rights"],
-  ["My Assets", "#assets"],
-  ["Review & Corrections", "#review"],
-  ["Delivery Status", "#delivery"],
-  ["Statements", "#statements"],
-] as const;
-
 function Creator() {
   return (
     <RequireBridge allow="creator">
@@ -78,12 +66,9 @@ function CreatorDashboard({
               rights clearance and authorized delivery.
             </p>
           </div>
-          <Link
-            to="/account"
-            className="inline-flex min-h-10 items-center rounded-full border border-line-strong px-4 py-2 text-sm font-semibold transition hover:border-accent"
-          >
-            Account & access <span aria-hidden="true" className="ml-2">↗</span>
-          </Link>
+          <a href="#add-title" className="inline-flex min-h-11 items-center rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-bg transition hover:opacity-90">
+            + New submission
+          </a>
         </div>
         <div className="relative mt-7 grid gap-2 sm:grid-cols-4">
           {[
@@ -101,20 +86,7 @@ function CreatorDashboard({
         </div>
       </header>
 
-      <nav
-        aria-label="Creator workspace navigation"
-        className="sticky top-0 z-10 -mx-1 flex gap-1 overflow-x-auto border-y border-line bg-bg/95 px-1 py-2 backdrop-blur"
-      >
-        {SECTIONS.map(([label, href]) => (
-          <a
-            key={href}
-            href={href}
-            className="shrink-0 rounded-full px-3 py-2 text-xs font-medium text-muted transition hover:bg-surface hover:text-fg sm:text-sm"
-          >
-            {label}
-          </a>
-        ))}
-      </nav>
+
 
       <section className="space-y-4" aria-label="Creator title overview">
         <div className="flex flex-wrap items-center justify-between gap-2">
