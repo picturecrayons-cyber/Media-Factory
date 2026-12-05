@@ -120,12 +120,12 @@ export function ServiceCentre({ audience, userId }: { audience: Audience; userId
   };
   const requestMutation = useMutation({
     mutationFn: () => createBridgeServiceRequest({
-      data: {
+      data: { data: {
         titleId,
         category,
         description: description.trim(),
         documentIds,
-      },
+      } },
     }),
     onSuccess: async () => {
       setTitleId("");
