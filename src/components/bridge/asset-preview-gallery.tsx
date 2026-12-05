@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
-import { requestAssetDownload } from "@/lib/bridge/assets";
-import { previewUrlFor } from "@/lib/bridge/preview-url";
+import { useEffect, useRef, useState } from "react";
+import { getBearerToken } from "@/lib/auth/client";
 
 type PreviewAsset = {
   id: string;
@@ -9,6 +8,21 @@ type PreviewAsset = {
   byteSize: number | null;
   verified: boolean;
 };
+
+
+async function fetchPrivateAsset(assetId: string, signal?: AbortSignal): Promise<string> {
+  const token = await getBearerToken();
+  if (!token) throw new Error("Authentication required");
+  const response = await fetch(`/api/bridge/asset?id=${encodeURIComponent(assetId)}`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}` },
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok) throw new Error("Asset is not available to this account");
+  return URL.createObjectURL(await response.blob());
+}
 
 function isVideo(asset: PreviewAsset) {
   return ["master", "screener", "trailer"].includes(asset.kind) ||
@@ -39,13 +53,16 @@ export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
     setUrl(null);
     setFailed(false);
     if (!poster) return () => { active = false; };
-    void requestAssetDownload({ data: { assetId: poster.id } })
-      .then((signed) => {
-        if (active && signed?.url) setUrl(previewUrlFor(signed.url, poster.kind, poster.contentType));
-        else if (active) setFailed(true);
+    void fetchPrivateAsset(poster.id)
+      .then((blobUrl) => {
+        if (active) setUrl(blobUrl);
+        else URL.revokeObjectURL(blobUrl);
       })
       .catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      setUrl((current) => { if (current) URL.revokeObjectURL(current); return null; });
+    };
   }, [poster?.id]);
 
   return (
@@ -71,28 +88,57 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
+  const activeRequestRef = useRef<AbortController | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
+
+  function clearPreviewUrl() {
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    previewUrlRef.current = null;
+    setPreviewUrl(null);
+  }
+
+  useEffect(() => () => {
+    activeRequestRef.current?.abort();
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+  }, []);
 
   async function openPreview(asset: PreviewAsset) {
     if (!asset.verified || loadingId) return;
+    activeRequestRef.current?.abort();
+    const controller = new AbortController();
+    activeRequestRef.current = controller;
     setSelected(asset);
-    setPreviewUrl(null);
+    clearPreviewUrl();
     setFailedId(null);
     setLoadingId(asset.id);
     try {
-      // Resolve an expiring, server-authorized URL only after the user requests a preview.
-      const signed = await requestAssetDownload({ data: { assetId: asset.id } });
-      if (!signed?.url) throw new Error("Preview URL unavailable");
-      setPreviewUrl(previewUrlFor(signed.url, asset.kind, asset.contentType));
+      // Fetch a same-origin stream with the current session. The browser never
+      // receives an OCI PAR, object key, bucket, or namespace. Abort stale reads
+      // when the user closes the dialog, selects another asset, or unmounts.
+      const blobUrl = await fetchPrivateAsset(asset.id, controller.signal);
+      if (controller.signal.aborted || activeRequestRef.current !== controller) {
+        URL.revokeObjectURL(blobUrl);
+        return;
+      }
+      previewUrlRef.current = blobUrl;
+      setPreviewUrl(blobUrl);
     } catch {
-      setFailedId(asset.id);
+      if (!controller.signal.aborted && activeRequestRef.current === controller) {
+        setFailedId(asset.id);
+      }
     } finally {
-      setLoadingId(null);
+      if (activeRequestRef.current === controller) {
+        activeRequestRef.current = null;
+        setLoadingId(null);
+      }
     }
   }
 
   function closePreview() {
+    activeRequestRef.current?.abort();
+    activeRequestRef.current = null;
     setSelected(null);
-    setPreviewUrl(null);
+    clearPreviewUrl();
     setFailedId(null);
     setLoadingId(null);
   }
