@@ -241,8 +241,8 @@ export const createOpportunityAgreementDraft = createServerFn({ method: "POST" }
         select coalesce(max(version),0)+1 as next_version from bridge_opportunity_agreements where enquiry_id=${data.enquiryId}`;
       const [agreement] = await tx<{ id: string }>`
         insert into bridge_opportunity_agreements
-          (opportunity_id,enquiry_id,offer_id,version,terms,document_reference,created_by)
-        values(${thread.opportunity_id},${thread.id},${offer.id},${version.next_version},
+          (opportunity_id,enquiry_id,participant_id,offer_id,version,terms,document_reference,created_by)
+        values(${thread.opportunity_id},${thread.id},${thread.participant_id},${offer.id},${version.next_version},
           ${JSON.stringify(data.terms)}::jsonb,${data.documentReference ?? null},${actor.userId}) returning id`;
       await tx`insert into bridge_opportunity_negotiation_events
         (opportunity_id,enquiry_id,actor_user_id,event_type,event_payload)
