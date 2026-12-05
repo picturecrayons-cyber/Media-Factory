@@ -10,7 +10,6 @@ import { listTitles } from "@/lib/bridge/titles";
 import { OwnerDistributionInterestDesk } from "@/components/bridge/distribution-interest-desk";
 import { TitleFinanceWorkspace } from "@/components/bridge/title-finance-workspace";
 import { TitleAssetGallery } from "@/components/bridge/title-asset-gallery";
-import { ProductsServicesCatalogue } from "@/components/bridge/products-services-catalogue";
 import { BridgeNotificationCentre } from "@/components/bridge/notification-centre";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
@@ -69,12 +68,21 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
           <>
             <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
               <div>
-                <h1 className="font-display text-2xl font-semibold tracking-tight">Overview</h1>
-                <p className="mt-1 text-sm text-muted">Your films and activity</p>
+                <h1 className="font-display text-2xl font-semibold tracking-tight">Home</h1>
+                <p className="mt-1 text-sm text-muted">Your films and next steps</p>
               </div>
               <button type="button" onClick={() => { setSubmissionPath("finished_film"); setSection("add"); }} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-bg">+ Add film</button>
             </header>
             {titlesQ.isPending ? <p className="text-sm text-muted">Loading films…</p> : null}
+                <section className="rounded-xl border border-line bg-surface p-4">
+                  <p className="text-sm font-semibold">Your workspace</p>
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <button type="button" onClick={() => setSection("films")} className="rounded-lg border border-line px-3 py-3 text-left text-sm font-medium hover:border-accent">My Films →</button>
+                    <button type="button" onClick={() => setSection("story")} className="rounded-lg border border-line px-3 py-3 text-left text-sm font-medium hover:border-accent">Story & Concept →</button>
+                    <Link to="/deliveries" className="rounded-lg border border-line px-3 py-3 text-left text-sm font-medium hover:border-accent">Deliveries →</Link>
+                    <button type="button" onClick={() => setSection("updates")} className="rounded-lg border border-line px-3 py-3 text-left text-sm font-medium hover:border-accent">Updates →</button>
+                  </div>
+                </section>
             {titlesQ.isError ? (
               <div role="alert" className="rounded-xl border border-line bg-surface p-4 text-sm">
                 <p>Films could not be loaded.</p>
@@ -102,7 +110,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
                 ) : (
                   <section className="rounded-xl border border-line bg-surface p-4">
                     <p className="text-sm font-semibold">Start with one simple step</p>
-                    <p className="mt-1 text-sm text-muted">Create a finished-film record or submit a story concept. You can add the remaining details later.</p>
+                    <p className="mt-1 text-sm text-muted">Add a film or open Story & Concept to submit an original idea.</p>
                     <button type="button" onClick={() => { setSubmissionPath("finished_film"); setSection("add"); }} className="mt-3 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-bg">Start a project →</button>
                   </section>
                 )}
@@ -121,32 +129,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
                     </div>
                   ) : <p className="p-4 text-sm text-muted">No films yet.</p>}
                 </section>
-                <section className="space-y-3">
-                  <div>
-                    <h2 className="text-base font-semibold">Start a submission</h2>
-                    <p className="mt-1 text-sm text-muted">Choose the path that matches your project stage.</p>
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <button type="button" onClick={() => { setSubmissionPath("finished_film"); setSection("add"); }} className="group rounded-xl border border-line bg-surface p-4 text-left transition hover:border-accent hover:shadow-sm">
-                      <span className="flex items-center justify-between gap-2 text-sm font-semibold">Finished Film <span className="text-accent">→</span></span>
-                      <span className="mt-2 block text-sm text-muted">For completed films and series ready for QC, rights review, licensing and distribution.</span>
-                      <span className="mt-3 inline-flex rounded-full bg-bg px-2.5 py-1 text-xs font-medium text-muted">Completed project</span>
-                    </button>
-                    <button type="button" onClick={() => { setSubmissionPath("story_concept"); setSection("add"); }} className="group rounded-xl border border-line bg-surface p-4 text-left transition hover:border-accent hover:shadow-sm">
-                      <span className="flex items-center justify-between gap-2 text-sm font-semibold">Story / Concept <span className="text-accent">→</span></span>
-                      <span className="mt-2 block text-sm text-muted">For scripts, story ideas and projects seeking curation, buyers or investors.</span>
-                      <span className="mt-3 inline-flex rounded-full bg-bg px-2.5 py-1 text-xs font-medium text-muted">Development project</span>
-                    </button>
-                  </div>
-                </section>
-                <section className="space-y-3">
-                  <h2 className="text-base font-semibold">Products & Services</h2>
-                  <ProductsServicesCatalogue audience="Creator" />
-                </section>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <QuickAction title="My Films" detail="Open your title gallery" onClick={() => setSection("films")} />
-                  <QuickAction title="Story & Concept" detail="Manage your Originals pitches" onClick={() => setSection("story")} />
-                </div>
+                
               </>
             ) : null}
           </>
