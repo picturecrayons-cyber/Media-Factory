@@ -25,9 +25,6 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   // Creator and Studio owners only need the preparation/QC handoff desk.
   // Business, licensing, distribution and revenue work stays in authorized internal workstations.
   const visibleStages = actor.internalRole ? stages : (["Prepare"] as const);
-  // Creator and Studio owners only need the preparation/QC handoff desk.
-  // Business, licensing, distribution and revenue work stays in authorized internal workstations.
-  const visibleStages = actor.internalRole ? stages : (["Prepare"] as const);
   const [settlementRef, setSettlementRef] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
   const [statementRef, setStatementRef] = useState("");
