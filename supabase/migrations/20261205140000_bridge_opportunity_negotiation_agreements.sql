@@ -103,10 +103,6 @@ create table if not exists public.bridge_opportunity_agreement_signatories (
 );
 create index if not exists bridge_opportunity_agreement_signatories_idx
   on public.bridge_opportunity_agreement_signatories(agreement_id,signature_status);
-alter table public.bridge_opportunity_agreement_signatories
-  add constraint bridge_opportunity_agreement_signatories_participant_match_fk
-    foreign key(agreement_id,participant_id)
-    references public.bridge_opportunity_agreements(id,participant_id) on delete restrict;
 
 
 -- Composite foreign keys bind every child row to the same opportunity, enquiry and participant.
@@ -143,6 +139,10 @@ alter table public.bridge_opportunity_agreements
   add constraint bridge_opportunity_agreements_offer_thread_fk
     foreign key(offer_id,enquiry_id)
     references public.bridge_opportunity_offers(id,enquiry_id) on delete restrict;
+alter table public.bridge_opportunity_agreement_signatories
+  add constraint bridge_opportunity_agreement_signatories_participant_match_fk
+    foreign key(agreement_id,participant_id)
+    references public.bridge_opportunity_agreements(id,participant_id) on delete restrict;
 
 alter table public.bridge_opportunity_negotiation_events
   add constraint bridge_opportunity_events_enquiry_opportunity_fk
