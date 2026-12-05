@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { RedirectToSignIn } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { createRightsReadySubmission } from "@/lib/bridge/submissions";
+import { BRIDGE_TITLE_DECLARATION_VERSION } from "@/lib/bridge/submission-declaration";
 import { BRIDGE_LOOP_LANES, type BridgeLoopLane } from "@/lib/bridge/loop-lanes";
 import { BrandMark } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
@@ -68,6 +69,7 @@ function RightsReadySubmission() {
           authorityType: authorityType as "RIGHTS_OWNER",
           authorizationEvidenceType: evidenceType as "RIGHTS_AGREEMENT",
           authorizationConfirmed: true,
+          declarationVersion: BRIDGE_TITLE_DECLARATION_VERSION,
           buyerChannels: buyers,
           screenerMode,
           screenerUrl: screenerUrl || undefined,
