@@ -152,10 +152,10 @@ export function CreatorDocumentVault({ userId, initialTitleId }: { userId: strin
   return (
     <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-5">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-widest text-accent">Private documents</p>
-        <h2 className="mt-1 font-display text-2xl font-semibold">Document Vault</h2>
+        <p className="text-xs font-semibold uppercase tracking-widest text-accent">Title documents</p>
+        <h2 className="mt-1 font-display text-xl font-semibold">Legal & supporting documents</h2>
         <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">
-          Upload a PDF, let Bridge verify it, then attach it to one of your authorized films. Your documents remain private.
+          Upload a PDF, let Bridge verify it, and attach it directly to this title. Documents remain private and are visible only to authorized roles.
           Uploading or linking a document does not approve rights or publish a title.
         </p>
       </div>
