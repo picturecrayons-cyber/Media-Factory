@@ -6,8 +6,8 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
   legal_reviewer: ["title.read_catalog", "title.rights_review", "asset.sign_download", "audit.read"],
   finance: ["title.read_catalog", "finance.read", "finance.record_settlement", "entitlement.read_own", "audit.read"],
   admin: [
-    "title.read_catalog", "service.quote_create", "service.order_create", "service.fulfill",
-    "title.license", "title.negotiate", "title.deliver", "delivery.read", "delivery.read_finance",
+    "title.read_catalog", "title.license_draft", "service.quote_create", "service.order_create", "service.fulfill",
+    "title.negotiate", "delivery.read", "delivery.read_finance",
     "asset.sign_download", "finance.read", "finance.record_settlement", "users.invite_internal", "audit.read",
   ],
   super_admin: PERMISSIONS,

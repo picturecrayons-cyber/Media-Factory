@@ -48,7 +48,7 @@ export const Route = createFileRoute("/title/$id")({
   component: TitlePage,
 });
 
-const WORKSPACE_TABS = ["Overview", "Files", "Production", "Legal & Ownership"] as const;
+const WORKSPACE_TABS = ["Overview", "Submission", "Files", "Production", "Legal & Ownership"] as const;
 type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
 
 function LaneStore({ titleId, stored, locked }: { titleId: string; stored: string; locked: boolean }) {
@@ -272,6 +272,15 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             </>
           ) : null}
         </section>
+      ) : activeTab === "Submission" && !buyerView ? (
+        <SubmissionWorkspace
+          title={title}
+          assets={assets}
+          readOnly={Boolean(actor.internalRole)}
+          locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)}
+          onUpload={() => setChosenTab("Files")}
+          onLegal={() => setChosenTab("Legal & Ownership")}
+        />
       ) : activeTab === "Legal & Ownership" && !buyerView && !actor.internalRole ? (
         <CreatorOwnershipLegalSubmission initialTitleId={title.id} initialTitle={title} />
       ) : activeTab === "Files" && !buyerView ? (
@@ -305,6 +314,112 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     </div>
   );
 }
+function SubmissionWorkspace({
+  title,
+  assets,
+  readOnly,
+  locked,
+  onUpload,
+  onLegal,
+}: {
+  title: any;
+  assets: Array<{ id: string; kind: string; verified: boolean }>;
+  readOnly: boolean;
+  locked: boolean;
+  onUpload: () => void;
+  onLegal: () => void;
+}) {
+  const qc = useQueryClient();
+  const [name, setName] = useState(title.name ?? "");
+  const [synopsis, setSynopsis] = useState(title.synopsis ?? "");
+  const [language, setLanguage] = useState(title.language ?? "");
+  const [year, setYear] = useState(title.year == null ? "" : String(title.year));
+  const [runtime, setRuntime] = useState(title.runtimeMinutes == null ? "" : String(title.runtimeMinutes));
+  const [contentType, setContentType] = useState(title.contentType ?? "");
+  const save = useMutation({
+    mutationFn: () => updateTitle({ data: {
+      id: title.id, name, synopsis, language,
+      year: year.trim() ? Number(year) : null,
+      runtimeMinutes: runtime.trim() ? Number(runtime) : null,
+      contentType,
+    } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["bridge-title", title.id] }),
+  });
+  const checks = [
+    ["Title name", Boolean(name.trim())],
+    ["Content type", Boolean(contentType.trim())],
+    ["Primary language", Boolean(language.trim())],
+    ["Synopsis", synopsis.trim().length >= 20],
+    ["Release year", Boolean(year.trim() && Number.isInteger(Number(year)))],
+    ["Runtime", Boolean(runtime.trim() && Number.isInteger(Number(runtime)))],
+    ["Main picture master", assets.some((asset) => asset.kind === "master" && asset.verified)],
+    ["Poster / key artwork", assets.some((asset) => ["poster", "poster_vertical", "poster_horizontal"].includes(asset.kind) && asset.verified)],
+    ["Private screener", assets.some((asset) => asset.kind === "screener" && asset.verified)],
+  ] as const;
+  const complete = checks.filter(([, ok]) => ok).length;
+  return (
+    <section className="space-y-4 rounded-2xl border border-line bg-surface p-5 sm:p-6">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Creator / Studio submission</p>
+          <h2 className="mt-1 font-display text-xl font-semibold">Title requirements</h2>
+          <p className="mt-1 text-sm text-muted">Complete the metadata and upload the files Bridge requests. Submission does not approve rights, QC or publication.</p>
+        </div>
+        <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{complete}/{checks.length} complete</span>
+      </header>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {[
+          { label: "Title name", value: name, set: setName },
+          { label: "Primary language", value: language, set: setLanguage },
+          { label: "Content type", value: contentType, set: setContentType },
+          { label: "Release year", value: year, set: setYear },
+          { label: "Runtime (minutes)", value: runtime, set: setRuntime },
+        ].map((field) => (
+          <label key={field.label} className="block text-sm">
+            <span className="font-medium">{field.label}</span>
+            <input value={field.value} disabled={readOnly || locked || save.isPending}
+              onChange={(event) => field.set(event.target.value)}
+              className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-elevated px-3 text-sm" />
+          </label>
+        ))}
+        <label className="block text-sm sm:col-span-2">
+          <span className="font-medium">Synopsis</span>
+          <textarea value={synopsis} disabled={readOnly || locked || save.isPending}
+            onChange={(event) => setSynopsis(event.target.value)} rows={4}
+            className="mt-1 w-full rounded-lg border border-line-strong bg-elevated p-3 text-sm" />
+          <span className="mt-1 block text-xs text-muted">At least 20 characters.</span>
+        </label>
+      </div>
+      {!readOnly ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" disabled={locked || save.isPending} onClick={() => save.mutate()}
+            className="rounded-lg bg-fg px-4 py-2 text-sm font-semibold text-bg">Save metadata</button>
+          {locked ? <span className="text-xs text-muted">Metadata editing is locked after preparation.</span> : null}
+          {save.isError ? <span role="alert" className="text-xs text-red-600">{save.error instanceof Error ? save.error.message : "Metadata could not be saved."}</span> : null}
+          {save.isSuccess ? <span className="text-xs text-muted">Metadata saved. Refresh to confirm persisted values.</span> : null}
+        </div>
+      ) : <p className="text-xs text-muted">Read-only Super Admin view. Use the title governance controls for authorized review actions.</p>}
+      <div className="space-y-2 border-t border-line pt-4">
+        <h3 className="text-sm font-semibold">Required files</h3>
+        {checks.slice(6).map(([label, ok]) => (
+          <div key={label} className="flex items-center justify-between gap-3 text-sm">
+            <span>{label}</span><span className={ok ? "font-semibold text-emerald-600" : "font-semibold text-amber-600"}>{ok ? "VERIFIED" : "MISSING"}</span>
+          </div>
+        ))}
+        <div className="flex flex-wrap gap-2 pt-2">
+          <button type="button" onClick={onUpload} className="rounded-lg border border-line px-3 py-2 text-sm font-semibold">Open Files / Uploads</button>
+          {!readOnly ? <button type="button" onClick={onLegal} className="rounded-lg border border-line px-3 py-2 text-sm font-semibold">Legal & Ownership documents</button> : null}
+        </div>
+      </div>
+      <div className="space-y-1 border-t border-line pt-4">
+        <h3 className="text-sm font-semibold">Submission status</h3>
+        <p className="text-sm text-muted">{title.status} · {complete === checks.length ? "Required metadata and listed files are present" : "More information or verified files are required"}</p>
+        <p className="text-xs text-muted">Legal, rights, QC, packaging and delivery remain separate review gates. Uploaded files are not automatically approved evidence.</p>
+      </div>
+    </section>
+  );
+}
+
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-line bg-elevated/40 p-4">

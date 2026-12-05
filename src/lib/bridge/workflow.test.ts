@@ -73,7 +73,7 @@ async function testDatabase(): Promise<{ db: TestDb; schema: string }> {
 async function fixture() {
   const { db, schema } = await testDatabase();
   try {
-    await db.exec(`create table bridge_titles(
+    await db.exec(`create table ${schema}.bridge_titles(
       id text primary key,
       owner_user_id text,
       owner_account_type text not null default 'independent_creator',
@@ -83,9 +83,9 @@ async function fixture() {
       poster_key text,
       updated_at timestamptz
     );
-    create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
-    create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
-    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);`);
+    create table ${schema}.bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
+    create table ${schema}.bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
+    create table ${schema}.bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);`);
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),

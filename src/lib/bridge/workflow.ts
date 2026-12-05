@@ -25,7 +25,7 @@ export async function saveLoopLicense(
   // TVOD evidence drafting requires licensing authority; legal approval is checked separately.
   // Draft creation is a licensing operation, not a legal approval action.
   // Admin/Super Admin may prepare evidence; only Legal Reviewer/Super Admin may approve it.
-  assertPermission(actor, "title.license");
+  assertPermission(actor, "title.license_draft");
   const [title] = await tx<{
     owner_user_id: string;
     owner_account_type: string;
@@ -38,7 +38,7 @@ export async function saveLoopLicense(
       actor,
       { ownerUserId: title.owner_user_id, ownerAccountType: title.owner_account_type as "independent_creator" | "studio" | "buyer" | "investor", ownerOrganizationId: title.owner_organization_id },
       "title.update_own",
-      "title.license",
+      "title.license_draft",
     )
   )
     throw new Error("Forbidden");
