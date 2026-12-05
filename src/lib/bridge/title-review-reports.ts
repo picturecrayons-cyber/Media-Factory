@@ -181,8 +181,11 @@ export const listTitleReviewReports = createServerFn({ method: "GET" })
         ["Release year", Boolean(title.year)],
         ["Runtime", Boolean(title.runtime_minutes)],
       ];
-      const requiredAssetKinds = ["master", "poster", "poster_vertical", "screener"];
-      const assetChecks = requiredAssetKinds.map((kind) => [kind, titleAssets.some((asset: Row) => asset.kind === kind && Number(asset.byte_size ?? 0) > 0)]);
+      const assetChecks = [
+        ["Main master", titleAssets.some((asset: Row) => asset.kind === "master" && Number(asset.byte_size ?? 0) > 0)],
+        ["Poster / key artwork", titleAssets.some((asset: Row) => ["poster", "poster_vertical", "poster_horizontal"].includes(String(asset.kind)) && Number(asset.byte_size ?? 0) > 0)],
+        ["Private screener", titleAssets.some((asset: Row) => asset.kind === "screener" && Number(asset.byte_size ?? 0) > 0)],
+      ];
       const submissionMissing = [
         ...metadataChecks.filter(([, ok]) => !ok).map(([label]) => String(label)),
         ...assetChecks.filter(([, ok]) => !ok).map(([label]) => String(label)),
