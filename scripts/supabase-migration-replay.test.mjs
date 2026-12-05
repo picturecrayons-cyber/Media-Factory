@@ -160,10 +160,10 @@ const loopAnalyticsMigration = readFileSync(new URL("../supabase/migrations/2026
 
 test("immutable Loop analytics migration is replayed as a Testing candidate with server-only append access", () => {
   assert.ok(replaySource.includes("20261205153000_loop_immutable_analytics_events.sql"));
-  assert.match(loopAnalyticsMigration, /create table if not exists public\\.loop_analytics_events/i);
+  assert.match(loopAnalyticsMigration, /create table if not exists public\.loop_analytics_events/i);
   assert.match(loopAnalyticsMigration, /enable row level security/i);
-  assert.match(loopAnalyticsMigration, /revoke all on table public\\.loop_analytics_events from public, anon, authenticated/i);
-  assert.match(loopAnalyticsMigration, /grant select, insert on table public\\.loop_analytics_events to service_role/i);
-  assert.match(loopAnalyticsMigration, /before update or delete on public\\.loop_analytics_events/i);
+  assert.match(loopAnalyticsMigration, /revoke all on table public\.loop_analytics_events from public, anon, authenticated/i);
+  assert.match(loopAnalyticsMigration, /grant select, insert on table public\.loop_analytics_events to service_role/i);
+  assert.match(loopAnalyticsMigration, /before update or delete on public\.loop_analytics_events/i);
   assert.match(loopAnalyticsMigration, /raise exception 'Loop analytics evidence is append-only'/i);
 });
