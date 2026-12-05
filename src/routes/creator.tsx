@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
+import { OpportunityOwnerWorkspace } from "@/components/bridge/opportunity-owner-workspace";
 import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
 import { TitleList } from "@/components/bridge/title-desk";
@@ -278,6 +279,8 @@ function CreatorDashboard({
           NOT VERIFIED · No statement feed connected
         </p>
       </section>
+
+      <section id="commercial-network" className="scroll-mt-20"><OpportunityOwnerWorkspace userId={actor.userId} /></section>
 
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5 text-xs text-muted">
         <p>Creator access is limited to your own authorized records. QC, Legal and publishing approvals remain separate.</p>
