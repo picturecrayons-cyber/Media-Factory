@@ -35,6 +35,9 @@ import { Route as TermsRouteImport } from './routes/terms'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as WorkspaceRouteImport } from './routes/workspace'
 import { Route as AdminWorkstationsRouteImport } from './routes/admin/workstations'
+import { Route as AdminUsersRouteImport } from './routes/admin/users'
+import { Route as AdminOrganizationsRouteImport } from './routes/admin/organizations'
+import { Route as AdminAuditRouteImport } from './routes/admin/audit'
 import { Route as AuthCallbackRouteImport } from './routes/auth/callback'
 import { Route as AuthConfirmRouteImport } from './routes/auth/confirm'
 import { Route as TitleIdRouteImport } from './routes/title.$id'
@@ -173,6 +176,21 @@ const AdminWorkstationsRoute = AdminWorkstationsRouteImport.update({
   path: '/workstations',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminUsersRoute = AdminUsersRouteImport.update({
+  id: '/users',
+  path: '/users',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminOrganizationsRoute = AdminOrganizationsRouteImport.update({
+  id: '/organizations',
+  path: '/organizations',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminAuditRoute = AdminAuditRouteImport.update({
+  id: '/audit',
+  path: '/audit',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AuthCallbackRoute = AuthCallbackRouteImport.update({
   id: '/auth/callback',
   path: '/auth/callback',
@@ -236,6 +254,9 @@ export interface FileRoutesByFullPath {
   '/verify-email': typeof VerifyEmailRoute
   '/workspace': typeof WorkspaceRoute
   '/admin/workstations': typeof AdminWorkstationsRoute
+  '/admin/users': typeof AdminUsersRoute
+  '/admin/organizations': typeof AdminOrganizationsRoute
+  '/admin/audit': typeof AdminAuditRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/title/$id': typeof TitleIdRoute
@@ -271,6 +292,9 @@ export interface FileRoutesByTo {
   '/verify-email': typeof VerifyEmailRoute
   '/workspace': typeof WorkspaceRoute
   '/admin/workstations': typeof AdminWorkstationsRoute
+  '/admin/users': typeof AdminUsersRoute
+  '/admin/organizations': typeof AdminOrganizationsRoute
+  '/admin/audit': typeof AdminAuditRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/title/$id': typeof TitleIdRoute
@@ -307,6 +331,9 @@ export interface FileRoutesById {
   '/verify-email': typeof VerifyEmailRoute
   '/workspace': typeof WorkspaceRoute
   '/admin/workstations': typeof AdminWorkstationsRoute
+  '/admin/users': typeof AdminUsersRoute
+  '/admin/organizations': typeof AdminOrganizationsRoute
+  '/admin/audit': typeof AdminAuditRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/title/$id': typeof TitleIdRoute
@@ -344,6 +371,9 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/workspace'
     | '/admin/workstations'
+    | '/admin/users'
+    | '/admin/organizations'
+    | '/admin/audit'
     | '/auth/callback'
     | '/auth/confirm'
     | '/title/$id'
@@ -379,6 +409,9 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/workspace'
     | '/admin/workstations'
+    | '/admin/users'
+    | '/admin/organizations'
+    | '/admin/audit'
     | '/auth/callback'
     | '/auth/confirm'
     | '/title/$id'
@@ -414,6 +447,9 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/workspace'
     | '/admin/workstations'
+    | '/admin/users'
+    | '/admin/organizations'
+    | '/admin/audit'
     | '/auth/callback'
     | '/auth/confirm'
     | '/title/$id'
@@ -642,6 +678,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminWorkstationsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/users': {
+      id: '/admin/users'
+      path: '/users'
+      fullPath: '/admin/users'
+      preLoaderRoute: typeof AdminUsersRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/organizations': {
+      id: '/admin/organizations'
+      path: '/organizations'
+      fullPath: '/admin/organizations'
+      preLoaderRoute: typeof AdminOrganizationsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/audit': {
+      id: '/admin/audit'
+      path: '/audit'
+      fullPath: '/admin/audit'
+      preLoaderRoute: typeof AdminAuditRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/auth/callback': {
       id: '/auth/callback'
       path: '/auth/callback'
@@ -696,10 +753,16 @@ declare module '@tanstack/react-router' {
 
 interface AdminRouteChildren {
   AdminWorkstationsRoute: typeof AdminWorkstationsRoute
+  AdminUsersRoute: typeof AdminUsersRoute
+  AdminOrganizationsRoute: typeof AdminOrganizationsRoute
+  AdminAuditRoute: typeof AdminAuditRoute
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
   AdminWorkstationsRoute: AdminWorkstationsRoute,
+  AdminUsersRoute: AdminUsersRoute,
+  AdminOrganizationsRoute: AdminOrganizationsRoute,
+  AdminAuditRoute: AdminAuditRoute,
 }
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
