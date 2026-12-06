@@ -12,7 +12,7 @@ import {
   canResubmitOwnerAdminSubmission,
 } from "./owner-admin-submission-policy.ts";
 
-test("Testing mock-storage flow uploads through a short-lived write PAR and verifies bytes", async () => {
+test("Testing mock-storage flow uploads master and poster through short-lived write PARs and verifies bytes", async () => {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const values = {
     OCI_TENANCY_OCID: "test-tenancy",
@@ -30,9 +30,7 @@ test("Testing mock-storage flow uploads through a short-lived write PAR and veri
   const saved = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
   const originalFetch = globalThis.fetch;
   const objects = new Map<string, { bytes: Buffer; contentType: string }>();
-  const key = "bridge-testing/mock-e2e/title-master.mp4";
-  const bytes = Buffer.from("mock-title-master-bytes");
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  let activeObjectKey = "";
   Object.assign(process.env, values);
 
   try {
@@ -52,72 +50,74 @@ test("Testing mock-storage flow uploads through a short-lived write PAR and veri
     globalThis.fetch = async (input, init) => {
       const url = new URL(String(input));
       const method = init?.method || "GET";
-
       if (method === "POST" && url.pathname === "/n/test-namespace/b/test-bucket/p/") {
+        const parRequest = JSON.parse(String(init?.body));
+        assert.equal(parRequest.accessType, "ObjectWrite");
+        assert.ok(parRequest.objectName.startsWith("bridge-testing/"));
+        const expiry = Date.parse(parRequest.timeExpires);
+        assert.ok(expiry > Date.now());
+        assert.ok(expiry <= Date.now() + 301_000);
+        activeObjectKey = parRequest.objectName;
         return Response.json({ accessUri: "/p/mock-write-par" });
       }
       if (method === "PUT" && url.pathname === "/p/mock-write-par") {
         assert.equal(url.origin, "https://objectstorage.ap-mumbai-1.oraclecloud.com");
+        assert.ok(activeObjectKey.startsWith("bridge-testing/"));
         const body = Buffer.from(init?.body as ArrayBuffer);
-        objects.set(key, { bytes: body, contentType: String(new Headers(init?.headers).get("content-type")) });
+        objects.set(activeObjectKey, {
+          bytes: body,
+          contentType: String(new Headers(init?.headers).get("content-type")),
+        });
         return new Response(null, { status: 200 });
       }
-      const objectPath = "/n/test-namespace/b/test-bucket/o/" + encodeURIComponent(key);
-      if (method === "HEAD" && url.pathname === objectPath) {
-        const object = objects.get(key);
+      const objectPrefix = "/n/test-namespace/b/test-bucket/o/";
+      if ((method === "HEAD" || method === "GET") && url.pathname.startsWith(objectPrefix)) {
+        const objectKey = decodeURIComponent(url.pathname.slice(objectPrefix.length));
+        const object = objects.get(objectKey);
         if (!object) return new Response(null, { status: 404 });
-        return new Response(null, {
-          status: 200,
-          headers: {
-            "content-length": String(object.bytes.byteLength),
-            "content-type": object.contentType,
-            etag: '"mock-etag"',
-          },
-        });
-      }
-      if (method === "GET" && url.pathname === objectPath) {
-        const object = objects.get(key);
-        if (!object) return new Response(null, { status: 404 });
-        return new Response(object.bytes, {
-          status: 200,
-          headers: {
-            "content-length": String(object.bytes.byteLength),
-            "content-type": object.contentType,
-            etag: '"mock-etag"',
-          },
-        });
+        const headers = {
+          "content-length": String(object.bytes.byteLength),
+          "content-type": object.contentType,
+          etag: '"mock-etag"',
+        };
+        return method === "HEAD"
+          ? new Response(null, { status: 200, headers })
+          : new Response(object.bytes, { status: 200, headers });
       }
       throw new Error(`Unexpected mock OCI request: ${method} ${url.pathname}`);
     };
 
-    const signed = await signUpload({
-      key,
-      contentType: "video/mp4",
-      expiresIn: 300,
-    });
-    assert.equal(signed.method, "PUT");
-    assert.match(signed.url, /\/p\/mock-write-par$/);
-    assert.equal(new URL(signed.url).origin, "https://objectstorage.ap-mumbai-1.oraclecloud.com");
+    async function uploadAndVerify(key: string, contentType: string, bytes: Buffer) {
+      const signed = await signUpload({ key, contentType, expiresIn: 300 });
+      assert.equal(signed.method, "PUT");
+      assert.equal(signed.key, key);
+      assert.equal(new URL(signed.url).origin, "https://objectstorage.ap-mumbai-1.oraclecloud.com");
+      const upload = await globalThis.fetch(signed.url, {
+        method: "PUT",
+        headers: { "content-type": contentType },
+        body: bytes,
+      });
+      assert.equal(upload.ok, true);
+      const metadata = await verifyObject(key, contentType);
+      assert.equal(metadata.byteSize, bytes.byteLength);
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const checksum = await verifyObjectSha256(key, sha256, bytes.byteLength);
+      assert.equal(checksum.verified, true);
+      assert.equal(checksum.sha256, sha256);
+      return true;
+    }
 
-    const upload = await globalThis.fetch(signed.url, {
-      method: "PUT",
-      headers: { "content-type": "video/mp4" },
-      body: bytes,
-    });
-    assert.equal(upload.ok, true);
-
-    const verified = await verifyObject(key, "video/mp4");
-    assert.equal(verified.byteSize, bytes.byteLength);
-    const checksum = await verifyObjectSha256(key, sha256, bytes.byteLength);
-    assert.equal(checksum.verified, true);
-    assert.equal(checksum.sha256, sha256);
+    const masterKey = "bridge-testing/mock-e2e/title-master.mp4";
+    const posterKey = "bridge-testing/mock-e2e/title-poster.jpg";
+    const masterVerified = await uploadAndVerify(masterKey, "video/mp4", Buffer.from("mock-title-master-bytes"));
+    const artworkVerified = await uploadAndVerify(posterKey, "image/jpeg", Buffer.from("mock-title-poster-bytes"));
 
     const ownerReadiness = evaluateOwnerAdminSubmissionReadiness({
       titleStatus: "PREPARING",
-      masterKey: key,
-      posterKey: "bridge-testing/mock-e2e/poster.jpg",
-      masterAssetVerified: true,
-      artworkAssetVerified: true,
+      masterKey,
+      posterKey,
+      masterAssetVerified: masterVerified,
+      artworkAssetVerified: artworkVerified,
       activeStudioMembership: true,
     });
     assert.equal(ownerReadiness.eligible, true);
