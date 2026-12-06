@@ -39,7 +39,7 @@ export function TitleList({ empty, query = "" }: { empty: string; query?: string
 export function TitlePosterGallery({ titles }: { titles: BridgeTitle[] }) {
   if (!titles.length) return null;
   return (
-    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+    <div aria-label="Film title gallery" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
       {titles.map((title) => <TitleGalleryCard key={title.id} title={title} />)}
     </div>
   );
@@ -56,7 +56,7 @@ function TitleGalleryCard({ title }: { title: BridgeTitle }) {
     <Link
       to="/title/$id"
       params={{ id: title.id }}
-      className="group min-w-0 overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-accent"
+      className="group min-w-0 overflow-hidden rounded-xl border border-line bg-surface transition-all hover:-translate-y-0.5 hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       aria-label={`Open ${title.name}`}
     >
       {assetsQ.isPending ? (
