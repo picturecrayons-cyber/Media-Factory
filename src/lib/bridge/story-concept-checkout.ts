@@ -328,7 +328,7 @@ export async function captureStoryConceptPaymentFromProvider(opts: {
       set status='PAID',updated_at=now() where id=${item.intent_id}::uuid
     `;
     await tx.query(
-      "insert into public.bridge_financial_ledger(title_id,payment_id,service_code,entry_type,classification,amount_paise,currency,reference,metadata,idempotency_key) values($1,$2,$3,'REVENUE','BILLABLE',$4,'INR',$5,$6::jsonb,$7) on conflict(idempotency_key) do nothing",
+      "insert into public.bridge_financial_ledger(title_id,payment_id,service_code,entry_type,classification,amount_paise,currency,reference,metadata,idempotency_key) values($1,$2,$3,'REVENUE','BILLABLE',$4,'INR',$5,$6::jsonb,$7) on conflict(idempotency_key) where idempotency_key is not null do nothing",
       [
         item.title_id,item.payment_record_id,STORY_CONCEPT_SERVICE_CODE,Number(item.subtotal_paise),
         opts.orderId,JSON.stringify({purpose:"story_concept_submission",subtotalPaise:Number(item.subtotal_paise),taxPaise:Number(item.tax_paise),taxRateId:item.tax_rate_id}),
@@ -337,7 +337,7 @@ export async function captureStoryConceptPaymentFromProvider(opts: {
     );
     if (Number(item.tax_paise) > 0) {
       await tx.query(
-        "insert into public.bridge_financial_ledger(title_id,payment_id,service_code,entry_type,classification,amount_paise,currency,reference,metadata,idempotency_key) values($1,$2,$3,'TAX','INTERNAL',$4,'INR',$5,$6::jsonb,$7) on conflict(idempotency_key) do nothing",
+        "insert into public.bridge_financial_ledger(title_id,payment_id,service_code,entry_type,classification,amount_paise,currency,reference,metadata,idempotency_key) values($1,$2,$3,'TAX','INTERNAL',$4,'INR',$5,$6::jsonb,$7) on conflict(idempotency_key) where idempotency_key is not null do nothing",
         [
           item.title_id,item.payment_record_id,STORY_CONCEPT_SERVICE_CODE,Number(item.tax_paise),
           opts.orderId,JSON.stringify({purpose:"story_concept_submission",taxRateId:item.tax_rate_id}),
@@ -347,7 +347,7 @@ export async function captureStoryConceptPaymentFromProvider(opts: {
     }
     if (Number(captured.fee ?? 0) > 0) {
       await tx.query(
-        "insert into public.bridge_financial_ledger(title_id,payment_id,service_code,entry_type,classification,amount_paise,currency,reference,metadata,idempotency_key) values($1,$2,$3,'PAYMENT_FEE','INTERNAL',$4,'INR',$5,$6::jsonb,$7) on conflict(idempotency_key) do nothing",
+        "insert into public.bridge_financial_ledger(title_id,payment_id,service_code,entry_type,classification,amount_paise,currency,reference,metadata,idempotency_key) values($1,$2,$3,'PAYMENT_FEE','INTERNAL',$4,'INR',$5,$6::jsonb,$7) on conflict(idempotency_key) where idempotency_key is not null do nothing",
         [
           item.title_id,item.payment_record_id,STORY_CONCEPT_SERVICE_CODE,Number(captured.fee),
           opts.paymentId,JSON.stringify({provider:"razorpay",providerTaxPaise:Number(captured.tax ?? 0)}),
