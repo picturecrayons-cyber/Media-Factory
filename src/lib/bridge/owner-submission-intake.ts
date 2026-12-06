@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertAal2BearerToken } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
 import type { Sql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
@@ -13,6 +14,13 @@ import { canResubmitOwnerAdminSubmission, evaluateOwnerAdminSubmissionReadiness,
 type IntakeTitle = NonNullable<Awaited<ReturnType<typeof loadTitle>>>;
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+
+async function requireSuperAdminAal2(context: { userId: string; bearerToken?: string | null }) {
+  const actor = await requireVerifiedActor(context.userId);
+  if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
+  await assertAal2BearerToken(context.bearerToken);
+  return actor;
+}
 
 async function assertOwnerOrActiveStudio(actor: BridgeActor, title: IntakeTitle, tx?: Sql) {
   if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) {
@@ -269,10 +277,7 @@ export const listBridgeAdminOwnerSubmissionQueue = createServerFn({ method: "GET
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole !== "super_admin") {
-      throw new Error("Super Admin access required");
-    }
+    const actor = await requireSuperAdminAal2(context);
     const sql = await getSql();
     const rows = await sql<{
       title_id: string;
@@ -321,6 +326,7 @@ export const listOwnerSubmissionPackageHistory = createServerFn({ method: "GET" 
     if (actor.internalRole !== "super_admin" && actor.internalRole !== "legal_reviewer") {
       throw new Error("Legal Reviewer or Super Admin access required");
     }
+    await assertAal2BearerToken(context.bearerToken);
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
     const sql = await getSql();
@@ -364,10 +370,7 @@ export const decideBridgeOwnerSubmission = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole !== "super_admin") {
-      throw new Error("Only Super Admin can decide owner submissions");
-    }
+    const actor = await requireSuperAdminAal2(context);
     const reason = data.reason?.trim() ?? "";
     if (data.decision === "REQUEST_CORRECTIONS" && !reason) {
       throw new Error("A correction reason is required");
