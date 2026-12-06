@@ -19,10 +19,11 @@ export const Route = createFileRoute("/studio")({ component: Studio });
 
 const studioTabs = [
   { id: "home", label: "Home" },
-  { id: "films", label: "Films" },
-  { id: "production", label: "Production" },
-  { id: "documents", label: "Documents" },
+  { id: "films", label: "My Films" },
+  { id: "production", label: "Production & Assets" },
+  { id: "documents", label: "Documents & Rights" },
   { id: "services", label: "Services" },
+  { id: "deliveries", label: "Deliveries & Updates" },
   { id: "team", label: "Team" },
 ] as const;
 type StudioTab = (typeof studioTabs)[number]["id"];
@@ -108,6 +109,18 @@ function StudioWorkspace({ actor }: { actor: BridgeActor }) {
           <section className="space-y-4">
             <ProductsServicesCatalogue audience="Studio" />
             <ServiceCentre audience="Studio" userId={actor.userId} />
+          </section>
+        ) : null}
+        {activeTab === "deliveries" ? (
+          <section className="space-y-4">
+            <div>
+              <h3 className="font-display text-xl font-semibold">Deliveries & Updates</h3>
+              <p className="mt-1 text-sm text-muted">Track only deliveries authorized by Crayons Bridge.</p>
+            </div>
+            <div className="rounded-2xl border border-line bg-surface p-5">
+              <p className="text-sm text-muted">Submission or upload alone does not publish a title or authorize a buyer handover.</p>
+              <Link to="/deliveries" className="mt-3 inline-flex text-sm font-semibold text-accent hover:underline">Open Updates & Deliveries →</Link>
+            </div>
           </section>
         ) : null}
         {activeTab === "team" ? <StudioMemberDesk actor={actor} /> : null}
