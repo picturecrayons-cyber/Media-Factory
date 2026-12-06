@@ -1,6 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import {
+  decideBuyerScreeningRequest,
+  listBuyerScreeningRequests,
+} from "@/lib/bridge/buyer-screening";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listBridgeBuyerWorkspace } from "@/lib/bridge/user-management";
@@ -45,6 +51,7 @@ function BuyersBody() {
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, email or organisation…" className="mt-1 h-10 w-full rounded-lg border border-line bg-elevated px-3 text-sm text-fg" />
         </label>
       </section>
+      <ScreeningQueue />
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Metric label="Buyer profiles" value={buyersQ.isPending ? "…" : String(buyers.length)} />
         <Metric label="Active title access" value={buyersQ.isPending ? "…" : String(totals.access)} />
@@ -105,6 +112,90 @@ function BuyersBody() {
         ))}
       </div>
     </div>
+  );
+}
+
+
+function ScreeningQueue() {
+  const qc = useQueryClient();
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const requestsQ = useQuery({
+    queryKey: ["bridge-buyer-screening-requests", "REQUESTED"],
+    queryFn: () => listBuyerScreeningRequests({ data: { status: "REQUESTED" } }),
+    retry: false,
+  });
+  const decision = useMutation({
+    mutationFn: (input: { requestId: string; decision: "APPROVED" | "DECLINED" }) =>
+      decideBuyerScreeningRequest({
+        data: {
+          requestId: input.requestId,
+          decision: input.decision,
+          reviewNote: notes[input.requestId]?.trim() || undefined,
+        },
+      }),
+    onSuccess: async (result) => {
+      toast.success(`Screening request ${result.status.toLowerCase()}.`);
+      await qc.invalidateQueries({ queryKey: ["bridge-buyer-screening-requests"] });
+      setNotes((current) => {
+        const next = { ...current };
+        delete next[result.requestId];
+        return next;
+      });
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Screening decision failed"),
+  });
+
+  return (
+    <section className="space-y-3 rounded-2xl border border-line bg-surface p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-semibold">Buyer screening requests</h2>
+          <p className="mt-1 text-sm text-muted">A decision records screening approval only. It does not grant a licence, payment entitlement or publication approval.</p>
+        </div>
+        <span className="rounded-full border border-line px-3 py-1 text-xs">
+          {requestsQ.isPending ? "Loading" : requestsQ.isError ? "Unavailable" : `${requestsQ.data?.requests.length ?? 0} pending`}
+        </span>
+      </div>
+      {requestsQ.isError ? (
+        <p role="alert" className="text-sm text-muted">Screening queue unavailable: {requestsQ.error.message}</p>
+      ) : null}
+      {!requestsQ.isPending && !requestsQ.isError && (requestsQ.data?.requests.length ?? 0) === 0 ? (
+        <p className="text-sm text-muted">No pending screening requests.</p>
+      ) : null}
+      {requestsQ.data?.requests.map((request) => (
+        <article key={request.id} className="rounded-lg border border-line p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="font-semibold">{request.titleName}</p>
+              <p className="mt-1 text-sm text-muted">{request.buyerName} · {request.buyerEmail}</p>
+              <p className="text-xs text-muted">{request.organizationName} · {new Date(request.requestedAt).toLocaleString()}</p>
+            </div>
+            <span className="rounded-full border border-line px-3 py-1 text-xs">{request.status}</span>
+          </div>
+          {request.note ? <p className="mt-3 text-sm">{request.note}</p> : null}
+          <label className="mt-3 block text-xs font-medium text-muted">
+            Review note (required to decline)
+            <textarea
+              value={notes[request.id] ?? ""}
+              onChange={(event) => setNotes((current) => ({ ...current, [request.id]: event.target.value }))}
+              maxLength={2000}
+              rows={2}
+              className="mt-1 w-full rounded-lg border border-line bg-elevated px-3 py-2 text-sm text-fg"
+            />
+          </label>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button disabled={decision.isPending} onClick={() => decision.mutate({ requestId: request.id, decision: "APPROVED" })}>Approve screening request</Button>
+            <Button
+              disabled={decision.isPending || !(notes[request.id] ?? "").trim()}
+              onClick={() => decision.mutate({ requestId: request.id, decision: "DECLINED" })}
+              variant="outline"
+            >
+              Decline
+            </Button>
+          </div>
+        </article>
+      ))}
+    </section>
   );
 }
 
