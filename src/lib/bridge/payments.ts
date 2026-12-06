@@ -11,7 +11,6 @@ import { loadTitle, recordTransition } from "./titles";
 import { writeAudit } from "./audit";
 import { assertBuyerPublishable } from "./buyer-visibility";
 import { assertNotDevUser } from "./guards";
-import { captureStoryConceptPaymentFromProvider } from "./story-concept-checkout";
 
 
 function requireRazorpayKeys() {
@@ -45,6 +44,7 @@ type RzPayment = {
 };
 
 const loadBridgeMail = createServerOnlyFn(() => import("./mail.server"));
+const loadStoryConceptCheckout = createServerOnlyFn(() => import("./story-concept-checkout"));
 
 async function sendLicenseReceiptEmail(
   sql: Awaited<ReturnType<typeof getSql>>,
@@ -492,6 +492,7 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
         select purpose from bridge_payments where provider_order_id=${payment.order_id} limit 1
       `;
       if (purposes[0]?.purpose === "story_concept_submission") {
+        const { captureStoryConceptPaymentFromProvider } = await loadStoryConceptCheckout();
         await captureStoryConceptPaymentFromProvider({
           orderId: payment.order_id,
           paymentId: payment.id,
