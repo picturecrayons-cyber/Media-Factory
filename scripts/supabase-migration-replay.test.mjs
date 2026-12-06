@@ -197,8 +197,8 @@ test("title classification migration adds metadata without changing title owners
   assert.match(classificationMigration, /record_classification/);
   assert.match(classificationMigration, /TEST/);
   assert.match(classificationMigration, /UNCLASSIFIED/);
-  assert.doesNotMatch(classificationMigration, /update\\s+public\\.bridge_titles\\s+set\\s+owner_user_id/i);
-  assert.doesNotMatch(classificationMigration, /update\\s+public\\.bridge_titles\\s+set\\s+owner_organization_id/i);
+  assert.doesNotMatch(classificationMigration, /update\\s+public\.bridge_titles\\s+set\\s+owner_user_id/i);
+  assert.doesNotMatch(classificationMigration, /update\\s+public\.bridge_titles\\s+set\\s+owner_organization_id/i);
   assert.doesNotMatch(classificationMigration, /bridge_rights_grants|qc_review|loop_publications/i);
   assert.match(replaySource, /Explicit TEST classification did not isolate Studio-visible titles/);
 });
@@ -248,8 +248,8 @@ test("confidential QC, Legal and rights evidence RLS excludes owner and buyer id
   assert.match(confidentialReviewMigration, /'qc_reviewer', 'admin', 'super_admin'/);
   assert.match(confidentialReviewMigration, /'legal_reviewer', 'admin', 'super_admin'/);
   assert.doesNotMatch(confidentialReviewMigration, /bridge_can_read_title/);
-  assert.match(confidentialReviewMigration, /drop policy if exists deny_browser_access on public\\.bridge_qc_cases/i);
-  assert.match(confidentialReviewMigration, /drop policy if exists deny_browser_access on public\\.bridge_legal_cases/i);
-  assert.match(confidentialReviewMigration, /drop policy if exists deny_browser_access on public\\.bridge_rights_grants/i);
+  assert.match(confidentialReviewMigration, /drop policy if exists deny_browser_access on public\.bridge_qc_cases/i);
+  assert.match(confidentialReviewMigration, /drop policy if exists deny_browser_access on public\.bridge_legal_cases/i);
+  assert.match(confidentialReviewMigration, /drop policy if exists deny_browser_access on public\.bridge_rights_grants/i);
   assert.match(confidentialReviewMigration, /for select to authenticated/i);
 });
