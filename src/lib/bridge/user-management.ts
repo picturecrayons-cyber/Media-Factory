@@ -100,7 +100,7 @@ export const listBridgeUsers = createServerFn({ method: "GET" })
         au.last_sign_in_at
       from auth.users au
       left join bridge_loop_identity_links l on l.auth_user_id = au.id
-      left join bridge_profiles bp on bp.user_id = coalesce(l.bridge_user_id, au.id)
+      left join bridge_profiles bp on bp.user_id = coalesce(l.bridge_user_id, au.id::text)
       left join lateral (
         select membership.membership_role, membership.status as membership_status, membership.organization_id
         from bridge_organization_memberships membership
@@ -125,7 +125,7 @@ export const listBridgeUsers = createServerFn({ method: "GET" })
       select count(*)::int as total
       from auth.users au
       left join bridge_loop_identity_links l on l.auth_user_id = au.id
-      left join bridge_profiles bp on bp.user_id = coalesce(l.bridge_user_id, au.id)
+      left join bridge_profiles bp on bp.user_id = coalesce(l.bridge_user_id, au.id::text)
       where (${term}::text is null
         or lower(coalesce(au.email, bp.email, '')) like ${term}
         or lower(coalesce(bp.display_name, au.raw_user_meta_data->>'name', '')) like ${term}
