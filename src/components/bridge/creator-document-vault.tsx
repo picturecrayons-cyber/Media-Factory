@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   confirmCreatorDocumentUpload,
@@ -30,6 +30,8 @@ export function CreatorDocumentVault({ userId }: { userId: string }) {
   const queryClient = useQueryClient();
   const [documentType, setDocumentType] = useState<DocumentType>("FINISHED_FILM_AGREEMENT");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedTitle, setSelectedTitle] = useState("");
   const [evidenceType, setEvidenceType] = useState<DocumentType>("FINISHED_FILM_AGREEMENT");
   const [notice, setNotice] = useState("");
@@ -84,6 +86,7 @@ export function CreatorDocumentVault({ userId }: { userId: string }) {
     },
     onSuccess: async (result) => {
       setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
       setNotice(result.linkedTitleId
         ? "Document uploaded, verified and linked to your selected title. Legal review remains separate."
         : "Document uploaded and verified. Select a title to link it now or later.");
@@ -168,12 +171,46 @@ export function CreatorDocumentVault({ userId }: { userId: string }) {
               {titles.map((title) => <option key={title.id} value={title.id}>{title.name}</option>)}
             </select>
           </label>
-          <label className="block text-sm">
-            <span className="mb-1 block text-muted">PDF file · maximum 50 MB</span>
-            <input type="file" accept="application/pdf,.pdf" onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
-              className="block w-full text-sm file:mr-3 file:rounded-full file:border-0 file:bg-accent/10 file:px-3 file:py-2 file:font-semibold" />
-          </label>
-          {selectedFile ? <p className="text-xs text-muted">{selectedFile.name} · {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB</p> : null}
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label="Drop a PDF agreement here or browse files"
+            onClick={() => fileInputRef.current?.click()}
+            onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); fileInputRef.current?.click(); } }}
+            onDragEnter={(event) => { event.preventDefault(); event.stopPropagation(); setIsDragging(true); }}
+            onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); setIsDragging(true); }}
+            onDragLeave={(event) => { event.preventDefault(); event.stopPropagation(); if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setIsDragging(false); }}
+            onDrop={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setIsDragging(false);
+              const file = event.dataTransfer.files?.[0];
+              if (!file) return;
+              if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+                setErrorText("Only PDF documents are accepted.");
+                setNotice("");
+                return;
+              }
+              setErrorText("");
+              setSelectedFile(file);
+            }}
+            className={`cursor-pointer rounded-xl border-2 border-dashed p-5 text-center outline-none transition focus-visible:ring-2 focus-visible:ring-accent ${isDragging ? "border-accent bg-accent/10" : "border-line hover:border-accent"}`}
+          >
+            <p className="font-semibold">{isDragging ? "Drop your PDF to attach it" : "Drag and drop your PDF here"}</p>
+            <p className="mt-1 text-xs text-muted">or click to browse · PDF only · maximum 50 MB</p>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/pdf,.pdf"
+              className="sr-only"
+              onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
+              onClick={(event) => { (event.currentTarget as HTMLInputElement).value = ""; }}
+            />
+          </div>
+          {selectedFile ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-bg p-3 text-xs">
+            <span className="min-w-0 break-all">{selectedFile.name} · {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB</span>
+            <button type="button" onClick={() => { setSelectedFile(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="font-semibold text-accent underline">Remove</button>
+          </div> : null}
           <button type="button" disabled={!selectedFile || uploadMutation.isPending}
             onClick={() => uploadMutation.mutate()}
             className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg disabled:opacity-50">
