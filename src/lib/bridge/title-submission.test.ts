@@ -5,8 +5,8 @@ import { submitTitleForQc } from "./title-submission.ts";
 
 function makeSql(intakeStatus: string, writes: string[]) {
   const assets = [
-    { id: "master-asset", kind: "master", s3_key: "master-source" },
-    { id: "poster-asset", kind: "poster", s3_key: "poster-source" },
+    { id: "master-asset", kind: "master", s3_key: "master-source.verified/master-asset" },
+    { id: "poster-asset", kind: "poster", s3_key: "poster-source.verified/poster-asset" },
   ];
   const query = (strings: TemplateStringsArray, ...values: unknown[]) => {
     const statement = strings.join("?");
