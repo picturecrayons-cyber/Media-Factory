@@ -41,6 +41,7 @@ import { Route as AdminAuditRouteImport } from './routes/admin/audit'
 import { Route as AdminSubmissionsRouteImport } from './routes/admin/submissions'
 import { Route as AdminServicesRouteImport } from './routes/admin/services'
 import { Route as AdminIntegrationsRouteImport } from './routes/admin/integrations'
+import { Route as AdminBuyersRouteImport } from './routes/admin/buyers'
 import { Route as AuthCallbackRouteImport } from './routes/auth/callback'
 import { Route as AuthConfirmRouteImport } from './routes/auth/confirm'
 import { Route as TitleIdRouteImport } from './routes/title.$id'
@@ -209,6 +210,11 @@ const AdminIntegrationsRoute = AdminIntegrationsRouteImport.update({
   path: '/integrations',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminBuyersRoute = AdminBuyersRouteImport.update({
+  id: '/buyers',
+  path: '/buyers',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AuthCallbackRoute = AuthCallbackRouteImport.update({
   id: '/auth/callback',
   path: '/auth/callback',
@@ -278,6 +284,7 @@ export interface FileRoutesByFullPath {
   '/admin/submissions': typeof AdminSubmissionsRoute
   '/admin/services': typeof AdminServicesRoute
   '/admin/integrations': typeof AdminIntegrationsRoute
+  '/admin/buyers': typeof AdminBuyersRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/title/$id': typeof TitleIdRoute
@@ -319,6 +326,7 @@ export interface FileRoutesByTo {
   '/admin/submissions': typeof AdminSubmissionsRoute
   '/admin/services': typeof AdminServicesRoute
   '/admin/integrations': typeof AdminIntegrationsRoute
+  '/admin/buyers': typeof AdminBuyersRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/title/$id': typeof TitleIdRoute
@@ -361,6 +369,7 @@ export interface FileRoutesById {
   '/admin/submissions': typeof AdminSubmissionsRoute
   '/admin/services': typeof AdminServicesRoute
   '/admin/integrations': typeof AdminIntegrationsRoute
+  '/admin/buyers': typeof AdminBuyersRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/title/$id': typeof TitleIdRoute
@@ -404,6 +413,7 @@ export interface FileRouteTypes {
     | '/admin/submissions'
     | '/admin/services'
     | '/admin/integrations'
+    | '/admin/buyers'
     | '/auth/callback'
     | '/auth/confirm'
     | '/title/$id'
@@ -445,6 +455,7 @@ export interface FileRouteTypes {
     | '/admin/submissions'
     | '/admin/services'
     | '/admin/integrations'
+    | '/admin/buyers'
     | '/auth/callback'
     | '/auth/confirm'
     | '/title/$id'
@@ -486,6 +497,7 @@ export interface FileRouteTypes {
     | '/admin/submissions'
     | '/admin/services'
     | '/admin/integrations'
+    | '/admin/buyers'
     | '/auth/callback'
     | '/auth/confirm'
     | '/title/$id'
@@ -756,6 +768,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminIntegrationsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/buyers': {
+      id: '/admin/buyers'
+      path: '/buyers'
+      fullPath: '/admin/buyers'
+      preLoaderRoute: typeof AdminBuyersRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/auth/callback': {
       id: '/auth/callback'
       path: '/auth/callback'
@@ -816,6 +835,7 @@ interface AdminRouteChildren {
   AdminSubmissionsRoute: typeof AdminSubmissionsRoute
   AdminServicesRoute: typeof AdminServicesRoute
   AdminIntegrationsRoute: typeof AdminIntegrationsRoute
+  AdminBuyersRoute: typeof AdminBuyersRoute
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
@@ -826,6 +846,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminSubmissionsRoute: AdminSubmissionsRoute,
   AdminServicesRoute: AdminServicesRoute,
   AdminIntegrationsRoute: AdminIntegrationsRoute,
+  AdminBuyersRoute: AdminBuyersRoute,
 }
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
