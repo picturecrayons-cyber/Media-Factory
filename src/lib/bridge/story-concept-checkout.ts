@@ -10,6 +10,7 @@ import { assertNotDevUser } from "./guards";
 import { bridgeEnv } from "./env";
 import { paymentVerifyBody, verifyRazorpaySignature } from "./razorpay-crypto";
 import { STORY_CONCEPT_ENABLED, STORY_CONCEPT_SERVICE_CODE } from "./story-concept";
+import { calculateStoryConceptCheckoutTotals } from "./story-concept-pricing";
 
 const payloadSchema = z.object({
   titleName: z.string().trim().min(1).max(160),
@@ -141,9 +142,7 @@ export const createStoryConceptPaymentOrder = createServerFn({ method: "POST" })
           throw new Error("Applicable GST rate is not configured. Checkout is blocked.");
         }
 
-        const subtotalPaise = 149900;
-        const taxPaise = Math.round(subtotalPaise * Number(taxRate.rate_percent) / 100);
-        const totalPaise = subtotalPaise + taxPaise;
+        const { subtotalPaise, taxPaise, totalPaise } = calculateStoryConceptCheckoutTotals(Number(taxRate.rate_percent));
         const titleId = randomBytes(16).toString("hex");
         const titleSlug = slugify(data.titleName, titleId);
         await tx`
