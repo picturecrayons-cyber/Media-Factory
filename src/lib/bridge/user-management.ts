@@ -4,7 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { assertAal2BearerToken } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
-import { bridgeEnv } from "./env";
+import { bridgeEnv, integrationStatus } from "./env";
 import { writeAudit } from "./audit";
 import { requireVerifiedActor } from "./session";
 import { isExistingSuperAdminIdentity, isFounderSuperAdminIdentity } from "./rbac";
@@ -370,6 +370,153 @@ export const listBridgeOrganizations = createServerFn({ method: "GET" })
         titleCount: Number(row.title_count),
         members: row.members ?? [],
       })),
+      authority: "CRAYONS_BRIDGE",
+      readOnly: true,
+    };
+  });
+
+
+export const listBridgeOwnerSubmissions = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ limit: z.number().int().min(1).max(100).default(100) }))
+  .handler(async ({ context, data }) => {
+    await requireSuperAdmin(context.userId, context.bearerToken);
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string;
+      title_id: string;
+      title_name: string;
+      owner_user_id: string;
+      owner_email: string | null;
+      owner_name: string | null;
+      owner_organization_id: string | null;
+      organization_name: string | null;
+      submission_status: string;
+      submitted_at: string | Date | null;
+      package_version: number;
+      created_at: string | Date;
+      updated_at: string | Date;
+      event_count: number;
+      latest_action: string | null;
+      latest_event_at: string | Date | null;
+    }>`
+      select
+        s.id,s.title_id,t.name as title_name,s.owner_user_id,
+        p.email as owner_email,p.display_name as owner_name,
+        s.owner_organization_id::text as owner_organization_id,
+        o.legal_name as organization_name,
+        s.submission_status,s.submitted_at,s.package_version,s.created_at,s.updated_at,
+        (select count(*)::int from bridge_owner_submission_events e where e.submission_id=s.id) as event_count,
+        (select e.action from bridge_owner_submission_events e where e.submission_id=s.id order by e.created_at desc,e.id desc limit 1) as latest_action,
+        (select e.created_at from bridge_owner_submission_events e where e.submission_id=s.id order by e.created_at desc,e.id desc limit 1) as latest_event_at
+      from bridge_title_owner_submissions s
+      join bridge_titles t on t.id=s.title_id
+      left join bridge_profiles p on p.user_id=s.owner_user_id
+      left join bridge_organizations o on o.id=s.owner_organization_id
+      order by coalesce(s.submitted_at,s.updated_at) desc,s.id
+      limit ${data.limit}
+    `;
+    return {
+      submissions: rows.map((row) => ({
+        id: row.id,
+        titleId: row.title_id,
+        titleName: row.title_name,
+        ownerUserId: row.owner_user_id,
+        ownerEmail: row.owner_email,
+        ownerName: row.owner_name,
+        ownerOrganizationId: row.owner_organization_id,
+        organizationName: row.organization_name,
+        status: row.submission_status,
+        submittedAt: row.submitted_at ? new Date(row.submitted_at).toISOString() : null,
+        packageVersion: row.package_version,
+        createdAt: new Date(row.created_at).toISOString(),
+        updatedAt: new Date(row.updated_at).toISOString(),
+        eventCount: Number(row.event_count),
+        latestAction: row.latest_action,
+        latestEventAt: row.latest_event_at ? new Date(row.latest_event_at).toISOString() : null,
+      })),
+      authority: "CRAYONS_BRIDGE",
+      readOnly: true,
+    };
+  });
+
+export const listBridgeServiceRequests = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    status: z.string().trim().max(80).optional(),
+    limit: z.number().int().min(1).max(100).default(100),
+  }))
+  .handler(async ({ context, data }) => {
+    await requireSuperAdmin(context.userId, context.bearerToken);
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string;
+      requester_user_id: string;
+      requester_email: string | null;
+      requester_name: string | null;
+      requester_account_type: string;
+      organization_name: string | null;
+      title_id: string;
+      title_name: string;
+      category: string;
+      description: string;
+      status: string;
+      assigned_team: string;
+      decision_required: boolean;
+      order_id: string | null;
+      order_status: string | null;
+      amount_paise: number | null;
+      created_at: string | Date;
+      updated_at: string | Date;
+    }>`
+      select
+        r.id::text as id,r.requester_user_id,p.email as requester_email,p.display_name as requester_name,
+        r.requester_account_type,o.legal_name as organization_name,
+        r.title_id,t.name as title_name,r.category,r.description,r.status,
+        r.assigned_team,r.decision_required,r.order_id::text as order_id,
+        so.status as order_status,so.amount_paise,r.created_at,r.updated_at
+      from bridge_service_requests r
+      join bridge_titles t on t.id=r.title_id
+      left join bridge_profiles p on p.user_id=r.requester_user_id
+      left join bridge_organizations o on o.id=r.organization_id
+      left join bridge_service_orders so on so.id=r.order_id
+      where (${data.status ?? null}::text is null or r.status=${data.status ?? null})
+      order by r.created_at desc,r.id
+      limit ${data.limit}
+    `;
+    return {
+      requests: rows.map((row) => ({
+        id: row.id,
+        requesterUserId: row.requester_user_id,
+        requesterEmail: row.requester_email,
+        requesterName: row.requester_name,
+        requesterAccountType: row.requester_account_type,
+        organizationName: row.organization_name,
+        titleId: row.title_id,
+        titleName: row.title_name,
+        category: row.category,
+        description: row.description,
+        status: row.status,
+        assignedTeam: row.assigned_team,
+        decisionRequired: row.decision_required,
+        orderId: row.order_id,
+        orderStatus: row.order_status,
+        amountPaise: row.amount_paise === null ? null : Number(row.amount_paise),
+        createdAt: new Date(row.created_at).toISOString(),
+        updatedAt: new Date(row.updated_at).toISOString(),
+      })),
+      authority: "CRAYONS_BRIDGE",
+      readOnly: true,
+    };
+  });
+
+export const getBridgeIntegrationStatus = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    await requireSuperAdmin(context.userId, context.bearerToken);
+    return {
+      integrations: integrationStatus(),
+      checkedAt: new Date().toISOString(),
       authority: "CRAYONS_BRIDGE",
       readOnly: true,
     };
