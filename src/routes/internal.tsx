@@ -872,7 +872,7 @@ function UserManagementPanel() {
             One read-only identity inventory for Bridge and LOOP. Crayons Bridge is the sole authority for internal roles.
           </p>
         </div>
-        <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">READ ONLY · AAL2</span>
+        <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">READ ONLY{usersQ.data ? " · AAL2 VERIFIED" : ""}</span>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-line bg-elevated/40 p-3">
