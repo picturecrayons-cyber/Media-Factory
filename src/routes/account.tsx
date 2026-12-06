@@ -13,6 +13,9 @@ function Account() {
     <RequireBridge>
       {(actor) => {
         const isInternal = Boolean(actor.internalRole);
+        const accountLabel = actor.internalRole === "super_admin"
+          ? "Super Admin"
+          : actor.accountType.replaceAll("_", " ");
         return (
           <BridgeShell actor={actor} title="Account">
             <div className="max-w-2xl space-y-8">
@@ -25,7 +28,7 @@ function Account() {
                   </div>
                   <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
                     <span className="text-sm text-muted">Account</span>
-                    <span className="text-sm font-medium">{actor.accountType.replaceAll("_", " ")}</span>
+                    <span className="text-sm font-medium">{accountLabel}</span>
                   </div>
                   <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
                     <span className="text-sm text-muted">Organization</span>
