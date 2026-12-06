@@ -514,9 +514,25 @@ export const listBridgeServiceRequests = createServerFn({ method: "GET" })
 export const getBridgeIntegrationStatus = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
-    await requireSuperAdmin(context.userId, context.bearerToken);
+    const actor = await requireSuperAdmin(context.userId, context.bearerToken);
     return {
       integrations: integrationStatus(),
+      identityBinding: {
+        internalRole: actor.internalRole,
+        accountType: actor.accountType,
+        emailVerified: actor.emailVerified,
+        founderIdentityBound: isFounderSuperAdminIdentity({
+          userId: actor.userId,
+          email: actor.email,
+          emailVerified: actor.emailVerified,
+        }),
+        existingSuperAdminIdentityBound: isExistingSuperAdminIdentity({
+          userId: actor.userId,
+          email: actor.email,
+          emailVerified: actor.emailVerified,
+        }),
+        organizationLinked: Boolean(actor.organizationId),
+      },
       checkedAt: new Date().toISOString(),
       authority: "CRAYONS_BRIDGE",
       readOnly: true,
