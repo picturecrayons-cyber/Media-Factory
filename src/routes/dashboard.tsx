@@ -142,7 +142,7 @@ function DashboardBody() {
           <Command to="/admin/users" title="Team & access" />
           <Command to="/admin/organizations" title="People & organisations" />
           <Command to="/admin/audit" title="Audit log" />
-          <Command to="/admin/security" title="Security review" />
+          <Command to="/security" title="Security review" />
           <Command to="/cms?tab=ingest" title="Direct ingest / Create Title" />
           <Command to="/cms?tab=licensing" title="Licensing control" />
           <Command to="/cms?tab=publishing" title="Publishing control" />
