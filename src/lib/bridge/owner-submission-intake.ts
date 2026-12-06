@@ -230,6 +230,35 @@ export const submitTitleToBridgeAdmin = createServerFn({ method: "POST" })
         entityId: row.id,
         metadata: { titleStatus: row.status, submissionStatus: submittedStatus, masterVerified: true, artworkVerified: true },
       }, tx);
+
+      // Create one recipient-scoped in-app notification per Super Admin in the
+      // same transaction as the immutable package and event. The unique event
+      // key makes retries safe and prevents duplicate queue notifications.
+      const admins = await tx<{ user_id: string }>`
+        select user_id
+        from bridge_profiles
+        where internal_role = 'super_admin'
+          and email_verified = true
+        order by user_id
+      `;
+      for (const admin of admins) {
+        await tx`
+          insert into bridge_notifications
+            (event_key, recipient_user_id, category, title, message,
+             target_path, source_type, source_id)
+          values (
+            ${"owner-submission:" + saved[0].id + ":" + admin.user_id},
+            ${admin.user_id},
+            'submission',
+            'New finished-film submission',
+            ${"A finished-film submission is ready for review: " + row.name},
+            '/admin/submissions',
+            'owner_submission',
+            ${saved[0].id}
+          )
+          on conflict (event_key) do nothing
+        `;
+      }
     });
 
     // Admin intake is deliberately not a QC, rights, legal, licensing, or Loop publication transition.
