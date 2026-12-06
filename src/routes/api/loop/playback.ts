@@ -10,6 +10,37 @@ type GrantEvidence = Record<string, unknown> & {
   commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number };
 };
 
+type PlaybackRow = {
+  title_status: string;
+  master_key: string | null;
+  poster_key: string | null;
+  language: string;
+  loop_status: string;
+  access_tier: string;
+  listed: boolean;
+  published: boolean;
+  authorization_status: string;
+  publication_start: string | Date | null;
+  publication_end: string | Date | null;
+  territories: string[];
+  languages: string[];
+  exploitation_models: string[];
+  grant_status: string;
+  grant_start: string | Date | null;
+  grant_end: string | Date | null;
+  grant_evidence: GrantEvidence[] | null;
+  legal_approved: boolean;
+  qc_approved: boolean;
+  ott_status: string | null;
+  packaging_status: string | null;
+  curation_status: string | null;
+  delivery_status: string | null;
+  asset_key: string | null;
+  asset_content_type: string | null;
+  asset_byte_size: number | string | null;
+  entitlement_id: string | null;
+};
+
 function hasVerifiedEvidence(value: unknown, types: string[]): boolean {
   if (!Array.isArray(value)) return false;
   return value.some((item) => {
@@ -43,118 +74,92 @@ export const Route = createFileRoute("/api/loop/playback")({
           }
 
           const sql = await getSql();
-          const rows = await sql<{
-            title_status: string;
-            master_key: string | null;
-            poster_key: string | null;
-            language: string;
-            loop_status: string;
-            access_tier: string;
-            listed: boolean;
-            published: boolean;
-            authorization_status: string;
-            publication_start: string | Date | null;
-            publication_end: string | Date | null;
-            territories: string[];
-            languages: string[];
-            exploitation_models: string[];
-            grant_status: string;
-            grant_start: string | Date | null;
-            grant_end: string | Date | null;
-            grant_evidence: GrantEvidence[] | null;
-            legal_approved: boolean;
-            qc_approved: boolean;
-            ott_status: string | null;
-            packaging_status: string | null;
-            curation_status: string | null;
-            delivery_status: string | null;
-            asset_key: string | null;
-            asset_content_type: string | null;
-            asset_byte_size: number | string | null;
-            entitlement_id: string | null;
-          }>\`
-            select
-              t.status as title_status,
-              t.master_key,
-              t.poster_key,
-              t.language,
-              l.status as loop_status,
-              l.access_tier,
-              coalesce((to_jsonb(l)->>'is_listed')::boolean, (to_jsonb(l)->>'listed')::boolean, false) as listed,
-              coalesce((to_jsonb(l)->>'is_published')::boolean, (to_jsonb(l)->>'published')::boolean, false) as published,
-              p.authorization_status,
-              p.window_start as publication_start,
-              p.window_end as publication_end,
-              p.territories,
-              p.languages,
-              p.exploitation_models,
-              rg.status as grant_status,
-              rg.window_start as grant_start,
-              rg.window_end as grant_end,
-              rg.evidence as grant_evidence,
-              exists (
-                select 1 from bridge_legal_cases lc
-                where lc.title_id = t.id
-                  and lc.status = 'APPROVED'
-                  and lc.rights_grant_id = rg.id
-                  and lc.evidence->0->>'grantId' = rg.id::text
-              ) as legal_approved,
-              exists (
-                select 1 from bridge_qc_cases q
-                where q.title_id = t.id
-                  and q.status = 'PASSED'
-                  and q.asset_version_id = a.asset_version_id
-                  and a.asset_version_id is not null
-                  and q.reviewer_findings->0->>'masterKey' = t.master_key
-                  and q.reviewer_findings->0->>'posterKey' = t.poster_key
-              ) as qc_approved,
-              g.ott_preparation_status as ott_status,
-              g.packaging_status,
-              g.curation_status,
-              g.delivery_status,
-              a.s3_key as asset_key,
-              a.content_type as asset_content_type,
-              a.byte_size as asset_byte_size,
-              e.id::text as entitlement_id
-            from loop_titles l
-            join bridge_titles t on t.id = l.bridge_title_id
-            join bridge_loop_publications p
-              on p.loop_title_id = l.id
-             and p.bridge_title_id = t.id
-            join bridge_rights_grants rg
-              on rg.id::text = coalesce(p.rights_grant_id::text, p.metadata->>'rightsGrantId')
-             and rg.title_id = t.id
-            left join bridge_title_gate_certifications g on g.title_id = t.id
-            left join bridge_assets a
-              on a.title_id = t.id
-             and a.s3_key = t.master_key
-             and a.byte_size > 0
-             and a.storage_verified_at is not null
-             and a.checksum_sha256 ~ '^[a-fA-F0-9]{64}$'
-             and coalesce(a.legal_hold, false) = false
-             and coalesce(a.commercial_hold, false) = false
-             and (
-               not (to_jsonb(a) ? 'storage_business_state')
-               or to_jsonb(a)->>'storage_business_state' = 'ACTIVE'
-             )
-             and (
-               not (to_jsonb(a) ? 'restore_state')
-               or to_jsonb(a)->>'restore_state' = 'READY'
-             )
-            left join loop_user_tvod_entitlements e
-              on e.title_id = l.id
-             and e.user_id = \${viewer.id}::uuid
-             and e.access_type = 'RENTAL'
-             and e.status = 'ACTIVE'
-             and e.expires_at > now()
-             and nullif(trim(e.payment_transaction_id), '') is not null
-            where (l.id::text = \${titleId} or l.slug = \${titleId})
-              and p.destination = 'CRAYONS_LOOP'
-              and p.revoked_at is null
-              and p.approved_at is not null
-              and t.poster_key is not null
-            limit 1
-          \`;
+          const rows = await sql.query<PlaybackRow>(
+            \`
+              select
+                t.status as title_status,
+                t.master_key,
+                t.poster_key,
+                t.language,
+                l.status as loop_status,
+                l.access_tier,
+                coalesce((to_jsonb(l)->>'is_listed')::boolean, (to_jsonb(l)->>'listed')::boolean, false) as listed,
+                coalesce((to_jsonb(l)->>'is_published')::boolean, (to_jsonb(l)->>'published')::boolean, false) as published,
+                p.authorization_status,
+                p.window_start as publication_start,
+                p.window_end as publication_end,
+                p.territories,
+                p.languages,
+                p.exploitation_models,
+                rg.status as grant_status,
+                rg.window_start as grant_start,
+                rg.window_end as grant_end,
+                rg.evidence as grant_evidence,
+                exists (
+                  select 1 from bridge_legal_cases lc
+                  where lc.title_id = t.id
+                    and lc.status = 'APPROVED'
+                    and lc.rights_grant_id = rg.id
+                    and lc.evidence->0->>'grantId' = rg.id::text
+                ) as legal_approved,
+                exists (
+                  select 1 from bridge_qc_cases q
+                  where q.title_id = t.id
+                    and q.status = 'PASSED'
+                    and q.asset_version_id = a.asset_version_id
+                    and a.asset_version_id is not null
+                    and q.reviewer_findings->0->>'masterKey' = t.master_key
+                    and q.reviewer_findings->0->>'posterKey' = t.poster_key
+                ) as qc_approved,
+                g.ott_preparation_status as ott_status,
+                g.packaging_status,
+                g.curation_status,
+                g.delivery_status,
+                a.s3_key as asset_key,
+                a.content_type as asset_content_type,
+                a.byte_size as asset_byte_size,
+                e.id::text as entitlement_id
+              from loop_titles l
+              join bridge_titles t on t.id = l.bridge_title_id
+              join bridge_loop_publications p
+                on p.loop_title_id = l.id
+               and p.bridge_title_id = t.id
+              join bridge_rights_grants rg
+                on rg.id::text = coalesce(p.rights_grant_id::text, p.metadata->>'rightsGrantId')
+               and rg.title_id = t.id
+              left join bridge_title_gate_certifications g on g.title_id = t.id
+              left join bridge_assets a
+                on a.title_id = t.id
+               and a.s3_key = t.master_key
+               and a.byte_size > 0
+               and a.storage_verified_at is not null
+               and a.checksum_sha256 ~ '^[a-fA-F0-9]{64}$'
+               and coalesce(a.legal_hold, false) = false
+               and coalesce(a.commercial_hold, false) = false
+               and (
+                 not (to_jsonb(a) ? 'storage_business_state')
+                 or to_jsonb(a)->>'storage_business_state' = 'ACTIVE'
+               )
+               and (
+                 not (to_jsonb(a) ? 'restore_state')
+                 or to_jsonb(a)->>'restore_state' = 'READY'
+               )
+              left join loop_user_tvod_entitlements e
+                on e.title_id = l.id
+               and e.user_id = $1::uuid
+               and e.access_type = 'RENTAL'
+               and e.status = 'ACTIVE'
+               and e.expires_at > now()
+               and nullif(trim(e.payment_transaction_id), '') is not null
+              where (l.id::text = $2 or l.slug = $2)
+                and p.destination = 'CRAYONS_LOOP'
+                and p.revoked_at is null
+                and p.approved_at is not null
+                and t.poster_key is not null
+              limit 1
+            \`,
+            [viewer.id, titleId],
+          );
 
           const row = rows[0];
           const now = Date.now();
