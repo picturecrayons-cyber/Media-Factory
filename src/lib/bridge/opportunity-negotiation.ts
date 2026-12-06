@@ -6,6 +6,7 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
+import { assertBuyerPublishable } from "./buyer-visibility";
 
 const id = z.string().uuid();
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
@@ -31,6 +32,29 @@ function privateObjectKey(value: string) {
   return value.length <= 500 && !/^https?:\/\//i.test(value) && !value.includes("..") && !value.startsWith("/");
 }
 
+async function hasOpportunityOwnerScope(
+  tx: Awaited<ReturnType<typeof getSql>>,
+  opportunityId: string,
+  actor: { userId: string; accountType: string; internalRole: string | null; organizationId?: string | null },
+): Promise<boolean> {
+  if (actor.internalRole) return false;
+  const [scope] = await tx<{ owner_user_id:string; owner_organization_id:string|null; owner_account_type:string }>`
+    select o.owner_user_id,t.owner_organization_id,t.owner_account_type
+    from bridge_commercial_opportunities o
+    join bridge_titles t on t.id=o.source_title_id
+    where o.id=${opportunityId}`;
+  if (!scope) return false;
+  if (scope.owner_user_id===actor.userId) return true;
+  if (actor.accountType!=="studio" || !actor.organizationId ||
+      scope.owner_account_type!=="studio" || scope.owner_organization_id!==actor.organizationId) return false;
+  const [membership] = await tx<{ authorized:boolean }>`
+    select exists(select 1 from bridge_organization_memberships
+      where organization_id=${actor.organizationId}::uuid
+        and user_id=${actor.userId} and status='active'
+        and membership_role in ('owner','admin')) as authorized`;
+  return Boolean(membership?.authorized);
+}
+
 export const publishCommercialOpportunity = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ opportunityId: id, buyerVisible: z.boolean(), investorVisible: z.boolean() }))
@@ -41,29 +65,54 @@ export const publishCommercialOpportunity = createServerFn({ method: "POST" })
     
     const sql = await getSql();
     return sql.transaction(async (tx) => {
-      const [op] = await tx<{ id: string; opportunity_kind: string; source_title_id: string; status: string; owner_user_id: string; title_owner_user_id: string; publication_state: string }>`
-        select o.id,o.opportunity_kind,o.source_title_id,t.status,o.owner_user_id,t.owner_user_id as title_owner_user_id,o.publication_state
+      const [op] = await tx<{ id: string; opportunity_kind: string; source_title_id: string; status: string; owner_user_id: string; title_owner_user_id: string; owner_account_type: string; owner_organization_id: string | null; publication_state: string }>`
+        select o.id,o.opportunity_kind,o.source_title_id,t.status,o.owner_user_id,
+          t.owner_user_id as title_owner_user_id,t.owner_account_type,t.owner_organization_id,o.publication_state
         from bridge_commercial_opportunities o join bridge_titles t on t.id=o.source_title_id
         where o.id=${data.opportunityId} for update`;
-      if (!op || op.owner_user_id !== op.title_owner_user_id) throw new Error("Opportunity ownership no longer matches its canonical title");
+      if (!op) throw new Error("Opportunity not found");
+      const [ownership] = await tx<{ authorized: boolean }>`
+        select (
+          ${op.owner_user_id}=${op.title_owner_user_id}
+          or (
+            ${op.owner_account_type}='studio'
+            and ${op.owner_organization_id}::uuid is not null
+            and exists (
+              select 1 from bridge_organization_memberships m
+              where m.organization_id=${op.owner_organization_id}::uuid
+                and m.user_id=${op.owner_user_id}
+                and m.status='active'
+                and m.membership_role in ('owner','admin')
+            )
+          )
+        ) as authorized`;
+      if (!ownership?.authorized) throw new Error("Opportunity creator is not an authorized owner/admin of the canonical title organization");
       if (["CLOSED","WITHDRAWN"].includes(op.publication_state)) throw new Error("Closed or withdrawn opportunities cannot be republished");
-      if (op.opportunity_kind === "FINISHED_FILM") {
-        if (op.status !== "LIVE_FOR_BUYERS") throw new Error("Finished Film buyer publication gates are not currently satisfied");
-      } else {
+      if (op.opportunity_kind === "FINISHED_FILM" && data.buyerVisible) {
+        await assertBuyerPublishable(op.source_title_id);
+      }
+      if (op.opportunity_kind === "STORY_CONCEPT") {
         const [concept] = await tx<{ curation_status: string; introduced_to_buyers_at: Date | null }>`
           select curation_status,introduced_to_buyers_at
           from bridge_story_concept_submissions where title_id=${op.source_title_id} for update`;
         if (!concept || concept.curation_status !== "INTRODUCED_TO_BUYERS" || !concept.introduced_to_buyers_at) {
           throw new Error("Story / Concept must complete the existing curation and buyer-introduction workflow");
         }
-        const [clearance] = await tx<{ rights_status: string; legal_status: string; evidence_reference: string; reviewer_user_id: string }>`
-          select rights_status,legal_status,evidence_reference,reviewer_user_id
-          from bridge_opportunity_source_clearance_reviews where opportunity_id=${op.id}
-          order by reviewed_at desc limit 1`;
-        if (!clearance || clearance.rights_status !== "APPROVED" || clearance.legal_status !== "APPROVED" ||
-          !clearance.evidence_reference || clearance.reviewer_user_id === op.owner_user_id) {
-          throw new Error("Independent Legal rights-clearance evidence is required before Story / Concept publication");
+        if (data.buyerVisible) {
+          const [clearance] = await tx<{ rights_status: string; legal_status: string; evidence_reference: string; reviewer_user_id: string }>`
+            select rights_status,legal_status,evidence_reference,reviewer_user_id
+            from bridge_opportunity_source_clearance_reviews where opportunity_id=${op.id}
+            order by reviewed_at desc, id desc limit 1`;
+          if (!clearance || clearance.rights_status !== "APPROVED" || clearance.legal_status !== "APPROVED" ||
+            !clearance.evidence_reference || clearance.reviewer_user_id === op.owner_user_id) {
+            throw new Error("Independent Legal rights-clearance evidence is required before Story / Concept buyer publication");
+          }
         }
+      }
+      if (data.investorVisible) {
+        const [investorGate] = await tx<{ eligible: boolean }>`
+          select public.bridge_commercial_opportunity_is_eligible(${op.id}::uuid,'INVESTOR') as eligible`;
+        if (!investorGate?.eligible) throw new Error("Independent Legal investor-eligibility approval is required before Investor publication");
       }
       const state = data.buyerVisible ? "BUYER_DISCOVERABLE" : data.investorVisible ? "INVESTOR_DISCOVERABLE" : "DRAFT";
       await tx`update bridge_commercial_opportunities set publication_state=${state},
@@ -118,20 +167,7 @@ export const listAuthorizedCommercialOpportunities = createServerFn({ method: "G
         and ((${participantClass}='BUYER' and o.buyer_visibility)
           or (${participantClass}='INVESTOR' and o.investor_visibility))
         and o.publication_state not in ('CLOSED','WITHDRAWN')
-        and (
-          (o.opportunity_kind='FINISHED_FILM' and t.status='LIVE_FOR_BUYERS')
-          or (o.opportunity_kind='STORY_CONCEPT' and exists (
-            select 1 from bridge_story_concept_submissions s
-            join lateral (
-              select r.rights_status,r.legal_status
-              from bridge_opportunity_source_clearance_reviews r
-              where r.opportunity_id=o.id order by r.reviewed_at desc limit 1
-            ) clearance on true
-            where s.title_id=t.id and s.curation_status='INTRODUCED_TO_BUYERS'
-              and s.introduced_to_buyers_at is not null
-              and clearance.rights_status='APPROVED' and clearance.legal_status='APPROVED'
-          ))
-        )
+        and public.bridge_commercial_opportunity_is_eligible(o.id, ${participantClass})
       order by o.updated_at desc limit 100`;
     return { opportunities: rows };
   });
@@ -149,9 +185,11 @@ export const submitOpportunityCounteroffer = createServerFn({ method: "POST" })
         from bridge_opportunity_enquiries e
         join bridge_commercial_opportunities o on o.id=e.opportunity_id
         join bridge_opportunity_participants p on p.id=e.participant_id
-        where e.id=${data.enquiryId} for update`;
+        where e.id=${data.enquiryId} and p.grant_status='ACTIVE'
+          and (p.expires_at is null or p.expires_at>now())
+          and public.bridge_commercial_opportunity_is_eligible(o.id,e.participant_class) for update`;
       if (!thread) throw new Error("Not found");
-      const isOwner = actor.userId === thread.owner_user_id;
+      const isOwner = await hasOpportunityOwnerScope(tx,thread.opportunity_id,actor);
       const isParticipant = actor.userId === thread.participant_user_id &&
         actor.accountType === thread.participant_class.toLowerCase() && ["buyer","investor"].includes(actor.accountType) && thread.grant_status === "ACTIVE" &&
         (!thread.expires_at || new Date(thread.expires_at) > new Date());
@@ -200,9 +238,11 @@ export const respondToOpportunityOffer = createServerFn({ method: "POST" })
         join bridge_opportunity_enquiries e on e.id=f.enquiry_id
         join bridge_commercial_opportunities o on o.id=f.opportunity_id
         join bridge_opportunity_participants p on p.id=e.participant_id
-        where f.id=${data.offerId} for update`;
+        where f.id=${data.offerId} and p.grant_status='ACTIVE'
+          and (p.expires_at is null or p.expires_at>now())
+          and public.bridge_commercial_opportunity_is_eligible(o.id,e.participant_class) for update`;
       if (!row || row.offer_status !== "SUBMITTED" || row.proposer_user_id === actor.userId) throw new Error("Offer is not available for response");
-      const isOwner = actor.userId === row.owner_user_id;
+      const isOwner = await hasOpportunityOwnerScope(tx,row.opportunity_id,actor);
       const isParticipant = actor.userId === row.participant_user_id &&
         actor.accountType === row.participant_class.toLowerCase() && ["buyer","investor"].includes(actor.accountType) && row.grant_status === "ACTIVE" &&
         (!row.expires_at || new Date(row.expires_at) > new Date());
@@ -236,8 +276,12 @@ export const createOpportunityAgreementDraft = createServerFn({ method: "POST" }
       const [thread] = await tx<{ id: string; opportunity_id: string; participant_id: string; owner_user_id: string; participant_user_id: string }>`
         select e.id,e.opportunity_id,e.participant_id,o.owner_user_id,e.participant_user_id
         from bridge_opportunity_enquiries e join bridge_commercial_opportunities o on o.id=e.opportunity_id
-        where e.id=${data.enquiryId} for update`;
-      if (!thread || (actor.userId !== thread.owner_user_id && actor.internalRole !== "super_admin")) throw new Error("Owner or Super Admin permission required");
+        join bridge_opportunity_participants p on p.id=e.participant_id
+        where e.id=${data.enquiryId} and p.grant_status='ACTIVE'
+          and (p.expires_at is null or p.expires_at>now())
+          and public.bridge_commercial_opportunity_is_eligible(o.id,e.participant_class) for update`;
+      const ownerScope = thread ? await hasOpportunityOwnerScope(tx,thread.opportunity_id,actor) : false;
+      if (!thread || (!ownerScope && actor.internalRole !== "super_admin")) throw new Error("Owner, Studio owner/admin or Super Admin permission required");
       const [latestAgreement] = await tx<{ agreement_status: string }>`
         select agreement_status from bridge_opportunity_agreements
         where enquiry_id=${data.enquiryId} order by version desc limit 1 for update`;
@@ -491,7 +535,10 @@ export const respondToOpportunityEnquiry = createServerFn({ method: "POST" })
         from bridge_opportunity_enquiries e
         join bridge_commercial_opportunities o on o.id=e.opportunity_id
         join bridge_titles t on t.id=o.source_title_id
-        where e.id=${data.enquiryId} for update`;
+        join bridge_opportunity_participants p on p.id=e.participant_id
+        where e.id=${data.enquiryId} and p.grant_status='ACTIVE'
+          and (p.expires_at is null or p.expires_at>now())
+          and public.bridge_commercial_opportunity_is_eligible(o.id,e.participant_class) for update`;
       if (!row) throw new Error("Not found");
       let studioManager = false;
       if (actor.accountType === "studio" && actor.organizationId && actor.organizationId === row.owner_organization_id) {
@@ -667,6 +714,85 @@ export const listCommercialAgreementAdminQueue = createServerFn({ method: "GET" 
       where a.agreement_status in ('DRAFT','LEGAL_APPROVED')
       order by a.created_at asc limit 100`;
     return { agreements };
+  });
+
+const investorEligibilityInput = z.object({
+  opportunityId: id,
+  eligibilityStatus: z.enum(["APPROVED","REJECTED"]),
+  evidenceReference: z.string().trim().min(8).max(500).refine(privateObjectKey,"Use a private evidence object key"),
+  evidenceSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  evidenceByteSize: z.number().int().positive(),
+  note: z.string().trim().min(8).max(4000),
+});
+
+export const reviewOpportunityInvestorEligibility = createServerFn({ method: "POST" })
+  .middleware([authMiddleware]).validator(investorEligibilityInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireLegalReviewer(actor);
+    const { verifyObjectSha256 } = await import("./oci-object-storage.server");
+    const verifiedEvidence = await verifyObjectSha256(data.evidenceReference,data.evidenceSha256,data.evidenceByteSize);
+    if (!verifiedEvidence.verified || !verifiedEvidence.byteSize || !verifiedEvidence.etag) {
+      throw new Error("Investor eligibility evidence could not be verified in OCI");
+    }
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [row] = await tx<{ id:string; owner_user_id:string; title_owner_user_id:string; owner_organization_id:string|null }>`
+        select o.id,o.owner_user_id,t.owner_user_id as title_owner_user_id,t.owner_organization_id
+        from bridge_commercial_opportunities o
+        join bridge_titles t on t.id=o.source_title_id
+        where o.id=${data.opportunityId} for update`;
+      if (!row || actor.userId===row.owner_user_id || actor.userId===row.title_owner_user_id) {
+        throw new Error("Independent Legal investor eligibility review is required");
+      }
+      if (row.owner_organization_id) {
+        const [sameOrganization] = await tx<{ member:boolean }>`
+          select exists(select 1 from bridge_organization_memberships
+            where organization_id=${row.owner_organization_id}::uuid
+              and user_id=${actor.userId} and status='active') as member`;
+        if (sameOrganization?.member) throw new Error("Legal Reviewer must be independent of the opportunity owner organization");
+      }
+      const [review] = await tx<{ id:string }>`
+        insert into bridge_opportunity_investor_eligibility_reviews
+          (opportunity_id,eligibility_status,evidence_reference,evidence_byte_size,evidence_etag,evidence_sha256,reviewer_user_id,reviewer_note)
+        values(${row.id},${data.eligibilityStatus},${data.evidenceReference},${verifiedEvidence.byteSize},
+          ${verifiedEvidence.etag},${verifiedEvidence.sha256},${actor.userId},${data.note})
+        returning id`;
+      await writeAudit({actorUserId:actor.userId,action:"opportunity.investor_eligibility_review",
+        entityType:"bridge_commercial_opportunity",entityId:row.id,
+        metadata:{eligibilityStatus:data.eligibilityStatus,reviewId:review.id}},tx);
+      return { reviewId:review.id,eligibilityStatus:data.eligibilityStatus };
+    });
+  });
+
+export const listOpportunityInvestorEligibilityQueue = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireLegalReviewer(actor);
+    const sql = await getSql();
+    const opportunities = await sql<{
+      id:string; opportunity_kind:string; title_name:string; owner_user_id:string;
+      latest_status:string|null; reviewed_at:string|null;
+    }>`
+      select o.id,o.opportunity_kind,t.name as title_name,o.owner_user_id,
+        latest.eligibility_status as latest_status,latest.reviewed_at::text as reviewed_at
+      from bridge_commercial_opportunities o
+      join bridge_titles t on t.id=o.source_title_id
+      left join lateral (
+        select r.eligibility_status,r.reviewed_at
+        from bridge_opportunity_investor_eligibility_reviews r
+        where r.opportunity_id=o.id order by r.reviewed_at desc,r.id desc limit 1
+      ) latest on true
+      where latest.eligibility_status is distinct from 'APPROVED'
+        and o.publication_state not in ('CLOSED','WITHDRAWN')
+        and o.owner_user_id<>${actor.userId}
+        and t.owner_user_id<>${actor.userId}
+        and (${actor.organizationId ?? null}::uuid is null or t.owner_organization_id is distinct from ${actor.organizationId ?? null}::uuid)
+      order by o.created_at asc limit 100`;
+    return { opportunities };
   });
 
 const sourceClearanceInput = z.object({

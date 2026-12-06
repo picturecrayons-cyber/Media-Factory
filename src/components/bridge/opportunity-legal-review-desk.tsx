@@ -6,14 +6,18 @@ import {
   reviewOpportunityAgreementLegal,
   listOpportunitySourceClearanceQueue,
   reviewOpportunitySourceClearance,
+  listOpportunityInvestorEligibilityQueue,
+  reviewOpportunityInvestorEligibility,
 } from "@/lib/bridge/opportunity-negotiation";
 
 export function OpportunityLegalReviewDesk() {
   const qc=useQueryClient();
   const agreementKey=["bridge-legal-opportunity-agreements"] as const;
   const sourceKey=["bridge-legal-source-clearance"] as const;
+  const investorKey=["bridge-legal-investor-eligibility"] as const;
   const agreementQ=useQuery({queryKey:agreementKey,queryFn:()=>listLegalOpportunityAgreements(),retry:1});
   const sourceQ=useQuery({queryKey:sourceKey,queryFn:()=>listOpportunitySourceClearanceQueue(),retry:1});
+  const investorQ=useQuery({queryKey:investorKey,queryFn:()=>listOpportunityInvestorEligibilityQueue(),retry:1});
   const [notes,setNotes]=useState<Record<string,string>>({});
   const [documentHashes,setDocumentHashes]=useState<Record<string,string>>({});
   const [documentSizes,setDocumentSizes]=useState<Record<string,string>>({});
@@ -23,6 +27,11 @@ export function OpportunityLegalReviewDesk() {
   const [sourceHashes,setSourceHashes]=useState<Record<string,string>>({});
   const [sourceSizes,setSourceSizes]=useState<Record<string,string>>({});
   const [sourceNotes,setSourceNotes]=useState<Record<string,string>>({});
+  const [investorEvidence,setInvestorEvidence]=useState<Record<string,string>>({});
+  const [investorHashes,setInvestorHashes]=useState<Record<string,string>>({});
+  const [investorSizes,setInvestorSizes]=useState<Record<string,string>>({});
+  const [investorNotes,setInvestorNotes]=useState<Record<string,string>>({});
+  const [investorDecisions,setInvestorDecisions]=useState<Record<string,"APPROVED"|"REJECTED">>({});
   const agreementReview=useMutation({
     mutationFn:({agreementId,decision,note,documentSha256,documentByteSize}:{agreementId:string;decision:"APPROVED"|"REJECTED";note:string;documentSha256?:string;documentByteSize?:number})=>
       reviewOpportunityAgreementLegal({data:{agreementId,decision,note,documentSha256:documentHashes[agreementId],documentByteSize:Number(documentSizes[agreementId])}}),
@@ -35,10 +44,18 @@ export function OpportunityLegalReviewDesk() {
     onSuccess:()=>{toast("Story / Concept rights and Legal clearance recorded");void qc.invalidateQueries({queryKey:sourceKey});},
     onError:(error)=>toast(error instanceof Error?error.message:"Source clearance failed"),
   });
-  if(agreementQ.isPending||sourceQ.isPending)return <p className="text-sm text-muted">Loading Legal review queues…</p>;
-  if(agreementQ.isError||sourceQ.isError)return <p role="alert" className="text-sm text-accent">Legal review queue unavailable. {agreementQ.error?.message??sourceQ.error?.message}</p>;
+
+  const investorReview=useMutation({
+    mutationFn:({opportunityId,eligibilityStatus,evidenceReference,note}:{opportunityId:string;eligibilityStatus:"APPROVED"|"REJECTED";evidenceReference:string;note:string})=>
+      reviewOpportunityInvestorEligibility({data:{opportunityId,eligibilityStatus,evidenceReference,evidenceSha256:investorHashes[opportunityId],evidenceByteSize:Number(investorSizes[opportunityId]),note}}),
+    onSuccess:()=>{toast("Independent Investor eligibility decision recorded");void qc.invalidateQueries({queryKey:investorKey});},
+    onError:(error)=>toast(error instanceof Error?error.message:"Investor eligibility review failed"),
+  });
+  if(agreementQ.isPending||sourceQ.isPending||investorQ.isPending)return <p className="text-sm text-muted">Loading Legal review queues…</p>;
+  if(agreementQ.isError||sourceQ.isError||investorQ.isError)return <p role="alert" className="text-sm text-accent">Legal review queue unavailable. {agreementQ.error?.message??sourceQ.error?.message??investorQ.error?.message}</p>;
   const agreements=agreementQ.data?.agreements??[];
   const sourceRows=sourceQ.data?.opportunities??[];
+  const investorRows=investorQ.data?.opportunities??[];
   return <section className="space-y-8">
     <header><p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Restricted Legal review</p><h2 className="mt-1 font-display text-2xl font-semibold">Commercial agreements</h2><p className="mt-2 text-sm text-muted">Only Legal Reviewer and Super Admin permissions can load agreement reviews. Review is independent from the agreement creator and title owner.</p></header>
     {!agreements.length?<p className="rounded-sm border border-dashed border-line p-4 text-sm text-muted">No commercial agreements are waiting for Legal review.</p>:agreements.map((row)=><article key={row.id} className="space-y-3 rounded-sm border border-line p-4">
@@ -80,6 +97,24 @@ export function OpportunityLegalReviewDesk() {
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={!sourceEvidence[row.id]?.trim()||!(/^[a-f0-9]{64}$/.test(sourceHashes[row.id]??""))||!(Number(sourceSizes[row.id])>0)||!sourceNotes[row.id]?.trim()||sourceNotes[row.id].trim().length<8||sourceReview.isPending} onClick={()=>sourceReview.mutate({opportunityId:row.id,rightsStatus:rightsDecisions[row.id]??"REJECTED",legalStatus:legalDecisions[row.id]??"REJECTED",evidenceReference:sourceEvidence[row.id].trim(),note:sourceNotes[row.id].trim()})} className="rounded-sm border border-accent px-3 py-2 text-sm text-accent">Record rights & Legal decision</button>
         </div>
+      </article>)}
+    </div>
+
+    <div className="space-y-4 border-t border-line pt-6">
+      <header><h3 className="font-display text-xl font-semibold">Independent Investor eligibility</h3><p className="text-xs text-muted">Investor publication is separate from Buyer publication. A Legal Reviewer must verify the private investment-eligibility evidence; QC, rights, title ownership, investment claims and any required disclosures remain subject to their own controls.</p></header>
+      {!investorRows.length?<p className="rounded-sm border border-dashed border-line p-4 text-sm text-muted">No Investor eligibility reviews are pending.</p>:investorRows.map((row)=><article key={row.id} className="space-y-3 rounded-sm border border-line p-4">
+        <div className="flex flex-wrap justify-between gap-2"><div><strong>{row.title_name}</strong><p className="text-xs text-muted">{row.opportunity_kind} · Owner {row.owner_user_id}</p></div><span className="text-xs text-muted">Latest decision: {row.latest_status??"NOT REVIEWED"}</span></div>
+        <label className="block text-xs font-medium">Private eligibility evidence object reference</label>
+        <input value={investorEvidence[row.id]??""} onChange={(event)=>setInvestorEvidence((current)=>({...current,[row.id]:event.target.value}))} className="w-full rounded-sm border border-line bg-transparent p-2 text-sm" placeholder="Private OCI object key"/>
+        <label className="block text-xs font-medium">Evidence SHA-256</label>
+        <input value={investorHashes[row.id]??""} onChange={(event)=>setInvestorHashes((current)=>({...current,[row.id]:event.target.value}))} className="w-full rounded-sm border border-line bg-transparent p-2 text-xs font-mono" placeholder="64-character lowercase SHA-256"/>
+        <label className="block text-xs font-medium">Evidence byte size</label>
+        <input inputMode="numeric" value={investorSizes[row.id]??""} onChange={(event)=>setInvestorSizes((current)=>({...current,[row.id]:event.target.value}))} className="w-full rounded-sm border border-line bg-transparent p-2 text-sm" placeholder="Verified byte size"/>
+        <label className="block text-xs font-medium">Independent Legal decision</label>
+        <select value={investorDecisions[row.id]??"REJECTED"} onChange={(event)=>setInvestorDecisions((current)=>({...current,[row.id]:event.target.value as "APPROVED"|"REJECTED"}))} className="w-full rounded-sm border border-line bg-transparent p-2 text-sm"><option value="APPROVED">APPROVED</option><option value="REJECTED">REJECTED</option></select>
+        <label className="block text-xs font-medium">Review note (minimum 8 characters)</label>
+        <textarea value={investorNotes[row.id]??""} onChange={(event)=>setInvestorNotes((current)=>({...current,[row.id]:event.target.value}))} rows={3} className="w-full rounded-sm border border-line bg-transparent p-2 text-sm" placeholder="Record the eligibility basis and verified disclosure evidence"/>
+        <button type="button" disabled={!investorEvidence[row.id]?.trim()||!(/^[a-f0-9]{64}$/.test(investorHashes[row.id]??""))||!(Number(investorSizes[row.id])>0)||!investorNotes[row.id]?.trim()||investorNotes[row.id].trim().length<8||investorReview.isPending} onClick={()=>investorReview.mutate({opportunityId:row.id,eligibilityStatus:investorDecisions[row.id]??"REJECTED",evidenceReference:investorEvidence[row.id].trim(),note:investorNotes[row.id].trim()})} className="rounded-sm border border-accent px-3 py-2 text-sm text-accent">Record Investor eligibility decision</button>
       </article>)}
     </div>
   </section>;
