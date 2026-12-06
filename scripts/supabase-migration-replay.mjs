@@ -862,6 +862,32 @@ try {
     "private.bridge_inbound_mail_events",
     "public.bridge_production_assets",
     "public.bridge_delivery_jobs",
+    "public.bridge_creator_documents",
+    "public.bridge_title_document_links",
+    "public.bridge_legal_evidence_documents",
+    "public.bridge_legal_acceptances",
+    "public.bridge_service_requests",
+    "public.bridge_service_request_events",
+    "public.bridge_service_request_notifications",
+    "public.bridge_story_concept_review_events",
+    "public.bridge_story_concept_notifications",
+    "public.bridge_title_owner_interests",
+    "public.bridge_investment_agreements",
+    "public.bridge_licensing_receipts",
+    "public.bridge_licensing_allocations",
+    "public.bridge_finance_reconciliations",
+    "public.bridge_finance_reconciliation_items",
+    "public.bridge_title_owner_submissions",
+    "public.bridge_owner_submission_events",
+    "public.bridge_title_relationships",
+    "public.bridge_title_relationship_events",
+    "public.bridge_owner_legal_drafts",
+    "public.bridge_owner_legal_packages",
+    "public.bridge_owner_legal_package_events",
+    "public.bridge_owner_legal_intake_events",
+    "public.bridge_production_projects",
+    "public.bridge_production_schedule_events",
+    "public.bridge_studio_invites",
   ];
   const tableCheck = await client.query(
     "select name, to_regclass(name) is not null as exists from unnest($1::text[]) as t(name)",
@@ -874,6 +900,33 @@ try {
         missingTables.map((row) => row.name).join(", "),
     );
   }
+
+  const financeRls = await client.query(`
+    select c.relname,c.relrowsecurity as rls_enabled,
+      exists(select 1 from pg_policy p where p.polrelid=c.oid
+        and p.polname=c.relname || '_deny_client' and p.polcmd='*'
+        and coalesce(pg_get_expr(p.polqual,p.polrelid),'')='false'
+        and coalesce(pg_get_expr(p.polwithcheck,p.polrelid),'')='false') as deny_policy_valid,
+      has_table_privilege('anon',c.oid,'SELECT') as anon_select,
+      has_table_privilege('authenticated',c.oid,'SELECT') as authenticated_select,
+      has_table_privilege('service_role',c.oid,'SELECT') as service_select,
+      has_table_privilege('service_role',c.oid,'INSERT') as service_insert,
+      has_table_privilege('service_role',c.oid,'UPDATE') as service_update
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relname=any($1::text[])
+    order by c.relname
+  `, [[
+    "bridge_title_owner_interests","bridge_investment_agreements",
+    "bridge_licensing_receipts","bridge_licensing_allocations",
+    "bridge_finance_reconciliations","bridge_finance_reconciliation_items"
+  ]]);
+  if (financeRls.rows.length !== 6 || financeRls.rows.some((row) =>
+    !row.rls_enabled || !row.deny_policy_valid || row.anon_select ||
+    row.authenticated_select || !row.service_select || !row.service_insert || !row.service_update
+  )) {
+    throw new Error("Title finance server-only RLS/grants verification failed: " + JSON.stringify(financeRls.rows));
+  }
+  console.log("[migration-replay] PASS: all six title-finance tables enforce deny-client RLS and server-role grants");
 
   const baselineRls = await client.query(`
     select
