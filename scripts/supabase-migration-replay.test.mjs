@@ -188,3 +188,14 @@ test("local replay reconstructs the canonical Production title-owner helper", ()
   assert.match(replaySource, /l\.auth_user_id = \(select auth\.uid\(\)\)/);
   assert.match(replaySource, /grant execute on function private\.bridge_is_title_owner\(text\) to authenticated, service_role/);
 });
+
+
+const identityPolicyMigration = readFileSync(new URL("../supabase/migrations/20261206030000_bridge_identity_policy_helpers.sql", import.meta.url), "utf8");
+
+test("Bridge identity-link table remains server-only while self-read RLS uses the hardened identity helper", () => {
+  assert.match(identityPolicyMigration, /revoke all on table public\\.bridge_loop_identity_links from public, anon, authenticated/i);
+  assert.match(identityPolicyMigration, /using \\(user_id = bridge_private\\.current_user_id\\(\\)\\)/i);
+  assert.match(identityPolicyMigration, /using \\(buyer_user_id = bridge_private\\.current_user_id\\(\\)\\)/i);
+  assert.doesNotMatch(identityPolicyMigration, /from public\\.bridge_loop_identity_links/i);
+  assert.ok(replaySource.includes("20261206030000_bridge_identity_policy_helpers.sql"));
+});
