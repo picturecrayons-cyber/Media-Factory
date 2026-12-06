@@ -3,7 +3,6 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { StatusChip } from "@/components/bridge/status-rail";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
@@ -55,10 +54,6 @@ function CreatorDashboard({
   const titles = titlesQ.data?.titles ?? [];
   const inProgress = titles.filter((title) => IN_PROGRESS.has(title.status)).length;
   const live = titles.filter((title) => LIVE.has(title.status)).length;
-  const recent = [...titles]
-    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-    .slice(0, 5);
-
   return (
     <div className="mx-auto max-w-7xl space-y-5 px-1 pb-16">
       <header className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-line bg-surface p-5 sm:p-6">
@@ -158,53 +153,6 @@ function CreatorDashboard({
         </section>
       ) : null}
 
-      {activeTab === "review" ? (
-        <section className="space-y-4">
-          <SectionHeading title="Review Status" description="Follow Bridge intake, QC and rights-review progress. Internal admin notes and approval controls are not exposed." />
-          <OwnerSubmissionStatus userId={actor.userId} />
-          <div className="rounded-2xl border border-line bg-surface p-5">
-            <h3 className="font-semibold">Review & Corrections</h3>
-            <p className="mt-1 text-sm text-muted">Open a title to view available feedback. Creator accounts cannot approve QC or Legal decisions.</p>
-            <button type="button" onClick={() => setActiveTab("titles")} className="mt-3 text-sm font-semibold text-accent hover:underline">Open My Titles →</button>
-          </div>
-        </section>
-      ) : null}
-
-      {activeTab === "deliveries" ? (
-        <section className="space-y-4">
-          <SectionHeading title="Deliveries & Updates" description="Delivery is visible only after the required Bridge authorization." />
-          <div className="rounded-2xl border border-line bg-surface p-5">
-            <h3 className="font-semibold">Authorized deliveries</h3>
-            <p className="mt-1 text-sm text-muted">Submission or upload alone does not publish a title to Loop or buyers.</p>
-            <Link to="/deliveries" className="mt-3 inline-flex text-sm font-semibold text-accent hover:underline">Open Updates & Deliveries →</Link>
-          </div>
-          <div className="rounded-2xl border border-line bg-surface p-5">
-            <h3 className="font-semibold">Recent title updates</h3>
-            {titlesQ.isPending ? <p className="mt-2 text-sm text-muted">Loading recent updates…</p> : null}
-            {titlesQ.isError ? <p className="mt-2 text-sm text-muted">Updates are unavailable while title records cannot be loaded.</p> : null}
-            {!titlesQ.isPending && !titlesQ.isError && recent.length === 0 ? <p className="mt-2 text-sm text-muted">No title updates yet.</p> : null}
-            {recent.length > 0 ? (
-              <ul className="mt-3 divide-y divide-line">
-                {recent.map((title) => (
-                  <li key={title.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                    <div>
-                      <Link to="/title/$id" params={{ id: title.id }} className="font-medium hover:text-accent">{title.name}</Link>
-                      <p className="text-xs text-muted">Updated {formatDate(title.updatedAt)}</p>
-                    </div>
-                    <StatusChip status={title.status} />
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-          <div className="rounded-2xl border border-line bg-surface p-5">
-            <h3 className="font-semibold">Creator statements</h3>
-            <p className="mt-1 text-sm text-muted">Earnings and downloadable statements appear only when verified creator-payable ledger and reconciliation data are available. Licensing values are not treated as creator earnings.</p>
-            <p className="mt-3 inline-flex rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">Not verified · No statement feed connected</p>
-          </div>
-        </section>
-      ) : null}
-
       {activeTab === "services" ? (
         <section className="space-y-4">
           <div className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
@@ -255,12 +203,6 @@ function QuickAction({ title, description, onClick }: { title: string; descripti
   return <button type="button" onClick={onClick} className="rounded-xl border border-line p-4 text-left transition hover:border-accent"><span className="font-semibold">{title}</span><p className="mt-1 text-xs leading-relaxed text-muted">{description}</p></button>;
 }
 
-function formatDate(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? "date unavailable"
-    : date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
-}
 
 function OwnerSubmissionStatus({ userId }: { userId: string }) {
   const statusQ = useQuery({
