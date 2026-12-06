@@ -13,7 +13,6 @@ import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 import { StudioProductionDesk } from "@/components/bridge/studio-production-desk";
-import { listMyOwnerSubmissionStatuses } from "@/lib/bridge/owner-submission-intake";
 import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
@@ -57,7 +56,13 @@ function StudioWorkspace({ actor }: { actor: BridgeActor }) {
         </nav>
         {activeTab === "home" ? (
           <section className="space-y-4">
-            <StudioOwnerSubmissionStatus userId={actor.userId} organizationId={actor.organizationId ?? null} />
+            <section className="rounded-2xl border border-line bg-surface p-5">
+              <h2 className="font-display text-lg font-semibold">Your film submissions</h2>
+              <p className="mt-1 text-sm text-muted">Your submitted films and their current Bridge status.</p>
+              <div className="mt-3">
+                <TitleList empty="No film submissions yet. New film submissions will appear here." cacheScope="studio-home" />
+              </div>
+            </section>
             <div className="rounded-2xl border border-line bg-surface p-5">
               <h3 className="font-display text-xl font-semibold">Continue your Studio work</h3>
               <p className="mt-1 text-sm text-muted">Start a film submission or return to a title already in progress.</p>
@@ -108,30 +113,5 @@ function StudioWorkspace({ actor }: { actor: BridgeActor }) {
         {activeTab === "team" ? <StudioMemberDesk actor={actor} /> : null}
       </div>
     </BridgeShell>
-  );
-}
-
-function StudioOwnerSubmissionStatus({ userId, organizationId }: { userId: string; organizationId: string | null }) {
-  const statusQ = useQuery({
-    queryKey: ["my-owner-submission-status", "studio", userId, organizationId],
-    queryFn: () => listMyOwnerSubmissionStatuses(),
-    retry: false,
-  });
-  const rows = statusQ.data?.submissions ?? [];
-  return (
-    <section aria-labelledby="studio-owner-submission-status-title" className="rounded-2xl border border-line bg-surface p-5">
-      <h2 id="studio-owner-submission-status-title" className="font-display text-lg font-semibold">Your submission status</h2>
-      {statusQ.isPending ? <p className="mt-3 text-sm text-muted">Loading status…</p> : null}
-      {statusQ.isError ? <div role="alert" className="mt-3 text-sm text-muted">Status could not be loaded.
-        <button type="button" onClick={() => void statusQ.refetch()} className="ml-2 font-semibold underline">Retry</button>
-      </div> : null}
-      {statusQ.isSuccess && !rows.length ? <p className="mt-3 text-sm text-muted">No film submissions yet.</p> : null}
-      {statusQ.isSuccess && rows.length ? <ul className="mt-3 divide-y divide-line">
-        {rows.map((row) => <li key={row.title_id} className="flex flex-wrap justify-between gap-2 py-3">
-          <span className="font-medium">{row.title_name}</span>
-          <span className="rounded-full border border-line px-3 py-1 text-xs">{row.submission_status.replaceAll("_", " ")}</span>
-        </li>)}
-      </ul> : null}
-    </section>
   );
 }
