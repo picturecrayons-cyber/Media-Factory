@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { requiresInternalMfa } from "./mfa-policy";
+import { requiresInternalMfa } from "./mfa-policy.ts";
 
 /** Call only after authMiddleware has verified the Supabase JWT signature. */
 export function assertAal2BearerToken(token?: string): void {
