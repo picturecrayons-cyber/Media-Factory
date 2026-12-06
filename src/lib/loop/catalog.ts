@@ -45,7 +45,7 @@ function mapCatalogRow(r: CatalogRow): LoopTitle {
     playbackPath: r.playback_path,
     maturityRating: r.maturity_rating || "U",
     genres: Array.isArray(r.genres) ? r.genres : [],
-    accessTier: (r.access_tier as "FREE" | "SVOD" | "TVOD") || "SVOD",
+    accessTier: (r.access_tier as "FREE" | "AVOD" | "SVOD" | "TVOD") || "SVOD",
     pricePaise: Number(r.price_paise ?? 0),
     published: Boolean(r.published),
     authorizationStatus: r.authorization_status,
