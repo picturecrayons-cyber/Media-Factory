@@ -615,6 +615,38 @@ try {
       end if;
     end $evidence_deny$;
   `);
+  // The verified Testing baseline contains the private identity helper below,
+  // but it predates the recovered Production migration ledger. Recreate only
+  // this helper in the disposable local replay database before candidate
+  // migrations reference it. No hosted schema or data is changed.
+  await client.query(`
+    create schema if not exists bridge_private authorization postgres;
+    revoke all on schema bridge_private from public, anon;
+    grant usage on schema bridge_private to authenticated, service_role;
+
+    create or replace function bridge_private.current_user_id()
+    returns text
+    language sql
+    stable
+    security definer
+    set search_path to 'pg_catalog', 'public'
+    as $function$
+      select coalesce(
+        (select l.bridge_user_id
+         from public.bridge_loop_identity_links l
+         where l.auth_user_id = (select auth.uid())
+         limit 1),
+        (select p.user_id
+         from public.bridge_profiles p
+         where p.user_id = (select auth.uid())::text
+         limit 1)
+      );
+    $function$;
+    revoke all on function bridge_private.current_user_id() from public, anon, service_role;
+    grant execute on function bridge_private.current_user_id() to authenticated;
+  `);
+  console.log("[migration-replay] restored verified pre-ledger bridge_private.current_user_id helper locally");
+
   // Apply candidate-only migrations after the recovered Production ledger.
   // This is an isolated local replay database, never a hosted STAGING/PRODUCTION DB.
   for (const name of candidateNames) {
