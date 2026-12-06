@@ -17,8 +17,8 @@ test("opportunity network remains additive and server-only", () => {
   assert.match(baseMigration, /bridge_opportunity_enquiries/);
   assert.match(baseMigration, /bridge_opportunity_offers/);
   assert.match(baseMigration, /bridge_opportunity_agreements/);
-  assert.match(baseMigration, /alter table public\\.%I enable row level security/i);
-  assert.match(baseMigration, /revoke all on table public\\.%I from public, anon, authenticated/i);
+  assert.match(baseMigration, /execute format\('alter table public\.%I enable row level security', table_name\)/i);
+  assert.match(baseMigration, /execute format\('revoke all on table public\.%I from public, anon, authenticated', table_name\)/i);
   assert.doesNotMatch(baseMigration, /grant .* to authenticated/i);
 });
 
