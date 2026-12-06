@@ -99,6 +99,7 @@ function TitlePage() {
 
 function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const [chosenTab, setChosenTab] = useState<WorkspaceTab | null>(null);
+  const queryClient = useQueryClient();
   const buyerView = actor.accountType === "buyer" && !actor.internalRole;
   const ownerCreatorView = !actor.internalRole && ["independent_creator", "studio"].includes(actor.accountType);
   const [submissionNotice, setSubmissionNotice] = useState<string | null>(null);
