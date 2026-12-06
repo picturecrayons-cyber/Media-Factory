@@ -25,8 +25,8 @@ test("core Bridge client policies are authenticated-only and identity/owner scop
   ]) {
     assert.ok(replaySource.includes(policy), `missing core policy: ${policy}`);
   }
-  assert.match(replaySource, /p\.polroles = ARRAY\[\(select oid from pg_roles where rolname = 'authenticated'\)\]/);
-  assert.match(replaySource, /position\('auth\.uid\(\)' in coalesce\(pg_get_expr\(p\.polqual, p\.polrelid\), ''\)\) > 0/);
+  assert.ok(replaySource.includes("p.polroles = ARRAY[(select oid from pg_roles where rolname = 'authenticated')]"));
+  assert.ok(replaySource.includes("position('auth.uid()' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0"));
   assert.match(replaySource, /owner_scope_valid/);
   assert.match(replaySource, /authenticated_select/);
   assert.match(replaySource, /anon_select/);
@@ -60,3 +60,155 @@ for (const [label, databaseUrl] of rejectedTargets) {
     assert.doesNotMatch(result.stderr, /ECONNREFUSED|ENOTFOUND|ETIMEDOUT/);
   });
 }
+
+const carouselMigration = readFileSync(new URL("../supabase/migrations/20261123120000_bridge_homepage_carousel.sql", import.meta.url), "utf8");
+const legalMigration = readFileSync(new URL("../supabase/migrations/20261123170000_bridge_legal_acceptances.sql", import.meta.url), "utf8");
+const serviceMigration = readFileSync(new URL("../supabase/migrations/20261123190000_bridge_service_request_workflow.sql", import.meta.url), "utf8");
+const siteContentSource = readFileSync(new URL("../src/lib/bridge/site-content.ts", import.meta.url), "utf8");
+const homepageSource = readFileSync(new URL("../src/routes/index.tsx", import.meta.url), "utf8");
+
+test("canonical Preview candidate replays CMS, legal acceptance and service workflow migrations", () => {
+  for (const migration of [
+    "20261123120000_bridge_homepage_carousel.sql",
+    "20261123170000_bridge_legal_acceptances.sql",
+    "20261123190000_bridge_service_request_workflow.sql",
+  ]) assert.ok(replaySource.includes(migration), `candidate replay missing ${migration}`);
+  assert.match(carouselMigration, /ADD COLUMN IF NOT EXISTS carousel_slides/);
+  assert.match(carouselMigration, /jsonb_array_length\(carousel_slides\) <= 5/);
+  assert.match(legalMigration, /deny_browser_access/);
+  assert.match(serviceMigration, /ON DELETE RESTRICT/);
+  assert.match(serviceMigration, /FOR UPDATE/);
+  assert.match(serviceMigration, /SET search_path TO 'pg_catalog', 'public'/);
+  assert.match(serviceMigration, /deny_browser_access/);
+});
+
+test("homepage partner presentation uses the verified Loop logo and does not add unverified partner marks", () => {
+  assert.match(siteContentSource, /actor\.internalRole !== "super_admin"/);
+  assert.equal(homepageSource.includes("\\\\n            <Link"), false);
+  assert.match(homepageSource, /Distribution & Technology Partners/);
+  assert.ok(homepageSource.includes('src="/brand/crayons-loop-logo.png"'));
+  assert.match(homepageSource, /alt="Crayons Loop"/);
+  assert.match(homepageSource, /Streaming Technology Partner/);
+  assert.doesNotMatch(homepageSource, /official partner marks will appear/i);
+});
+
+const financeMigration = readFileSync(new URL("../supabase/migrations/20261123200000_bridge_title_finance_and_reconciliation.sql", import.meta.url), "utf8");
+const storyReviewMigrationSource = readFileSync(new URL("../supabase/migrations/20261123190000_bridge_service_request_workflow.sql", import.meta.url), "utf8");
+
+test("canonical Preview candidate replays finance, reconciliation and Story Concept review tables", () => {
+  assert.ok(replaySource.includes("20261123200000_bridge_title_finance_and_reconciliation.sql"));
+  for (const table of [
+    "bridge_title_owner_interests","bridge_investment_agreements","bridge_licensing_receipts",
+    "bridge_licensing_allocations","bridge_finance_reconciliations","bridge_finance_reconciliation_items",
+  ]) assert.ok(financeMigration.includes(`public.${table}`), `missing finance table ${table}`);
+  assert.match(financeMigration, /revoke all/i);
+  assert.match(financeMigration, /create policy .*_deny_client/i);
+  assert.ok(financeMigration.includes("using(false) with check(false)"));
+  assert.match(storyReviewMigrationSource, /bridge_story_concept_review_events/);
+  assert.match(storyReviewMigrationSource, /bridge_story_concept_notifications/);
+});
+
+
+const relationshipMigration = readFileSync(new URL("../supabase/migrations/20261204140000_unified_title_relationship_register.sql", import.meta.url), "utf8");
+
+test("unified title relationship candidate replays against an empty, server-only legal-evidence baseline", () => {
+  assert.ok(replaySource.includes("20261204140000_unified_title_relationship_register.sql"));
+  assert.match(replaySource, /create table if not exists public\.bridge_legal_evidence_documents/);
+  assert.match(replaySource, /deny_browser_access/);
+  assert.match(relationshipMigration, /bridge_title_relationships_guard/);
+  assert.match(relationshipMigration, /Only an independent Legal Reviewer may decide another party relationship claim/);
+  assert.match(relationshipMigration, /bridge_title_relationship_events_immutable/);
+  assert.match(relationshipMigration, /No existing title owner is rewritten/);
+});
+
+const ownerPackageMigration = readFileSync(new URL("../supabase/migrations/20261204170000_bridge_immutable_owner_submission_packages.sql", import.meta.url), "utf8");
+const ownerSubmissionSource = readFileSync(new URL("../src/lib/bridge/owner-submission-intake.ts", import.meta.url), "utf8");
+const creatorEvidenceSource = readFileSync(new URL("../src/lib/bridge/creator-documents.ts", import.meta.url), "utf8");
+
+test("owner submissions are immutable versioned packages with append-only review events", () => {
+  assert.ok(replaySource.includes("20261204170000_bridge_immutable_owner_submission_packages.sql"));
+  assert.match(ownerPackageMigration, /drop constraint if exists bridge_title_owner_submissions_title_id_key/i);
+  assert.match(ownerPackageMigration, /unique index if not exists bridge_title_owner_submissions_title_version_uidx/i);
+  assert.match(ownerPackageMigration, /package_snapshot jsonb/i);
+  assert.match(ownerPackageMigration, /before update or delete on public\.bridge_title_owner_submissions/i);
+  assert.match(ownerPackageMigration, /legacyReconstruction', true/i);
+  assert.match(ownerSubmissionSource, /packageVersion = Number\(latest\[0\]\?\.package_version \?\? 0\) \+ 1/);
+  assert.match(ownerSubmissionSource, /package_snapshot/);
+  assert.match(ownerSubmissionSource, /submission_id, package_version/);
+  assert.doesNotMatch(ownerSubmissionSource, /on conflict \(title_id\) do update/i);
+  assert.doesNotMatch(ownerSubmissionSource, /update bridge_title_owner_submissions/i);
+});
+
+test("linked legal evidence is restricted to Legal Reviewer, Super Admin, and the uploader's own documents", () => {
+  assert.match(creatorEvidenceSource, /canReadLinkedTitleEvidence\(actor\)/);
+  assert.match(creatorEvidenceSource, /canDownloadCreatorDocument\(actor, doc\)/);
+  assert.match(creatorEvidenceSource, /d\.owner_user_id=\$\{actor\.userId\}/);
+  assert.match(creatorEvidenceSource, /d\.owner_organization_id=\$\{actor\.organizationId \?\? null\}/);
+});
+
+
+test("package snapshot history is available only through the reviewer-scoped endpoint", () => {
+  assert.match(ownerSubmissionSource, /listOwnerSubmissionPackageHistory/);
+  assert.match(ownerSubmissionSource, /actor\.internalRole !== "super_admin" && actor\.internalRole !== "legal_reviewer"/);
+  assert.match(ownerSubmissionSource, /where s\.title_id = \$\{title\.id\}/);
+  assert.match(ownerSubmissionSource, /package_snapshot/);
+});
+
+
+test("title relationship migration uses canonical Production private helpers", () => {
+  const migration = readFileSync(new URL("../supabase/migrations/20261204140000_unified_title_relationship_register.sql", import.meta.url), "utf8");
+  assert.doesNotMatch(migration, /bridge_private\./);
+  assert.match(migration, /private\.bridge_current_user_id\(\)/);
+  assert.match(migration, /private\.bridge_current_internal_role\(\)/);
+  assert.match(migration, /private\.bridge_is_title_owner\(/);
+});
+
+
+test("Studio operations schema is server-only and reconciles Testing project, schedule and invite tables", () => {
+  const migration = readFileSync(new URL("../supabase/migrations/20261205090000_bridge_studio_operations_workspace.sql", import.meta.url), "utf8");
+  for (const table of [
+    "bridge_production_projects",
+    "bridge_production_schedule_events",
+    "bridge_studio_invites",
+  ]) {
+    assert.match(migration, new RegExp("create table if not exists public\\." + table));
+    assert.match(migration, new RegExp("alter table public\\.%I enable row level security"));
+  }
+  assert.match(migration, /force row level security/);
+  assert.match(migration, /revoke all on table public\.%I from public, anon, authenticated/);
+  assert.match(migration, /deny_browser_access/);
+  assert.match(migration, /token_hash char\(64\) not null unique/);
+  assert.match(migration, /membership_role in \('admin','producer','dit','member'\)/);
+  assert.match(migration, /ends_at > starts_at/);
+});
+
+
+test("local replay reconstructs the canonical Production title-owner helper", () => {
+  assert.match(replaySource, /private\.bridge_is_title_owner\(p_title_id text\)/);
+  assert.match(replaySource, /l\.auth_user_id = \(select auth\.uid\(\)\)/);
+  assert.match(replaySource, /grant execute on function private\.bridge_is_title_owner\(text\) to authenticated, service_role/);
+});
+
+
+const governancePreflightMigration = readFileSync(new URL("../supabase/migrations/20261202100000_bridge_founder_super_admin_identity_preflight.sql", import.meta.url), "utf8");
+const classificationMigration = readFileSync(new URL("../supabase/migrations/20261203000000_bridge_studio_title_fixture_classification.sql", import.meta.url), "utf8");
+
+test("founder identity preflight is non-mutating and preserves the existing Super Admin", () => {
+  assert.ok(replaySource.includes("20261202100000_bridge_founder_super_admin_identity_preflight.sql"));
+  assert.ok(replaySource.includes("FOUNDER_REPLAY_FIXTURE_EMAIL"));
+  assert.ok(replaySource.includes("ADMIN_REPLAY_FIXTURE_EMAIL"));
+  assert.match(replaySource, /founder_role_unchanged/);
+  assert.match(replaySource, /existing_admin_preserved/);
+  assert.match(replaySource, /unexpected_role_grants/);
+  assert.match(governancePreflightMigration, /does not update, insert, delete or rewrite any profile/i);
+});
+
+test("title classification migration preserves existing title ownership and separates test fixtures", () => {
+  assert.ok(replaySource.includes("20261203000000_bridge_studio_title_fixture_classification.sql"));
+  assert.match(classificationMigration, /record_classification/);
+  assert.match(classificationMigration, /TEST/);
+  assert.match(classificationMigration, /UNCLASSIFIED/);
+  assert.match(classificationMigration, /owner_user_id/);
+  assert.match(classificationMigration, /owner_organization_id/);
+  assert.match(replaySource, /Explicit TEST classification did not isolate Studio-visible titles/);
+});
