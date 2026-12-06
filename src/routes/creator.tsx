@@ -98,7 +98,7 @@ function CreatorDashboard({
           </div>
           {selectedSubmission ? (
             <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-              <NewSubmissionPanel initialPath={selectedSubmission} onClose={() => setSelectedSubmission(null)} />
+              <NewSubmissionPanel initialPath="finished_film" onClose={() => setSelectedSubmission(null)} />
             </section>
           ) : null}
           <details className="rounded-2xl border border-line bg-surface p-4">
