@@ -68,7 +68,7 @@ function StudioWorkspace({ actor }: { actor: BridgeActor }) {
                   <span className="font-semibold">Submit a Finished Film →</span><p className="mt-1 text-xs text-muted">Create a title and add film files and evidence.</p>
                 </button>
                 <button type="button" onClick={() => setActiveTab("concepts")} className="rounded-xl border border-line p-4 text-left transition hover:border-accent hover:bg-bg/60">
-                  <span className="font-semibold">Story / Concept →</span><p className="mt-1 text-xs text-muted">Submit and track separately from finished films.</p>
+                  <span className="font-semibold">Story / Concept status →</span><p className="mt-1 text-xs text-muted">Track paid submissions, review decisions and buyer introductions.</p>
                 </button>
                 <button type="button" onClick={() => setActiveTab("production")} className="rounded-xl border border-line p-4 text-left transition hover:border-accent hover:bg-bg/60">
                   <span className="font-semibold">Production & DIT →</span><p className="mt-1 text-xs text-muted">Manage production and verified media copies.</p>
@@ -86,7 +86,7 @@ function StudioWorkspace({ actor }: { actor: BridgeActor }) {
             </div>
             {selectedSubmission ? (
               <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-                <NewSubmissionPanel initialPath={selectedSubmission} onClose={() => setSelectedSubmission(null)} />
+                <NewSubmissionPanel initialPath="finished_film" onClose={() => setSelectedSubmission(null)} />
               </section>
             ) : null}
             <details className="rounded-2xl border border-line bg-surface p-4">
