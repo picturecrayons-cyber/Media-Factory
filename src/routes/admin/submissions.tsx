@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listBridgeOwnerSubmissions } from "@/lib/bridge/user-management";
+import { SuperAdminOwnerSubmissionQueue } from "@/components/bridge/super-admin-owner-submission-queue";
+import { OwnershipLegalReviewQueue } from "@/components/bridge/creator-ownership-legal-submission";
 
 export const Route = createFileRoute("/admin/submissions")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -26,6 +28,8 @@ function OwnerSubmissionsBody() {
   const submissions = query.data?.submissions ?? [];
   return (
     <div className="space-y-4">
+      <SuperAdminOwnerSubmissionQueue />
+      <OwnershipLegalReviewQueue canDecide canIntake />
       <section className="rounded-2xl border border-line bg-surface p-5">
         <h2 className="font-display text-xl font-semibold">Immutable owner submission register</h2>
         <p className="mt-1 text-sm text-muted">Read-only queue inventory from the existing Bridge submission tables. Evidence packages and individual review decisions remain separate gated workflows.</p>
