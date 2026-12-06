@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Sql } from "@/lib/db";
-import { submitTitleForQc } from "./title-submission";
+import { submitTitleForQc } from "./title-submission.ts";
 
 function makeSql(intakeStatus: string, writes: string[]) {
   const assets = [
