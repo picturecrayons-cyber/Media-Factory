@@ -13,15 +13,23 @@ describe("hasVerifiedPublicationEvidence", () => {
     })).toBe(false);
   });
 
-  test("requires verified document and approved legal case together", () => {
-    const evidence = [{
+  test("requires separately verified ownership and signed agreement", () => {
+    const signedAgreement = {
       type: "SIGNED_DISTRIBUTION_AGREEMENT",
       verificationStatus: "VERIFIED",
-      documentId: "private-document-123",
+      documentId: "private-agreement-123",
       verifiedBy: "verified-legal-reviewer",
-    }];
-    expect(hasVerifiedPublicationEvidence({ evidence, legalApprovalExists: false })).toBe(false);
-    expect(hasVerifiedPublicationEvidence({ evidence, legalApprovalExists: true })).toBe(true);
+    };
+    const ownership = {
+      type: "VERIFIED_CHAIN_OF_TITLE",
+      verificationStatus: "VERIFIED",
+      documentId: "private-ownership-123",
+      verifiedBy: "verified-legal-reviewer",
+    };
+    expect(hasVerifiedPublicationEvidence({ evidence: [signedAgreement], legalApprovalExists: true })).toBe(false);
+    expect(hasVerifiedPublicationEvidence({ evidence: [ownership], legalApprovalExists: true })).toBe(false);
+    expect(hasVerifiedPublicationEvidence({ evidence: [signedAgreement, ownership], legalApprovalExists: false })).toBe(false);
+    expect(hasVerifiedPublicationEvidence({ evidence: [signedAgreement, ownership], legalApprovalExists: true })).toBe(true);
   });
 
   test("blocks malformed evidence", () => {
