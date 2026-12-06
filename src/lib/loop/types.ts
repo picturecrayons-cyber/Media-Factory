@@ -1,4 +1,4 @@
-export type LoopAccessTier = "FREE" | "SVOD" | "TVOD";
+export type LoopAccessTier = "FREE" | "AVOD" | "SVOD" | "TVOD";
 
 export type LoopTitle = {
   id: string;
