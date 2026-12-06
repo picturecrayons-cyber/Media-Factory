@@ -82,7 +82,7 @@ test("Testing mock-storage flow uploads master and poster through short-lived wr
         };
         return method === "HEAD"
           ? new Response(null, { status: 200, headers })
-          : new Response(object.bytes, { status: 200, headers });
+          : new Response(new Uint8Array(object.bytes), { status: 200, headers });
       }
       throw new Error(`Unexpected mock OCI request: ${method} ${url.pathname}`);
     };
@@ -95,7 +95,7 @@ test("Testing mock-storage flow uploads master and poster through short-lived wr
       const upload = await globalThis.fetch(signed.url, {
         method: "PUT",
         headers: { "content-type": contentType },
-        body: bytes,
+        body: new Uint8Array(bytes),
       });
       assert.equal(upload.ok, true);
       const metadata = await verifyObject(key, contentType);
