@@ -3,6 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { assertPermission, canAccessAdminWorkstations } from "./rbac";
+import { assertAdminReviewDecision } from "./admin-review-policy.ts";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
@@ -46,7 +47,7 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
   .validator(reviewInput)
   .handler(async ({ context, data }) => {
     const actor = await actorFor(context.userId, context.aal);
-    if (!actor.internalRole) throw new Error("Forbidden");
+    assertAdminReviewDecision(actor.internalRole, data.decision);
     const sql = await getSql();
     const rows = await sql<{ id: string; status: string }>`select id, status from bridge_titles where id = ${data.titleId} limit 1`;
     const title = rows[0];
