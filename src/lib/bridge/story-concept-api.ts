@@ -11,6 +11,7 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission } from "./rbac";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
+import { recordStoryConceptReviewUpdate } from "./story-concept-review";
 import {
   CURATION_TRANSITIONS,
   type CurationStatus,
@@ -32,6 +33,7 @@ type ConceptRow = {
   introduced_to_buyers_at: string | Date | null;
   created_at: string | Date;
   updated_at: string | Date;
+  payment_status?: string;
 };
 
 function asIso(v: string | Date | null | undefined): string | null {
@@ -121,7 +123,8 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
         select c.*, t.name as title_name, t.owner_user_id
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
-        where c.curation_status in ('PENDING', 'UNDER_REVIEW', 'APPROVED')
+        where c.payment_status = 'PAID'
+          and c.curation_status in ('PENDING', 'UNDER_REVIEW', 'APPROVED')
         order by c.created_at asc
         limit 200
       `;
@@ -144,7 +147,7 @@ export const updateStoryConceptCuration = createServerFn({ method: "POST" })
     z.object({
       id: z.string().uuid(),
       status: z.enum(["PENDING", "UNDER_REVIEW", "APPROVED", "REJECTED", "INTRODUCED_TO_BUYERS"]),
-      adminNotes: z.string().max(2000).optional(),
+      adminNotes: z.string().trim().max(2000).optional(),
     }),
   )
   .handler(async ({ context, data }) => {
@@ -154,12 +157,19 @@ export const updateStoryConceptCuration = createServerFn({ method: "POST" })
 
     const sql = await getSql();
     try {
-      const existing = await sql<ConceptRow>`
-        select * from bridge_story_concept_submissions where id = ${data.id} limit 1
+      const existing = await sql<ConceptRow & { owner_user_id: string }>`
+        select c.*,t.owner_user_id
+        from bridge_story_concept_submissions c
+        join bridge_titles t on t.id=c.title_id
+        where c.id = ${data.id} limit 1
       `;
       const current = existing[0];
       if (!current) throw new Error("Not found");
+      if (current.payment_status !== "PAID") throw new Error("Only a captured and verified Story / Concept submission can enter review.");
 
+      if (["APPROVED","REJECTED","INTRODUCED_TO_BUYERS"].includes(data.status) && (data.adminNotes ?? "").trim().length < 8) {
+        throw new Error("Enter a written decision of at least 8 characters before completing this review.");
+      }
       const from = current.curation_status as CurationStatus;
       const allowed = CURATION_TRANSITIONS[from] ?? [];
       if (!allowed.includes(data.status)) {
@@ -182,6 +192,17 @@ export const updateStoryConceptCuration = createServerFn({ method: "POST" })
 
       const concept = rows[0];
       if (!concept) throw new Error("Not found");
+
+      const decisionNote = (data.adminNotes ?? "").trim() || `Review status updated to ${data.status}.`;
+      await recordStoryConceptReviewUpdate({
+        conceptId: concept.id,
+        titleId: concept.title_id,
+        actorUserId: actor.userId,
+        fromStatus: from,
+        toStatus: data.status,
+        note: decisionNote,
+        recipientUserId: current.owner_user_id,
+      });
 
       await writeAudit({
         actorUserId: actor.userId,
