@@ -219,12 +219,12 @@ export async function verifyDistributionPreflight(
     reasons.push("Final delivery must be certified READY.");
 
   const licenses = rightsGrantId
-    ? await sql<{ evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null }>`
-    select evidence from bridge_rights_grants where id=${rightsGrantId}
-  `
+    ? await sql<{ evidence: Array<Record<string, unknown> & { commercialTerms?: CommercialTermsSummary }> | null }>`
+        select evidence from bridge_rights_grants where id=${rightsGrantId}
+      `
     : [];
   const grantEvidence = licenses[0]?.evidence ?? [];
-  const commercialTerms = grantEvidence[0]?.commercialTerms;
+  const commercialTerms = grantEvidence.find((item) => item.commercialTerms)?.commercialTerms;
   const verifiedEvidence = hasVerifiedPublicationEvidence({
     evidence: grantEvidence,
     legalApprovalExists: Boolean(reviews[0]?.legal_ok),
@@ -398,6 +398,11 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
+        const selectedGrantEvidence = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence ?? [];
+        const verifiedEvidence = hasVerifiedPublicationEvidence({
+          evidence: selectedGrantEvidence,
+          legalApprovalExists: legalApproved,
+        });
         const selectedGrantEvidence = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence ?? [];
         const verifiedEvidence = hasVerifiedPublicationEvidence({
           evidence: selectedGrantEvidence,
