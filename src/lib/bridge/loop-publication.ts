@@ -76,6 +76,33 @@ function iso(v: string | Date | null) {
   return v instanceof Date ? v.toISOString() : String(v);
 }
 
+/**
+ * Publication must be tied to independently verified legal evidence and a
+ * scope-matching signed agreement. Legacy grant metadata and owner assertions
+ * are not proof of an executed agreement or legal clearance.
+ */
+export function hasVerifiedPublicationEvidence(input: {
+  evidence: unknown;
+  legalApprovalExists: boolean;
+}): boolean {
+  const evidence = Array.isArray(input.evidence) ? input.evidence : [];
+  const verifiedTypes = new Set([
+    "SIGNED_DISTRIBUTION_AGREEMENT",
+    "EXECUTED_DISTRIBUTION_AGREEMENT",
+    "VERIFIED_CHAIN_OF_TITLE",
+    "VERIFIED_OWNERSHIP_DOCUMENT",
+  ]);
+  const hasVerifiedDocuments = evidence.some((item) => {
+    if (!item || typeof item !== "object") return false;
+    const row = item as Record<string, unknown>;
+    return verifiedTypes.has(String(row.type ?? "")) &&
+      row.verificationStatus === "VERIFIED" &&
+      typeof row.documentId === "string" && row.documentId.length > 0 &&
+      typeof row.verifiedBy === "string" && row.verifiedBy.length > 0;
+  });
+  return hasVerifiedDocuments && input.legalApprovalExists;
+}
+
 /** Pre-flight verification checking rights, assets, QC and operator authority */
 export async function verifyDistributionPreflight(
   sql: Sql,
