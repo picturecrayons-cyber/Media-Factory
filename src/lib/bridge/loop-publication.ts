@@ -86,21 +86,19 @@ export function hasVerifiedPublicationEvidence(input: {
   legalApprovalExists: boolean;
 }): boolean {
   const evidence = Array.isArray(input.evidence) ? input.evidence : [];
-  const verifiedTypes = new Set([
-    "SIGNED_DISTRIBUTION_AGREEMENT",
-    "EXECUTED_DISTRIBUTION_AGREEMENT",
-    "VERIFIED_CHAIN_OF_TITLE",
-    "VERIFIED_OWNERSHIP_DOCUMENT",
-  ]);
-  const hasVerifiedDocuments = evidence.some((item) => {
+  const isVerified = (item: unknown, types: Set<string>) => {
     if (!item || typeof item !== "object") return false;
     const row = item as Record<string, unknown>;
-    return verifiedTypes.has(String(row.type ?? "")) &&
+    return types.has(String(row.type ?? "").toUpperCase()) &&
       row.verificationStatus === "VERIFIED" &&
       typeof row.documentId === "string" && row.documentId.length > 0 &&
       typeof row.verifiedBy === "string" && row.verifiedBy.length > 0;
-  });
-  return hasVerifiedDocuments && input.legalApprovalExists;
+  };
+  const signedAgreementTypes = new Set(["SIGNED_DISTRIBUTION_AGREEMENT", "EXECUTED_DISTRIBUTION_AGREEMENT"]);
+  const ownershipTypes = new Set(["VERIFIED_CHAIN_OF_TITLE", "VERIFIED_OWNERSHIP_DOCUMENT"]);
+  return evidence.some((item) => isVerified(item, signedAgreementTypes)) &&
+    evidence.some((item) => isVerified(item, ownershipTypes)) &&
+    input.legalApprovalExists;
 }
 
 /** Pre-flight verification checking rights, assets, QC and operator authority */
@@ -425,10 +423,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         );
         const verifiedEvidence = hasSignedAgreement && hasOwnershipEvidence && legalApproved;
         const selectedGrantEvidence = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence ?? [];
-        const verifiedEvidence = hasVerifiedPublicationEvidence({
-          evidence: selectedGrantEvidence,
-          legalApprovalExists: legalApproved,
-        });
+        const verifiedEvidence = hasSignedAgreement && hasOwnershipEvidence && legalApproved;
         const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
           commercialTerms?.distributorSharePct === 20;
         const gatesReady =
@@ -473,7 +468,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!verifiedEvidence) blockers.push("Verified chain-of-title/ownership evidence and signed distribution agreement are required");
+        if (!hasSignedAgreement) blockers.push("Verified signed/executed distribution agreement is required");
+        if (!hasOwnershipEvidence) blockers.push("Verified ownership/chain-of-title document is required");
         if (!commercialTermsValid) blockers.push("Approved TVOD revenue share must match 80% rightsholder / 20% Loop commission");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
