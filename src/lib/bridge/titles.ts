@@ -774,16 +774,6 @@ export const listTitleOwnershipExceptions = createServerFn({ method: "GET" })
           t.owner_account_type = 'studio'
           and t.owner_organization_id is distinct from p.organization_id
         )
-        or not exists (
-          select 1
-          from bridge_loop_identity_links l
-          join auth.users au on au.id = l.auth_user_id
-          where l.bridge_user_id = p.user_id
-            and l.verified_at is not null
-            and p.email_verified is true
-            and au.email_confirmed_at is not null
-            and lower(au.email) = lower(p.email)
-        )
       order by t.updated_at desc, t.id
       limit 100
     `;

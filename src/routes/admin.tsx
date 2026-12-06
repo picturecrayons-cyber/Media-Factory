@@ -210,6 +210,9 @@ function OwnershipReconciliation() {
             <p className="text-xs text-muted">
               Title organization: {item.titleOwnerOrganizationId ?? "not assigned"} · Profile organization: {item.profileOrganizationName ?? item.profileOrganizationId ?? "not assigned"}
             </p>
+            <p className="mt-2 text-xs text-muted">
+              Bridge↔Loop identity link: {item.identityVerified ? "verified" : "not verified / not linked"} · Active owner membership: {item.activeOwnerMembership ? "yes" : "not confirmed"}
+            </p>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-accent">
               {item.reasons.map((reason) => <li key={reason}>{labels[reason] ?? reason}</li>)}
             </ul>

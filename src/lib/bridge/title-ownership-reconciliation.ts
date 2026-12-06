@@ -4,7 +4,6 @@ export type TitleOwnershipMismatchInput = {
   profileAccountType: string | null;
   titleOwnerOrganizationId: string | null;
   profileOrganizationId: string | null;
-  identityVerified: boolean;
   activeOwnerMembership: boolean;
 };
 
@@ -12,8 +11,7 @@ export type TitleOwnershipMismatchReason =
   | "OWNER_PROFILE_MISSING"
   | "TITLE_PROFILE_ACCOUNT_TYPE_MISMATCH"
   | "STUDIO_ORGANIZATION_MAPPING_MISMATCH"
-  | "ACTIVE_STUDIO_OWNER_MEMBERSHIP_MISSING"
-  | "OWNER_AUTH_IDENTITY_UNVERIFIED";
+  | "ACTIVE_STUDIO_OWNER_MEMBERSHIP_MISSING";
 
 /** Pure, read-only classification. It never chooses a new owner or organization. */
 export function getTitleOwnershipMismatchReasons(
@@ -40,6 +38,5 @@ export function getTitleOwnershipMismatchReasons(
       reasons.push("ACTIVE_STUDIO_OWNER_MEMBERSHIP_MISSING");
     }
   }
-  if (!input.identityVerified) reasons.push("OWNER_AUTH_IDENTITY_UNVERIFIED");
   return reasons;
 }

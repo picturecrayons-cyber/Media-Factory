@@ -8,7 +8,6 @@ const aligned = {
   profileAccountType: "independent_creator",
   titleOwnerOrganizationId: null,
   profileOrganizationId: null,
-  identityVerified: true,
   activeOwnerMembership: false,
 };
 
@@ -57,13 +56,12 @@ test("flags a Studio profile without an active owner membership", () => {
   );
 });
 
-test("flags missing profiles and unverified Auth identity links", () => {
+test("flags a missing Bridge owner profile", () => {
   assert.deepEqual(
     getTitleOwnershipMismatchReasons({
       ...aligned,
       profileExists: false,
-      identityVerified: false,
     }),
-    ["OWNER_PROFILE_MISSING", "OWNER_AUTH_IDENTITY_UNVERIFIED"],
+    ["OWNER_PROFILE_MISSING"],
   );
 });
