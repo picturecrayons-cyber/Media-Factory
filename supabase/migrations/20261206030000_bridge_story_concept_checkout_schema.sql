@@ -119,6 +119,30 @@ revoke all on public.bridge_story_concept_review_events,public.bridge_story_conc
 grant all on public.bridge_story_concept_review_events,public.bridge_story_concept_notifications
   to service_role;
 
+do $
+begin
+  if not exists (
+    select 1 from pg_policy
+    where polrelid='public.bridge_story_concept_review_events'::regclass
+      and polname='deny_browser_access'
+  ) then
+    create policy deny_browser_access
+      on public.bridge_story_concept_review_events
+      for all to anon,authenticated
+      using (false) with check (false);
+  end if;
+  if not exists (
+    select 1 from pg_policy
+    where polrelid='public.bridge_story_concept_notifications'::regclass
+      and polname='deny_browser_access'
+  ) then
+    create policy deny_browser_access
+      on public.bridge_story_concept_notifications
+      for all to anon,authenticated
+      using (false) with check (false);
+  end if;
+end $;
+
 insert into public.bridge_service_catalog
   (code,category,name,description,why,classification,pricing_method,unit_label,customer_visible,active)
 values
