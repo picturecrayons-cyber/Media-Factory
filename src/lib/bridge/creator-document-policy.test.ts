@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   canDownloadCreatorDocument,
   canReadLinkedTitleEvidence,
+  sameOwner,
 } from "./creator-document-policy.ts";
 import {
   canResubmitOwnerAdminSubmission,
@@ -113,6 +114,28 @@ test("Creator and Studio users can download only their own documents, never anot
     emailVerified: true, userId: "creator-1", accountType: "independent_creator",
     internalRole: "admin",
   }, doc), false);
+});
+
+test("Studio organization evidence is reusable by active members of the same organization only", () => {
+  const document = {
+    owner_user_id: "studio-uploader",
+    owner_account_type: "studio",
+    owner_organization_id: "studio-org-1",
+  };
+  assert.equal(sameOwner({
+    userId: "studio-member-2",
+    accountType: "studio",
+    organizationId: "studio-org-1",
+  }, document), true);
+  assert.equal(sameOwner({
+    userId: "other-studio-member",
+    accountType: "studio",
+    organizationId: "studio-org-2",
+  }, document), false);
+  assert.equal(sameOwner({
+    userId: "creator-1",
+    accountType: "independent_creator",
+  }, document), false);
 });
 
 test("internal roles must use the linked reviewer route; role alone never authorizes an unlinked document download", () => {
