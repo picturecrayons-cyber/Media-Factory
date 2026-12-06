@@ -36,3 +36,8 @@ export function isOwnerSubmissionReviewer(input: {
 export function canResubmitOwnerAdminSubmission(status: string | null | undefined): boolean {
   return status == null || status === "DRAFT" || status === "NEEDS_CORRECTION";
 }
+
+/** Super Admin performs Legal Review in the initial MVP; the legacy dedicated role remains compatible. */
+export function canPerformOwnerLegalReview(internalRole: string | null | undefined): boolean {
+  return internalRole === "super_admin" || internalRole === "legal_reviewer";
+}
