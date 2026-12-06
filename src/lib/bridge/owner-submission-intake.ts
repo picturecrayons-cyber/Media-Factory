@@ -18,7 +18,7 @@ type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string
 async function requireSuperAdminAal2(context: { userId: string; bearerToken?: string | null }) {
   const actor = await requireVerifiedActor(context.userId);
   if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
-  await assertAal2BearerToken(context.bearerToken);
+  await assertAal2BearerToken(context.bearerToken ?? undefined);
   return actor;
 }
 
