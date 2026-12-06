@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { decideBridgeOwnerSubmission, listBridgeAdminOwnerSubmissionQueue } from "@/lib/bridge/owner-submission-intake";
+import { decideBridgeOwnerSubmission, listBridgeAdminOwnerSubmissionQueue, listOwnerSubmissionPackageHistory } from "@/lib/bridge/owner-submission-intake";
 
 export function SuperAdminOwnerSubmissionQueue() {
   const queueQ = useQuery({
@@ -11,6 +11,13 @@ export function SuperAdminOwnerSubmissionQueue() {
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [busyTitle, setBusyTitle] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [expandedTitle, setExpandedTitle] = useState<string | null>(null);
+  const historyQ = useQuery({
+    queryKey: ["bridge-owner-submission-package-history", expandedTitle],
+    queryFn: () => listOwnerSubmissionPackageHistory({ data: { titleId: expandedTitle! } }),
+    enabled: Boolean(expandedTitle),
+    retry: false,
+  });
 
   async function decide(titleId: string, decision: "ACCEPT" | "REQUEST_CORRECTIONS") {
     const reason = reasons[titleId]?.trim() ?? "";
@@ -109,6 +116,35 @@ export function SuperAdminOwnerSubmissionQueue() {
                 >
                   Request corrections
                 </button>
+              </div>
+              <div className="mt-3 border-t border-line pt-3">
+                <button
+                  type="button"
+                  onClick={() => setExpandedTitle((current) => current === item.title_id ? null : item.title_id)}
+                  className="text-sm font-semibold text-accent underline"
+                >
+                  {expandedTitle === item.title_id ? "Hide immutable package history" : "View immutable package history"}
+                </button>
+                {expandedTitle === item.title_id ? (
+                  <div className="mt-3 space-y-3">
+                    {historyQ.isPending ? <p className="text-xs text-muted">Loading package snapshots…</p> : null}
+                    {historyQ.isError ? <p role="alert" className="text-xs text-red-600">{historyQ.error.message}</p> : null}
+                    {(historyQ.data?.packages ?? []).map((pkg) => (
+                      <div key={pkg.id} className="rounded-lg border border-line p-3">
+                        <p className="text-xs font-semibold">Package v{pkg.package_version} · {pkg.package_status}</p>
+                        <p className="mt-1 text-xs text-muted">Submitted {pkg.submitted_at ? new Date(pkg.submitted_at).toLocaleString() : "—"}</p>
+                        <details className="mt-2">
+                          <summary className="cursor-pointer text-xs font-semibold">Immutable package snapshot</summary>
+                          <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded bg-elevated p-3 text-[11px]">{JSON.stringify(pkg.package_snapshot, null, 2)}</pre>
+                        </details>
+                        <details className="mt-2">
+                          <summary className="cursor-pointer text-xs font-semibold">Audit events</summary>
+                          <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded bg-elevated p-3 text-[11px]">{JSON.stringify(pkg.events, null, 2)}</pre>
+                        </details>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             </article>
           ))}
