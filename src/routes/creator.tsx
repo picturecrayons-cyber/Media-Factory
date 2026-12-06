@@ -12,18 +12,17 @@ import { ProductsServicesCatalogue } from "@/components/bridge/products-services
 import { ServiceCentre } from "@/components/bridge/service-centre";
 import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault";
 import { CreatorOwnershipLegalSubmission } from "@/components/bridge/creator-ownership-legal-submission";
+import { STORY_CONCEPT_ENABLED } from "@/lib/bridge/story-concept";
 import { listTitles } from "@/lib/bridge/titles";
 import { listMyOwnerSubmissionStatuses } from "@/lib/bridge/owner-submission-intake";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
 const creatorTabs = [
-  { id: "home", label: "Home" },
-  { id: "titles", label: "My Titles" },
-  { id: "assets", label: "Assets & Documents" },
-  { id: "review", label: "Review Status" },
-  { id: "deliveries", label: "Deliveries & Updates" },
-  { id: "services", label: "Services" },
+  { id: "home", label: "Overview" },
+  { id: "titles", label: "My Films" },
+  { id: "assets", label: "Documents" },
+  { id: "services", label: "Services & Support" },
 ] as const;
 type CreatorTab = (typeof creatorTabs)[number]["id"];
 
@@ -109,13 +108,19 @@ function CreatorDashboard({
             </div>
           </div>
           <section className="rounded-2xl border border-line bg-surface p-5">
-            <h3 className="font-semibold">Your next steps</h3>
+            <h3 className="font-semibold">What would you like to do?</h3>
             <div className="mt-3 grid gap-3 sm:grid-cols-3">
-              <QuickAction title="My Titles" description="Create or continue a film or story concept." onClick={() => setActiveTab("titles")} />
-              <QuickAction title="Assets & Documents" description="Manage uploads and verified legal evidence." onClick={() => setActiveTab("assets")} />
-              <QuickAction title="Review Status" description="See the latest submission and review status." onClick={() => setActiveTab("review")} />
+              <QuickAction title="My Films" description="Add a finished film or continue a saved submission." onClick={() => setActiveTab("titles")} />
+              <QuickAction title="Documents" description="Upload agreements and ownership evidence securely." onClick={() => setActiveTab("assets")} />
+              <QuickAction title="Services & Support" description="Explore production, post-production and film support." onClick={() => setActiveTab("services")} />
             </div>
           </section>
+          <OwnerSubmissionStatus userId={actor.userId} />
+          <div className="rounded-2xl border border-line bg-surface p-4">
+            <p className="font-semibold">Updates & deliveries</p>
+            <p className="mt-1 text-sm text-muted">Follow delivery updates only after the required Bridge approvals.</p>
+            <Link to="/deliveries" className="mt-2 inline-flex text-sm font-semibold text-accent hover:underline">Open updates →</Link>
+          </div>
         </section>
       ) : null}
 
@@ -203,20 +208,30 @@ function CreatorDashboard({
       {activeTab === "services" ? (
         <section className="space-y-4">
           <div className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-            <p className="text-xs font-semibold uppercase tracking-widest text-accent">Welcome to Crayons Bridge · Creator benefits</p>
-            <h2 className="mt-2 font-display text-2xl font-semibold">More support for every stage of your film.</h2>
-            <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">Explore the services available to help you organise, protect, prepare and take your film towards its next opportunity. Start with the support you need; our team will confirm availability, scope, price and timeline.</p>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-xl border border-line p-3"><p className="font-semibold">One film workspace</p><p className="mt-1 text-xs text-muted">Keep your film details, files and progress together.</p></div>
-              <div className="rounded-xl border border-line p-3"><p className="font-semibold">Secure files & documents</p><p className="mt-1 text-xs text-muted">Organise uploads, agreements and ownership evidence.</p></div>
-              <div className="rounded-xl border border-line p-3"><p className="font-semibold">Clear review updates</p><p className="mt-1 text-xs text-muted">Follow available QC, rights and submission progress.</p></div>
-              <div className="rounded-xl border border-line p-3"><p className="font-semibold">Film support services</p><p className="mt-1 text-xs text-muted">Request production, post, QC, subtitles and distribution support.</p></div>
+            <p className="text-xs font-semibold uppercase tracking-widest text-accent">Creator services</p>
+            <h2 className="mt-1 font-display text-2xl font-semibold">How can we help your film?</h2>
+            <p className="mt-2 max-w-2xl text-sm text-muted">Choose one clear next step. Your films, documents and review records stay in their own workspaces.</p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {STORY_CONCEPT_ENABLED ? (
+                <QuickAction title="Submit a Story / Concept" description="One-time fee ₹1,499 + 18% GST (₹1,768.82 total). Payment is required before review." onClick={() => setActiveTab("titles")} />
+              ) : null}
+              <QuickAction title="Submit a Finished Film" description="Create a film record, then add verified media and rights documents." onClick={() => setActiveTab("titles")} />
+              <QuickAction title="Secure Documents" description="Upload signed agreements and ownership evidence privately." onClick={() => setActiveTab("assets")} />
+              <a href="#creator-service-centre" className="rounded-xl border border-line p-4 text-left transition hover:border-accent">
+                <span className="font-semibold">Request Film Services</span>
+                <p className="mt-1 text-xs leading-relaxed text-muted">Ask for production, editing, QC, subtitles, finishing or archive support.</p>
+              </a>
             </div>
-            <p className="mt-4 text-xs text-muted">A request is not a confirmed booking, approval, distribution deal or publication. Each service is subject to review and a separate written agreement.</p>
+            <p className="mt-4 text-xs text-muted">Requests are reviewed first. They do not automatically create contracts, rights approvals, distribution deals or publication.</p>
           </div>
-          <SectionHeading title="Services & Support" description="Explore the available services and send a request for your film." />
-          <ProductsServicesCatalogue audience="Creator" />
-          <ServiceCentre audience="Creator" userId={actor.userId} />
+          <details className="rounded-2xl border border-line bg-surface p-4" id="creator-service-catalogue">
+            <summary className="cursor-pointer font-semibold">Browse the full products and services catalogue</summary>
+            <div className="mt-4"><ProductsServicesCatalogue audience="Creator" /></div>
+          </details>
+          <details className="rounded-2xl border border-line bg-surface p-4" id="creator-service-centre">
+            <summary className="cursor-pointer font-semibold">Open Service Centre and manage requests</summary>
+            <div className="mt-4"><ServiceCentre audience="Creator" userId={actor.userId} /></div>
+          </details>
         </section>
       ) : null}
 
