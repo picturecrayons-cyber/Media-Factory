@@ -20,6 +20,8 @@ const LABELS: Record<string, string> = {
   ociRecovery: "Oracle OCI Recovery Vault",
   mail: "SMTP Email",
   hostingerIncomingWebhook: "Hostinger Incoming Webhook",
+  founderSuperAdminIdentity: "Founder Super Admin identity binding",
+  existingSuperAdminIdentity: "Existing Super Admin identity binding",
 };
 
 function Integrations() {
