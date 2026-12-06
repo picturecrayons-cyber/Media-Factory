@@ -12,8 +12,27 @@ export async function submitTitleForQc(
   title: Pick<BridgeTitle, "id" | "status" | "masterKey" | "posterKey">,
   actorUserId: string,
   note?: string,
+  requireAdminIntake = false,
 ): Promise<{ title: Pick<BridgeTitle, "id" | "status"> & { status: TitleStatus } }> {
   if (title.status !== "PREPARING") throw new Error("Title is not ready for QC submission");
+  if (requireAdminIntake) {
+    const intake = await sql<{ status: string }>`
+      select coalesce((
+        select e.to_status
+        from bridge_owner_submission_events e
+        where e.submission_id = s.id
+        order by e.created_at desc, e.id desc
+        limit 1
+      ), s.submission_status) as status
+      from bridge_title_owner_submissions s
+      where s.title_id = ${title.id}
+      order by s.package_version desc
+      limit 1
+    `;
+    if (intake[0]?.status !== "ACCEPTED_INTAKE") {
+      throw new Error("Super Admin owner intake must be accepted before QC submission");
+    }
+  }
   const assets = await sql<{ id: string; kind: string; s3_key: string }>`
     select id, kind, s3_key
     from bridge_assets
