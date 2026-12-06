@@ -3,7 +3,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
-import { checkBridgeIntegrationHealth, getBridgeIntegrationStatus } from "@/lib/bridge/integration-health.server";
+import { checkBridgeIntegrationHealth } from "@/lib/bridge/integration-health.server";
+import { getBridgeIntegrationStatus } from "@/lib/bridge/user-management";
 
 export const Route = createFileRoute("/admin/integrations")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
