@@ -44,7 +44,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
       { to: "/creator", label: "Creator Home" },
       { to: "/workspace", label: "My Films" },
       { to: "/story-submissions", label: "Story / Concept" },
-      { to: "/deliveries", label: "Updates & Notifications" },
+      { to: "/deliveries", label: "Updates & Deliveries" },
     ],
     studio: [
       { to: "/studio", label: "Studio Home" },
