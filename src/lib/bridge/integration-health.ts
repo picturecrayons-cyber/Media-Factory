@@ -6,6 +6,8 @@ import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { bridgeEnv, integrationStatus } from "./env";
+import { Buffer } from "node:buffer";
+import { verifyBucketAccess } from "./oci-object-storage.server";
 
 type Check = {
   key: string;
@@ -63,12 +65,79 @@ export const checkBridgeIntegrationHealth = createServerFn({ method: "GET" })
       }
     }
 
+    if (!configured.razorpay) {
+      checks.push({ key: "razorpay", status: "MISSING", detail: "Razorpay API credentials are not configured." });
+    } else {
+      const began = Date.now();
+      try {
+        const keyId = bridgeEnv.razorpayKeyId();
+        const secret = bridgeEnv.razorpayKeySecret();
+        if (!keyId || !secret) throw new Error("CONFIG_MISSING");
+        const response = await fetch("https://api.razorpay.com/v1/payments?count=1", {
+          method: "GET",
+          headers: { Authorization: `Basic ${Buffer.from(`${keyId}:${secret}`).toString("base64")}` },
+          signal: AbortSignal.timeout(8_000),
+        });
+        await response.body?.cancel();
+        checks.push({ key: "razorpay", status: response.ok ? "HEALTHY" : "FAILED", detail: response.ok ? "Read-only Razorpay API request succeeded; response data discarded." : "Razorpay API returned a non-success status; response data discarded.", durationMs: Date.now() - began });
+      } catch {
+        checks.push({ key: "razorpay", status: "FAILED", detail: "Read-only Razorpay API check failed; details suppressed.", durationMs: Date.now() - began });
+      }
+    }
+
+    if (!configured.oci) {
+      checks.push({ key: "oci", status: "MISSING", detail: "Oracle OCI storage credentials are not configured." });
+    } else {
+      const began = Date.now();
+      try {
+        await verifyBucketAccess();
+        checks.push({ key: "oci", status: "HEALTHY", detail: "OCI bucket metadata request succeeded; no object was listed or read.", durationMs: Date.now() - began });
+      } catch {
+        checks.push({ key: "oci", status: "FAILED", detail: "OCI bucket metadata check failed; details suppressed.", durationMs: Date.now() - began });
+      }
+    }
+
+    if (!configured.ociRecovery) {
+      checks.push({ key: "ociRecovery", status: "MISSING", detail: "A distinct recovery bucket is not configured." });
+    } else {
+      const began = Date.now();
+      try {
+        const bucket = bridgeEnv.ociRecoveryBucket();
+        if (!bucket) throw new Error("CONFIG_MISSING");
+        await verifyBucketAccess(bucket);
+        checks.push({ key: "ociRecovery", status: "HEALTHY", detail: "Recovery bucket metadata request succeeded; no recovery object was listed or read.", durationMs: Date.now() - began });
+      } catch {
+        checks.push({ key: "ociRecovery", status: "FAILED", detail: "OCI recovery bucket metadata check failed; details suppressed.", durationMs: Date.now() - began });
+      }
+    }
+
+    if (!configured.mail) {
+      checks.push({ key: "mail", status: "MISSING", detail: "SMTP connection credentials are not configured." });
+    } else {
+      const began = Date.now();
+      let transporter: import("nodemailer").Transporter | undefined;
+      try {
+        const host = bridgeEnv.smtpHost();
+        const user = bridgeEnv.smtpUser();
+        const pass = bridgeEnv.smtpPass();
+        const port = Number(bridgeEnv.smtpPort());
+        if (!host || !user || !pass) throw new Error("CONFIG_MISSING");
+        const nodemailer = await import("nodemailer");
+        transporter = nodemailer.createTransport({
+          host, port, secure: port === 465, auth: { user, pass },
+          connectionTimeout: 8_000, greetingTimeout: 8_000, socketTimeout: 8_000,
+        });
+        const valid = await transporter.verify();
+        checks.push({ key: "mail", status: valid ? "HEALTHY" : "FAILED", detail: valid ? "SMTP authentication succeeded; no email was sent." : "SMTP verification failed; no email was sent.", durationMs: Date.now() - began });
+      } catch {
+        checks.push({ key: "mail", status: "FAILED", detail: "SMTP connection verification failed; no email was sent.", durationMs: Date.now() - began });
+      } finally {
+        transporter?.close();
+      }
+    }
+
     const configOnly: Array<[keyof typeof configured, string]> = [
-      ["razorpay", "Credentials are present; no payment API or customer payment was accessed."],
       ["razorpayWebhook", "Webhook secret is present; no webhook was replayed."],
-      ["oci", "OCI credentials are present; no bucket listing, object read or upload was performed."],
-      ["ociRecovery", "Primary and recovery bucket configuration is present; no recovery object was accessed."],
-      ["mail", "SMTP credentials are present; no SMTP connection or email was sent."],
       ["hostingerIncomingWebhook", "Incoming webhook secret is present; no webhook was invoked."],
     ];
     for (const [key, detail] of configOnly) {
