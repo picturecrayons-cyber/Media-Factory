@@ -256,17 +256,6 @@ export async function signDownload(opts: { key: string; expiresIn?: number; buck
   return { url: signed.url, key: opts.key, bucket: signed.bucket, method: "GET" as const };
 }
 
-export async function verifyBucketAccess(bucket?: string) {
-  const cfg = config();
-  const targetBucket = bucket?.trim() || cfg.bucket;
-  const namespace = await resolveNamespace(cfg);
-  const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}`;
-  const res = await signedFetch({ cfg, method: "GET", path, timeoutMs: 10_000 });
-  if (!res.ok) throw new Error(`HTTP_${res.status}`);
-  await res.body?.cancel();
-  return true;
-}
-
 export async function verifyObject(key: string, expectedContentType?: string | null, bucket?: string) {
   const cfg = config();
   const targetBucket = bucket?.trim() || cfg.bucket;
