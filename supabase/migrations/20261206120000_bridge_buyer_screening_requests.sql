@@ -49,6 +49,10 @@ create table if not exists public.bridge_buyer_screening_requests (
     unique (buyer_user_id, idempotency_key)
 );
 
+create unique index if not exists bridge_buyer_screening_one_pending_per_title_uidx
+  on public.bridge_buyer_screening_requests(buyer_user_id, title_id)
+  where status = 'REQUESTED';
+
 create index if not exists bridge_buyer_screening_status_requested_idx
   on public.bridge_buyer_screening_requests(status, requested_at desc);
 create index if not exists bridge_buyer_screening_buyer_requested_idx
