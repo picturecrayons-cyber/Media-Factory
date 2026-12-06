@@ -138,6 +138,7 @@ function DashboardBody() {
           <Command to="/admin/submissions" title="Owner submission queue" />
           <Command to="/admin/services" title="Services desk" />
           <Command to="/admin/integrations" title="Integration health" />
+          <Command to="/admin/buyers" title="Buyer management" />
           <Command to="/cms?tab=ingest" title="Direct ingest / Create Title" />
           <Command to="/cms?tab=licensing" title="Licensing control" />
           <Command to="/cms?tab=publishing" title="Publishing control" />
