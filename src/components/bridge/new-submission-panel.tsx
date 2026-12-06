@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { CreateTitleForm } from "@/components/bridge/title-desk";
-import { StoryConceptForm } from "@/components/bridge/story-concept-form";
+
 import { Button } from "@/components/ui/button";
 import { STORY_CONCEPT_ENABLED } from "@/lib/bridge/story-concept";
 
@@ -92,7 +92,9 @@ export function NewSubmissionPanel() {
             Submit for admin curation. Not published to Loop automatically.
           </p>
           <div className="mt-4">
-            <StoryConceptForm />
+            <Link to="/submit-concept" className="inline-flex rounded-full border border-line px-5 py-2 text-sm font-semibold hover:border-accent">
+              Continue to secure checkout →
+            </Link>
           </div>
         </div>
       )}

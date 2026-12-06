@@ -165,6 +165,29 @@ export async function grantFromCapturedPayment(opts: {
   }
 
   if (!payment.title_id) {
+    if (payment.purpose === "story_concept_curation" && payment.provider === "razorpay") {
+      const concept = await sql<{id:string;owner_user_id:string;payment_amount_paise:number;payment_status:string}> `
+        select id::text as id,owner_user_id,payment_amount_paise,payment_status
+        from bridge_concept_submissions where payment_order_id=${opts.orderId} for update
+      `;
+      const target=concept[0];
+      if (!target || target.owner_user_id !== payment.user_id) throw new Error("Story / Concept order has no matching owner-bound submission");
+      if (Number(target.payment_amount_paise) !== captured.amount || captured.currency !== "INR") throw new Error("Story / Concept payment amount mismatch");
+      if (target.payment_status === "REFUNDED") throw new Error("Refunded Story / Concept submission cannot be verified");
+      await sql`
+        update bridge_payments set status='captured',provider_payment_id=${opts.paymentId},verified_at=now()
+        where id=${payment.id} and (provider_payment_id is null or provider_payment_id=${opts.paymentId})
+      `;
+      await sql`
+        update bridge_concept_submissions set payment_id=${opts.paymentId},payment_status='VERIFIED',updated_at=now()
+        where id=${target.id}::uuid and owner_user_id=${payment.user_id}
+          and payment_order_id=${opts.orderId} and payment_amount_paise=${captured.amount}
+          and payment_status in ('PENDING','UNVERIFIED')
+      `;
+      await writeAudit({actorUserId:opts.actorUserId??payment.user_id,action:"story_concept.payment_verified",
+        entityType:"bridge_concept_submission",entityId:target.id,metadata:{orderId:opts.orderId,paymentId:opts.paymentId,amountPaise:captured.amount}});
+      return {paymentId:payment.id,entitled:false,conceptSubmissionId:target.id,verified:true};
+    }
     await sql`
       update bridge_payments
       set status = 'captured', provider_payment_id = ${opts.paymentId}, verified_at = now()
@@ -491,6 +514,16 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
         orderId: payment.order_id,
         paymentId: payment.id,
       });
+    } else if (eventName === "payment.failed" && payment?.id && payment.order_id) {
+      await sql`
+        update bridge_payments set status='failed'
+        where provider_order_id=${payment.order_id} and purpose='story_concept_curation'
+          and status<>'captured'
+      `;
+      await sql`
+        update bridge_concept_submissions set payment_status='FAILED',updated_at=now()
+        where payment_order_id=${payment.order_id} and payment_status='PENDING'
+      `;
     }
     const completed = await sql<{ event_id: string }>`
       update bridge_webhook_events
