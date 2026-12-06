@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   canResubmitOwnerAdminSubmission,
+  canPerformOwnerLegalReview,
   evaluateOwnerAdminSubmissionReadiness,
   isOwnerSubmissionReviewer,
 } from "./owner-admin-submission-policy.ts";
@@ -77,4 +78,14 @@ test("allows an unrelated Super Admin to decide another owner's submission", () 
     ownerUserId: "owner-1",
     activeStudioMembership: false,
   }), false);
+});
+
+test("Super Admin can perform Legal Review without a separate Legal Reviewer account", () => {
+  assert.equal(canPerformOwnerLegalReview("super_admin"), true);
+});
+
+test("legacy Legal Reviewer role remains compatible and non-reviewer roles are denied", () => {
+  assert.equal(canPerformOwnerLegalReview("legal_reviewer"), true);
+  assert.equal(canPerformOwnerLegalReview("creator"), false);
+  assert.equal(canPerformOwnerLegalReview(null), false);
 });
