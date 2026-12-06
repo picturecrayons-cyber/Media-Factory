@@ -37,7 +37,7 @@ function Internal() {
             canRevoke={hasPermission(actor, "loop.revoke")}
             canManageOwnerSubmission={actor.internalRole === "admin" || actor.internalRole === "super_admin"}
             canReviewLegal={actor.internalRole === "legal_reviewer" || actor.internalRole === "super_admin"}
-            canDecideLegal={actor.internalRole === "legal_reviewer"}
+            canDecideLegal={actor.internalRole === "legal_reviewer" || actor.internalRole === "super_admin"}
             canIntakeLegal={actor.internalRole === "super_admin"}
           />
         </BridgeShell>
