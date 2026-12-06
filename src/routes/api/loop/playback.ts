@@ -232,8 +232,8 @@ export const Route = createFileRoute("/api/loop/playback")({
           const contentRange = upstream.headers.get("content-range");
           let rangeIsValid = false;
           if (range && contentRange && upstream.status === 206) {
-            const match = /^bytes (\\d+)-(\\d+)\\/(\\d+)$/.exec(contentRange);
-            const requested = /^bytes=(\\d*)-(\\d*)$/.exec(range);
+            const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(contentRange);
+            const requested = /^bytes=(\d*)-(\d*)$/.exec(range);
             if (match && requested) {
               const actualStart = Number(match[1]);
               const actualEnd = Number(match[2]);
