@@ -161,14 +161,8 @@ having not exists (
     and effective_from<=now() and (effective_to is null or effective_to>now())
 );
 
--- Testing defaults to 18% GST only when no active INR tax rate exists.
--- Production tax configuration must be reviewed before release; existing active rates are never overwritten.
-insert into public.bridge_tax_rates(currency,rate_percent,active,effective_from,created_by)
-select 'INR',18,true,now(),'story-concept-checkout-migration'
-where not exists (
-  select 1 from public.bridge_tax_rates
-  where currency='INR' and active=true and effective_from<=now()
-    and (effective_to is null or effective_to>now())
-);
+-- Do not invent a GST rate in a schema migration.
+-- Finance must configure the applicable INR GST rate in bridge_tax_rates before checkout is enabled.
+-- Story / Concept checkout fails closed when no active rate exists.
 
 commit;
