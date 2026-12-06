@@ -239,3 +239,14 @@ test("Buyer screening requests are idempotent, audited workflow records with no 
   assert.match(buyerScreeningMigration, /organization_type in \('creator', 'studio', 'buyer', 'internal'\)/i);
   assert.match(buyerScreeningMigration, /decisions are audited and do not create licensing rights or entitlements/i);
 });
+
+const confidentialReviewMigration = readFileSync(new URL("../supabase/migrations/20261207100000_bridge_confidential_review_rls.sql", import.meta.url), "utf8");
+
+test("confidential QC, Legal and rights evidence RLS excludes owner and buyer identities", () => {
+  assert.ok(replaySource.includes("20261207100000_bridge_confidential_review_rls.sql"));
+  assert.match(confidentialReviewMigration, /private\\.bridge_current_internal_role\\(\\)/);
+  assert.match(confidentialReviewMigration, /'qc_reviewer', 'admin', 'super_admin'/);
+  assert.match(confidentialReviewMigration, /'legal_reviewer', 'admin', 'super_admin'/);
+  assert.doesNotMatch(confidentialReviewMigration, /bridge_can_read_title/);
+  assert.match(confidentialReviewMigration, /for select to authenticated/i);
+});
