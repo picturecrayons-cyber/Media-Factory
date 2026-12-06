@@ -33,7 +33,7 @@ export function MyStoryConcepts({ userId }: { userId: string }) {
 
   return (
     <section>
-      <h2 className="mb-3 text-lg font-semibold">Story concepts</h2>
+      <h2 className="mb-3 text-lg font-semibold">Story / Concept status</h2>
       <ul className="divide-y divide-line rounded-sm border border-line">
         {concepts.map((c) => {
           const logline = listLogline(c.logline);
