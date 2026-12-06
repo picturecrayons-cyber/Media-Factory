@@ -240,9 +240,17 @@ export const listOwnershipLegalReviewQueue = createServerFn({ method: "GET" })
         select to_status from bridge_owner_legal_intake_events
         where package_id=p.id order by created_at desc,id desc limit 1
       ) iev on true
-      where (${actor.internalRole === "super_admin"} and coalesce(iev.to_status,'SUBMITTED') in ('SUBMITTED','CORRECTIONS_REQUESTED'))
-         or (${actor.internalRole === "legal_reviewer"} and coalesce(iev.to_status,'SUBMITTED')='ACCEPTED_INTAKE'
-             and coalesce(ev.to_status,p.status) in ('SUBMITTED','UNDER_LEGAL_REVIEW','CORRECTIONS_REQUESTED'))
+      where (
+        (${actor.internalRole === "super_admin"} and coalesce(iev.to_status,'SUBMITTED') in ('SUBMITTED','CORRECTIONS_REQUESTED'))
+        or (${actor.internalRole === "legal_reviewer"} and coalesce(iev.to_status,'SUBMITTED')='ACCEPTED_INTAKE'
+            and coalesce(ev.to_status,p.status) in ('SUBMITTED','UNDER_LEGAL_REVIEW','CORRECTIONS_REQUESTED'))
+      )
+      and p.claimant_user_id <> ${actor.userId}
+      and not exists (
+        select 1 from bridge_titles t
+        join bridge_organization_memberships m on m.organization_id=t.owner_organization_id
+        where t.id=p.title_id and m.user_id=${actor.userId} and m.status='active'
+      )
       order by p.submitted_at asc
     `;
     return { packages: rows };
@@ -262,9 +270,10 @@ export const decideOwnershipLegalPackage = createServerFn({ method: "POST" })
     await assertAal2BearerToken(context.bearerToken);
     const sql = await getSql();
     return await sql.transaction(async (tx) => {
-      const rows = await tx<{ id:string; claimant_user_id:string; status:string; title_id:string }>`
-        select p.id,p.claimant_user_id,p.title_id,coalesce(ev.to_status,p.status) as status
+      const rows = await tx<{ id:string; claimant_user_id:string; status:string; title_id:string; owner_organization_id:string | null }>`
+        select p.id,p.claimant_user_id,p.title_id,t.owner_organization_id,coalesce(ev.to_status,p.status) as status
         from bridge_owner_legal_packages p
+        join bridge_titles t on t.id=p.title_id
         left join lateral (
           select to_status from bridge_owner_legal_package_events
           where package_id=p.id order by created_at desc,id desc limit 1
@@ -274,6 +283,16 @@ export const decideOwnershipLegalPackage = createServerFn({ method: "POST" })
       const item = rows[0];
       if (!item) throw new Error("Package not found");
       if (item.claimant_user_id === actor.userId) throw new Error("A claimant cannot review their own package");
+      if (item.owner_organization_id) {
+        const membership = await tx<{ active: boolean }>`
+          select exists (
+            select 1 from bridge_organization_memberships
+            where organization_id=${item.owner_organization_id}
+              and user_id=${actor.userId} and status='active'
+          ) as active
+        `;
+        if (membership[0]?.active) throw new Error("A Studio member cannot review their own organization's legal package");
+      }
       const next = {
         START_REVIEW: "UNDER_LEGAL_REVIEW",
         REQUEST_CORRECTIONS: "CORRECTIONS_REQUESTED",
