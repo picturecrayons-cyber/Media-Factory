@@ -66,7 +66,8 @@ function StudioWorkspace({ actor }: { actor: BridgeActor }) {
             </section>
             <div className="rounded-2xl border border-line bg-surface p-5">
               <h3 className="font-display text-xl font-semibold">Continue your Studio work</h3>
-              <p className="mt-1 text-sm text-muted">Start a film submission or return to a title already in progress.</p>
+              <p className="mt-1 text-sm text-muted">Choose one of the two separate submission products, or return to a title already in progress.</p>
+              <div className="mt-4"><NewSubmissionPanel /></div>
               <div className="mt-4 flex flex-wrap gap-2">
                 <button type="button" onClick={() => setActiveTab("films")} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg">Add or manage films</button>
                 <button type="button" onClick={() => setActiveTab("production")} className="rounded-full border border-line px-4 py-2 text-sm font-semibold">Open Production</button>
