@@ -109,7 +109,7 @@ export async function verifyDistributionPreflight(
     year: number | null;
     runtime_minutes: number | null;
     content_type: string | null;
-    genres: unknown;
+    genres: string[] | null;
   }>`
     select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type, genres
     from bridge_titles
