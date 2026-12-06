@@ -77,6 +77,22 @@ function stableSerialize(value: unknown): string {
   return JSON.stringify(value);
 }
 
+type StoryConceptPayload = z.infer<typeof payloadSchema>;
+
+function normalizePayload(value: StoryConceptPayload) {
+  return {
+    titleName: value.titleName,
+    logline: value.logline,
+    synopsis: value.synopsis,
+    genre: value.genre,
+    estimatedBudgetRange: value.estimatedBudgetRange ?? null,
+    targetPlatforms: value.targetPlatforms,
+    treatmentUrl: value.treatmentUrl || null,
+    screenplayUrl: value.screenplayUrl || null,
+    language: value.language,
+  };
+}
+
 
 export const createStoryConceptPaymentOrder = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -105,7 +121,7 @@ export const createStoryConceptPaymentOrder = createServerFn({ method: "POST" })
       let intent = existing[0];
 
       if (intent?.status === "PAID") throw new Error("This Story / Concept submission has already been paid.");
-      if (intent && stableSerialize(payloadSchema.parse(intent.payload)) !== stableSerialize(payloadSchema.parse(data))) {
+      if (intent && stableSerialize(normalizePayload(payloadSchema.parse(intent.payload))) !== stableSerialize(normalizePayload(payloadSchema.parse(data)))) {
         throw new Error("This checkout was started with different submission details. Start a new checkout.");
       }
       if (intent && ["FAILED", "EXPIRED"].includes(intent.status)) {
@@ -178,12 +194,7 @@ export const createStoryConceptPaymentOrder = createServerFn({ method: "POST" })
              subtotal_paise,tax_paise,total_paise,status)
           values
             (${intentId}::uuid,${actor.userId},${titleId},${data.idempotencyKey},
-             ${JSON.stringify({
-               titleName: data.titleName, logline: data.logline, synopsis: data.synopsis,
-               genre: data.genre, estimatedBudgetRange: data.estimatedBudgetRange ?? null,
-               targetPlatforms: data.targetPlatforms, treatmentUrl: data.treatmentUrl || null,
-               screenplayUrl: data.screenplayUrl || null, language: data.language,
-             })}::jsonb,
+             ${JSON.stringify(normalizePayload(payloadSchema.parse(data)))}::jsonb,
              ${rate.id}::uuid,${taxRate.id}::uuid,${rate.version},
              ${subtotalPaise},${taxPaise},${totalPaise},'CREATED')
           returning id
