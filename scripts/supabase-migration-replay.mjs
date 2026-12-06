@@ -69,6 +69,7 @@ const candidateMigrations = new Set([
   "20261204190000_bridge_creator_ownership_legal_submissions.sql",
   "20261205090000_bridge_studio_operations_workspace.sql",
   "20261206014651_bridge_identity_policy_helpers_20261206.sql",
+  "20261206030000_bridge_story_concept_checkout_schema.sql",
 ]);
 const candidateNames = allMigrationNames.filter((name) => candidateMigrations.has(name));
 const names = allMigrationNames.filter((name) => !candidateMigrations.has(name));
@@ -860,6 +861,7 @@ try {
     "public.bridge_service_request_notifications",
     "public.bridge_story_concept_review_events",
     "public.bridge_story_concept_notifications",
+    "public.bridge_story_concept_checkout_intents",
     "public.bridge_title_owner_interests",
     "public.bridge_investment_agreements",
     "public.bridge_licensing_receipts",
@@ -878,6 +880,78 @@ try {
         missingTables.map((row) => row.name).join(", "),
     );
   }
+
+  const checkoutAccess = await client.query(`
+    select c.relrowsecurity as rls_enabled,
+      has_table_privilege('anon',c.oid,'SELECT') as anon_select,
+      has_table_privilege('anon',c.oid,'INSERT') as anon_insert,
+      has_table_privilege('authenticated',c.oid,'SELECT') as authenticated_select,
+      has_table_privilege('authenticated',c.oid,'INSERT') as authenticated_insert,
+      has_table_privilege('service_role',c.oid,'SELECT') as service_select,
+      has_table_privilege('service_role',c.oid,'INSERT') as service_insert,
+      has_table_privilege('service_role',c.oid,'UPDATE') as service_update
+    from pg_class c
+    where c.oid='public.bridge_story_concept_checkout_intents'::regclass
+  `);
+  if (
+    checkoutAccess.rows.length !== 1 ||
+    !checkoutAccess.rows[0].rls_enabled ||
+    checkoutAccess.rows[0].anon_select ||
+    checkoutAccess.rows[0].anon_insert ||
+    checkoutAccess.rows[0].authenticated_select ||
+    checkoutAccess.rows[0].authenticated_insert ||
+    !checkoutAccess.rows[0].service_select ||
+    !checkoutAccess.rows[0].service_insert ||
+    !checkoutAccess.rows[0].service_update
+  ) {
+    throw new Error("Story / Concept checkout intents must remain server-only: " + JSON.stringify(checkoutAccess.rows));
+  }
+
+  const checkoutColumns = await client.query(`
+    select table_name,column_name
+    from information_schema.columns
+    where table_schema='public'
+      and (
+        (table_name='bridge_story_concept_submissions' and column_name in ('payment_id','payment_status','paid_at','fee_certified_at'))
+        or (table_name='bridge_payments' and column_name in ('service_code','subtotal_paise','tax_paise','pricing_rate_version','tax_rate_id'))
+        or (table_name='bridge_story_concept_checkout_intents' and column_name in ('user_id','title_id','idempotency_key','total_paise','provider_order_id','payment_id','status'))
+      )
+  `);
+  const expectedCheckoutColumns = [
+    'bridge_story_concept_submissions.payment_id',
+    'bridge_story_concept_submissions.payment_status',
+    'bridge_story_concept_submissions.paid_at',
+    'bridge_story_concept_submissions.fee_certified_at',
+    'bridge_payments.service_code',
+    'bridge_payments.subtotal_paise',
+    'bridge_payments.tax_paise',
+    'bridge_payments.pricing_rate_version',
+    'bridge_payments.tax_rate_id',
+    'bridge_story_concept_checkout_intents.user_id',
+    'bridge_story_concept_checkout_intents.title_id',
+    'bridge_story_concept_checkout_intents.idempotency_key',
+    'bridge_story_concept_checkout_intents.total_paise',
+    'bridge_story_concept_checkout_intents.provider_order_id',
+    'bridge_story_concept_checkout_intents.payment_id',
+    'bridge_story_concept_checkout_intents.status',
+  ];
+  const foundCheckoutColumns = new Set(checkoutColumns.rows.map((row) => row.table_name + '.' + row.column_name));
+  const missingCheckoutColumns = expectedCheckoutColumns.filter((column) => !foundCheckoutColumns.has(column));
+  if (missingCheckoutColumns.length) {
+    throw new Error("Story / Concept checkout schema parity is incomplete: " + missingCheckoutColumns.join(", "));
+  }
+
+  const storyFee = await client.query(`
+    select count(*)::int as active_fee_rows
+    from public.bridge_service_rates
+    where service_code='STORY_CONCEPT_NETWORK_SUBMISSION'
+      and active=true and base_price_paise=149900
+      and effective_from<=now() and (effective_to is null or effective_to>now())
+  `);
+  if (storyFee.rows[0]?.active_fee_rows !== 1) {
+    throw new Error("Story / Concept service rate must be ₹1,499 before GST: " + JSON.stringify(storyFee.rows));
+  }
+  console.log("[migration-replay] PASS: Story / Concept checkout is server-only, schema-aligned and priced at ₹1,499 before configured GST.");
 
   const financeRls = await client.query(`
     select c.relname,c.relrowsecurity as rls_enabled,
