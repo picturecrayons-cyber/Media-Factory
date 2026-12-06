@@ -200,3 +200,33 @@ test("Bridge identity-link table remains server-only while self-read RLS uses th
   assert.ok(!normalizedMigration.includes("from public.bridge_loop_identity_links"));
   assert.ok(replaySource.includes("20261206014651_bridge_identity_policy_helpers_20261206.sql"));
 });
+
+
+const storyCheckoutMigration = readFileSync(new URL("../supabase/migrations/20261206030000_bridge_story_concept_checkout_schema.sql", import.meta.url), "utf8");
+const storyCheckoutSource = readFileSync(new URL("../src/lib/bridge/story-concept-checkout.ts", import.meta.url), "utf8");
+const storyConceptApiSource = readFileSync(new URL("../src/lib/bridge/story-concept-api.ts", import.meta.url), "utf8");
+const storyConceptFormSource = readFileSync(new URL("../src/components/bridge/story-concept-form.tsx", import.meta.url), "utf8");
+const storyConceptPricingSource = readFileSync(new URL("../src/lib/bridge/story-concept-pricing.ts", import.meta.url), "utf8");
+
+test("paid Story / Concept checkout is included in disposable replay and remains fail-closed", () => {
+  assert.ok(replaySource.includes("20261206030000_bridge_story_concept_checkout_schema.sql"));
+  assert.ok(replaySource.includes("public.bridge_story_concept_checkout_intents"));
+  assert.ok(replaySource.includes("Story / Concept checkout intents must remain server-only"));
+  assert.ok(replaySource.includes("Story / Concept service rate must be ₹1,499 before GST"));
+  assert.match(storyCheckoutMigration, /create table if not exists public\.bridge_story_concept_checkout_intents/);
+  assert.match(storyCheckoutMigration, /alter table public\.bridge_story_concept_checkout_intents enable row level security/);
+  assert.match(storyCheckoutMigration, /revoke all on public\.bridge_story_concept_checkout_intents from public,anon,authenticated/i);
+  assert.match(storyCheckoutMigration, /base_price_paise=149900/);
+  assert.doesNotMatch(storyCheckoutMigration, /insert into public\.bridge_tax_rates/i);
+  assert.match(storyCheckoutSource, /verifyRazorpaySignature/);
+  assert.match(storyCheckoutSource, /captured\.status !== "captured"/);
+  assert.match(storyCheckoutSource, /captured\.amount !== Number\(item\.total_paise\)/);
+  assert.match(storyCheckoutSource, /STORY_CONCEPT_SERVICE_CODE/);
+  assert.match(storyCheckoutSource, /on conflict\(idempotency_key\) where idempotency_key is not null do nothing/i);
+  assert.match(storyCheckoutSource, /no active rate exists|GST rate is not configured/i);
+  assert.match(storyConceptApiSource, /payment_status = 'PAID'/);
+  assert.match(storyConceptApiSource, /written decision of at least 8 characters/i);
+  assert.match(storyConceptFormSource, /createStoryConceptPaymentOrder/);
+  assert.match(storyConceptFormSource, /verifyStoryConceptPayment/);
+  assert.match(storyConceptPricingSource, /149900/);
+});
