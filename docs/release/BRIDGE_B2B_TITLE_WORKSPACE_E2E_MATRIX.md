@@ -102,3 +102,35 @@ The Super Admin Auth directory query executes against Testing. The read-only agg
 - Creator, Studio and Super Admin authenticated browser E2E: NOT YET RUN on the latest Preview deployment.
 - OCI upload/protected playback, Hostinger SMTP, Razorpay Test Mode and independent security review: NOT VERIFIED.
 - Production: HOLD — NOT CERTIFIED. No Production data, deployment, rights or publication state was changed.
+
+
+## 2026-12-07 authenticated Preview evidence and ownership reconciliation
+
+The following results were observed on the Bridge Testing Preview from authenticated Creator, Studio and Super Admin workspaces. These are access/data-load confirmations, not full end-to-end submission or negative authorization certification.
+
+| Scenario | Observed evidence | Status |
+|---|---|---|
+| Creator workspace | Authenticated Creator dashboard loaded; server-scoped query returned 2 DRAFT titles and recent activity | CONFIRMED — access and read path only |
+| Studio workspace | Authenticated Studio dashboard loaded; 4 DRAFT titles returned; read-only roster showed one active Studio owner | CONFIRMED — access and read path only |
+| Super Admin workspace | Authenticated Super Admin dashboard loaded; 3 configured title records shown, all DRAFT | CONFIRMED — access and read path only |
+| Super Admin AAL2 | Security page showed authenticator enrolled and current session AAL2 verified | CONFIRMED on the observed session |
+| Super Admin People & Access directory | Authenticated directory page and full pagination not yet rechecked after latest session refresh | NOT VERIFIED |
+| Creator / Studio submission and evidence | No submission or evidence-write E2E was performed | NOT RUN |
+| Cross-account / cross-organization denial | No negative browser/API attempts were performed | NOT RUN |
+
+### Read-only ownership audit finding
+
+Testing SELECTs comparing the visible title IDs with their linked Bridge profiles show that the different Creator, Studio and Super Admin title counts belong to different user/organization scopes; they must not be forced to match.
+
+A separate exception was found: three DRAFT titles (Pranayam 1947, Malayalakkara Residency, Jananam 1947 Pranayam Thudarunnu) have owner_account_type=studio while the linked Bridge profile is independent_creator; the title rows have no owner organization while the profile is linked to StreamVista OPC Pvt Ltd. A fourth Testing title has a similar account-type/organization metadata discrepancy. The linked profile identity and owner membership were present in the read-only checks, but the title-to-profile metadata is inconsistent.
+
+No ownership, organization, QC, rights, entitlement, payment, or publication fields were changed. These exceptions must be resolved only from verified chain-of-title and organization authorization evidence. Until then, affected titles remain ineligible for release. The new Super Admin ownership reconciliation panel is read-only and reports these exceptions without applying corrections.
+
+### Remaining external and negative-test gates
+
+- Cross-account and cross-organization denial tests remain NOT RUN.
+- Owner-package submission idempotency and Super Admin queue verification remain NOT RUN.
+- OCI Primary ingest remains blocked until the dedicated Testing identity, bucket and bridge-testing/ prefix restrictions are provisioned and independently confirmed.
+- Hostinger SMTP receipt, Razorpay Test Mode order/webhook fulfillment and protected Loop playback remain NOT VERIFIED.
+- Independent security review and formal PR approval remain outstanding.
+- Production remains HOLD — NOT CERTIFIED.

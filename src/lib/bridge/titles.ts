@@ -14,6 +14,7 @@ import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
+import { getTitleOwnershipMismatchReasons } from "./title-ownership-reconciliation";
 
 type TitleRow = {
   id: string;
@@ -703,5 +704,114 @@ export const listAuditLogs = createServerFn({ method: "GET" })
         metadata: r.metadata,
         createdAt: asIso(r.created_at),
       })),
+    };
+  });
+
+
+/**
+ * Read-only ownership reconciliation for Super Admin. This reports profile/title
+ * metadata mismatches; it never rewrites title ownership or organization links.
+ */
+export const listTitleOwnershipExceptions = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
+    if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
+    assertInternalAal2(actor, context.bearerToken);
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string;
+      name: string;
+      owner_user_id: string;
+      title_owner_account_type: string;
+      profile_account_type: string | null;
+      title_owner_organization_id: string | null;
+      profile_organization_id: string | null;
+      profile_organization_name: string | null;
+      status: string;
+      record_classification: string | null;
+      profile_exists: boolean;
+      identity_verified: boolean;
+      active_owner_membership: boolean;
+    }>`
+      select
+        t.id,
+        t.name,
+        t.owner_user_id,
+        t.owner_account_type as title_owner_account_type,
+        p.account_type as profile_account_type,
+        t.owner_organization_id::text as title_owner_organization_id,
+        p.organization_id::text as profile_organization_id,
+        o.legal_name as profile_organization_name,
+        t.status,
+        t.record_classification,
+        (p.user_id is not null) as profile_exists,
+        exists (
+          select 1
+          from bridge_loop_identity_links l
+          join auth.users au on au.id = l.auth_user_id
+          where l.bridge_user_id = p.user_id
+            and l.verified_at is not null
+            and p.email_verified is true
+            and au.email_confirmed_at is not null
+            and lower(au.email) = lower(p.email)
+        ) as identity_verified,
+        exists (
+          select 1
+          from bridge_organization_memberships m
+          where m.user_id = p.user_id
+            and m.organization_id = p.organization_id
+            and m.membership_role = 'owner'
+            and m.status = 'active'
+        ) as active_owner_membership
+      from bridge_titles t
+      left join bridge_profiles p on p.user_id = t.owner_user_id
+      left join bridge_organizations o on o.id = p.organization_id
+      where p.user_id is null
+        or t.owner_account_type <> p.account_type
+        or (
+          t.owner_account_type = 'studio'
+          and t.owner_organization_id is distinct from p.organization_id
+        )
+        or not exists (
+          select 1
+          from bridge_loop_identity_links l
+          join auth.users au on au.id = l.auth_user_id
+          where l.bridge_user_id = p.user_id
+            and l.verified_at is not null
+            and p.email_verified is true
+            and au.email_confirmed_at is not null
+            and lower(au.email) = lower(p.email)
+        )
+      order by t.updated_at desc, t.id
+      limit 100
+    `;
+    return {
+      exceptions: rows.map((row) => ({
+        titleId: row.id,
+        titleName: row.name,
+        ownerUserId: row.owner_user_id,
+        titleOwnerAccountType: row.title_owner_account_type,
+        profileAccountType: row.profile_account_type,
+        titleOwnerOrganizationId: row.title_owner_organization_id,
+        profileOrganizationId: row.profile_organization_id,
+        profileOrganizationName: row.profile_organization_name,
+        titleStatus: row.status,
+        recordClassification: row.record_classification ?? "UNCLASSIFIED",
+        identityVerified: row.identity_verified,
+        activeOwnerMembership: row.active_owner_membership,
+        reasons: getTitleOwnershipMismatchReasons({
+          profileExists: row.profile_exists,
+          titleOwnerAccountType: row.title_owner_account_type,
+          profileAccountType: row.profile_account_type,
+          titleOwnerOrganizationId: row.title_owner_organization_id,
+          profileOrganizationId: row.profile_organization_id,
+          identityVerified: row.identity_verified,
+          activeOwnerMembership: row.active_owner_membership,
+        }),
+      })),
+      readOnly: true as const,
+      authority: "CRAYONS_BRIDGE" as const,
     };
   });
