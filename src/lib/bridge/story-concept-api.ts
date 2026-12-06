@@ -123,7 +123,7 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
       `
         select c.*, t.name as title_name, t.owner_user_id,
           p.email as owner_email, p.display_name as owner_display_name,
-          o.name as owner_organization_name
+          o.legal_name as owner_organization_name
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
         left join bridge_profiles p on p.user_id = t.owner_user_id
