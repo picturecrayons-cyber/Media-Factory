@@ -253,15 +253,17 @@ export function StoryConceptForm() {
         />
       </label>
 
-      <div className="rounded-xl border border-line bg-elevated p-4 text-xs leading-relaxed text-muted sm:col-span-2">
-        One-time submission fee: ₹1,499 + applicable GST. Payment must be captured and verified
-        before the concept enters the review queue. Payment does not guarantee acceptance,
-        a buyer introduction, a licensing deal or publication to Loop.
+      <div className="rounded-xl border border-line bg-elevated p-4 text-sm leading-relaxed sm:col-span-2">
+        <p className="font-semibold text-fg">One-time submission fee</p>
+        <div className="mt-2 flex justify-between gap-3 text-muted"><span>Submission fee</span><span>₹1,499.00</span></div>
+        <div className="flex justify-between gap-3 text-muted"><span>GST (18%)</span><span>₹269.82</span></div>
+        <div className="mt-2 flex justify-between gap-3 border-t border-line pt-2 font-semibold text-fg"><span>Total payable</span><span>₹1,768.82</span></div>
+        <p className="mt-3 text-xs text-muted">Payment must be captured and verified before the concept enters the review queue. Payment does not guarantee acceptance, a buyer introduction, a licensing deal or publication to Loop.</p>
       </div>
 
       <div className="sm:col-span-2">
         <Button type="submit" disabled={mut.isPending} className="w-full rounded-full sm:w-auto sm:px-8">
-          {mut.isPending ? "Opening secure checkout…" : "Pay ₹1,499 + GST & submit"}
+          {mut.isPending ? "Opening secure checkout…" : "Pay ₹1,768.82 & submit"}
         </Button>
       </div>
     </form>
