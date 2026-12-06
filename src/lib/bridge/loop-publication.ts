@@ -224,14 +224,26 @@ export async function verifyDistributionPreflight(
       `
     : [];
   const grantEvidence = licenses[0]?.evidence ?? [];
-  const commercialTerms = grantEvidence.find((item) => item.commercialTerms)?.commercialTerms;
-  const verifiedEvidence = hasVerifiedPublicationEvidence({
-    evidence: grantEvidence,
-    legalApprovalExists: Boolean(reviews[0]?.legal_ok),
+  const hasSignedAgreement = grantEvidence.some((item) => {
+    const type = String(item.type ?? "").toUpperCase();
+    const verified = item.verificationStatus === "VERIFIED" &&
+      typeof item.documentId === "string" && item.documentId.length > 0 &&
+      typeof item.verifiedBy === "string" && item.verifiedBy.length > 0;
+    return verified && ["SIGNED_DISTRIBUTION_AGREEMENT", "EXECUTED_DISTRIBUTION_AGREEMENT"].includes(type);
   });
-  if (!verifiedEvidence) {
-    reasons.push("A verified chain-of-title/ownership document and executed distribution agreement, reviewed by an authorized Legal Reviewer, are required.");
-  }
+  const hasOwnershipEvidence = grantEvidence.some((item) => {
+    const type = String(item.type ?? "").toUpperCase();
+    const verified = item.verificationStatus === "VERIFIED" &&
+      typeof item.documentId === "string" && item.documentId.length > 0 &&
+      typeof item.verifiedBy === "string" && item.verifiedBy.length > 0;
+    return verified && ["VERIFIED_CHAIN_OF_TITLE", "VERIFIED_OWNERSHIP_DOCUMENT"].includes(type);
+  });
+  const approvedLegal = reviews[0]?.legal_ok === true && Boolean(rightsGrantId);
+  const verifiedEvidence = hasSignedAgreement && hasOwnershipEvidence && approvedLegal;
+  const commercialTerms = grantEvidence.find((item) => item.commercialTerms)?.commercialTerms;
+  if (!hasSignedAgreement) reasons.push("A verified executed distribution agreement is required.");
+  if (!hasOwnershipEvidence) reasons.push("Verified ownership/chain-of-title evidence is required.");
+  if (!approvedLegal) reasons.push("Authorized legal approval must reference the exact active rights grant.");
   if (
     !commercialTerms ||
     commercialTerms.rightsOwnerSharePct !== 80 ||
@@ -399,10 +411,19 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
         const selectedGrantEvidence = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence ?? [];
-        const verifiedEvidence = hasVerifiedPublicationEvidence({
-          evidence: selectedGrantEvidence,
-          legalApprovalExists: legalApproved,
-        });
+        const hasSignedAgreement = selectedGrantEvidence.some((item) =>
+          ["SIGNED_DISTRIBUTION_AGREEMENT", "EXECUTED_DISTRIBUTION_AGREEMENT"].includes(String(item.type ?? "").toUpperCase()) &&
+          item.verificationStatus === "VERIFIED" &&
+          typeof item.documentId === "string" && item.documentId.length > 0 &&
+          typeof item.verifiedBy === "string" && item.verifiedBy.length > 0
+        );
+        const hasOwnershipEvidence = selectedGrantEvidence.some((item) =>
+          ["VERIFIED_CHAIN_OF_TITLE", "VERIFIED_OWNERSHIP_DOCUMENT"].includes(String(item.type ?? "").toUpperCase()) &&
+          item.verificationStatus === "VERIFIED" &&
+          typeof item.documentId === "string" && item.documentId.length > 0 &&
+          typeof item.verifiedBy === "string" && item.verifiedBy.length > 0
+        );
+        const verifiedEvidence = hasSignedAgreement && hasOwnershipEvidence && legalApproved;
         const selectedGrantEvidence = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence ?? [];
         const verifiedEvidence = hasVerifiedPublicationEvidence({
           evidence: selectedGrantEvidence,
