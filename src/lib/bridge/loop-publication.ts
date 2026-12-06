@@ -422,8 +422,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           typeof item.verifiedBy === "string" && item.verifiedBy.length > 0
         );
         const verifiedEvidence = hasSignedAgreement && hasOwnershipEvidence && legalApproved;
-        const selectedGrantEvidence = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence ?? [];
-        const verifiedEvidence = hasSignedAgreement && hasOwnershipEvidence && legalApproved;
+
         const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
           commercialTerms?.distributorSharePct === 20;
         const gatesReady =
