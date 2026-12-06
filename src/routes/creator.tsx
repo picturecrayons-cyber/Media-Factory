@@ -127,9 +127,7 @@ function CreatorDashboard({
             <div className="mt-3"><TitleList cacheScope={actor.userId} empty="No films yet. Start your first submission above." /></div>
           </div>
           <div className="rounded-2xl border border-line bg-surface p-5">
-            <h3 className="font-semibold">Story & Concept submissions</h3>
-            <p className="mt-1 text-sm text-muted">Story ideas are reviewed separately and do not create finished-film records.</p>
-          </div>
+            </div>
         </section>
       ) : null}
 
