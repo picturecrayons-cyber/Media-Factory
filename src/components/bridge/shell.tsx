@@ -8,26 +8,31 @@ import { cn } from "@/lib/cn";
 type NavItem = { to: string; label: string };
 
 function navigationFor(actor: BridgeActor): NavItem[] {
+  if (actor.internalRole === "super_admin") {
+    const items: NavItem[] = [
+      { to: "/dashboard", label: "Overview" },
+      { to: "/admin/users", label: "Users & Access" },
+      { to: "/admin/organizations", label: "Studio Organisations" },
+      { to: "/admin/workstations", label: "Titles & Concepts" },
+      { to: "/internal", label: "Loop Gateway" },
+      { to: "/admin/audit", label: "Audit Log" },
+      { to: "/security", label: "Security" },
+    ];
+    if (isFounderDualCapabilityActor(actor)) items.splice(1, 0, { to: "/studio", label: "Studio Home" });
+    return [...items, { to: "/account", label: "Account" }];
+  }
+
   if (actor.internalRole) {
     const items: NavItem[] = [
       { to: "/internal", label: "Operations" },
       { to: "/workspace", label: "Titles" },
     ];
 
-    if (actor.internalRole === "admin" || actor.internalRole === "super_admin") {
+    if (actor.internalRole === "admin") {
       items.push(
         { to: "/admin", label: "Admin" },
         { to: "/admin-cms", label: "Website CMS" },
       );
-    }
-
-    if (actor.internalRole === "super_admin") {
-      items.unshift({ to: "/dashboard", label: "Founder Centre" });
-      items.push({ to: "/cms", label: "Loop Gateway" });
-    }
-
-    if (isFounderDualCapabilityActor(actor)) {
-      items.splice(1, 0, { to: "/studio", label: "Studio Home" });
     }
 
     return [...items, { to: "/account", label: "Account" }, { to: "/security", label: "Security" }];
