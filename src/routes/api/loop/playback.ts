@@ -5,9 +5,7 @@ import { getSql } from "@/lib/db";
 
 const ALLOWED_VIDEO_TYPES = new Set([
   "video/mp4",
-  "application/vnd.apple.mpegurl",
-  "application/x-mpegURL",
-]);
+ ]);
 const MAX_RANGE_HEADER = 256;
 
 type GrantEvidence = Record<string, unknown> & {
@@ -142,7 +140,7 @@ export const Route = createFileRoute("/api/loop/playback")({
              and e.status = 'ACTIVE'
              and e.expires_at > now()
              and e.payment_transaction_id is not null
-            where l.id = ${titleId}
+            where (l.id::text = ${titleId} or l.slug = ${titleId})
               and p.destination = 'CRAYONS_LOOP'
             limit 1
           `;
