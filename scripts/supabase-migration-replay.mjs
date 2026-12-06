@@ -21,6 +21,7 @@ const HISTORICAL_MIGRATIONS = 70;
 const PR_ONLY_MIGRATIONS = new Set([
   "20261202100000_bridge_founder_super_admin_identity_preflight.sql",
   "20261203000000_bridge_studio_title_fixture_classification.sql",
+  "20261207100000_bridge_confidential_review_rls.sql",
 ]);
 const CANDIDATE_MIGRATIONS = new Set([
   "20261123170000_bridge_legal_acceptances.sql",
@@ -33,7 +34,6 @@ const CANDIDATE_MIGRATIONS = new Set([
   "20261204190000_bridge_creator_ownership_legal_submissions.sql",
   "20261205090000_bridge_studio_operations_workspace.sql",
   "20261206120000_bridge_buyer_screening_requests.sql",
-  "20261207100000_bridge_confidential_review_rls.sql",
 ]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
