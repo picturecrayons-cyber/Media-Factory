@@ -30,7 +30,6 @@ export type LoopProfile = {
   name: string;
   kind: "adult" | "kids";
   isActive: boolean;
-  pin: string;
   avatar: string;
   createdAt: string;
 };
