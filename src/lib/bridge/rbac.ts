@@ -17,11 +17,11 @@ const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
   independent_creator: [
     "title.create", "title.read_own", "title.update_own", "title.advance_upload",
     "service.request_create", "service.request_read", "service.quote_create", "service.order_create", "asset.sign_upload", "asset.sign_download",
-    "entitlement.read_own", "delivery.read", "delivery.read_finance", "service.request_create", "service.request_read",
+    "entitlement.read_own", "delivery.read", "delivery.read_finance",
   ],
   studio: [
     "title.create", "title.read_own", "title.update_own", "title.advance_upload",
-    "service.quote_create", "service.order_create", "asset.sign_upload", "asset.sign_download",
+    "service.request_create", "service.request_read", "service.quote_create", "service.order_create", "asset.sign_upload", "asset.sign_download",
     "entitlement.read_own", "delivery.read", "delivery.read_finance",
   ],
   buyer: ["title.read_catalog", "payment.create_order", "entitlement.read_own", "asset.sign_download"],
