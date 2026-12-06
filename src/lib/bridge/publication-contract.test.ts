@@ -34,7 +34,11 @@ function harness(
     if (query.includes("from bridge_titles")) return [title];
     if (query.includes("select evidence from bridge_rights_grants"))
       return [
-        { evidence: [{ commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20 } }] },
+        { evidence: [
+          { type: "SIGNED_DISTRIBUTION_AGREEMENT", verificationStatus: "VERIFIED", documentId: "agreement-1", verifiedBy: "legal-reviewer" },
+          { type: "VERIFIED_CHAIN_OF_TITLE", verificationStatus: "VERIFIED", documentId: "ownership-1", verifiedBy: "legal-reviewer" },
+          { commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20 } },
+        ] },
       ];
     if (query.includes("from bridge_rights_grants")) return grants;
     if (query.includes("as qc_ok")) return [{ qc_ok: true, legal_ok: true }];

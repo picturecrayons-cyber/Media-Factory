@@ -76,6 +76,31 @@ function iso(v: string | Date | null) {
   return v instanceof Date ? v.toISOString() : String(v);
 }
 
+/**
+ * Publication must be tied to independently verified legal evidence and a
+ * scope-matching signed agreement. Legacy grant metadata and owner assertions
+ * are not proof of an executed agreement or legal clearance.
+ */
+export function hasVerifiedPublicationEvidence(input: {
+  evidence: unknown;
+  legalApprovalExists: boolean;
+}): boolean {
+  const evidence = Array.isArray(input.evidence) ? input.evidence : [];
+  const isVerified = (item: unknown, types: Set<string>) => {
+    if (!item || typeof item !== "object") return false;
+    const row = item as Record<string, unknown>;
+    return types.has(String(row.type ?? "").toUpperCase()) &&
+      row.verificationStatus === "VERIFIED" &&
+      typeof row.documentId === "string" && row.documentId.length > 0 &&
+      typeof row.verifiedBy === "string" && row.verifiedBy.length > 0;
+  };
+  const signedAgreementTypes = new Set(["SIGNED_DISTRIBUTION_AGREEMENT", "EXECUTED_DISTRIBUTION_AGREEMENT"]);
+  const ownershipTypes = new Set(["VERIFIED_CHAIN_OF_TITLE", "VERIFIED_OWNERSHIP_DOCUMENT"]);
+  return evidence.some((item) => isVerified(item, signedAgreementTypes)) &&
+    evidence.some((item) => isVerified(item, ownershipTypes)) &&
+    input.legalApprovalExists;
+}
+
 /** Pre-flight verification checking rights, assets, QC and operator authority */
 export async function verifyDistributionPreflight(
   sql: Sql,
@@ -192,11 +217,31 @@ export async function verifyDistributionPreflight(
     reasons.push("Final delivery must be certified READY.");
 
   const licenses = rightsGrantId
-    ? await sql<{ evidence: Array<{ commercialTerms?: CommercialTermsSummary }> }>`
-    select evidence from bridge_rights_grants where id=${rightsGrantId}
-  `
+    ? await sql<{ evidence: Array<Record<string, unknown> & { commercialTerms?: CommercialTermsSummary }> | null }>`
+        select evidence from bridge_rights_grants where id=${rightsGrantId}
+      `
     : [];
-  const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
+  const grantEvidence = licenses[0]?.evidence ?? [];
+  const hasSignedAgreement = grantEvidence.some((item) => {
+    const type = String(item.type ?? "").toUpperCase();
+    const verified = item.verificationStatus === "VERIFIED" &&
+      typeof item.documentId === "string" && item.documentId.length > 0 &&
+      typeof item.verifiedBy === "string" && item.verifiedBy.length > 0;
+    return verified && ["SIGNED_DISTRIBUTION_AGREEMENT", "EXECUTED_DISTRIBUTION_AGREEMENT"].includes(type);
+  });
+  const hasOwnershipEvidence = grantEvidence.some((item) => {
+    const type = String(item.type ?? "").toUpperCase();
+    const verified = item.verificationStatus === "VERIFIED" &&
+      typeof item.documentId === "string" && item.documentId.length > 0 &&
+      typeof item.verifiedBy === "string" && item.verifiedBy.length > 0;
+    return verified && ["VERIFIED_CHAIN_OF_TITLE", "VERIFIED_OWNERSHIP_DOCUMENT"].includes(type);
+  });
+  const approvedLegal = reviews[0]?.legal_ok === true && Boolean(rightsGrantId);
+  const verifiedEvidence = hasSignedAgreement && hasOwnershipEvidence && approvedLegal;
+  const commercialTerms = grantEvidence.find((item) => item.commercialTerms)?.commercialTerms;
+  if (!hasSignedAgreement) reasons.push("A verified executed distribution agreement is required.");
+  if (!hasOwnershipEvidence) reasons.push("Verified ownership/chain-of-title evidence is required.");
+  if (!approvedLegal) reasons.push("Authorized legal approval must reference the exact active rights grant.");
   if (
     !commercialTerms ||
     commercialTerms.rightsOwnerSharePct !== 80 ||
@@ -340,7 +385,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       limit 200
     `;
 
-    const grants = await sql<BridgeRightsGrant & { title_id: string; evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null }>`
+    const grants = await sql<BridgeRightsGrant & { title_id: string; evidence: Array<Record<string, unknown> & { commercialTerms?: CommercialTermsSummary }> | null }>`
       select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
       from bridge_rights_grants where status = 'VALID'
     `;
@@ -363,6 +408,21 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
+        const selectedGrantEvidence = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence ?? [];
+        const hasSignedAgreement = selectedGrantEvidence.some((item) =>
+          ["SIGNED_DISTRIBUTION_AGREEMENT", "EXECUTED_DISTRIBUTION_AGREEMENT"].includes(String(item.type ?? "").toUpperCase()) &&
+          item.verificationStatus === "VERIFIED" &&
+          typeof item.documentId === "string" && item.documentId.length > 0 &&
+          typeof item.verifiedBy === "string" && item.verifiedBy.length > 0
+        );
+        const hasOwnershipEvidence = selectedGrantEvidence.some((item) =>
+          ["VERIFIED_CHAIN_OF_TITLE", "VERIFIED_OWNERSHIP_DOCUMENT"].includes(String(item.type ?? "").toUpperCase()) &&
+          item.verificationStatus === "VERIFIED" &&
+          typeof item.documentId === "string" && item.documentId.length > 0 &&
+          typeof item.verifiedBy === "string" && item.verifiedBy.length > 0
+        );
+        const verifiedEvidence = hasSignedAgreement && hasOwnershipEvidence && legalApproved;
+
         const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
           commercialTerms?.distributorSharePct === 20;
         const gatesReady =
@@ -386,6 +446,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           Boolean(coveringGrant) &&
           publicationWindowOpen &&
           legalApproved &&
+          verifiedEvidence &&
           commercialTermsValid &&
           Boolean(r.qc_approved) &&
           gatesReady &&
@@ -406,6 +467,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
+        if (!hasSignedAgreement) blockers.push("Verified signed/executed distribution agreement is required");
+        if (!hasOwnershipEvidence) blockers.push("Verified ownership/chain-of-title document is required");
         if (!commercialTermsValid) blockers.push("Approved TVOD revenue share must match 80% rightsholder / 20% Loop commission");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
