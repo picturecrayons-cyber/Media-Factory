@@ -10,12 +10,28 @@ export function NewSubmissionPanel() {
 
   if (path === "none") {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">Already started? Open a film from My Films to continue.</p>
-        <button type="button" onClick={() => setPath("finished_film")}
-          className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-bg">
-          + Add a film
-        </button>
+      <div className="space-y-3">
+        <p className="text-sm text-muted">Choose the type of submission. You can save your work and return later.</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <button type="button" onClick={() => setPath("finished_film")}
+            className="rounded-xl border border-line p-4 text-left transition hover:border-accent">
+            <p className="font-semibold">Submit a finished film</p>
+            <p className="mt-1 text-xs text-muted">For a completed film ready for media, QC and rights review.</p>
+          </button>
+          {STORY_CONCEPT_ENABLED ? (
+            <button type="button" onClick={() => setPath("story_concept")}
+              className="rounded-xl border border-line p-4 text-left transition hover:border-accent">
+              <p className="font-semibold">Submit a Story / Concept</p>
+              <p className="mt-1 text-xs text-muted">₹1,499 + 18% GST · ₹1,768.82 total · one-time payment before review.</p>
+            </button>
+          ) : (
+            <div className="rounded-xl border border-dashed border-line p-4 opacity-70">
+              <p className="font-semibold">Story / Concept submission</p>
+              <p className="mt-1 text-xs text-muted">Temporarily unavailable.</p>
+            </div>
+          )}
+        </div>
+        <p className="text-xs text-muted">Already started? Open the film from My Films to continue.</p>
       </div>
     );
   }
@@ -23,24 +39,11 @@ export function NewSubmissionPanel() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><p className="text-sm font-semibold">What would you like to submit?</p><p className="mt-1 text-xs text-muted">Choose the correct route so the review process is clear.</p></div>
-        <button type="button" onClick={() => setPath("none")} className="text-xs text-muted underline">Close</button>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <button type="button" onClick={() => setPath("finished_film")}
-          className={`rounded-xl border p-4 text-left ${path === "finished_film" ? "border-accent bg-accent/5" : "border-line"}`}>
-          <p className="font-semibold">Finished film</p><p className="mt-1 text-xs text-muted">A completed film ready for media and rights review.</p>
-        </button>
-        {STORY_CONCEPT_ENABLED ? (
-          <button type="button" onClick={() => setPath("story_concept")}
-            className={`rounded-xl border p-4 text-left ${path === "story_concept" ? "border-accent bg-accent/5" : "border-line"}`}>
-            <p className="font-semibold">Story / concept</p><p className="mt-1 text-xs text-muted">An idea or project seeking development interest.</p>
-          </button>
-        ) : (
-          <div className="rounded-xl border border-dashed border-line p-4 opacity-70">
-            <p className="font-semibold">Story / concept</p><p className="mt-1 text-xs text-muted">Not enabled yet.</p>
-          </div>
-        )}
+        <div>
+          <p className="text-sm font-semibold">{path === "finished_film" ? "Finished film submission" : "Story / Concept submission"}</p>
+          <p className="mt-1 text-xs text-muted">This workflow stays separate from the other submission type.</p>
+        </div>
+        <button type="button" onClick={() => setPath("none")} className="text-xs text-muted underline">Back to choices</button>
       </div>
       {path === "finished_film" ? (
         <div className="rounded-xl border border-line bg-surface p-4 sm:p-5">
@@ -56,7 +59,7 @@ export function NewSubmissionPanel() {
       {path === "story_concept" && STORY_CONCEPT_ENABLED ? (
         <div className="rounded-xl border border-line bg-surface p-4 sm:p-5">
           <p className="text-xs font-semibold uppercase tracking-widest text-accent">Story / Concept</p>
-          <p className="mt-1 text-xs text-muted">This submission is reviewed separately. It is not a finished-film title and does not publish automatically.</p>
+          <p className="mt-1 text-xs text-muted">One-time submission fee ₹1,499 plus 18% GST (₹1,768.82 total). Review starts after payment is verified. This is not a finished-film title and does not publish automatically.</p>
           <div className="mt-4"><StoryConceptForm /></div>
         </div>
       ) : null}
