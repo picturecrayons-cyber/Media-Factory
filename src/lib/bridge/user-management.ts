@@ -296,3 +296,81 @@ export const setBridgeAccountSuspension = createServerFn({ method: "POST" })
     });
     return { ok: true, suspended: data.suspended };
   });
+
+
+const organizationListInput = z.object({
+  query: z.string().trim().max(120).optional(),
+});
+
+export const listBridgeOrganizations = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(organizationListInput)
+  .handler(async ({ context, data }) => {
+    await requireSuperAdmin(context.userId, context.bearerToken);
+    const sql = await getSql();
+    const term = data.query ? `%${data.query.toLowerCase()}%` : null;
+    const rows = await sql<{
+      id: string;
+      legal_name: string;
+      organization_type: string;
+      status: string;
+      created_at: string | Date;
+      active_members: number;
+      title_count: number;
+      members: Array<{
+        userId: string;
+        email: string;
+        displayName: string;
+        membershipRole: string;
+        status: string;
+      }>;
+    }>`
+      select
+        o.id::text as id,
+        o.legal_name,
+        o.organization_type,
+        o.status,
+        o.created_at,
+        (
+          select count(*)::int
+          from bridge_organization_memberships m
+          where m.organization_id = o.id and m.status = 'active'
+        ) as active_members,
+        (
+          select count(*)::int
+          from bridge_titles t
+          where t.owner_organization_id = o.id
+        ) as title_count,
+        coalesce((
+          select jsonb_agg(jsonb_build_object(
+            'userId', p.user_id,
+            'email', p.email,
+            'displayName', p.display_name,
+            'membershipRole', m.membership_role,
+            'status', m.status
+          ) order by case m.membership_role when 'owner' then 0 when 'admin' then 1 else 2 end, p.email)
+          from bridge_organization_memberships m
+          join bridge_profiles p on p.user_id = m.user_id
+          where m.organization_id = o.id
+            and m.status <> 'removed'
+        ), '[]'::jsonb) as members
+      from bridge_organizations o
+      where (${term}::text is null or lower(o.legal_name) like ${term})
+      order by o.legal_name, o.id
+      limit 100
+    `;
+    return {
+      organizations: rows.map((row) => ({
+        id: row.id,
+        legalName: row.legal_name,
+        organizationType: row.organization_type,
+        status: row.status,
+        createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+        activeMembers: Number(row.active_members),
+        titleCount: Number(row.title_count),
+        members: row.members ?? [],
+      })),
+      authority: "CRAYONS_BRIDGE",
+      readOnly: true,
+    };
+  });
