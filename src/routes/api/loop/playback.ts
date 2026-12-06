@@ -39,6 +39,7 @@ type PlaybackRow = {
   asset_content_type: string | null;
   asset_byte_size: number | string | null;
   entitlement_id: string | null;
+  payment_event_id: string | null;
 };
 
 function hasVerifiedEvidence(value: unknown, types: string[]): boolean {
@@ -118,7 +119,8 @@ export const Route = createFileRoute("/api/loop/playback")({
                 a.s3_key as asset_key,
                 a.content_type as asset_content_type,
                 a.byte_size as asset_byte_size,
-                e.id::text as entitlement_id
+                e.id::text as entitlement_id,
+                pe.id::text as payment_event_id
               from loop_titles l
               join bridge_titles t on t.id = l.bridge_title_id
               join bridge_loop_publications p
@@ -151,6 +153,11 @@ export const Route = createFileRoute("/api/loop/playback")({
                and e.status = 'ACTIVE'
                and e.expires_at > now()
                and nullif(trim(e.payment_transaction_id), '') is not null
+              left join loop_payment_events pe
+                on pe.razorpay_payment_id = e.payment_transaction_id
+               and pe.user_id = e.user_id
+               and pe.title_id = l.id::text
+               and pe.status in ('captured', 'processed')
               where (l.id::text = $2 or l.slug = $2)
                 and p.destination = 'CRAYONS_LOOP'
                 and p.revoked_at is null
@@ -209,7 +216,7 @@ export const Route = createFileRoute("/api/loop/playback")({
             return new Response(null, { status: 404 });
           }
 
-          if (!row.entitlement_id) {
+          if (!row.entitlement_id || !row.payment_event_id) {
             return Response.json({ error: "Active rental entitlement required" }, { status: 403 });
           }
 
@@ -223,9 +230,41 @@ export const Route = createFileRoute("/api/loop/playback")({
           const upstreamLength = upstream.headers.get("content-length");
           const expectedSize = Number(row.asset_byte_size);
           const contentRange = upstream.headers.get("content-range");
-          const totalRangeSize = contentRange && /\/(\d+)$/.exec(contentRange)?.[1];
+          let rangeIsValid = false;
+          if (range && contentRange && upstream.status === 206) {
+            const match = /^bytes (\\d+)-(\\d+)\\/(\\d+)$/.exec(contentRange);
+            const requested = /^bytes=(\\d*)-(\\d*)$/.exec(range);
+            if (match && requested) {
+              const actualStart = Number(match[1]);
+              const actualEnd = Number(match[2]);
+              const total = Number(match[3]);
+              const returnedLength = Number(upstreamLength);
+              let expectedStart: number;
+              let expectedEnd: number;
+              if (requested[1] === "") {
+                const suffixLength = Number(requested[2]);
+                expectedStart = Math.max(expectedSize - suffixLength, 0);
+                expectedEnd = expectedSize - 1;
+              } else {
+                expectedStart = Number(requested[1]);
+                expectedEnd = requested[2] === ""
+                  ? expectedSize - 1
+                  : Math.min(Number(requested[2]), expectedSize - 1);
+              }
+              rangeIsValid =
+                Number.isSafeInteger(actualStart) &&
+                Number.isSafeInteger(actualEnd) &&
+                Number.isSafeInteger(total) &&
+                Number.isSafeInteger(returnedLength) &&
+                total === expectedSize &&
+                actualStart === expectedStart &&
+                actualEnd === expectedEnd &&
+                actualStart <= actualEnd &&
+                returnedLength === actualEnd - actualStart + 1;
+            }
+          }
           const lengthIsValid = range
-            ? upstream.status === 206 && Boolean(contentRange) && Number(totalRangeSize) === expectedSize
+            ? rangeIsValid
             : upstream.status === 200 && Number(upstreamLength) === expectedSize;
 
           if (upstreamType !== row.asset_content_type.toLowerCase() || !lengthIsValid) {
