@@ -119,10 +119,15 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
 
     const sql = await getSql();
     try {
-      const rows = await sql<ConceptRow & { title_name: string; owner_user_id: string }>`
-        select c.*, t.name as title_name, t.owner_user_id
+      const rows = await sql<ConceptRow & { title_name: string; owner_user_id: string; owner_email: string | null; owner_display_name: string | null; owner_organization_name: string | null }>
+      `
+        select c.*, t.name as title_name, t.owner_user_id,
+          p.email as owner_email, p.display_name as owner_display_name,
+          o.name as owner_organization_name
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
+        left join bridge_profiles p on p.user_id = t.owner_user_id
+        left join bridge_organizations o on o.id = t.owner_organization_id
         where c.payment_status = 'PAID'
           and c.curation_status in ('PENDING', 'UNDER_REVIEW', 'APPROVED')
         order by c.created_at asc
@@ -134,6 +139,9 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
           ...mapConcept(r),
           titleName: r.title_name,
           ownerUserId: r.owner_user_id,
+          ownerEmail: r.owner_email,
+          ownerDisplayName: r.owner_display_name,
+          ownerOrganizationName: r.owner_organization_name,
         })),
       };
     } catch (err) {
