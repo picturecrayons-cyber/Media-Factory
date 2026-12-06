@@ -322,7 +322,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
              b.synopsis, b.year, b.runtime_minutes,
              p.loop_title_id, p.authorization_status, p.window_start, p.window_end,
              p.territories, p.languages, p.exploitation_models,
-             l.status as loop_status, l.listed, l.published, l.playback_path,
+             l.status as loop_status, l.is_listed as listed, l.is_published as published, l.playback_path,
              exists(
                select 1 from bridge_qc_cases q
                where q.title_id=b.id and q.status='PASSED'
@@ -503,8 +503,8 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       await sql`
       insert into loop_titles (
         id, bridge_title_id, slug, title, synopsis, content_type, language, year,
-        duration_minutes, poster_path, playback_path, metadata, status, listed,
-        published, featured, access_tier, updated_at
+        duration_minutes, poster_path, playback_path, metadata, status, is_listed,
+        is_published, featured, access_tier, updated_at
       ) values (
         ${loopTitleId}, ${title.id}, ${title.slug}, ${title.name}, ${title.synopsis}, ${loopStageType(title.content_type)},
         ${title.language}, ${title.year}, ${title.runtime_minutes}, ${title.poster_key}, ${title.master_key},
@@ -523,7 +523,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         content_type = excluded.content_type,
         language = excluded.language, year = excluded.year, duration_minutes = excluded.duration_minutes,
         poster_path = excluded.poster_path, playback_path = excluded.playback_path,
-        status = 'approved', listed = true, published = true, access_tier = excluded.access_tier,
+        status = 'approved', is_listed = true, is_published = true, access_tier = excluded.access_tier,
         metadata = excluded.metadata, updated_at = now()
     `;
 
@@ -600,7 +600,7 @@ export const suspendLoopPublication = createServerFn({ method: "POST" })
 
       await sql`
       update loop_titles
-      set status = 'suspended', listed = false, published = false, updated_at = now()
+      set status = 'suspended', is_listed = false, is_published = false, updated_at = now()
       where id = ${pubs[0].loop_title_id}
     `;
 
@@ -641,7 +641,7 @@ export const revokeLoopPublication = createServerFn({ method: "POST" })
 
       await sql`
       update loop_titles
-      set status = 'revoked', listed = false, published = false, updated_at = now()
+      set status = 'revoked', is_listed = false, is_published = false, updated_at = now()
       where id = ${pubs[0].loop_title_id}
     `;
 
@@ -742,7 +742,7 @@ export const getLoopPublication = createServerFn({ method: "GET" })
     const sql = await getSql();
 
     const rows = await sql<PublicationRow>`
-      select p.*, l.status as loop_status, l.listed, l.published, l.playback_path
+      select p.*, l.status as loop_status, l.is_listed as listed, l.is_published as published, l.playback_path
       from bridge_loop_publications p
       join loop_titles l on l.id = p.loop_title_id
       where p.bridge_title_id = ${data.bridgeTitleId}
