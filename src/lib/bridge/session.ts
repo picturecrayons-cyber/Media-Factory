@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { assertAal2BearerToken } from "@/lib/auth/assurance";
+import { requiresInternalMfa } from "@/lib/auth/mfa-policy";
 import { getSql } from "@/lib/db";
 import type { AccountType, InternalRole, Permission } from "./types";
 import type { Actor } from "./rbac";
@@ -153,8 +154,8 @@ export async function requireVerifiedActor(
 ): Promise<BridgeActor> {
   const actor = await requireActor(userId);
   if (!actor.emailVerified) throw new Error("Email verification required");
-  if (actor.internalRole === "super_admin" && aal !== "aal2") {
-    throw new Error("AAL2 authentication required. Complete the authenticator challenge and retry.");
+  if (requiresInternalMfa(actor.internalRole) && aal !== "aal2") {
+    throw new Error("MFA_REQUIRED: This internal role requires an AAL2 session. Complete the authenticator challenge and retry.");
   }
   return { ...actor, aal };
 }

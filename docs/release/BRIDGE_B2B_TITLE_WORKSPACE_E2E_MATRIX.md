@@ -134,3 +134,36 @@ No ownership, organization, QC, rights, entitlement, payment, or publication fie
 - Hostinger SMTP receipt, Razorpay Test Mode order/webhook fulfillment and protected Loop playback remain NOT VERIFIED.
 - Independent security review and formal PR approval remain outstanding.
 - Production remains HOLD — NOT CERTIFIED.
+
+
+## 2026-12-07 role-based MFA enforcement
+
+### Policy
+
+| Bridge role | Authenticator policy |
+|---|---|
+| Creator / Studio / Buyer / Investor account without a privileged internal role | Optional |
+| Internal Viewer | Optional |
+| Admin | Mandatory AAL2 |
+| QC Reviewer | Mandatory AAL2 |
+| Legal Reviewer | Mandatory AAL2 |
+| Finance | Mandatory AAL2 |
+| Super Admin | Mandatory AAL2 — existing requirement preserved |
+
+### Enforcement
+
+- A shared server/client-safe role policy defines which internal roles require MFA.
+- Server-side `requireVerifiedActor` rejects privileged internal-role requests unless the authenticated Supabase assurance claim is AAL2.
+- JWT-backed internal AAL2 assertions apply to Admin, QC Reviewer, Legal Reviewer, Finance and Super Admin where used by protected server actions.
+- The Security page explains whether MFA is required or optional for the signed-in role.
+- Enrolling MFA never grants an internal role.
+- Read-only Viewer remains optional; a later promotion to a privileged role requires AAL2 before protected operations work.
+
+### Verification required
+
+- Unit tests cover all privileged roles, Viewer and ordinary accounts.
+- Exact-head build, TypeScript, ESLint and full unit/regression CI must pass.
+- Authenticated Preview tests must confirm Creator/Studio/Buyer workflows work at AAL1 while privileged internal actions reject AAL1 and pass at AAL2.
+- No Production role grants, factor enrollment, session changes or environment changes are performed by this implementation.
+
+Production remains HOLD — NOT CERTIFIED.

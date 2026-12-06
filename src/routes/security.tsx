@@ -5,6 +5,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/lib/supabase";
+import { requiresInternalMfa } from "@/lib/auth/mfa-policy";
 
 export const Route = createFileRoute("/security")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -22,14 +23,16 @@ function Security() {
     <RequireBridge>
       {(actor) => (
         <BridgeShell actor={actor} title="Account security">
-          <SecurityBody />
+          <SecurityBody internalRole={actor.internalRole} accountType={actor.accountType} />
         </BridgeShell>
       )}
     </RequireBridge>
   );
 }
 
-function SecurityBody() {
+function SecurityBody({ internalRole, accountType }: { internalRole: string | null; accountType: string }) {
+  const mfaRequired = requiresInternalMfa(internalRole);
+  const roleLabel = internalRole?.replaceAll("_", " ") ?? null;
   const queryClient = useQueryClient();
   const [factors, setFactors] = useState<TotpFactor[]>([]);
   const [currentLevel, setCurrentLevel] = useState("unknown");
@@ -150,8 +153,12 @@ function SecurityBody() {
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Sign-in protection</p>
         <h2 className="mt-2 font-display text-xl font-semibold">Authenticator (TOTP)</h2>
         <p className="mt-2 text-sm leading-relaxed text-muted">
-          Use an authenticator app to add a second sign-in factor. Super Admin pages require AAL2
-          for the active session; a saved factor alone is not enough until you verify a code.
+          {mfaRequired
+            ? `Authenticator verification is mandatory for your ${roleLabel} internal role. Protected operations require AAL2 for the active session; enrolling a factor alone is not enough.`
+            : `Authenticator setup is optional for your ${accountType.replaceAll("_", " ")} account. You can enable it for additional protection. If this account is later assigned a privileged internal role, AAL2 verification will be required for protected operations.`}
+        </p>
+        <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-muted">
+          MFA policy: {mfaRequired ? "Required for privileged internal access" : "Optional for this account"}
         </p>
 
         {loading ? <p className="mt-4 text-sm text-muted">Checking authenticator status…</p> : null}
@@ -214,13 +221,18 @@ function SecurityBody() {
 
         {aal2Verified ? (
           <p role="status" className="mt-5 border border-line p-3 text-sm font-semibold">
-            AAL2 verified for this session. Administrative controls can now check this signed-in session.
+            AAL2 verified for this session. Protected internal operations can now check this signed-in session.
+          </p>
+        ) : mfaRequired ? (
+          <p role="status" className="mt-5 border border-line p-3 text-sm">
+            AAL2 is required before privileged internal operations are available. Complete authenticator setup or verification above.
           </p>
         ) : null}
       </section>
       <p className="text-xs leading-relaxed text-muted">
-        This page manages only the signed-in user’s Supabase Auth factor. It does not grant an internal role,
-        change Studio ownership, or approve title rights or publication.
+        This page manages only the signed-in user’s Supabase Auth factor. Enrollment never grants an internal role,
+        changes Studio ownership, or approves title rights or publication. Creator, Studio and Buyer accounts are not
+        required to enroll unless they receive a privileged internal role.
       </p>
     </div>
   );

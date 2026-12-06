@@ -1,10 +1,7 @@
 import { Buffer } from "node:buffer";
+import { requiresInternalMfa } from "./mfa-policy";
 
-/**
- * Call only after authMiddleware has verified the Supabase JWT signature.
- * Internal/staff permissions always require AAL2; ordinary Studio/Creator
- * owner workflows remain available to their authenticated account sessions.
- */
+/** Call only after authMiddleware has verified the Supabase JWT signature. */
 export function assertAal2BearerToken(token?: string): void {
   if (!token) throw new Error("MFA_REQUIRED");
   try {
@@ -17,9 +14,7 @@ export function assertAal2BearerToken(token?: string): void {
   }
 }
 
-export function assertInternalAal2(
-  actor: { internalRole?: string | null },
-  token?: string,
-): void {
-  if (actor.internalRole === "super_admin") assertAal2BearerToken(token);
+/** Enforce AAL2 for privileged internal roles; Viewer and SaaS accounts are exempt. */
+export function assertInternalAal2(actor: { internalRole?: string | null }, token?: string): void {
+  if (requiresInternalMfa(actor.internalRole)) assertAal2BearerToken(token);
 }
