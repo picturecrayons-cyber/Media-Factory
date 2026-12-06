@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertInternalAal2 } from "@/lib/auth/assurance";
 import { getSql, type Sql } from "@/lib/db";
 import type { AccountType, MasterLanguage, TitleStatus } from "./types";
 import { MASTER_LANGUAGES, TITLE_STATUSES, type BridgeTitle } from "./types";
@@ -13,6 +14,7 @@ import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
+import { getTitleOwnershipMismatchReasons } from "./title-ownership-reconciliation";
 
 type TitleRow = {
   id: string;
@@ -23,6 +25,7 @@ type TitleRow = {
   owner_account_type: string;
   owner_organization_id?: string | null;
   status: string;
+  record_classification?: "UNCLASSIFIED" | "TEST" | null;
   synopsis: string;
   language: string;
   master_language?: MasterLanguage | null;
@@ -54,6 +57,7 @@ export function mapTitle(r: TitleRow): BridgeTitle {
     ownerAccountType: r.owner_account_type as AccountType,
     ownerOrganizationId: r.owner_organization_id ?? null,
     status: r.status as TitleStatus,
+    recordClassification: r.record_classification ?? "UNCLASSIFIED",
     synopsis: r.synopsis,
     language: r.language,
     masterLanguage: r.master_language ?? null,
@@ -91,18 +95,34 @@ async function listCatalog(sql: Sql): Promise<TitleRow[]> {
   return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
 }
 
-async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
+async function listOwned(
+  sql: Sql,
+  userId: string,
+  organizationId: string | null | undefined,
+  hideTestFixtures = false,
+): Promise<TitleRow[]> {
   const orgId = organizationId || null;
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
+  const includeUnclassified = !hideTestFixtures;
   if (!orgId) {
     return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null order by updated_at desc limit 200`
-      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
+      ? sql<TitleRow>`select * from bridge_titles
+          where owner_user_id = ${userId}
+            and merged_into_title_id is null
+            and coalesce(submission_type, 'finished_film') = 'finished_film'
+            and (${includeUnclassified} or record_classification <> 'TEST')
+          order by updated_at desc limit 200`
+      : sql<TitleRow>`select * from bridge_titles
+          where owner_user_id = ${userId}
+            and coalesce(submission_type, 'finished_film') = 'finished_film'
+            and (${includeUnclassified} or record_classification <> 'TEST')
+          order by updated_at desc limit 200`;
   }
   return mergeColumnAvailable
     ? sql<TitleRow>`
         select t.* from bridge_titles t
         where t.merged_into_title_id is null
+          and coalesce(t.submission_type, 'finished_film') = 'finished_film'
           and (
             t.owner_user_id = ${userId}
             or (
@@ -116,11 +136,14 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
               )
             )
           )
+          and (${includeUnclassified} or t.record_classification <> 'TEST')
         order by t.updated_at desc limit 200
       `
     : sql<TitleRow>`
         select t.* from bridge_titles t
-        where t.owner_user_id = ${userId}
+        where coalesce(t.submission_type, 'finished_film') = 'finished_film'
+          and (
+          t.owner_user_id = ${userId}
           or (
             t.owner_account_type = 'studio'
             and t.owner_organization_id = ${orgId}
@@ -131,6 +154,8 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
                 and m.status = 'active'
             )
           )
+        )
+          and (${includeUnclassified} or t.record_classification <> 'TEST')
         order by t.updated_at desc limit 200
       `;
 }
@@ -212,7 +237,8 @@ export const createTitle = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "title.create");
     const id = randomBytes(16).toString("hex");
     const slug = slugify(data.name, id);
@@ -336,7 +362,8 @@ export const listTitles = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
+    assertInternalAal2(actor, context.bearerToken);
     const sql = await getSql();
     let rows: TitleRow[] = [];
     if (actor.internalRole && hasPermission(actor, "title.read_catalog")) {
@@ -361,7 +388,7 @@ export const listTitles = createServerFn({ method: "GET" })
       }
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null, actor.accountType === "studio" || actor.accountType === "independent_creator");
     }
     return { titles: rows.flatMap((row) => {
       try {
@@ -378,9 +405,12 @@ export const getTitle = createServerFn({ method: "GET" })
   .validator(z.object({ id: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
+    assertInternalAal2(actor, context.bearerToken);
     const title = await loadTitle(data.id);
     if (!title) throw new Error("Not found");
+    // Customer roles must not retrieve known synthetic TEST fixtures by guessing an ID.
+    if (title.recordClassification === "TEST" && !actor.internalRole) throw new Error("Not found");
     const sql = await getSql();
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
     if (buyerView) {
@@ -438,7 +468,8 @@ export const updateTitle = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
+    assertInternalAal2(actor, context.bearerToken);
     const title = await loadTitle(data.id);
     if (!title) throw new Error("Not found");
     const owns = !actor.internalRole && canMutateTitle(actor, title, "title.update_own", "title.license");
@@ -592,7 +623,8 @@ export const advanceTitle = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
+    assertInternalAal2(actor, context.bearerToken);
     const title = await loadTitle(data.id);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
     if (data.to === "LICENSED") {
@@ -615,7 +647,7 @@ export const advanceTitle = createServerFn({ method: "POST" })
     if (expected !== data.to) throw new Error("Illegal title transition");
     const sql = await getSql();
     if (data.to === "QC_REVIEW") {
-      return submitTitleForQc(sql, title, actor.userId, data.note);
+      return submitTitleForQc(sql, title, actor.userId, data.note, true);
     }
     return sql.transaction(async (tx) => {
       const [locked] = await tx<{
@@ -650,7 +682,8 @@ export const advanceTitle = createServerFn({ method: "POST" })
 export const listAuditLogs = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "audit.read");
     const sql = await getSql();
     const rows = await sql<{
@@ -675,5 +708,115 @@ export const listAuditLogs = createServerFn({ method: "GET" })
         metadata: r.metadata,
         createdAt: asIso(r.created_at),
       })),
+    };
+  });
+
+
+/**
+ * Read-only ownership reconciliation for Super Admin. This reports profile/title
+ * metadata mismatches; it never rewrites title ownership or organization links.
+ */
+export const listTitleOwnershipExceptions = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
+    if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
+    assertInternalAal2(actor, context.bearerToken);
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string;
+      name: string;
+      owner_user_id: string;
+      title_owner_account_type: string;
+      profile_account_type: string | null;
+      title_owner_organization_id: string | null;
+      profile_organization_id: string | null;
+      profile_organization_name: string | null;
+      status: string;
+      record_classification: string | null;
+      profile_exists: boolean;
+      identity_verified: boolean;
+      active_owner_membership: boolean;
+    }>`
+      select
+        t.id,
+        t.name,
+        t.owner_user_id,
+        t.owner_account_type as title_owner_account_type,
+        p.account_type as profile_account_type,
+        t.owner_organization_id::text as title_owner_organization_id,
+        p.organization_id::text as profile_organization_id,
+        o.legal_name as profile_organization_name,
+        t.status,
+        t.record_classification,
+        (p.user_id is not null) as profile_exists,
+        exists (
+          select 1
+          from bridge_loop_identity_links l
+          join auth.users au on au.id = l.auth_user_id
+          where l.bridge_user_id = p.user_id
+            and l.verified_at is not null
+            and p.email_verified is true
+            and au.email_confirmed_at is not null
+            and lower(au.email) = lower(p.email)
+        ) as identity_verified,
+        exists (
+          select 1
+          from bridge_organization_memberships m
+          where m.user_id = p.user_id
+            and m.organization_id = p.organization_id
+            and m.membership_role = 'owner'
+            and m.status = 'active'
+        ) as active_owner_membership
+      from bridge_titles t
+      left join bridge_profiles p on p.user_id = t.owner_user_id
+      left join bridge_organizations o on o.id = p.organization_id
+      where p.user_id is null
+        or t.owner_account_type <> p.account_type
+        or (
+          t.owner_account_type = 'studio'
+          and t.owner_organization_id is distinct from p.organization_id
+        )
+        or (
+          t.owner_account_type = 'studio'
+          and p.organization_id is not null
+          and not exists (
+            select 1
+            from bridge_organization_memberships m
+            where m.user_id = p.user_id
+              and m.organization_id = p.organization_id
+              and m.membership_role = 'owner'
+              and m.status = 'active'
+          )
+        )
+      order by t.updated_at desc, t.id
+      limit 100
+    `;
+    return {
+      exceptions: rows.map((row) => ({
+        titleId: row.id,
+        titleName: row.name,
+        ownerUserId: row.owner_user_id,
+        titleOwnerAccountType: row.title_owner_account_type,
+        profileAccountType: row.profile_account_type,
+        titleOwnerOrganizationId: row.title_owner_organization_id,
+        profileOrganizationId: row.profile_organization_id,
+        profileOrganizationName: row.profile_organization_name,
+        titleStatus: row.status,
+        recordClassification: row.record_classification ?? "UNCLASSIFIED",
+        identityVerified: row.identity_verified,
+        activeOwnerMembership: row.active_owner_membership,
+        reasons: getTitleOwnershipMismatchReasons({
+          profileExists: row.profile_exists,
+          titleOwnerAccountType: row.title_owner_account_type,
+          profileAccountType: row.profile_account_type,
+          titleOwnerOrganizationId: row.title_owner_organization_id,
+          profileOrganizationId: row.profile_organization_id,
+          activeOwnerMembership: row.active_owner_membership,
+        }),
+      })),
+      readOnly: true as const,
+      authority: "CRAYONS_BRIDGE" as const,
     };
   });

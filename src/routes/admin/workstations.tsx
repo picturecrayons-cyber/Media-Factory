@@ -94,7 +94,7 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
           <SimpleTable title="Licensing & Delivery" description={ready.length + " titles in the commercial pipeline"}
             rows={ready} fields={["name", "status", "language", "licensing_fee_paise", "updated_at"]} />
           <SimpleTable title="Destination Packages" description={data.packages.length + " persisted packages"}
-            rows={data.packages} fields={["destination", "package_version", "readiness_state", "commercial_model", "authorized_at"]} />
+            rows={data.packages} fields={["destination", "package_version", "readiness_state", "authorized_at"]} />
           <SimpleTable title="Bridge Publications" description={data.publications.length + " persisted authorization records"}
             rows={data.publications} titleName={titleName} fields={["bridge_title_id", "authorization_status", "territories", "languages", "window_end"]} />
         </div>

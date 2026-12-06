@@ -7,6 +7,7 @@ import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { listTitles } from "@/lib/bridge/titles";
+import { listMyOwnerSubmissionStatuses } from "@/lib/bridge/owner-submission-intake";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
@@ -45,6 +46,12 @@ function CreatorDashboard({
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", actor.userId, actor.organizationId],
     queryFn: () => listTitles(),
+    retry: 1,
+  });
+
+  const ownerSubmissionsQ = useQuery({
+    queryKey: ["bridge-owner-submission-statuses", actor.userId],
+    queryFn: () => listMyOwnerSubmissionStatuses(),
     retry: 1,
   });
   const titles = titlesQ.data?.titles ?? [];
@@ -161,6 +168,47 @@ function CreatorDashboard({
         <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
           <TitleList empty="No titles are available for this account yet. Start a submission to add your first title." />
         </div>
+      </section>
+
+      <section id="submission-reviews" className="scroll-mt-20 space-y-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-accent">Super Admin intake</p>
+          <h2 className="mt-1 font-display text-2xl font-semibold">Submission review status</h2>
+          <p className="mt-1 text-sm text-muted">
+            Track finished-film packages sent to Super Admin. Intake status is separate from QC, Legal, rights and publication decisions.
+          </p>
+        </div>
+        {ownerSubmissionsQ.isPending ? (
+          <p className="text-sm text-muted">Loading submission review status…</p>
+        ) : ownerSubmissionsQ.isError ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-line p-4 text-sm">
+            <p>Submission review status is unavailable.</p>
+            <button type="button" onClick={() => void ownerSubmissionsQ.refetch()} disabled={ownerSubmissionsQ.isFetching}
+              className="rounded-lg border border-line px-3 py-2 font-semibold disabled:opacity-50">
+              {ownerSubmissionsQ.isFetching ? "Retrying…" : "Retry"}
+            </button>
+          </div>
+        ) : (ownerSubmissionsQ.data?.submissions ?? []).length ? (
+          <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
+            {(ownerSubmissionsQ.data?.submissions ?? []).map((submission) => (
+              <li key={`${submission.title_id}-${submission.package_version}`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0">
+                  <Link to="/title/$id" params={{ id: submission.title_id }} className="font-medium hover:text-accent">
+                    {submission.title_name}
+                  </Link>
+                  <p className="mt-1 text-xs text-muted">
+                    Package v{submission.package_version} · {submission.submission_status.replaceAll("_", " ")}
+                  </p>
+                </div>
+                <span className="text-xs text-muted">Intake only</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">
+            No finished-film packages have been submitted to Super Admin yet. Once your verified master and artwork are ready, open the title workspace to submit its immutable package.
+          </p>
+        )}
       </section>
 
       <section id="add-title" className="scroll-mt-20 grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.85fr)]">

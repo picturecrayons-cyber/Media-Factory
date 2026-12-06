@@ -3,19 +3,20 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { assertPermission, canAccessAdminWorkstations } from "./rbac";
+import { assertAdminReviewDecision } from "./admin-review-policy.ts";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 
-async function actorFor(userId: string) {
+async function actorFor(userId: string, aal?: "aal1" | "aal2") {
   assertNotDevUser(userId);
-  return requireVerifiedActor(userId);
+  return requireVerifiedActor(userId, aal);
 }
 
 export const listAdminWorkstations = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
-    const actor = await actorFor(context.userId);
+    const actor = await actorFor(context.userId, context.aal);
     if (!canAccessAdminWorkstations(actor)) throw new Error("Forbidden");
     const sql = await getSql();
     const [titles, assets, assetVersions, qc, legal, rights, packages, publications, audit] = await Promise.all([
@@ -25,7 +26,10 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
       sql`select id, title_id, asset_version_id, status, automated_findings, reviewer_findings, reviewed_by, reviewed_at, created_at from bridge_qc_cases order by created_at desc limit 200`,
       sql`select id, title_id, status, classification, evidence, restrictions, reviewed_by, reviewed_at, created_at from bridge_legal_cases order by created_at desc limit 200`,
       sql`select id, title_id, grant_type, territories, languages, media, window_start, window_end, exclusivity, status, created_by, created_at from bridge_rights_grants order by created_at desc limit 200`,
-      sql`select id, title_id, destination, package_version, rights_grant_id, qc_case_id, legal_case_id, readiness_state, authorized_by, authorized_at, created_at, commercial_model, distributor_exclusivity, revenue_share_percent from bridge_destination_packages order by created_at desc limit 200`,
+      // Keep this read compatible with both the current Testing schema and Production.
+      // Commercial terms are intentionally not selected here: those fields are not
+      // present in the Testing package table and would fail the entire Promise.all.
+      sql`select id, title_id, destination, package_version, rights_grant_id, qc_case_id, legal_case_id, readiness_state, authorized_by, authorized_at, created_at from bridge_destination_packages order by created_at desc limit 200`,
       sql`select id, bridge_title_id, loop_title_id, authorization_status, territories, languages, exploitation_models, window_start, window_end, approved_by, approved_at, revoked_at, updated_at from bridge_loop_publications order by updated_at desc limit 200`,
       sql`select id, actor_user_id, action, entity_type, entity_id, metadata, created_at from bridge_audit_logs order by created_at desc limit 200`,
     ]);
@@ -42,8 +46,8 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(reviewInput)
   .handler(async ({ context, data }) => {
-    const actor = await actorFor(context.userId);
-    if (!actor.internalRole) throw new Error("Forbidden");
+    const actor = await actorFor(context.userId, context.aal);
+    assertAdminReviewDecision(actor.internalRole, data.decision);
     const sql = await getSql();
     const rows = await sql<{ id: string; status: string }>`select id, status from bridge_titles where id = ${data.titleId} limit 1`;
     const title = rows[0];
@@ -94,7 +98,7 @@ export const setBuyerPublicationGate = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(gateInput)
   .handler(async ({ context, data }) => {
-    const actor = await actorFor(context.userId);
+    const actor = await actorFor(context.userId, context.aal);
     if (!actor.internalRole) throw new Error("Forbidden");
     assertPermission(actor, "title.approve");
     const sql = await getSql();

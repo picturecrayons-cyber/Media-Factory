@@ -120,6 +120,7 @@ async function fixture() {
       "@tanstack/react-start": { createServerFn: builder },
       zod: { z },
       "@/lib/auth/middleware": { authMiddleware: {} },
+      "@/lib/auth/assurance": { assertInternalAal2: () => undefined },
       "@/lib/db": { getSql: async () => sql },
       "./session": {},
       "./rbac": rbac,

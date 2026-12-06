@@ -19,7 +19,12 @@ export const bridgeEnv = {
   ociRegion: () => read("OCI_REGION"),
   ociNamespace: () => read("OCI_NAMESPACE"),
   ociBucket: () => read("OCI_BUCKET_NAME"),
-  // DIT Recovery Vault is a separately controlled OCI bucket; never reuse Primary.
+  // DIT writes must be constrained to a dedicated, explicit object prefix.
+  ociPrimaryPrefix: () => read("OCI_PRIMARY_PREFIX") || read("OCI_ASSET_PREFIX"),
+  // Preview uploads stay disabled until an operator confirms the OCI policy
+  // is restricted to the Testing prefix, not merely because a key is present.
+  ociTestingScopeConfirmed: () => read("OCI_TESTING_SCOPE_CONFIRMED") === "true",
+  // DIT Recovery remains a separate later verification gate.
   ociRecoveryBucket: () => read("OCI_RECOVERY_BUCKET_NAME"),
   // Legacy AWS/S3 compatibility adapter only; never used by production readiness.
   awsRegion: () => read("AWS_REGION"),
@@ -59,5 +64,8 @@ export function integrationStatus() {
     ),
     mail: Boolean(bridgeEnv.smtpHost() && bridgeEnv.smtpUser() && bridgeEnv.smtpPass()),
     hostingerIncomingWebhook: Boolean(bridgeEnv.hostingerIncomingWebhookSecret()),
+    // Identity bindings are reported as presence only; never expose the configured user IDs.
+    founderSuperAdminIdentity: Boolean(process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID?.trim()),
+    existingSuperAdminIdentity: Boolean(process.env.BRIDGE_EXISTING_SUPER_ADMIN_USER_ID?.trim()),
   };
 }

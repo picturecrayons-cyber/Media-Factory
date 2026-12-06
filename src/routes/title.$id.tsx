@@ -40,6 +40,9 @@ import {
   sessionStorageKey,
 } from "@/lib/bridge/multipart-upload";
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
+import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault";
+import { CreatorOwnershipLegalSubmission } from "@/components/bridge/creator-ownership-legal-submission";
+import { getOwnerSubmissionReadiness, listMyOwnerSubmissionStatuses, submitTitleToBridgeAdmin } from "@/lib/bridge/owner-submission-intake";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -96,7 +99,10 @@ function TitlePage() {
 
 function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const [chosenTab, setChosenTab] = useState<WorkspaceTab | null>(null);
+  const queryClient = useQueryClient();
   const buyerView = actor.accountType === "buyer" && !actor.internalRole;
+  const ownerCreatorView = !actor.internalRole && ["independent_creator", "studio"].includes(actor.accountType);
+  const [submissionNotice, setSubmissionNotice] = useState<string | null>(null);
 
   const titleQ = useQuery({
     // The same title has a redacted Buyer DTO and a full internal DTO.
@@ -119,12 +125,40 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     enabled: !buyerView,
   });
 
+  const ownerReadinessQ = useQuery({
+    queryKey: ["bridge-owner-submission-readiness", id, actor.userId],
+    queryFn: () => getOwnerSubmissionReadiness({ data: { titleId: id } }),
+    enabled: ownerCreatorView,
+    retry: false,
+  });
+  const ownerStatusesQ = useQuery({
+    queryKey: ["bridge-my-owner-submission-statuses", actor.userId],
+    queryFn: () => listMyOwnerSubmissionStatuses(),
+    enabled: ownerCreatorView,
+    retry: false,
+  });
+  const ownerSubmitMutation = useMutation({
+    mutationFn: () => submitTitleToBridgeAdmin({ data: { titleId: id } }),
+    onSuccess: async () => {
+      setSubmissionNotice("Submitted to the Super Admin queue. This intake does not approve QC, rights, Legal, licensing or Loop publication.");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["bridge-owner-submission-readiness", id, actor.userId] }),
+        queryClient.invalidateQueries({ queryKey: ["bridge-my-owner-submission-statuses", actor.userId] }),
+        queryClient.invalidateQueries({ queryKey: ["bridge-super-admin-owner-submissions"] }),
+        queryClient.invalidateQueries({ queryKey: ["bridge-admin-owner-submission-queue"] }),
+      ]);
+    },
+    onError: (error) => setSubmissionNotice(error instanceof Error ? error.message : "Submission could not be completed."),
+  });
+
   const reviewQ = useQuery({
     queryKey: ["title-workflow", id, actor.userId, actor.internalRole ?? actor.accountType],
     queryFn: () => getTitleWorkflow({ data: { titleId: id } }),
     enabled: !buyerView,
   });
   const title = titleQ.data?.title;
+  const ownerSubmission = ownerStatusesQ.data?.submissions.find((item) => item.title_id === id);
+  const ownerSubmissionPending = ["SUBMITTED", "ACCEPTED_INTAKE"].includes(ownerSubmission?.submission_status ?? "");
   const assets = assetsQ.data?.assets ?? [];
   const productionAssets = productionAssetsQ.data?.assets ?? [];
   const pub = pubQ.data?.publication;
@@ -159,6 +193,27 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   return (
     <div className="space-y-5">
       <WorkflowDesk title={title} actor={actor} />
+      {ownerCreatorView ? (
+        <section className="space-y-3 rounded-2xl border border-line bg-surface p-5">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Owner submission</p>
+            <h2 className="mt-1 font-display text-xl font-semibold">Submit immutable package to Super Admin</h2>
+            <p className="mt-1 text-sm text-muted">One submission creates one versioned owner package, one review queue entry and one deduplicated in-app notification. It does not approve QC, rights, legal, payment or publication.</p>
+          </div>
+          {ownerSubmission ? <p className="text-sm">Latest package: <strong>{ownerSubmission.submission_status.replaceAll("_", " ")}</strong> · Version {ownerSubmission.package_version}</p> : null}
+          {ownerReadinessQ.isError ? <p role="alert" className="text-sm text-muted">Readiness check unavailable: {ownerReadinessQ.error.message}</p> : null}
+          {ownerReadinessQ.data?.blockers.length ? <ul className="list-disc space-y-1 pl-5 text-sm text-muted">{ownerReadinessQ.data.blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}</ul> : null}
+          {submissionNotice ? <p role="status" className="rounded-lg border border-line p-3 text-sm">{submissionNotice}</p> : null}
+          <button
+            type="button"
+            disabled={!ownerReadinessQ.data?.canSubmit || ownerSubmissionPending || ownerSubmitMutation.isPending}
+            onClick={() => { setSubmissionNotice(null); ownerSubmitMutation.mutate(); }}
+            className="rounded-full bg-fg px-4 py-2.5 text-sm font-semibold text-bg disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {ownerSubmitMutation.isPending ? "Submitting…" : ownerSubmissionPending ? "Awaiting Super Admin review" : "Submit to Super Admin"}
+          </button>
+        </section>
+      ) : null}
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <div className="grid gap-5 md:grid-cols-[180px_1fr]">
@@ -237,6 +292,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
         ))}
       </nav>
 
+      {ownerCreatorView && activeTab === "Overview" ? <CreatorOwnershipLegalSubmission /> : null}
+
       {activeTab === "Overview" ? (
         <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
           <div className="flex items-center justify-between gap-3">
@@ -271,15 +328,18 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           ) : null}
         </section>
       ) : activeTab === "Files" && !buyerView ? (
-        <FilesPanel
-          canUpload={
-            canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal") &&
-            ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
-          }
-          titleId={id}
-          assets={assets}
-          onAssetsChanged={() => assetsQ.refetch()}
-        />
+        <div className="space-y-5">
+          <FilesPanel
+            canUpload={
+              canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal") &&
+              ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
+            }
+            titleId={id}
+            assets={assets}
+            onAssetsChanged={() => assetsQ.refetch()}
+          />
+          {ownerCreatorView ? <CreatorDocumentVault userId={actor.userId} /> : null}
+        </div>
       ) : activeTab === "Production" && !buyerView ? (
         <ProductionAssetsPanel
           titleId={title.id}
@@ -814,7 +874,7 @@ function FilesPanel({
       title: "2 · Artwork",
       hint: "Vertical poster, horizontal artwork, and thumbnail.",
       items: [
-        ["poster_vertical", "Recommended"],
+        ["poster_vertical", "Required for Super Admin submission"],
         ["poster_horizontal", "Recommended"],
         ["thumbnail", "Recommended"],
       ],

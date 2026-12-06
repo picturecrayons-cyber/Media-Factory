@@ -2,30 +2,46 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { UserButton } from "@/lib/auth/gates";
 import type { BridgeActor } from "@/lib/bridge/session";
+import { isFounderDualCapabilityActor } from "@/lib/bridge/rbac";
 import { cn } from "@/lib/cn";
 
 type NavItem = { to: string; label: string };
 
 function navigationFor(actor: BridgeActor): NavItem[] {
+  if (actor.internalRole === "super_admin") {
+    const items: NavItem[] = [
+      { to: "/dashboard", label: "Overview" },
+      { to: "/internal", label: "Team & Operations" },
+      { to: "/admin/users", label: "People & Access" },
+      { to: "/admin/organizations", label: "Organizations" },
+      { to: "/admin/buyers", label: "Buyers" },
+      { to: "/admin/submissions", label: "Submissions" },
+      { to: "/admin/services", label: "Services" },
+      { to: "/admin/integrations", label: "Integrations" },
+      { to: "/admin/workstations", label: "Titles & QC" },
+      { to: "/cms", label: "Loop Gateway" },
+      { to: "/admin-cms", label: "Website CMS" },
+      { to: "/admin/audit", label: "Audit Log" },
+      { to: "/security", label: "Security" },
+    ];
+    if (isFounderDualCapabilityActor(actor)) items.splice(1, 0, { to: "/studio", label: "Studio Home" });
+    return [...items, { to: "/account", label: "Account" }];
+  }
+
   if (actor.internalRole) {
     const items: NavItem[] = [
       { to: "/internal", label: "Operations" },
       { to: "/workspace", label: "Titles" },
     ];
 
-    if (actor.internalRole === "admin" || actor.internalRole === "super_admin") {
+    if (actor.internalRole === "admin") {
       items.push(
         { to: "/admin", label: "Admin" },
         { to: "/admin-cms", label: "Website CMS" },
       );
     }
 
-    if (actor.internalRole === "super_admin") {
-      items.unshift({ to: "/dashboard", label: "Founder Centre" });
-      items.push({ to: "/cms", label: "Loop Gateway" });
-    }
-
-    return [...items, { to: "/account", label: "Account" }];
+    return [...items, { to: "/account", label: "Account" }, { to: "/security", label: "Security" }];
   }
 
   const accountNavigation: Record<BridgeActor["accountType"], NavItem[]> = {
@@ -41,9 +57,10 @@ function navigationFor(actor: BridgeActor): NavItem[] {
     ],
     buyer: [{ to: "/buyer", label: "Buyer Desk" }],
     investor: [{ to: "/investor", label: "Portfolio" }],
-  };
+    platform_admin: [{ to: "/dashboard", label: "Admin Dashboard" }],
+};
 
-  return [...accountNavigation[actor.accountType], { to: "/account", label: "Account" }];
+  return [...accountNavigation[actor.accountType], { to: "/account", label: "Account" }, { to: "/security", label: "Security" }];
 }
 
 function NavLink({ item }: { item: NavItem }) {

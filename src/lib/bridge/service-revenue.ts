@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { randomBytes, createHash } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertAal2BearerToken } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertPermission, canOperateOnTitle } from "./rbac";
@@ -240,7 +241,7 @@ export const createServiceQuote = createServerFn({ method: "POST" })
   .validator(quoteInputSchema)
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, "service.quote_create");
 
     const title = await loadTitle(data.titleId);
@@ -407,7 +408,7 @@ export const acceptServiceQuote = createServerFn({ method: "POST" })
   .validator(z.object({ quoteId: z.string().uuid() }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, "service.order_create");
 
     const sql = await getSql();
@@ -982,7 +983,7 @@ export const createServicePaymentOrderFn = createServerFn({ method: "POST" })
   .validator(z.object({ orderId: z.string().uuid(), idempotencyKey: z.string().min(8).max(80) }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, "service.order_create");
     return createServicePaymentOrder({
       orderId: data.orderId,
@@ -996,7 +997,7 @@ export const verifyServicePayment = createServerFn({ method: "POST" })
   .validator(z.object({ orderId: z.string().min(4), paymentId: z.string().min(4), signature: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     const secret = bridgeEnv.razorpayKeySecret();
     if (!secret) throw new Error("Razorpay is not configured");
     if (
@@ -1030,8 +1031,9 @@ export const recordServiceActualCost = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, "finance.configure");
+    await assertAal2BearerToken(context.bearerToken);
 
     const sql = await getSql();
     const orderRows = await sql.query<{ id: string; title_id: string }>(
@@ -1089,8 +1091,9 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, "finance.read");
+    await assertAal2BearerToken(context.bearerToken);
 
     const sql = await getSql();
     const rows = await sql.query<{ entry_type: string; amount_paise: number }>(

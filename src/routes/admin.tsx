@@ -1,12 +1,12 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
-import { listTitles } from "@/lib/bridge/titles";
-import { authorizeLoopPublication, listLoopPublicationReadiness, runLoopPublicationPreflight } from "@/lib/bridge/loop-publication";
+import { listTitles, listTitleOwnershipExceptions } from "@/lib/bridge/titles";
+import { listLoopPublicationReadiness, runLoopPublicationPreflight } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
 export const Route = createFileRoute("/admin")({
@@ -21,6 +21,8 @@ const PRODUCTION_TITLE_IDS = new Set([
 ]);
 
 function AdminControlPlane() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  if (pathname !== "/admin" && pathname !== "/admin/") return <Outlet />;
   return <RequireBridge allow="super_admin">{(actor) => <AdminBody actor={actor} />}</RequireBridge>;
 }
 
@@ -63,6 +65,7 @@ function AdminBody({ actor }: { actor: any }) {
         </section>
 
         <ReleasePreflight titles={titles} />
+        <OwnershipReconciliation />
 
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -92,7 +95,6 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
     eligible: boolean;
     reasons: string[];
     request?: { territories: string[]; languages: string[]; exploitationModels: string[]; windowStart: string; windowEnd: string };
-    authorized?: boolean;
   }>>({});
   const [runningId, setRunningId] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
@@ -123,35 +125,6 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
     }
   }
 
-  async function authorize(titleId: string) {
-    const result = results[titleId];
-    if (!result?.eligible || !result.request || result.authorized) return;
-    setRunningId(titleId);
-    setRequestError(null);
-    try {
-      await authorizeLoopPublication({
-        data: {
-          bridgeTitleId: titleId,
-          destination: "CRAYONS_LOOP",
-          territories: result.request.territories,
-          languages: result.request.languages,
-          exploitationModels: result.request.exploitationModels as ("SVOD" | "TVOD" | "AVOD" | "FREE" | "PROMOTIONAL")[],
-          windowStart: result.request.windowStart,
-          windowEnd: result.request.windowEnd,
-          accessTier: "TVOD",
-        },
-      });
-      setResults((current) => ({
-        ...current,
-        [titleId]: { ...current[titleId], authorized: true },
-      }));
-    } catch (error) {
-      setRequestError(error instanceof Error ? error.message : "Loop authorization failed");
-    } finally {
-      setRunningId(null);
-    }
-  }
-
   return (
     <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -169,18 +142,13 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
               </div>
               <div className="flex items-center gap-3">
                 {result ? (
-                  <span className={result.authorized ? "text-xs font-semibold text-emerald-500" : result.eligible ? "text-xs font-semibold text-emerald-500" : "text-xs font-semibold text-amber-500"}>
-                    {result.authorized ? "AUTHORIZED" : result.eligible ? "PASS" : "BLOCKED"}
+                  <span className={result.eligible ? "text-xs font-semibold text-emerald-500" : "text-xs font-semibold text-amber-500"}>
+                    {result.eligible ? "PASS" : "BLOCKED"}
                   </span>
                 ) : <span className="text-xs text-muted">NOT RUN</span>}
                 <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void run(title.id)}>
                   {runningId === title.id ? "Checking…" : "Run preflight"}
                 </Button>
-                {result?.eligible && result.request && !result.authorized ? (
-                  <Button type="button" size="sm" disabled={runningId !== null} onClick={() => void authorize(title.id)}>
-                    {runningId === title.id ? "Authorizing…" : "Authorize Loop"}
-                  </Button>
-                ) : null}
               </div>
             </div>
             {result && !result.eligible ? (
@@ -192,6 +160,69 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
         );
       })}
       {requestError ? <p role="alert" className="text-xs text-accent">{requestError}</p> : null}
+    </section>
+  );
+}
+
+
+function OwnershipReconciliation() {
+  const query = useQuery({
+    queryKey: ["bridge-title-ownership-exceptions"],
+    queryFn: () => listTitleOwnershipExceptions(),
+    retry: false,
+  });
+  const exceptions = query.data?.exceptions ?? [];
+  const labels: Record<string, string> = {
+    OWNER_PROFILE_MISSING: "No Bridge profile matches the title owner ID",
+    TITLE_PROFILE_ACCOUNT_TYPE_MISMATCH: "Title owner account type differs from the linked Bridge profile",
+    STUDIO_ORGANIZATION_MAPPING_MISMATCH: "Studio title organization differs from the linked profile organization",
+    ACTIVE_STUDIO_OWNER_MEMBERSHIP_MISSING: "The linked profile has no active Studio owner membership",
+  };
+
+  return (
+    <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Title ownership reconciliation</h3>
+          <p className="mt-1 text-xs text-muted">Read-only · No owner, organization, rights or publication fields are changed</p>
+        </div>
+        <span className="text-xs font-semibold">
+          {query.isPending ? "Checking…" : query.isError ? "Unavailable" : `${exceptions.length} exceptions`}
+        </span>
+      </div>
+      {query.isPending ? <p className="text-sm text-muted">Checking title-to-profile ownership mappings…</p> : null}
+      {query.isError ? <p role="alert" className="text-sm text-accent">Ownership reconciliation could not be loaded. No clean result is assumed.</p> : null}
+      {!query.isPending && !query.isError && exceptions.length === 0 ? (
+        <p className="text-sm text-muted">No title/profile ownership mismatches were returned.</p>
+      ) : null}
+      <div className="space-y-3">
+        {exceptions.map((item) => (
+          <article key={item.titleId} className="rounded-xl border border-line/70 p-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">{item.titleName}</p>
+                <p className="mt-1 text-xs text-muted">{item.titleStatus} · {item.recordClassification} · owner {item.ownerUserId.slice(0, 8)}…</p>
+              </div>
+              <a href={`/title/${item.titleId}`} className="text-xs font-semibold text-accent hover:underline">Open title →</a>
+            </div>
+            <p className="mt-2 text-xs text-muted">
+              Title owner: {item.titleOwnerAccountType} · Profile: {item.profileAccountType ?? "missing"}
+            </p>
+            <p className="text-xs text-muted">
+              Title organization: {item.titleOwnerOrganizationId ?? "not assigned"} · Profile organization: {item.profileOrganizationName ?? item.profileOrganizationId ?? "not assigned"}
+            </p>
+            <p className="mt-2 text-xs text-muted">
+              Bridge↔Loop identity link: {item.identityVerified ? "verified" : "not verified / not linked"} · Active owner membership: {item.activeOwnerMembership ? "yes" : "not confirmed"}
+            </p>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-accent">
+              {item.reasons.map((reason) => <li key={reason}>{labels[reason] ?? reason}</li>)}
+            </ul>
+          </article>
+        ))}
+      </div>
+      <p className="text-xs text-muted">
+        Exceptions require verified ownership evidence and an authorized, audited correction. This report never infers or transfers ownership.
+      </p>
     </section>
   );
 }

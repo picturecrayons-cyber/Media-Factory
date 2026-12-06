@@ -146,6 +146,50 @@ async function persistSupabaseIdentityLink(sql: Sql, bridgeUserId: string, authU
   }
 }
 
+async function ensureOrganizationMembership(
+  sql: Sql,
+  bridgeUserId: string,
+  accountType: string,
+  internalRole: string | null,
+  organizationName: string | null,
+) {
+  if (internalRole || (accountType !== "studio" && accountType !== "buyer")) return;
+  const legalName = organizationName?.trim();
+  if (!legalName) return;
+
+  const profiles = await sql<{ organization_id: string | null }>`
+    select organization_id::text as organization_id
+    from bridge_profiles
+    where user_id = ${bridgeUserId}
+    for update
+  `;
+  if (profiles[0]?.organization_id) return;
+
+  const normalizedName = legalName
+    .normalize("NFKC")
+    .replace(/\\s+/g, " ")
+    .toLocaleLowerCase();
+  const created = await sql<{ id: string }>`
+    insert into bridge_organizations (legal_name, normalized_name, status, organization_type)
+    values (${legalName}, ${normalizedName}, 'active', ${accountType})
+    returning id::text as id
+  `;
+  const organizationId = created[0]?.id;
+  if (!organizationId) throw new Error("Organization onboarding could not be completed");
+
+  await sql`
+    update bridge_profiles
+    set organization_id = ${organizationId}::uuid, updated_at = now()
+    where user_id = ${bridgeUserId} and organization_id is null
+  `;
+  await sql`
+    insert into bridge_organization_memberships
+      (organization_id, user_id, membership_role, status, created_by)
+    values (${organizationId}::uuid, ${bridgeUserId}, 'owner', 'active', ${bridgeUserId})
+    on conflict (organization_id, user_id) do nothing
+  `;
+}
+
 export const syncSupabaseSessionUser = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
@@ -162,10 +206,12 @@ export const syncSupabaseSessionUser = createServerFn({ method: "POST" })
       });
       if (!existing.emailVerified) {
         await sql`update bridge_profiles set email_verified = true, updated_at = now() where user_id = ${existing.userId}`;
-        const updated = await loadActor(context.userId);
-        return { profile: updated, isComplete: true, home: workspaceHome(updated!) };
       }
-      return { profile: existing, isComplete: true, home: workspaceHome(existing) };
+      await sql.transaction((tx) =>
+        ensureOrganizationMembership(tx, existing.userId, existing.accountType, existing.internalRole, existing.organizationName),
+      );
+      const updated = await loadActor(context.userId);
+      return { profile: updated, isComplete: true, home: workspaceHome(updated!) };
     }
 
     return { profile: null, isComplete: false, email };
@@ -191,8 +237,10 @@ export const completeOnboarding = createServerFn({ method: "POST" })
       await sql.transaction(async (tx) => {
         await persistSupabaseIdentityLink(tx, existing.userId, context.userId);
         await claimLegacyCreatorIntake(tx, email, existing.userId);
+        await ensureOrganizationMembership(tx, existing.userId, existing.accountType, existing.internalRole, existing.organizationName);
       });
-      return { home: workspaceHome(existing), profile: existing };
+      const refreshed = await loadActor(context.userId);
+      return { home: workspaceHome(refreshed ?? existing), profile: refreshed ?? existing };
     }
 
     // Investor access is granted only after a reviewed access request. Enforce
@@ -297,7 +345,7 @@ export const completeOnboarding = createServerFn({ method: "POST" })
           `;
         }
 
-        if (data.accountType === "studio" && !internalRole) {
+        if ((data.accountType === "studio" || data.accountType === "buyer") && !internalRole) {
           // Create a canonical organization for this new Studio identity. The
           // display name is metadata only; it is never used to join memberships.
           const normalizedOrgName = (org ?? "")
@@ -314,8 +362,8 @@ export const completeOnboarding = createServerFn({ method: "POST" })
           const profileOrgId = profileRows[0]?.organization_id ?? null;
           if (!profileOrgId) {
             const created = await tx<{ id: string }>`
-              insert into bridge_organizations (legal_name, normalized_name, status)
-              values (${org}, ${normalizedOrgName}, 'active')
+              insert into bridge_organizations (legal_name, normalized_name, status, organization_type)
+              values (${org}, ${normalizedOrgName}, 'active', ${data.accountType})
               returning id::text as id
             `;
             const organizationId = created[0]?.id;
@@ -392,7 +440,7 @@ export const requestEmailVerification = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     const bridgeUserId = verificationProfileId(actor);
     const email = actor!.email;
     if (!email) throw new Error("No email on account");
@@ -446,7 +494,7 @@ export const listAdminProfiles = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     if (actor.internalRole !== "admin" && actor.internalRole !== "super_admin") {
       throw new Error("Admin access required");
     }
@@ -485,7 +533,7 @@ export const inviteInternalRole = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ email: z.string().email(), role: z.enum(INTERNAL_ROLES) }))
   .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, "users.invite_internal");
     if (!canGrantInternalRole(actor, data.role)) {
       throw new Error("Role grant is not permitted");
