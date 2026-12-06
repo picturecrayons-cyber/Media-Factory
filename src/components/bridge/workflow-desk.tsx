@@ -22,6 +22,7 @@ import type { BridgeTitle } from "@/lib/bridge/types";
 const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
 export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
   const [stage, setStage] = useState<(typeof stages)[number]>("Prepare");
+  const [expanded, setExpanded] = useState(false);
   const [settlementRef, setSettlementRef] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
   const [statementRef, setStatementRef] = useState("");
@@ -126,9 +127,28 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   );
   if (actor.accountType === "buyer" && !actor.internalRole) return null;
   return (
-    <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
-      <h2 className="font-display text-xl">Title operations</h2>
-      <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
+    <section className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">B2B title workspace</p>
+          <h2 className="mt-1 font-display text-lg font-semibold">Title operations</h2>
+          <p className="mt-1 text-xs text-muted">
+            QC {workflow.data?.qc?.status ?? "Pending"} · License {valid ? "Available for review" : "Not approved"} · Loop {pub?.authorizationStatus ?? "Not published"}
+          </p>
+        </div>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls="bridge-title-operations-panel"
+          onClick={() => setExpanded((value) => !value)}
+          className="inline-flex min-h-10 items-center rounded-full border border-line-strong px-4 py-2 text-sm font-semibold hover:border-accent"
+        >
+          {expanded ? "Close operations" : "Open operations"}
+        </button>
+      </header>
+      {expanded ? (
+        <div id="bridge-title-operations-panel" className="space-y-4 border-t border-line pt-4">
+          <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
         {stages.map((s) => (
           <button
             type="button"
@@ -585,6 +605,12 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
             </div>
           ) : null}
         </>
+      )}
+        </div>
+      ) : (
+        <p className="text-sm text-muted">
+          The operational forms are hidden until needed. Open this panel to prepare the title, review business and rights evidence, manage Loop publication, or inspect revenue records. No approval or publication is performed by opening it.
+        </p>
       )}
     </section>
   );
