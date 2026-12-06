@@ -63,6 +63,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     onError: (e) => setError(e instanceof Error ? e.message : "Action failed"),
   });
   const [start, setStart] = useState("");
+  const [consumerPriceInr, setConsumerPriceInr] = useState("");
   const [end, setEnd] = useState("");
   const [exclusive, setExclusive] = useState(false);
   const [agreement, setAgreement] = useState("");
@@ -450,8 +451,21 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 Publish copies the approved title metadata, artwork and media reference into the
                 shared Loop catalog. Catalog publication alone does not prove consumer playback.
               </p>
-              {valid && hasPermission(actor, "loop.publish")
-                ? button("Publish approved license to Loop", () =>
+              {valid && hasPermission(actor, "loop.publish") ? (
+                <div className="space-y-2">
+                  <label className="grid max-w-xs gap-1 text-sm">
+                    Loop consumer TVOD price (₹)
+                    <input
+                      type="number"
+                      min="1"
+                      step="0.01"
+                      value={consumerPriceInr}
+                      onChange={(event) => setConsumerPriceInr(event.target.value)}
+                      className="rounded-lg border border-line bg-elevated p-2"
+                      placeholder="Enter rental price"
+                    />
+                  </label>
+                  {button("Publish approved license to Loop", () =>
                     authorizeLoopPublication({
                       data: {
                         bridgeTitleId: title.id,
@@ -460,13 +474,16 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         languages: valid.languages,
                         exploitationModels: ["TVOD"],
                         accessTier: "TVOD",
+                        consumerPricePaise: Math.round(Number(consumerPriceInr) * 100),
                         windowStart: valid.window_start,
                         windowEnd: valid.window_end,
                         commercialTerms: valid.evidence[0]?.commercialTerms,
                       },
                     }),
-                  )
-                : null}
+                    !Number.isFinite(Number(consumerPriceInr)) || Number(consumerPriceInr) <= 0,
+                  )}
+                </div>
+              ) : null}
               {!valid ? <p>Blocked: approved, unexpired Loop license required.</p> : null}
               {pub && hasPermission(actor, "loop.revoke") ? (
                 <div className="flex gap-2">
