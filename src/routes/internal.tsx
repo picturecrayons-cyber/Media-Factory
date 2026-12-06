@@ -239,6 +239,7 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
   const [model] = useState<ExploitationModel>("TVOD");
   const [windowStart, setWindowStart] = useState("");
   const [windowEnd, setWindowEnd] = useState("");
+  const [consumerPriceInr, setConsumerPriceInr] = useState("");
   const [rightsOwnerShare, setRightsOwnerShare] = useState<string>("80");
   const [distributorShare, setDistributorShare] = useState<string>("20");
   const [extendTitleId, setExtendTitleId] = useState<string | null>(null);
@@ -260,6 +261,7 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
             .filter(Boolean),
           exploitationModels: [model],
           accessTier: "TVOD",
+          consumerPricePaise: Math.round(Number(consumerPriceInr) * 100),
           windowStart: windowStart ? new Date(windowStart).toISOString() : null,
           windowEnd: windowEnd ? new Date(windowEnd).toISOString() : null,
           commercialTerms: {
@@ -271,6 +273,7 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
     onSuccess: () => {
       toast.success("Title authorized and published to Crayons Loop");
       setSelectedTitleId("");
+      setConsumerPriceInr("");
       void qc.invalidateQueries({ queryKey: ["loop-publication-readiness"] });
       void qc.invalidateQueries({ queryKey: ["bridge-audit"] });
     },
@@ -510,6 +513,19 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
             </label>
 
             <label className="block space-y-1">
+              <span className="font-semibold text-muted">Loop consumer TVOD price (₹)</span>
+              <input
+                type="number"
+                min="1"
+                step="0.01"
+                value={consumerPriceInr}
+                onChange={(e) => setConsumerPriceInr(e.target.value)}
+                className="h-9 w-full rounded-xl border border-line bg-elevated px-3 text-fg focus:outline-none"
+                placeholder="Enter rental price"
+              />
+            </label>
+
+            <label className="block space-y-1">
               <span className="font-semibold text-muted">Rights-Owner Share (%)</span>
               <input
                 type="number"
@@ -537,7 +553,7 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
           <div className="flex items-center gap-3 pt-2">
             <Button
               type="button"
-              disabled={publishMut.isPending}
+              disabled={publishMut.isPending || !Number.isFinite(Number(consumerPriceInr)) || Number(consumerPriceInr) <= 0}
               onClick={() => publishMut.mutate(selectedTitleId)}
               className="rounded-full px-5 text-xs font-semibold"
             >
