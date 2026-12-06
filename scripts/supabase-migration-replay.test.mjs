@@ -244,7 +244,7 @@ const confidentialReviewMigration = readFileSync(new URL("../supabase/migrations
 
 test("confidential QC, Legal and rights evidence RLS excludes owner and buyer identities", () => {
   assert.ok(replaySource.includes("20261207100000_bridge_confidential_review_rls.sql"));
-  assert.match(confidentialReviewMigration, /private\\.bridge_current_internal_role\\(\\)/);
+  assert.match(confidentialReviewMigration, /private\.bridge_current_internal_role\(\)/);
   assert.match(confidentialReviewMigration, /'qc_reviewer', 'admin', 'super_admin'/);
   assert.match(confidentialReviewMigration, /'legal_reviewer', 'admin', 'super_admin'/);
   assert.doesNotMatch(confidentialReviewMigration, /bridge_can_read_title/);
