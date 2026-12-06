@@ -47,7 +47,7 @@ function CreatorDashboard({
 }: {
   actor: { userId: string; organizationId?: string | null; displayName?: string };
 }) {
-  const [activeTab, setActiveTab] = useState<CreatorTab>("home");
+  const [activeTab, setActiveTab] = useState<CreatorTab>("services");
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", actor.userId, actor.organizationId],
     queryFn: () => listTitles(),
@@ -202,7 +202,19 @@ function CreatorDashboard({
 
       {activeTab === "services" ? (
         <section className="space-y-4">
-          <SectionHeading title="Services & Support" description="Explore available support and follow your service requests. Availability and pricing are confirmed after review." />
+          <div className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+            <p className="text-xs font-semibold uppercase tracking-widest text-accent">Welcome to Crayons Bridge · Creator benefits</p>
+            <h2 className="mt-2 font-display text-2xl font-semibold">More support for every stage of your film.</h2>
+            <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">Explore the services available to help you organise, protect, prepare and take your film towards its next opportunity. Start with the support you need; our team will confirm availability, scope, price and timeline.</p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border border-line p-3"><p className="font-semibold">One film workspace</p><p className="mt-1 text-xs text-muted">Keep your film details, files and progress together.</p></div>
+              <div className="rounded-xl border border-line p-3"><p className="font-semibold">Secure files & documents</p><p className="mt-1 text-xs text-muted">Organise uploads, agreements and ownership evidence.</p></div>
+              <div className="rounded-xl border border-line p-3"><p className="font-semibold">Clear review updates</p><p className="mt-1 text-xs text-muted">Follow available QC, rights and submission progress.</p></div>
+              <div className="rounded-xl border border-line p-3"><p className="font-semibold">Film support services</p><p className="mt-1 text-xs text-muted">Request production, post, QC, subtitles and distribution support.</p></div>
+            </div>
+            <p className="mt-4 text-xs text-muted">A request is not a confirmed booking, approval, distribution deal or publication. Each service is subject to review and a separate written agreement.</p>
+          </div>
+          <SectionHeading title="Services & Support" description="Explore the available services and send a request for your film." />
           <ProductsServicesCatalogue audience="Creator" />
           <ServiceCentre audience="Creator" userId={actor.userId} />
         </section>
