@@ -61,7 +61,7 @@ const publishInput = z.object({
     .max(5),
   windowStart: z.string().datetime().nullable().optional(),
   windowEnd: z.string().datetime().nullable().optional(),
-  accessTier: z.enum(["FREE", "SVOD", "TVOD"]),
+  accessTier: z.enum(["FREE", "AVOD", "SVOD", "TVOD"]),
   consumerPricePaise: z.number().int().min(0).max(100000000).optional(),
   commercialTerms: z
     .object({
