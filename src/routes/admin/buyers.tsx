@@ -18,6 +18,8 @@ function Buyers() {
   );
 }
 
+function asDate(value: string | Date): Date { return value instanceof Date ? value : new Date(value); }
+
 function BuyersBody() {
   const [query, setQuery] = useState("");
   const buyersQ = useQuery({
@@ -75,7 +77,7 @@ function BuyersBody() {
                   <div>
                     <p className="font-semibold">Title access ({buyer.titleAccess.length})</p>
                     {buyer.titleAccess.length === 0 ? <p className="mt-1 text-muted">No title access grants.</p> : buyer.titleAccess.map((item) => (
-                      <p key={item.titleId} className="mt-1">{item.titleName} · {item.revokedAt ? "Revoked" : item.expiresAt && new Date(item.expiresAt).getTime() < Date.now() ? "Expired" : "Active"}</p>
+                      <p key={item.titleId} className="mt-1">{item.titleName} · {item.revokedAt ? "Revoked" : item.expiresAt && asDate(item.expiresAt).getTime() < Date.now() ? "Expired" : "Active"}</p>
                     ))}
                   </div>
                   <div>
@@ -93,7 +95,7 @@ function BuyersBody() {
                   {buyer.payments.length === 0 ? <p className="text-muted">No payment records.</p> : buyer.payments.map((payment) => (
                     <div key={payment.id} className="border-t border-line pt-2">
                       <p>{payment.purpose} · {payment.status} · ₹{(payment.amountPaise / 100).toLocaleString("en-IN")}</p>
-                      <p className="text-muted">{payment.provider} · {new Date(payment.createdAt).toLocaleString()}</p>
+                      <p className="text-muted">{payment.provider} · {asDate(payment.createdAt).toLocaleString()}</p>
                     </div>
                   ))}
                 </div>
