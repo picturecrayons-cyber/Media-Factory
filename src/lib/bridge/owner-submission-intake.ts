@@ -15,8 +15,12 @@ type IntakeTitle = NonNullable<Awaited<ReturnType<typeof loadTitle>>>;
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
-async function requireSuperAdminAal2(context: { userId: string; bearerToken?: string | null }) {
-  const actor = await requireVerifiedActor(context.userId);
+async function requireSuperAdminAal2(context: {
+  userId: string;
+  bearerToken?: string | null;
+  aal?: "aal1" | "aal2";
+}) {
+  const actor = await requireVerifiedActor(context.userId, context.aal);
   if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
   await assertAal2BearerToken(context.bearerToken ?? undefined);
   return actor;
@@ -322,7 +326,7 @@ export const listOwnerSubmissionPackageHistory = createServerFn({ method: "GET" 
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     if (actor.internalRole !== "super_admin" && actor.internalRole !== "legal_reviewer") {
       throw new Error("Legal Reviewer or Super Admin access required");
     }
