@@ -398,6 +398,11 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
+        const selectedGrantEvidence = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence ?? [];
+        const verifiedEvidence = hasVerifiedPublicationEvidence({
+          evidence: selectedGrantEvidence,
+          legalApprovalExists: legalApproved,
+        });
         const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
           commercialTerms?.distributorSharePct === 20;
         const gatesReady =
@@ -421,6 +426,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           Boolean(coveringGrant) &&
           publicationWindowOpen &&
           legalApproved &&
+          verifiedEvidence &&
           commercialTermsValid &&
           Boolean(r.qc_approved) &&
           gatesReady &&
@@ -441,6 +447,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
+        if (!verifiedEvidence) blockers.push("Verified chain-of-title/ownership evidence and signed distribution agreement are required");
         if (!commercialTermsValid) blockers.push("Approved TVOD revenue share must match 80% rightsholder / 20% Loop commission");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
