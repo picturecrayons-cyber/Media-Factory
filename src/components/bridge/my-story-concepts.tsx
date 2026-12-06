@@ -48,8 +48,17 @@ export function MyStoryConcepts() {
                   <p className="font-medium">{(c as { titleName?: string }).titleName ?? "Concept"}</p>
                   <p className="text-sm text-muted">
                     {STATUS_LABEL[c.curation_status] ?? c.curation_status}
-                    {logline ? ` · ${logline}` : ""}
                   </p>
+                  {logline ? (
+                    <p className="mt-1 text-xs text-muted">Submitted logline: {logline}</p>
+                  ) : null}
+                  {c.curation_status === "REJECTED" ? (
+                    <p className="mt-1 text-xs text-muted">
+                      {c.admin_notes?.trim()
+                        ? `Review note: ${c.admin_notes.trim()}`
+                        : "No rejection note was provided."}
+                    </p>
+                  ) : null}
                 </div>
               </Link>
             </li>
