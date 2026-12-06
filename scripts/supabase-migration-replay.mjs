@@ -783,11 +783,19 @@ try {
       p.polname,
       p.polcmd,
       p.polroles = ARRAY[(select oid from pg_roles where rolname = 'authenticated')] as exact_authenticated_role,
-      position('auth.uid()' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0 as binds_to_auth_user,
+      (
+        position('auth.uid()' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
+        or position('bridge_private.current_user_id()' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
+      ) as binds_to_auth_user,
       case c.relname
         when 'bridge_profiles' then
-          position('bridge_loop_identity_links' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
-          and position('bridge_profiles.user_id' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
+          (
+            position('bridge_profiles.user_id' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
+            and (
+              position('bridge_private.current_user_id()' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
+              or position('bridge_loop_identity_links' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
+            )
+          )
         when 'bridge_titles' then
           position('bridge_loop_identity_links' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
           and position('bridge_buyer_title_access' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
@@ -796,6 +804,10 @@ try {
           position('auth_user_id' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
         when 'bridge_buyer_title_access' then
           position('bridge_buyer_title_access.buyer_user_id' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
+          and (
+            position('bridge_private.current_user_id()' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
+            or position('bridge_loop_identity_links' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
+          )
         else false
       end as owner_scope_valid,
       has_table_privilege('authenticated', c.oid, 'SELECT') as authenticated_select,
@@ -817,10 +829,31 @@ try {
       )
     order by c.relname
   `);
+  const identityHelper = await client.query(`
+    select
+      p.prosecdef as security_definer,
+      p.proconfig @> ARRAY['search_path=pg_catalog, public'] as fixed_safe_search_path,
+      position('auth.uid()' in pg_get_functiondef(p.oid)) > 0 as reads_auth_uid,
+      position('bridge_loop_identity_links' in pg_get_functiondef(p.oid)) > 0 as resolves_identity_links,
+      position('bridge_profiles' in pg_get_functiondef(p.oid)) > 0 as resolves_profiles
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'bridge_private'
+      and p.proname = 'current_user_id'
+      and pg_get_function_identity_arguments(p.oid) = ''
+  `);
+  const helperIsSafe = identityHelper.rows.length === 1 &&
+    identityHelper.rows[0].security_definer &&
+    identityHelper.rows[0].fixed_safe_search_path &&
+    identityHelper.rows[0].reads_auth_uid &&
+    identityHelper.rows[0].resolves_identity_links &&
+    identityHelper.rows[0].resolves_profiles;
+
   if (
     bridgeRls.rows[0]?.total_bridge_tables < 1 ||
     bridgeRls.rows[0]?.rls_disabled_tables !== 0 ||
     corePolicies.rows.length !== 4 ||
+    !helperIsSafe ||
     corePolicies.rows.some((row) =>
       !row.rls_enabled ||
       !row.polname ||
@@ -834,7 +867,7 @@ try {
   ) {
     throw new Error(
       "Core Bridge RLS/identity policy verification failed: " +
-      JSON.stringify({ bridgeRls: bridgeRls.rows, corePolicies: corePolicies.rows }),
+      JSON.stringify({ bridgeRls: bridgeRls.rows, corePolicies: corePolicies.rows, identityHelper: identityHelper.rows }),
     );
   }
   console.log(
