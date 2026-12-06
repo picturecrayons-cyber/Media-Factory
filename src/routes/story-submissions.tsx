@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
+import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { STORY_CONCEPT_ENABLED } from "@/lib/bridge/story-concept";
 
 export const Route = createFileRoute("/story-submissions")({ component: StorySubmissions });
@@ -21,9 +22,11 @@ function StorySubmissions() {
               <h2 className="mt-1 font-display text-2xl font-semibold">Your Story / Concept submissions</h2>
               <p className="mt-2 text-sm text-muted">Submit a story idea and track payment, review decisions and buyer-introduction updates here. These are not finished-film title uploads.</p>
             </header>
-            {STORY_CONCEPT_ENABLED ? <Link to={actor.accountType === "studio" ? "/submit-concept" : "/creator"} className="inline-flex rounded-full bg-fg px-5 py-2.5 text-sm font-semibold text-bg">
-              {actor.accountType === "studio" ? "Submit a Story / Concept" : "Open Creator Desk to submit"}
-            </Link> : <p className="rounded-xl border border-line p-4 text-sm text-muted">Story / Concept submissions are temporarily unavailable.</p>}
+            {STORY_CONCEPT_ENABLED ? <div className="rounded-2xl border border-line bg-surface p-5">
+              <h3 className="font-semibold">Submit a Story / Concept</h3>
+              <p className="mt-1 text-sm text-muted">This is separate from finished-film uploads. The one-time fee is ₹1,499 + 18% GST (₹1,768.82 total).</p>
+              <div className="mt-4"><NewSubmissionPanel initialPath="story_concept" /></div>
+            </div> : <p className="rounded-xl border border-line p-4 text-sm text-muted">Story / Concept submissions are temporarily unavailable.</p>}
             <section className="rounded-2xl border border-line bg-surface p-5">
               <MyStoryConcepts userId={actor.userId} />
             </section>
