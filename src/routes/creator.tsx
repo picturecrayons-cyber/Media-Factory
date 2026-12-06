@@ -103,6 +103,11 @@ function CreatorDashboard({
             </div>
           </div>
           <section className="rounded-2xl border border-line bg-surface p-5">
+            <h3 className="font-semibold">Choose a submission product</h3>
+            <p className="mt-1 text-sm text-muted">These are two separate submission products with separate records, payment rules and review workflows.</p>
+            <div className="mt-4"><NewSubmissionPanel /></div>
+          </section>
+          <section className="rounded-2xl border border-line bg-surface p-5">
             <h3 className="font-semibold">What would you like to do?</h3>
             <div className="mt-3 grid gap-3 sm:grid-cols-3">
               <QuickAction title="My Films" description="Add a finished film or continue a saved submission." onClick={() => setActiveTab("titles")} />
