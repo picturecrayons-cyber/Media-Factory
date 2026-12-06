@@ -1,5 +1,4 @@
 import { createServerFn } from "@tanstack/react-start";
-import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { assertAal2BearerToken } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
@@ -15,7 +14,6 @@ type Check = {
 
 export const checkBridgeIntegrationHealth = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .validator(z.object({}).optional())
   .handler(async ({ context }) => {
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
@@ -44,7 +42,7 @@ export const checkBridgeIntegrationHealth = createServerFn({ method: "GET" })
       const began = Date.now();
       try {
         const base = bridgeEnv.supabaseUrl();
-        const key = bridgeEnv.supabaseAnon() || bridgeEnv.supabaseService();
+        const key = bridgeEnv.supabaseAnon();
         const response = await fetch(`${base}/auth/v1/health`, {
           method: "GET",
           headers: { apikey: key ?? "" },
