@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { useState } from "react";
 import {
   listPendingStoryConcepts,
   updateStoryConceptCuration,
@@ -16,6 +17,7 @@ const STATUS_LABEL: Record<string, string> = {
 
 export function StoryConceptDesk() {
   const qc = useQueryClient();
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const query = useQuery({
     queryKey: ["admin-story-concepts"],
     queryFn: () => listPendingStoryConcepts(),
@@ -81,15 +83,22 @@ export function StoryConceptDesk() {
                   ) : null}
                 </div>
                 <span className="shrink-0 rounded-full border border-line px-3.5 py-1.5 text-xs text-muted">Concept record</span>
+                <div className="mt-3">
+                  <p className="text-sm font-semibold">Owner</p>
+                  <p className="text-xs text-muted">{(c as any).ownerOrganizationName || (c as any).ownerDisplayName || (c as any).ownerEmail || "Verified account"}</p>
+                </div>
               </div>
 
+              <label className="mt-3 block text-xs font-semibold text-muted">Written review note (required for final decisions)
+                <textarea rows={2} maxLength={2000} value={notes[c.id] ?? ""} onChange={(e) => setNotes((old) => ({ ...old, [c.id]: e.target.value }))} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" placeholder="Record decision and next action…" />
+              </label>
               <div className="mt-4 flex flex-wrap gap-2">
                 {c.curation_status === "PENDING" && (
                   <Button
                     size="sm"
                     disabled={update.isPending}
                     onClick={() =>
-                      update.mutate({ id: c.id, status: "UNDER_REVIEW" })
+                      update.mutate({ id: c.id, status: "UNDER_REVIEW", adminNotes: (notes[c.id] ?? "").trim() })
                     }
                   >
                     Start review
@@ -102,7 +111,7 @@ export function StoryConceptDesk() {
                       size="sm"
                       disabled={update.isPending}
                       onClick={() =>
-                        update.mutate({ id: c.id, status: "APPROVED" })
+                        update.mutate({ id: c.id, status: "APPROVED", adminNotes: (notes[c.id] ?? "").trim() })
                       }
                     >
                       Approve
@@ -112,7 +121,7 @@ export function StoryConceptDesk() {
                       variant="outline"
                       disabled={update.isPending}
                       onClick={() =>
-                        update.mutate({ id: c.id, status: "REJECTED" })
+                        update.mutate({ id: c.id, status: "REJECTED", adminNotes: (notes[c.id] ?? "").trim() })
                       }
                     >
                       Reject
@@ -127,6 +136,7 @@ export function StoryConceptDesk() {
                       update.mutate({
                         id: c.id,
                         status: "INTRODUCED_TO_BUYERS",
+                        adminNotes: (notes[c.id] ?? "").trim(),
                       })
                     }
                   >
