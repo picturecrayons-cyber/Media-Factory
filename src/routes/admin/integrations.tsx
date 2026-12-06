@@ -56,6 +56,20 @@ function IntegrationsBody() {
         </div>
         {health.isError ? <p role="alert" className="mt-3 text-sm text-accent">Connection checks unavailable: {health.error.message}</p> : null}
       </section>
+      {query.data?.identityBinding ? (
+        <section className="rounded-2xl border border-line bg-surface p-5">
+          <h2 className="font-display text-lg font-semibold">Current Super Admin identity binding</h2>
+          <p className="mt-1 text-xs text-muted">Read-only session identity summary. User IDs and email addresses are never displayed here.</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <IdentityItem label="Internal role" value={query.data.identityBinding.internalRole || "Not assigned"} />
+            <IdentityItem label="Account type" value={query.data.identityBinding.accountType} />
+            <IdentityItem label="Email verification" value={query.data.identityBinding.emailVerified ? "Verified" : "Not verified"} />
+            <IdentityItem label="Founder identity binding" value={query.data.identityBinding.founderIdentityBound ? "Bound" : "Not bound"} />
+            <IdentityItem label="Existing Super Admin binding" value={query.data.identityBinding.existingSuperAdminIdentityBound ? "Bound" : "Not bound"} />
+            <IdentityItem label="Organisation association" value={query.data.identityBinding.organizationLinked ? "Linked" : "Missing"} />
+          </div>
+        </section>
+      ) : null}
       {query.isPending ? <p className="text-sm text-muted">Checking configured integrations…</p> : null}
       {query.isError ? <p role="alert" className="rounded-lg border border-line p-3 text-sm">Integration configuration unavailable: {query.error.message}</p> : null}
       <div className="grid gap-3 sm:grid-cols-2">
@@ -82,4 +96,8 @@ function IntegrationsBody() {
       {health.data?.checks.some((item) => item.status === "FAILED") ? <p className="rounded-xl border border-line p-3 text-xs text-muted">A failed check reports connectivity or authorization only. No secret values or provider response bodies are shown.</p> : null}
     </div>
   );
+}
+
+function IdentityItem({ label, value }: { label: string; value: string }) {
+  return <div className="rounded-xl border border-line bg-elevated p-3"><p className="text-xs text-muted">{label}</p><p className="mt-1 text-sm font-semibold">{value}</p></div>;
 }
