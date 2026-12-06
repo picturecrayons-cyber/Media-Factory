@@ -31,6 +31,7 @@ if (
 }
 
 const EXPECTED = [
+  "20261110193739_bridge_rights_evidence_verification_0021_staging.sql",
   "20261116224138_loop_viewer_profiles_20261117.sql",
   "20261116224140_loop_watchlists_20261117.sql",
   "20261126221143_bridge_production_projects_dit_lifecycle.sql",
