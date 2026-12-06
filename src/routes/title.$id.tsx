@@ -874,7 +874,7 @@ function FilesPanel({
       title: "2 · Artwork",
       hint: "Vertical poster, horizontal artwork, and thumbnail.",
       items: [
-        ["poster_vertical", "Recommended"],
+        ["poster_vertical", "Required for Super Admin submission"],
         ["poster_horizontal", "Recommended"],
         ["thumbnail", "Recommended"],
       ],
