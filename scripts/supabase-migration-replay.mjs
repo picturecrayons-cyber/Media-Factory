@@ -790,7 +790,10 @@ try {
       case c.relname
         when 'bridge_profiles' then
           (
-            position('bridge_profiles.user_id' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
+            (
+              position('user_id =' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
+              or position('bridge_profiles.user_id' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
+            )
             and (
               position('bridge_private.current_user_id()' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
               or position('bridge_loop_identity_links' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
@@ -803,7 +806,10 @@ try {
         when 'bridge_loop_identity_links' then
           position('auth_user_id' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
         when 'bridge_buyer_title_access' then
-          position('bridge_buyer_title_access.buyer_user_id' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
+          (
+            position('buyer_user_id =' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
+            or position('bridge_buyer_title_access.buyer_user_id' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
+          )
           and (
             position('bridge_private.current_user_id()' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
             or position('bridge_loop_identity_links' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
