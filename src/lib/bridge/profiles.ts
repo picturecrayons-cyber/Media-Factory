@@ -150,9 +150,10 @@ async function ensureOrganizationMembership(
   sql: Sql,
   bridgeUserId: string,
   accountType: string,
+  internalRole: string | null,
   organizationName: string | null,
 ) {
-  if (accountType !== "studio" && accountType !== "buyer") return;
+  if (internalRole || (accountType !== "studio" && accountType !== "buyer")) return;
   const legalName = organizationName?.trim();
   if (!legalName) return;
 
@@ -207,7 +208,7 @@ export const syncSupabaseSessionUser = createServerFn({ method: "POST" })
         await sql`update bridge_profiles set email_verified = true, updated_at = now() where user_id = ${existing.userId}`;
       }
       await sql.transaction((tx) =>
-        ensureOrganizationMembership(tx, existing.userId, existing.accountType, existing.organizationName),
+        ensureOrganizationMembership(tx, existing.userId, existing.accountType, existing.internalRole, existing.organizationName),
       );
       const updated = await loadActor(context.userId);
       return { profile: updated, isComplete: true, home: workspaceHome(updated!) };
