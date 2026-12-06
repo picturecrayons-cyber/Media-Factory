@@ -32,6 +32,7 @@ const CANDIDATE_MIGRATIONS = new Set([
   "20261204170000_bridge_immutable_owner_submission_packages.sql",
   "20261204190000_bridge_creator_ownership_legal_submissions.sql",
   "20261205090000_bridge_studio_operations_workspace.sql",
+  "20261206120000_bridge_buyer_screening_requests.sql",
 ]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
