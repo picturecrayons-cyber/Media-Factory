@@ -100,10 +100,33 @@ async function hasTitleClassificationColumn(sql: Sql): Promise<boolean> {
 }
 
 async function listCatalog(sql: Sql): Promise<TitleRow[]> {
-  if (!(await hasTitleMergeColumn(sql))) {
-    return sql<TitleRow>`select * from bridge_titles order by updated_at desc limit 200`;
+  const conceptTable = await sql<{ exists: boolean }>`
+    select exists (
+      select 1 from information_schema.tables
+      where table_schema='public' and table_name='bridge_story_concept_submissions'
+    ) as exists
+  `;
+  const filterConcepts = conceptTable[0]?.exists ? ` and not exists (
+    select 1 from public.bridge_story_concept_submissions c where c.title_id=t.id
+  )` : "";
+  const mergeColumnAvailable = await hasTitleMergeColumn(sql);
+  if (mergeColumnAvailable) {
+    return sql<TitleRow>`
+      select t.* from public.bridge_titles t
+      where t.merged_into_title_id is null
+        and not exists (
+          select 1 from public.bridge_story_concept_submissions c where c.title_id=t.id
+        )
+      order by t.updated_at desc limit 200
+    `;
   }
-  return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
+  return sql<TitleRow>`
+    select t.* from public.bridge_titles t
+    where not exists (
+      select 1 from public.bridge_story_concept_submissions c where c.title_id=t.id
+    )
+    order by t.updated_at desc limit 200
+  `;
 }
 
 async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
