@@ -3,7 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { createStoryConceptSubmission } from "@/lib/bridge/story-concept-api";
+import { createStoryConceptPaymentOrder, verifyStoryConceptPayment } from "@/lib/bridge/story-concept-checkout";
 
 const GENRES = [
   "Drama",
@@ -19,6 +19,32 @@ const GENRES = [
   "Period",
   "Other",
 ];
+
+type RazorpayResult = {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+};
+type RazorpayCheckout = new (options: {
+  key: string;
+  amount: number;
+  currency: string;
+  order_id: string;
+  handler: (result: RazorpayResult) => void;
+  modal?: { ondismiss: () => void };
+}) => { open: () => void };
+
+function loadRazorpay(): Promise<RazorpayCheckout> {
+  return new Promise((resolve, reject) => {
+    const browser = window as unknown as { Razorpay?: RazorpayCheckout };
+    if (browser.Razorpay) return resolve(browser.Razorpay);
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.onload = () => browser.Razorpay ? resolve(browser.Razorpay) : reject(new Error("Razorpay checkout could not be loaded."));
+    script.onerror = () => reject(new Error("Razorpay checkout could not be loaded."));
+    document.head.appendChild(script);
+  });
+}
 
 const PLATFORMS = [
   "OTT",
@@ -40,10 +66,11 @@ export function StoryConceptForm() {
   const [estimatedBudgetRange, setEstimatedBudgetRange] = useState("");
   const [treatmentUrl, setTreatmentUrl] = useState("");
   const [screenplayUrl, setScreenplayUrl] = useState("");
+  const [checkoutKey] = useState(() => crypto.randomUUID());
 
   const mut = useMutation({
-    mutationFn: () =>
-      createStoryConceptSubmission({
+    mutationFn: async () => {
+      const order = await createStoryConceptPaymentOrder({
         data: {
           titleName,
           logline,
@@ -54,14 +81,38 @@ export function StoryConceptForm() {
           estimatedBudgetRange: estimatedBudgetRange || undefined,
           treatmentUrl: treatmentUrl || undefined,
           screenplayUrl: screenplayUrl || undefined,
+          idempotencyKey: checkoutKey,
         },
-      }),
-    onSuccess: (res) => {
-      toast("Story / Concept submitted for review");
-      void navigate({ to: "/title/$id", params: { id: res.titleId } });
+      });
+      const Razorpay = await loadRazorpay();
+      return await new Promise<string>((resolve, reject) => {
+        const checkout = new Razorpay({
+          key: order.keyId,
+          amount: order.amountPaise,
+          currency: order.currency,
+          order_id: order.orderId,
+          modal: {
+            ondismiss: () => reject(new Error("Checkout closed. No Story / Concept submission was accepted.")),
+          },
+          handler: (result) => {
+            void verifyStoryConceptPayment({
+              data: {
+                orderId: result.razorpay_order_id,
+                paymentId: result.razorpay_payment_id,
+                signature: result.razorpay_signature,
+              },
+            }).then((verified) => resolve(verified.titleId)).catch(reject);
+          },
+        });
+        checkout.open();
+      });
+    },
+    onSuccess: (titleId) => {
+      toast("Payment verified. Story / Concept submitted for review.");
+      void navigate({ to: "/title/$id", params: { id: titleId } });
     },
     onError: (err) =>
-      toast(err instanceof Error ? err.message : "Could not submit concept"),
+      toast(err instanceof Error ? err.message : "Payment or submission could not be completed"),
   });
 
   function toggle(value: string, list: string[], setList: (v: string[]) => void) {
@@ -200,14 +251,14 @@ export function StoryConceptForm() {
       </label>
 
       <div className="rounded-xl border border-line bg-elevated p-4 text-xs leading-relaxed text-muted sm:col-span-2">
-        Submitting places this concept in the admin curation queue. It does not publish to
-        Loop or the public buyer catalog. Payment gate remains locked until the fee is
-        certified.
+        One-time submission fee: ₹1,499 + applicable GST. Payment must be captured and verified
+        before the concept enters the review queue. Payment does not guarantee acceptance,
+        a buyer introduction, a licensing deal or publication to Loop.
       </div>
 
       <div className="sm:col-span-2">
         <Button type="submit" disabled={mut.isPending} className="w-full rounded-full sm:w-auto sm:px-8">
-          {mut.isPending ? "Submitting…" : "Submit to Network"}
+          {mut.isPending ? "Opening secure checkout…" : "Pay ₹1,499 + GST & submit"}
         </Button>
       </div>
     </form>
