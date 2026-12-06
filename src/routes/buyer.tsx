@@ -13,6 +13,10 @@ import {
   listOwnEntitlements,
   verifyLicensePayment,
 } from "@/lib/bridge/payments";
+import {
+  createBuyerScreeningRequest,
+  listOwnBuyerScreeningRequests,
+} from "@/lib/bridge/buyer-screening";
 
 export const Route = createFileRoute("/buyer")({ component: Buyer });
 
@@ -153,7 +157,7 @@ async function withTimeout<T>(operation: Promise<T>, label: string, timeoutMs = 
 
 function BuyerBody({ userId }: { userId: string }) {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<"discover" | "listing" | "licenses">("discover");
+  const [tab, setTab] = useState<"discover" | "listing" | "licenses" | "screenings">("discover");
   const [query, setQuery] = useState("");
   const [galleryPage, setGalleryPage] = useState(0);
   // Buyer-sensitive responses must never share a React Query cache entry across accounts.
@@ -171,6 +175,22 @@ function BuyerBody({ userId }: { userId: string }) {
     queryKey: entitlementsKey,
     queryFn: () => withTimeout(listOwnEntitlements(), "Buyer licenses"),
     retry: 1,
+  });
+  const screeningsQ = useQuery({
+    queryKey: ["bridge-buyer-screening-requests", userId],
+    queryFn: () => withTimeout(listOwnBuyerScreeningRequests(), "Screening requests"),
+    retry: 1,
+  });
+  const screening = useMutation({
+    mutationFn: (titleId: string) => createBuyerScreeningRequest({
+      data: { titleId, idempotencyKey: `buyer-screen-${crypto.randomUUID()}` },
+    }),
+    onSuccess: async (result) => {
+      toast.success(result.duplicate ? "A screening request is already pending." : "Screening request submitted.");
+      await qc.invalidateQueries({ queryKey: ["bridge-buyer-screening-requests", userId] });
+      setTab("screenings");
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Screening request failed"),
   });
   const entitled = new Set(entQ.data?.entitlements.map((e) => e.titleId));
   const licensed = visible.filter((t) => entitled.has(t.id));
@@ -253,7 +273,7 @@ function BuyerBody({ userId }: { userId: string }) {
         <Stat label="Licenses" value={String(licensed.length)} note="Captured entitlements" />
       </div>
       <div className="flex flex-wrap gap-2">
-        {(["discover", "listing", "licenses"] as const).map((id) => (
+        {(["discover", "listing", "licenses", "screenings"] as const).map((id) => (
           <button key={id} type="button" onClick={() => setTab(id)} className={`rounded-sm border px-3 py-1.5 text-sm capitalize ${tab === id ? "border-accent text-accent" : "border-line text-muted"}`}>
             {id}
           </button>
@@ -266,7 +286,22 @@ function BuyerBody({ userId }: { userId: string }) {
         <BuyerEmptyState />
       ) : (
         <div className="space-y-4">
-          <TitleGallery titles={pageTitles} artworkByTitle={artworkByTitle} entitled={entitled} order={order} empty={tab === "licenses" ? "No licenses yet. Discover a title and complete payment." : "No titles match this search."} />
+          {tab === "screenings" ? (
+            <ScreeningRequestsPanel
+              requests={screeningsQ.data?.requests ?? []}
+              isLoading={screeningsQ.isPending}
+              isError={screeningsQ.isError}
+            />
+          ) : (
+            <TitleGallery
+              titles={pageTitles}
+              artworkByTitle={artworkByTitle}
+              entitled={entitled}
+              order={order}
+              screening={screening}
+              empty={tab === "licenses" ? "No licenses yet. Discover a title and complete payment." : "No titles match this search."}
+            />
+          )}
           {galleryTitles.length > BUYER_GALLERY_PAGE_SIZE ? (
             <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
               <button type="button" className="rounded-sm border border-line px-3 py-2 text-sm disabled:opacity-40" disabled={currentPage === 0} onClick={() => setGalleryPage((page) => Math.max(0, page - 1))}>Previous</button>
@@ -279,6 +314,51 @@ function BuyerBody({ userId }: { userId: string }) {
       {tab !== "licenses" && postersQ.isError && titles.length > 0 ? (
         <p role="status" className="text-xs text-muted">Poster artwork is temporarily unavailable. You can still open title details.</p>
       ) : null}
+    </div>
+  );
+}
+
+type BuyerScreeningRequestView = {
+  id: string;
+  titleId: string;
+  titleName: string;
+  status: string;
+  note: string | null;
+  requestedAt: string;
+  reviewNote: string | null;
+  reviewedAt: string | null;
+  expiresAt: string | null;
+};
+
+function ScreeningRequestsPanel({
+  requests,
+  isLoading,
+  isError,
+}: {
+  requests: BuyerScreeningRequestView[];
+  isLoading: boolean;
+  isError: boolean;
+}) {
+  if (isLoading) return <p role="status" className="text-sm text-muted">Loading screening requests…</p>;
+  if (isError) return <p role="alert" className="text-sm text-muted">Screening requests are temporarily unavailable.</p>;
+  if (!requests.length) return <p className="rounded-sm border border-dashed border-line p-6 text-sm text-muted">No screening requests yet. Open Discover and request a screening for a buyer-visible title.</p>;
+  return (
+    <div className="space-y-3">
+      {requests.map((request) => (
+        <article key={request.id} className="rounded-sm border border-line bg-surface p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="font-semibold">{request.titleName}</p>
+              <p className="mt-1 text-xs text-muted">Requested {new Date(request.requestedAt).toLocaleString()}</p>
+            </div>
+            <StatusChip status={request.status as never} />
+          </div>
+          {request.note ? <p className="mt-3 text-sm text-muted">{request.note}</p> : null}
+          {request.reviewNote ? <p className="mt-3 text-sm">Review: {request.reviewNote}</p> : null}
+          {request.expiresAt ? <p className="mt-1 text-xs text-muted">Screening window ends {new Date(request.expiresAt).toLocaleString()}</p> : null}
+        </article>
+      ))}
+      <p className="text-xs text-muted">A screening decision does not create a licence, payment entitlement or publication approval.</p>
     </div>
   );
 }
@@ -331,12 +411,14 @@ function TitleGallery({
   artworkByTitle,
   entitled,
   order,
+  screening,
   empty = "No titles match this search.",
 }: {
   titles: BuyerTitleCard[];
   artworkByTitle: Map<string, Blob>;
   entitled: Set<string>;
   order: { isPending: boolean; mutate: (id: string) => void };
+  screening: { isPending: boolean; mutate: (id: string) => void };
   empty?: string;
 }) {
   if (!titles.length) return <p className="text-sm text-muted">{empty}</p>;
@@ -374,16 +456,24 @@ function TitleGallery({
                     ? `${formatLicensingFeePaise(title.licensingFeePaise)} licensing fee`
                     : "Commercial terms on request"}
                 </p>
-                {entitled.has(title.id) ? (
-                  <span className="shrink-0 text-sm font-semibold text-accent">Licensed</span>
-                ) : (
+                <div className="flex flex-wrap items-center justify-end gap-2">
                   <Button
-                    disabled={order.isPending || title.licensingFeePaise <= 0}
-                    onClick={() => order.mutate(title.id)}
+                    disabled={screening.isPending}
+                    onClick={() => screening.mutate(title.id)}
                   >
-                    License
+                    Request screening
                   </Button>
-                )}
+                  {entitled.has(title.id) ? (
+                    <span className="shrink-0 text-sm font-semibold text-accent">Licensed</span>
+                  ) : (
+                    <Button
+                      disabled={order.isPending || title.licensingFeePaise <= 0}
+                      onClick={() => order.mutate(title.id)}
+                    >
+                      License
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
           </article>
