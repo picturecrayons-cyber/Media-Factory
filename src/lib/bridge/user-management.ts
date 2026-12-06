@@ -20,9 +20,9 @@ const pageInput = z.object({
 });
 
 
-async function requireSuperAdmin(userId: string, bearerToken?: string) {
+async function requireSuperAdmin(userId: string, bearerToken?: string, aal?: "aal1" | "aal2") {
   assertNotDevUser(userId);
-  const actor = await requireVerifiedActor(userId);
+  const actor = await requireVerifiedActor(userId, aal);
   if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
   assertAal2BearerToken(bearerToken);
   return actor;
@@ -48,7 +48,7 @@ export const listBridgeUsers = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(pageInput)
   .handler(async ({ context, data }) => {
-    await requireSuperAdmin(context.userId, context.bearerToken);
+    await requireSuperAdmin(context.userId, context.bearerToken, context.aal);
     const sql = await getSql();
     const term = data.query ? `%${data.query.toLowerCase()}%` : null;
     const rows = await sql<{
@@ -168,7 +168,7 @@ export const setBridgeInternalRole = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(roleInput)
   .handler(async ({ context, data }) => {
-    const actor = await requireSuperAdmin(context.userId, context.bearerToken);
+    const actor = await requireSuperAdmin(context.userId, context.bearerToken, context.aal);
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const rows = await tx<{
@@ -221,7 +221,7 @@ export const setBridgeOrganizationMembership = createServerFn({ method: "POST" }
   .middleware([authMiddleware])
   .validator(membershipInput)
   .handler(async ({ context, data }) => {
-    const actor = await requireSuperAdmin(context.userId, context.bearerToken);
+    const actor = await requireSuperAdmin(context.userId, context.bearerToken, context.aal);
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const rows = await tx<{ membership_role: string; status: string; membership_id: string | null }>`
@@ -259,7 +259,7 @@ export const setBridgeAccountSuspension = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(suspensionInput)
   .handler(async ({ context, data }) => {
-    const actor = await requireSuperAdmin(context.userId, context.bearerToken);
+    const actor = await requireSuperAdmin(context.userId, context.bearerToken, context.aal);
     if (data.targetUserId === actor.userId) throw new Error("You cannot suspend your own account");
     const sql = await getSql();
     const rows = await sql<{ email: string; internal_role: string | null; auth_user_id: string | null }>`
@@ -307,7 +307,7 @@ export const listBridgeOrganizations = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(organizationListInput)
   .handler(async ({ context, data }) => {
-    await requireSuperAdmin(context.userId, context.bearerToken);
+    await requireSuperAdmin(context.userId, context.bearerToken, context.aal);
     const sql = await getSql();
     const term = data.query ? `%${data.query.toLowerCase()}%` : null;
     const rows = await sql<{
@@ -381,7 +381,7 @@ export const listBridgeOwnerSubmissions = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ limit: z.number().int().min(1).max(100).default(100) }))
   .handler(async ({ context, data }) => {
-    await requireSuperAdmin(context.userId, context.bearerToken);
+    await requireSuperAdmin(context.userId, context.bearerToken, context.aal);
     const sql = await getSql();
     const rows = await sql<{
       id: string;
@@ -448,7 +448,7 @@ export const listBridgeServiceRequests = createServerFn({ method: "GET" })
     limit: z.number().int().min(1).max(100).default(100),
   }))
   .handler(async ({ context, data }) => {
-    await requireSuperAdmin(context.userId, context.bearerToken);
+    await requireSuperAdmin(context.userId, context.bearerToken, context.aal);
     const sql = await getSql();
     const rows = await sql<{
       id: string;
@@ -514,7 +514,7 @@ export const listBridgeServiceRequests = createServerFn({ method: "GET" })
 export const getBridgeIntegrationStatus = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
-    const actor = await requireSuperAdmin(context.userId, context.bearerToken);
+    const actor = await requireSuperAdmin(context.userId, context.bearerToken, context.aal);
     return {
       integrations: integrationStatus(),
       identityBinding: {
@@ -544,7 +544,7 @@ export const listBridgeBuyerWorkspace = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ query: z.string().trim().max(120).optional() }))
   .handler(async ({ context, data }) => {
-    await requireSuperAdmin(context.userId, context.bearerToken);
+    await requireSuperAdmin(context.userId, context.bearerToken, context.aal);
     const sql = await getSql();
     const term = data.query ? `%${data.query.toLowerCase()}%` : null;
     const rows = await sql<{
