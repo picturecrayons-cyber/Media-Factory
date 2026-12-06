@@ -522,3 +522,94 @@ export const getBridgeIntegrationStatus = createServerFn({ method: "GET" })
       readOnly: true,
     };
   });
+
+
+export const listBridgeBuyerWorkspace = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ query: z.string().trim().max(120).optional() }))
+  .handler(async ({ context, data }) => {
+    await requireSuperAdmin(context.userId, context.bearerToken);
+    const sql = await getSql();
+    const term = data.query ? `%${data.query.toLowerCase()}%` : null;
+    const rows = await sql<{
+      user_id: string;
+      email: string;
+      display_name: string;
+      email_verified: boolean;
+      organization_name: string | null;
+      organization_type: string | null;
+      interest_count: number;
+      title_access_count: number;
+      active_title_access_count: number;
+      license_package_count: number;
+      active_entitlement_count: number;
+      payment_count: number;
+      paid_payment_count: number;
+      total_payment_amount_paise: number;
+      interests: Array<{ interestLevel: string; notes: string; createdAt: string | Date }>;
+      title_access: Array<{ titleId: string; titleName: string; grantedAt: string | Date; expiresAt: string | Date | null; revokedAt: string | Date | null }>;
+      packages: Array<{ id: string; titleName: string; name: string; pricePaise: number; status: string; deliveryStatus: string; paymentId: string | null }>;
+      payments: Array<{ id: string; purpose: string; status: string; amountPaise: number; currency: string; provider: string; createdAt: string | Date; verifiedAt: string | Date | null }>;
+    }>`
+      select
+        p.user_id,p.email,p.display_name,p.email_verified,
+        coalesce(o.legal_name,p.organization_name) as organization_name,
+        o.organization_type,
+        (select count(*)::int from bridge_buyer_interest i where i.buyer_user_id=p.user_id) as interest_count,
+        (select count(*)::int from bridge_buyer_title_access a where a.buyer_user_id=p.user_id) as title_access_count,
+        (select count(*)::int from bridge_buyer_title_access a where a.buyer_user_id=p.user_id and a.revoked_at is null and (a.expires_at is null or a.expires_at>now())) as active_title_access_count,
+        (select count(*)::int from bridge_license_packages lp where lp.buyer_user_id=p.user_id) as license_package_count,
+        (select count(*)::int from bridge_package_entitlements e where e.buyer_user_id=p.user_id and e.revoked_at is null and (e.expires_at is null or e.expires_at>now())) as active_entitlement_count,
+        (select count(*)::int from bridge_payments pay where pay.user_id=p.user_id) as payment_count,
+        (select count(*)::int from bridge_payments pay where pay.user_id=p.user_id and pay.status='PAID') as paid_payment_count,
+        (select coalesce(sum(pay.amount_paise),0)::bigint from bridge_payments pay where pay.user_id=p.user_id and pay.status='PAID') as total_payment_amount_paise,
+        coalesce((
+          select jsonb_agg(jsonb_build_object('interestLevel',i.interest_level,'notes',i.notes,'createdAt',i.created_at) order by i.created_at desc)
+          from bridge_buyer_interest i where i.buyer_user_id=p.user_id
+        ),'[]'::jsonb) as interests,
+        coalesce((
+          select jsonb_agg(jsonb_build_object('titleId',a.title_id,'titleName',t.name,'grantedAt',a.granted_at,'expiresAt',a.expires_at,'revokedAt',a.revoked_at) order by a.granted_at desc)
+          from bridge_buyer_title_access a join bridge_titles t on t.id=a.title_id
+          where a.buyer_user_id=p.user_id
+        ),'[]'::jsonb) as title_access,
+        coalesce((
+          select jsonb_agg(jsonb_build_object('id',lp.id,'titleName',t.name,'name',lp.name,'pricePaise',lp.price_paise,'status',lp.status,'deliveryStatus',lp.delivery_status,'paymentId',lp.payment_id) order by lp.created_at desc)
+          from bridge_license_packages lp join bridge_titles t on t.id=lp.title_id
+          where lp.buyer_user_id=p.user_id
+        ),'[]'::jsonb) as packages,
+        coalesce((
+          select jsonb_agg(jsonb_build_object('id',pay.id,'purpose',pay.purpose,'status',pay.status,'amountPaise',pay.amount_paise,'currency',pay.currency,'provider',pay.provider,'createdAt',pay.created_at,'verifiedAt',pay.verified_at) order by pay.created_at desc)
+          from bridge_payments pay where pay.user_id=p.user_id
+        ),'[]'::jsonb) as payments
+      from bridge_profiles p
+      left join bridge_organizations o on o.id=p.organization_id
+      where p.account_type='buyer'
+        and (${term}::text is null or lower(p.email) like ${term} or lower(p.display_name) like ${term} or lower(coalesce(o.legal_name,p.organization_name,'')) like ${term})
+      order by p.display_name,p.email
+      limit 100
+    `;
+    return {
+      buyers: rows.map((row) => ({
+        userId: row.user_id,
+        email: row.email,
+        displayName: row.display_name,
+        emailVerified: row.email_verified,
+        organizationName: row.organization_name,
+        organizationType: row.organization_type,
+        interestCount: Number(row.interest_count),
+        titleAccessCount: Number(row.title_access_count),
+        activeTitleAccessCount: Number(row.active_title_access_count),
+        licensePackageCount: Number(row.license_package_count),
+        activeEntitlementCount: Number(row.active_entitlement_count),
+        paymentCount: Number(row.payment_count),
+        paidPaymentCount: Number(row.paid_payment_count),
+        totalPaymentAmountPaise: Number(row.total_payment_amount_paise),
+        interests: row.interests ?? [],
+        titleAccess: row.title_access ?? [],
+        packages: row.packages ?? [],
+        payments: row.payments ?? [],
+      })),
+      authority: "CRAYONS_BRIDGE",
+      readOnly: true,
+    };
+  });
