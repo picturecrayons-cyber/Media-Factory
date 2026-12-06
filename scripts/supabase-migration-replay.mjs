@@ -22,6 +22,18 @@ const PR_ONLY_MIGRATIONS = new Set([
   "20261202100000_bridge_founder_super_admin_identity_preflight.sql",
   "20261203000000_bridge_studio_title_fixture_classification.sql",
 ]);
+const CANDIDATE_MIGRATIONS = new Set([
+  "20261123120000_bridge_homepage_carousel.sql",
+  "20261123170000_bridge_legal_acceptances.sql",
+  "20261123190000_bridge_service_request_workflow.sql",
+  "20261123200000_bridge_title_finance_and_reconciliation.sql",
+  "20261123220000_bridge_owner_submission_intake_only.sql",
+  "20261204113643_harden_dit_trigger_search_path.sql",
+  "20261204140000_unified_title_relationship_register.sql",
+  "20261204170000_bridge_immutable_owner_submission_packages.sql",
+  "20261204190000_bridge_creator_ownership_legal_submissions.sql",
+  "20261205090000_bridge_studio_operations_workspace.sql",
+]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -62,11 +74,22 @@ const names = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
 
-const historicalNames = names.filter((name) => !PR_ONLY_MIGRATIONS.has(name));
+const candidateNames = names.filter((name) => CANDIDATE_MIGRATIONS.has(name));
+const replayNames = names.filter((name) => !CANDIDATE_MIGRATIONS.has(name));
+const historicalNames = replayNames.filter((name) => !PR_ONLY_MIGRATIONS.has(name));
+if (candidateNames.length !== CANDIDATE_MIGRATIONS.size) {
+  throw new Error(`Expected ${CANDIDATE_MIGRATIONS.size} candidate-only migrations; found ${candidateNames.length}`);
+}
+for (const name of CANDIDATE_MIGRATIONS) {
+  if (!names.includes(name)) throw new Error(`Required candidate-only migration missing: ${name}`);
+}
 if (historicalNames.length !== HISTORICAL_MIGRATIONS) {
   throw new Error(
     `Expected ${HISTORICAL_MIGRATIONS} historical Production migrations; found ${historicalNames.length}`,
   );
+}
+if (replayNames.length !== HISTORICAL_MIGRATIONS + PR_ONLY_MIGRATIONS.size) {
+  throw new Error(`Expected ${HISTORICAL_MIGRATIONS + PR_ONLY_MIGRATIONS.size} historical + PR-only migrations; found ${replayNames.length}`);
 }
 for (const name of PR_ONLY_MIGRATIONS) {
   if (!names.includes(name)) throw new Error(`Required PR-only migration missing: ${name}`);
@@ -160,7 +183,7 @@ try {
     throw new Error("Local Supabase base schemas/roles are not ready");
   }
 
-  for (const name of names) {
+  for (const name of replayNames) {
     const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
     await client.query("BEGIN");
     try {
@@ -489,7 +512,167 @@ try {
     console.log(`[migration-replay] applied ${name}`);
   }
 
-  // Production's current Bridge Data API security baseline is not fully
+// Creator Document Vault and title-document links are verified pre-ledger
+  // Production baselines. Recreate only empty schemas in this disposable replay DB.
+  await client.query(`
+    create table if not exists public.bridge_creator_documents (
+      id text primary key,
+      owner_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
+      owner_account_type text not null check (owner_account_type in ('independent_creator','studio')),
+      owner_organization_id text,
+      document_type text not null check (document_type in (
+        'FINISHED_FILM_AGREEMENT','STORY_CONCEPT_AGREEMENT','DISTRIBUTION_AGREEMENT',
+        'OWNERSHIP_CHAIN_OF_TITLE','AUTHOR_ASSIGNMENT','MUSIC_RIGHTS','OTHER'
+      )),
+      file_name text not null,
+      content_type text not null,
+      byte_size bigint,
+      storage_key text not null unique,
+      status text not null default 'PENDING_UPLOAD' check (status in ('PENDING_UPLOAD','VERIFIED','REVOKED')),
+      created_by text not null references public.bridge_profiles(user_id) on delete restrict,
+      verified_at timestamptz,
+      revoked_at timestamptz,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      constraint bridge_creator_documents_check check (
+        (owner_account_type='independent_creator' and owner_organization_id is null)
+        or owner_account_type='studio'
+      )
+    );
+    create index if not exists bridge_creator_documents_owner_idx
+      on public.bridge_creator_documents(owner_user_id,created_at desc);
+    create index if not exists bridge_creator_documents_org_idx
+      on public.bridge_creator_documents(owner_organization_id,created_at desc)
+      where owner_organization_id is not null;
+
+    create table if not exists public.bridge_title_document_links (
+      id text primary key,
+      title_id text not null references public.bridge_titles(id) on delete cascade,
+      document_id text not null references public.bridge_creator_documents(id) on delete restrict,
+      evidence_type text not null check (evidence_type in (
+        'FINISHED_FILM_AGREEMENT','STORY_CONCEPT_AGREEMENT','DISTRIBUTION_AGREEMENT',
+        'OWNERSHIP_CHAIN_OF_TITLE','AUTHOR_ASSIGNMENT','MUSIC_RIGHTS','OTHER'
+      )),
+      linked_by text not null references public.bridge_profiles(user_id) on delete restrict,
+      created_at timestamptz not null default now(),
+      unique(title_id,document_id,evidence_type)
+    );
+    create index if not exists bridge_title_document_links_title_idx
+      on public.bridge_title_document_links(title_id,created_at desc);
+
+    alter table public.bridge_creator_documents enable row level security;
+    alter table public.bridge_title_document_links enable row level security;
+    revoke all on table public.bridge_creator_documents,public.bridge_title_document_links from public,anon,authenticated;
+    grant all on table public.bridge_creator_documents,public.bridge_title_document_links to postgres,service_role;
+  `);
+  await client.query(`
+    do $document_deny$
+    begin
+      if not exists (select 1 from pg_policy where polrelid='public.bridge_creator_documents'::regclass and polname='deny_browser_access') then
+        create policy deny_browser_access on public.bridge_creator_documents for all to anon,authenticated using(false) with check(false);
+      end if;
+      if not exists (select 1 from pg_policy where polrelid='public.bridge_title_document_links'::regclass and polname='deny_browser_access') then
+        create policy deny_browser_access on public.bridge_title_document_links for all to anon,authenticated using(false) with check(false);
+      end if;
+    end
+    $document_deny$;
+  `);
+  console.log("[migration-replay] restored empty pre-ledger Creator Document Vault schema locally; no Production document rows copied");
+
+  // DIT trigger guards are part of the verified hosted Testing baseline but
+  // predate the recovered Production migration ledger. Restore only their
+  // function definitions in this disposable local replay DB so the
+  // Testing-only search_path hardening candidate can be replayed faithfully.
+  await client.query(`
+    create or replace function public.bridge_dit_reject_manifest_mutation()
+    returns trigger
+    language plpgsql
+    set search_path = ''
+    as $function$
+    begin
+      raise exception 'DIT source manifest evidence is immutable';
+    end;
+    $function$;
+
+    create or replace function public.bridge_dit_reject_session_manifest_mutation()
+    returns trigger
+    language plpgsql
+    set search_path = ''
+    as $function$
+    begin
+      if new.source_manifest_sha256 is distinct from old.source_manifest_sha256
+        or new.source_file_count is distinct from old.source_file_count
+        or new.source_total_bytes is distinct from old.source_total_bytes
+        or new.source_root is distinct from old.source_root
+        or new.source_volume is distinct from old.source_volume
+      then
+        raise exception 'DIT source manifest identity is immutable';
+      end if;
+      return new;
+    end;
+    $function$;
+  `);
+  console.log("[migration-replay] restored verified pre-ledger DIT trigger functions locally");
+
+  // Production already exposes this identity-mapped title-owner helper.
+  // Reconstruct its exact authorization contract in the disposable replay DB;
+  // this is a local baseline, not a hosted function change.
+  await client.query(`
+    create or replace function private.bridge_is_title_owner(p_title_id text)
+    returns boolean
+    language sql
+    stable
+    security definer
+    set search_path to 'pg_catalog'
+    set row_security to 'off'
+    as $function$
+      select exists (
+        select 1
+        from public.bridge_titles as t
+        join public.bridge_loop_identity_links as l
+          on l.bridge_user_id = t.owner_user_id
+        where t.id = p_title_id
+          and l.auth_user_id = (select auth.uid())
+      );
+    $function$;
+    revoke all on function private.bridge_is_title_owner(text) from public, anon;
+    grant execute on function private.bridge_is_title_owner(text) to authenticated, service_role;
+  `);
+  console.log("[migration-replay] restored verified Production title-owner helper locally");
+
+  // Minimal empty pre-ledger evidence baseline required by the relationship candidate.
+  // This reproduces only columns read by that migration; no hosted rows are copied.
+  await client.query(`
+    create table if not exists public.bridge_legal_evidence_documents (
+      id uuid primary key default gen_random_uuid(),
+      title_id text not null references public.bridge_titles(id) on delete restrict
+    );
+    alter table public.bridge_legal_evidence_documents enable row level security;
+    revoke all on public.bridge_legal_evidence_documents from public,anon,authenticated;
+    grant all on public.bridge_legal_evidence_documents to postgres,service_role;
+    do $evidence_deny$ begin
+      if not exists (select 1 from pg_policy where polrelid='public.bridge_legal_evidence_documents'::regclass and polname='deny_browser_access') then
+        create policy deny_browser_access on public.bridge_legal_evidence_documents for all to anon,authenticated using(false) with check(false);
+      end if;
+    end $evidence_deny$;
+  `);
+  // Apply candidate-only migrations after the recovered Production ledger.
+  // This is an isolated local replay database, never a hosted STAGING/PRODUCTION DB.
+  for (const name of candidateNames) {
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(sql);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error(`Candidate migration failed: ${name}: ${error?.message || error}`);
+    }
+    console.log(`[migration-replay] applied candidate-only migration ${name}`);
+  }
+
+  
+    // Production's current Bridge Data API security baseline is not fully
   // represented by the 69-row migration ledger. Recreate it locally after
   // replay from read-only Production catalog evidence only.
   await client.query(`
