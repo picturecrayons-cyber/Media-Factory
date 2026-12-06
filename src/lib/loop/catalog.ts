@@ -19,11 +19,9 @@ type CatalogRow = {
   backdrop_path: string | null;
   playback_path: string | null;
   maturity_rating: string;
-  genres: string;
+  genres: string[] | null;
   access_tier: string;
-  tvod_rental_price: number;
-  tvod_purchase_price: number;
-  featured: boolean;
+  price_paise: number;
   published: boolean;
   authorization_status: string;
   window_start: string | Date | null;
@@ -46,11 +44,9 @@ function mapCatalogRow(r: CatalogRow): LoopTitle {
     backdropPath: r.backdrop_path || r.poster_path,
     playbackPath: r.playback_path,
     maturityRating: r.maturity_rating || "U",
-    genres: (r.genres || "Drama").split(",").map((g) => g.trim()).filter(Boolean),
+    genres: Array.isArray(r.genres) ? r.genres : [],
     accessTier: (r.access_tier as "FREE" | "SVOD" | "TVOD") || "SVOD",
-    tvodRentalPrice: r.tvod_rental_price || 79,
-    tvodPurchasePrice: r.tvod_purchase_price || 249,
-    featured: Boolean(r.featured),
+    pricePaise: Number(r.price_paise ?? 0),
     published: Boolean(r.published),
     authorizationStatus: r.authorization_status,
     windowStart: r.window_start ? new Date(r.window_start).toISOString() : null,
@@ -78,21 +74,23 @@ export const getLoopCatalog = createServerFn({ method: "GET" })
     // Query authorized titles with active publication window
     const rows = await sql<CatalogRow>`
       select
-        l.id, l.bridge_title_id, l.slug, l.title, l.synopsis, l.description,
-        l.content_type, l.language, l.year, l.duration_minutes, l.poster_path,
-        l.backdrop_path, l.playback_path, l.maturity_rating, l.genres,
-        l.access_tier, l.tvod_rental_price, l.tvod_purchase_price, l.featured,
-        l.published,
+        l.id, l.bridge_title_id, l.slug, l.title, l.synopsis,
+        l.synopsis as description, b.content_type, l.language, b.year,
+        l.runtime_minutes as duration_minutes, l.poster_url as poster_path,
+        l.backdrop_url as backdrop_path, l.playback_path,
+        l.age_rating as maturity_rating, l.genres, l.access_tier,
+        l.price_paise, l.is_published as published,
         p.authorization_status, p.window_start, p.window_end
       from loop_titles l
+      join bridge_titles b on b.id = l.bridge_title_id
       join bridge_loop_publications p on p.loop_title_id = l.id
-      where p.authorization_status = 'authorized'
-        and l.published = true
-        and l.listed = true
-        and l.status = 'approved'
-        and (p.window_start is null or p.window_start <= now())
-        and (p.window_end is null or p.window_end >= now())
-      order by l.featured desc, l.created_at desc
+      where p.authorization_status = 'AUTHORIZED'
+        and l.is_published = true
+        and l.is_listed = true
+        and l.status = 'PUBLISHED'
+        and p.window_start is not null and p.window_start <= now()
+        and p.window_end is not null and p.window_end > now()
+      order by l.created_at desc
       limit 100
     `;
 
@@ -119,15 +117,14 @@ export const getLoopCatalog = createServerFn({ method: "GET" })
       );
     }
 
-    const featured = titles.filter((t) => t.featured);
-    const heroTitle = featured[0] || titles[0] || null;
+    const heroTitle = titles[0] || null;
 
     const rails = [
       {
         id: "originals",
         title: "Crayons Originals & Exclusives",
         description: "Authoritative Malayalam cinema directly from master storytellers",
-        titles: titles.filter((t) => t.genres.includes("Crayons Original") || t.featured),
+        titles: titles.filter((t) => t.genres.includes("Crayons Original")),
       },
       {
         id: "tvod",
@@ -173,18 +170,22 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
     const sql = await getSql();
     const rows = await sql<CatalogRow>`
       select
-        l.id, l.bridge_title_id, l.slug, l.title, l.synopsis, l.description,
-        l.content_type, l.language, l.year, l.duration_minutes, l.poster_path,
-        l.backdrop_path, l.playback_path, l.maturity_rating, l.genres,
-        l.access_tier, l.tvod_rental_price, l.tvod_purchase_price, l.featured,
-        l.published,
+        l.id, l.bridge_title_id, l.slug, l.title, l.synopsis,
+        l.synopsis as description, b.content_type, l.language, b.year,
+        l.runtime_minutes as duration_minutes, l.poster_url as poster_path,
+        l.backdrop_url as backdrop_path, l.playback_path,
+        l.age_rating as maturity_rating, l.genres, l.access_tier,
+        l.price_paise, l.is_published as published,
         p.authorization_status, p.window_start, p.window_end
       from loop_titles l
+      join bridge_titles b on b.id = l.bridge_title_id
       join bridge_loop_publications p on p.loop_title_id = l.id
       where (l.id = ${data.slugOrId} or l.slug = ${data.slugOrId})
-        and p.authorization_status = 'authorized'
-        and l.published = true
-        and l.status = 'approved'
+        and p.authorization_status = 'AUTHORIZED'
+        and l.is_published = true and l.is_listed = true
+        and l.status = 'PUBLISHED'
+        and p.window_start is not null and p.window_start <= now()
+        and p.window_end is not null and p.window_end > now()
       limit 1
     `;
 
@@ -198,17 +199,22 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
     // Get related titles from same genre or language
     const relatedRows = await sql<CatalogRow>`
       select
-        l.id, l.bridge_title_id, l.slug, l.title, l.synopsis, l.description,
-        l.content_type, l.language, l.year, l.duration_minutes, l.poster_path,
-        l.backdrop_path, l.playback_path, l.maturity_rating, l.genres,
-        l.access_tier, l.tvod_rental_price, l.tvod_purchase_price, l.featured,
-        l.published,
+        l.id, l.bridge_title_id, l.slug, l.title, l.synopsis,
+        l.synopsis as description, b.content_type, l.language, b.year,
+        l.runtime_minutes as duration_minutes, l.poster_url as poster_path,
+        l.backdrop_url as backdrop_path, l.playback_path,
+        l.age_rating as maturity_rating, l.genres, l.access_tier,
+        l.price_paise, l.is_published as published,
         p.authorization_status, p.window_start, p.window_end
       from loop_titles l
+      join bridge_titles b on b.id = l.bridge_title_id
       join bridge_loop_publications p on p.loop_title_id = l.id
       where l.id != ${title.id}
-        and p.authorization_status = 'authorized'
-        and l.published = true
+        and p.authorization_status = 'AUTHORIZED'
+        and l.is_published = true and l.is_listed = true
+        and l.status = 'PUBLISHED'
+        and p.window_start is not null and p.window_start <= now()
+        and p.window_end is not null and p.window_end > now()
       limit 6
     `;
 
@@ -230,7 +236,15 @@ export const checkPlaybackEntitlement = createServerFn({ method: "GET" })
 
     // Check title access tier
     const titles = await sql<{ id: string; access_tier: string }>`
-      select id, access_tier from loop_titles where id = ${data.loopTitleId} limit 1
+      select l.id, l.access_tier
+      from loop_titles l
+      join bridge_loop_publications p on p.loop_title_id = l.id
+      where l.id = ${data.loopTitleId}
+        and p.authorization_status = 'AUTHORIZED'
+        and l.status = 'PUBLISHED' and l.is_listed = true and l.is_published = true
+        and p.window_start is not null and p.window_start <= now()
+        and p.window_end is not null and p.window_end > now()
+      limit 1
     `;
     const title = titles[0];
     if (!title) {
@@ -261,11 +275,12 @@ export const checkPlaybackEntitlement = createServerFn({ method: "GET" })
     }
 
     // Check TVOD Entitlement
-    const tvods = await sql<{ id: number; access_type: string; expires_at: string | Date | null }>`
+    const tvods = await sql<{ id: string; access_type: string; expires_at: string | Date | null }>`
       select id, access_type, expires_at
-      from loop_entitlements
+      from loop_user_tvod_entitlements
       where user_id = ${context.userId}
-        and loop_title_id = ${data.loopTitleId}
+        and title_id = ${data.loopTitleId}
+        and status = 'ACTIVE'
         and (expires_at is null or expires_at > now())
       order by created_at desc
       limit 1
@@ -274,7 +289,7 @@ export const checkPlaybackEntitlement = createServerFn({ method: "GET" })
     if (tvods.length > 0) {
       return {
         loopTitleId: data.loopTitleId,
-        accessType: (tvods[0].access_type as "TVOD_RENTAL" | "TVOD_PURCHASE") || "TVOD_RENTAL",
+        accessType: tvods[0].access_type === "PURCHASE" ? "TVOD_PURCHASE" : "TVOD_RENTAL",
         expiresAt: tvods[0].expires_at ? new Date(tvods[0].expires_at).toISOString() : null,
         canPlay: true,
       };
