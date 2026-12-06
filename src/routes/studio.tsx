@@ -20,6 +20,7 @@ export const Route = createFileRoute("/studio")({ component: Studio });
 const studioTabs = [
   { id: "home", label: "Home" },
   { id: "films", label: "My Films" },
+  { id: "concepts", label: "Story / Concept" },
   { id: "production", label: "Production & Assets" },
   { id: "documents", label: "Documents & Rights" },
   { id: "services", label: "Services" },
@@ -66,8 +67,8 @@ function StudioWorkspace({ actor }: { actor: BridgeActor }) {
                 <button type="button" onClick={() => setSelectedSubmission("finished_film")} className="rounded-xl border border-line p-4 text-left transition hover:border-accent hover:bg-bg/60">
                   <span className="font-semibold">Submit a Finished Film →</span><p className="mt-1 text-xs text-muted">Create a title and add film files and evidence.</p>
                 </button>
-                <button type="button" onClick={() => setSelectedSubmission("story_concept")} className="rounded-xl border border-line p-4 text-left transition hover:border-accent hover:bg-bg/60">
-                  <span className="font-semibold">Submit a Story / Concept →</span><p className="mt-1 text-xs text-muted">One-time payment: ₹1,768.82 including GST.</p>
+                <button type="button" onClick={() => setActiveTab("concepts")} className="rounded-xl border border-line p-4 text-left transition hover:border-accent hover:bg-bg/60">
+                  <span className="font-semibold">Story / Concept →</span><p className="mt-1 text-xs text-muted">Submit and track separately from finished films.</p>
                 </button>
                 <button type="button" onClick={() => setActiveTab("production")} className="rounded-xl border border-line p-4 text-left transition hover:border-accent hover:bg-bg/60">
                   <span className="font-semibold">Production & DIT →</span><p className="mt-1 text-xs text-muted">Manage production and verified media copies.</p>
@@ -98,17 +99,33 @@ function StudioWorkspace({ actor }: { actor: BridgeActor }) {
         {activeTab === "films" ? (
           <section className="space-y-5">
             <div className="rounded-2xl border border-line bg-surface p-5">
-              <h3 className="font-display text-xl font-semibold">Add a film</h3>
-              <p className="mt-1 text-sm text-muted">Create a title once. Bridge keeps its media, evidence and review status together.</p>
-              <div className="mt-4"><NewSubmissionPanel /></div>
+              <h3 className="font-display text-xl font-semibold">Add a finished film</h3>
+              <p className="mt-1 text-sm text-muted">This workspace is only for completed films, verified media and QC.</p>
+              <div className="mt-4"><NewSubmissionPanel initialPath="finished_film" /></div>
             </div>
             <div className="rounded-2xl border border-line bg-surface p-4">
               <h3 className="font-display text-xl font-semibold">My Studio films</h3>
               <p className="mt-1 text-sm text-muted">Only titles authorized for your verified Studio organization are shown.</p>
               <div className="mt-3"><TitleList empty="No Studio films yet." allowDraftDelete /></div>
             </div>
-            <MyStoryConcepts userId={actor.userId} />
             <TitleAssetGallery userId={actor.userId} scopeLabel="Studio" />
+          </section>
+        ) : null}
+        {activeTab === "concepts" ? (
+          <section className="space-y-4">
+            <h2 className="font-display text-2xl font-semibold">Story / Concept submissions</h2>
+            <p className="text-sm text-muted">Separate from film uploads. Follow payment, review and buyer-introduction updates here.</p>
+            <div className="rounded-2xl border border-line bg-surface p-5">
+              <button type="button" onClick={() => setSelectedSubmission("story_concept")} className="rounded-xl border border-line p-4 text-left hover:border-accent">
+                <span className="font-semibold">Submit a Story / Concept →</span>
+                <p className="mt-1 text-xs text-muted">₹1,768.82 including GST · one-time fee before review.</p>
+              </button>
+              {selectedSubmission === "story_concept" ? <div className="mt-4"><NewSubmissionPanel initialPath="story_concept" onClose={() => setSelectedSubmission(null)} /></div> : null}
+            </div>
+            <div className="rounded-2xl border border-line bg-surface p-5">
+              <h3 className="font-semibold">My submitted concepts</h3>
+              <MyStoryConcepts userId={actor.userId} />
+            </div>
           </section>
         ) : null}
         {activeTab === "production" ? (
