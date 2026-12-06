@@ -11,10 +11,16 @@ function navigationFor(actor: BridgeActor): NavItem[] {
   if (actor.internalRole === "super_admin") {
     const items: NavItem[] = [
       { to: "/dashboard", label: "Overview" },
-      { to: "/admin/users", label: "Users & Access" },
-      { to: "/admin/organizations", label: "Studio Organisations" },
-      { to: "/admin/workstations", label: "Titles & Concepts" },
-      { to: "/internal", label: "Loop Gateway" },
+      { to: "/internal", label: "Team & Operations" },
+      { to: "/admin/users", label: "People & Access" },
+      { to: "/admin/organizations", label: "Organizations" },
+      { to: "/admin/buyers", label: "Buyers" },
+      { to: "/admin/submissions", label: "Submissions" },
+      { to: "/admin/services", label: "Services" },
+      { to: "/admin/integrations", label: "Integrations" },
+      { to: "/admin/workstations", label: "Titles & QC" },
+      { to: "/cms", label: "Loop Gateway" },
+      { to: "/admin-cms", label: "Website CMS" },
       { to: "/admin/audit", label: "Audit Log" },
       { to: "/security", label: "Security" },
     ];
