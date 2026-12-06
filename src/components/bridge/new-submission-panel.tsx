@@ -43,7 +43,7 @@ export function NewSubmissionPanel() {
           <p className="text-sm font-semibold">{path === "finished_film" ? "Finished film submission" : "Story / Concept submission"}</p>
           <p className="mt-1 text-xs text-muted">This workflow stays separate from the other submission type.</p>
         </div>
-        <button type="button" onClick={() => setPath("none")} className="text-xs text-muted underline">Back to choices</button>
+        <button type="button" onClick={() => (onClose ? onClose() : setPath("none"))} className="text-xs text-muted underline">Back</button>
       </div>
       {path === "finished_film" ? (
         <div className="rounded-xl border border-line bg-surface p-4 sm:p-5">
