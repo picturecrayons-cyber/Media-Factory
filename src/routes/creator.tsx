@@ -11,7 +11,6 @@ import { ProductsServicesCatalogue } from "@/components/bridge/products-services
 import { ServiceCentre } from "@/components/bridge/service-centre";
 import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault";
 import { CreatorOwnershipLegalSubmission } from "@/components/bridge/creator-ownership-legal-submission";
-import { STORY_CONCEPT_ENABLED } from "@/lib/bridge/story-concept";
 import { listTitles } from "@/lib/bridge/titles";
 import { listMyOwnerSubmissionStatuses } from "@/lib/bridge/owner-submission-intake";
 
@@ -61,7 +60,7 @@ function CreatorDashboard({
       <header className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-accent">Crayons Bridge · Creator Desk</p>
-          <h1 className="mt-2 font-display text-2xl font-semibold sm:text-3xl">Your films, in one place.</h1>
+          <h1 className="mt-2 font-display text-2xl font-semibold sm:text-3xl">Your films and submissions, in one place.</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted">
             Submit titles, manage secure files and follow review and authorized delivery.
           </p>
@@ -135,7 +134,7 @@ function CreatorDashboard({
         <section className="space-y-4">
           <SectionHeading title="Story / Concept submissions" description="Submit a story idea and follow its review status here. These do not appear in My Films." />
           <div className="rounded-2xl border border-line bg-surface p-5">
-            <QuickAction title="Submit a Story / Concept" description="Separate submission · ₹1,768.82 including GST." onClick={() => setSelectedSubmission("story_concept")} />
+            <QuickAction title="Submit a Story / Concept" description="One-time fee ₹1,499 + 18% GST. Payment is required before review." onClick={() => setSelectedSubmission("story_concept")} />
             {selectedSubmission === "story_concept" ? <div className="mt-4"><NewSubmissionPanel initialPath="story_concept" onClose={() => setSelectedSubmission(null)} /></div> : null}
           </div>
           <div className="rounded-2xl border border-line bg-surface p-5">
@@ -165,9 +164,6 @@ function CreatorDashboard({
             <h2 className="mt-1 font-display text-2xl font-semibold">How can we help your film?</h2>
             <p className="mt-2 max-w-2xl text-sm text-muted">Choose one clear next step. Your films, documents and review records stay in their own workspaces.</p>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              {STORY_CONCEPT_ENABLED ? (
-                <QuickAction title="Submit a Story / Concept" description="One-time fee ₹1,499 + 18% GST (₹1,768.82 total). Payment is required before review." onClick={() => setActiveTab("titles")} />
-              ) : null}
               <QuickAction title="Submit a Finished Film" description="Create a film record, then add verified media and rights documents." onClick={() => setActiveTab("titles")} />
               <QuickAction title="Secure Documents" description="Upload signed agreements and ownership evidence privately." onClick={() => setActiveTab("assets")} />
               <a href="#creator-service-centre" className="rounded-xl border border-line p-4 text-left transition hover:border-accent">
