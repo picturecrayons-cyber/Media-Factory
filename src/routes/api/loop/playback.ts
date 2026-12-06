@@ -42,7 +42,7 @@ export const Route = createFileRoute("/api/loop/playback")({
           }
 
           const range = request.headers.get("range");
-          if (range && (range.length > MAX_RANGE_HEADER || !/^bytes=\d*-\d*(,\d*-\d*)*$/.test(range))) {
+          if (range && (range.length > MAX_RANGE_HEADER || !/^bytes=\d*-\d*$/.test(range))) {
             return Response.json({ error: "Invalid range" }, { status: 416 });
           }
 
@@ -139,7 +139,7 @@ export const Route = createFileRoute("/api/loop/playback")({
              and e.access_type = 'RENTAL'
              and e.status = 'ACTIVE'
              and e.expires_at > now()
-             and e.payment_transaction_id is not null
+             and nullif(trim(e.payment_transaction_id), '') is not null
             where (l.id::text = ${titleId} or l.slug = ${titleId})
               and p.destination = 'CRAYONS_LOOP'
             limit 1
@@ -165,7 +165,7 @@ export const Route = createFileRoute("/api/loop/playback")({
             row.ott_status !== "READY" || row.packaging_status !== "COMPLETE" ||
             row.curation_status !== "APPROVED" || row.delivery_status !== "READY" ||
             !row.master_key || row.asset_key !== row.master_key ||
-            !row.asset_content_type || !ALLOWED_VIDEO_TYPES.has(row.asset_content_type) ||
+            !row.asset_content_type || !ALLOWED_VIDEO_TYPES.has(row.asset_content_type.toLowerCase()) ||
             !row.asset_byte_size || Number(row.asset_byte_size) <= 0
           ) {
             return new Response(null, { status: 404 });
@@ -202,8 +202,13 @@ export const Route = createFileRoute("/api/loop/playback")({
           const upstreamType = (upstream.headers.get("content-type") ?? "")
             .split(";")[0].trim().toLowerCase();
           const upstreamLength = upstream.headers.get("content-length");
-          if (upstreamType !== row.asset_content_type.toLowerCase() ||
-              (upstreamLength && Number(upstreamLength) > Number(row.asset_byte_size))) {
+          const expectedSize = Number(row.asset_byte_size);
+          const contentRange = upstream.headers.get("content-range");
+          const totalRangeSize = contentRange && /\\/(\\d+)$/.exec(contentRange)?.[1];
+          const lengthIsValid = range
+            ? upstream.status === 206 && Boolean(contentRange) && Number(totalRangeSize) === expectedSize
+            : upstream.status === 200 && Number(upstreamLength) === expectedSize;
+          if (upstreamType !== row.asset_content_type.toLowerCase() || !lengthIsValid) {
             await upstream.body.cancel();
             return new Response(null, { status: 502 });
           }
