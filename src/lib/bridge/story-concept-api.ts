@@ -5,7 +5,6 @@
 
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
@@ -13,7 +12,6 @@ import { assertPermission } from "./rbac";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import {
-  STORY_CONCEPT_ENABLED,
   CURATION_TRANSITIONS,
   type CurationStatus,
   type StoryConceptSubmission,
@@ -60,125 +58,18 @@ function mapConcept(r: ConceptRow): StoryConceptSubmission {
   };
 }
 
-function slugify(name: string, id: string): string {
-  const base = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48);
-  return `${base || "concept"}-${id.slice(0, 6)}`;
-}
-
 function migrationHint(err: unknown): never {
   const msg = err instanceof Error ? err.message : String(err);
-  if (
-    /bridge_story_concept_submissions|submission_type|does not exist|undefined_column|undefined_table/i.test(
-      msg,
-    )
-  ) {
-    throw new Error(
-      "Story/Concept tables are not installed yet. Apply migration 20261027_story_concept_submission.sql on Supabase, then retry.",
-    );
+  if (/bridge_story_concept_submissions|submission_type|does not exist|undefined_column|undefined_table/i.test(msg)) {
+    throw new Error("Story/Concept tables are not installed yet. Apply the current Bridge Story / Concept migrations on Supabase, then retry.");
   }
   throw err instanceof Error ? err : new Error(msg);
 }
 
 function requireCurationStaff(actor: { internalRole?: string | null }) {
   if (!actor.internalRole) throw new Error("Forbidden");
-  // Align with rights/QC operators — not read-only viewers.
   assertPermission(actor as Parameters<typeof assertPermission>[0], "title.rights_review");
 }
-
-const createPayloadSchema = z.object({
-  titleName: z.string().min(1).max(160),
-  logline: z.string().min(10).max(500),
-  synopsis: z.string().min(40).max(8000),
-  genre: z.array(z.string().min(1).max(40)).max(12).default([]),
-  estimatedBudgetRange: z.string().max(80).optional(),
-  targetPlatforms: z.array(z.string().min(1).max(40)).max(12).default([]),
-  treatmentUrl: z.string().url().max(500).optional().or(z.literal("")),
-  screenplayUrl: z.string().url().max(500).optional().or(z.literal("")),
-  language: z.string().min(2).max(40).default("Malayalam"),
-});
-
-export const createStoryConceptSubmission = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator(createPayloadSchema)
-  .handler(async ({ context, data }) => {
-    assertNotDevUser(context.userId);
-    if (!STORY_CONCEPT_ENABLED) {
-      throw new Error("Story / Concept submissions are not enabled yet.");
-    }
-
-    const actor = await requireVerifiedActor(context.userId);
-    assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "title.create");
-
-    const titleId = randomBytes(16).toString("hex");
-    const slug = slugify(data.titleName, titleId);
-    const sql = await getSql();
-
-    try {
-      await sql`
-        insert into bridge_titles (
-          id, slug, name, owner_user_id, owner_account_type, status,
-          synopsis, language, content_type, owner_organization_id, submission_type
-        ) values (
-          ${titleId},
-          ${slug},
-          ${data.titleName},
-          ${actor.userId},
-          ${actor.accountType},
-          ${"DRAFT"},
-          ${data.synopsis},
-          ${data.language},
-          ${"OTHER"},
-          ${actor.accountType === "studio" ? actor.organizationId ?? null : null},
-          ${"story_concept"}
-        )
-      `;
-
-      await sql`
-        insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note)
-        values (${titleId}, null, ${"DRAFT"}, ${actor.userId}, ${"story concept submission received"})
-      `;
-
-      const conceptRows = await sql<ConceptRow>`
-        insert into bridge_story_concept_submissions (
-          title_id, logline, synopsis, treatment_url, screenplay_url,
-          genre, estimated_budget_range, target_platforms, curation_status
-        ) values (
-          ${titleId},
-          ${data.logline},
-          ${data.synopsis},
-          ${data.treatmentUrl || null},
-          ${data.screenplayUrl || null},
-          ${data.genre},
-          ${data.estimatedBudgetRange ?? null},
-          ${data.targetPlatforms},
-          ${"PENDING"}
-        )
-        returning *
-      `;
-
-      const concept = conceptRows[0];
-      if (!concept) throw new Error("Story concept create failed");
-
-      await writeAudit({
-        actorUserId: actor.userId,
-        action: "story_concept.create",
-        entityType: "bridge_story_concept_submission",
-        entityId: concept.id,
-        metadata: { titleId },
-      });
-
-      return {
-        titleId,
-        concept: mapConcept(concept),
-      };
-    } catch (err) {
-      migrationHint(err);
-    }
-  });
 
 export const listMyStoryConcepts = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
