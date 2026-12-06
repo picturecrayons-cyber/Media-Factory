@@ -17,10 +17,10 @@ const payloadSchema = z.object({
   logline: z.string().trim().min(10).max(500),
   synopsis: z.string().trim().min(40).max(8000),
   genre: z.array(z.string().trim().min(1).max(40)).max(12).default([]),
-  estimatedBudgetRange: z.string().max(80).optional(),
+  estimatedBudgetRange: z.string().max(80).nullable().optional(),
   targetPlatforms: z.array(z.string().trim().min(1).max(40)).max(12).default([]),
-  treatmentUrl: z.string().url().max(500).optional().or(z.literal("")),
-  screenplayUrl: z.string().url().max(500).optional().or(z.literal("")),
+  treatmentUrl: z.string().url().max(500).nullable().optional().or(z.literal("")),
+  screenplayUrl: z.string().url().max(500).nullable().optional().or(z.literal("")),
   language: z.string().trim().min(2).max(40).default("Malayalam"),
 });
 
@@ -68,6 +68,16 @@ function slugify(name: string, id: string) {
   return (base || "concept") + "-" + id.slice(0, 6);
 }
 
+function stableSerialize(value: unknown): string {
+  if (Array.isArray(value)) return "[" + value.map(stableSerialize).join(",") + "]";
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b));
+    return "{" + entries.map(([key, item]) => JSON.stringify(key) + ":" + stableSerialize(item)).join(",") + "}";
+  }
+  return JSON.stringify(value);
+}
+
+
 export const createStoryConceptPaymentOrder = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(checkoutSchema)
@@ -95,6 +105,9 @@ export const createStoryConceptPaymentOrder = createServerFn({ method: "POST" })
       let intent = existing[0];
 
       if (intent?.status === "PAID") throw new Error("This Story / Concept submission has already been paid.");
+      if (intent && stableSerialize(payloadSchema.parse(intent.payload)) !== stableSerialize(payloadSchema.parse(data))) {
+        throw new Error("This checkout was started with different submission details. Start a new checkout.");
+      }
       if (intent && ["FAILED", "EXPIRED"].includes(intent.status)) {
         throw new Error("This checkout expired. Start a new submission checkout.");
       }
