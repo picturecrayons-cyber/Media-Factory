@@ -226,6 +226,9 @@ export const decideBuyerScreeningRequest = createServerFn({ method: "POST" })
   .validator(decisionInput)
   .handler(async ({ context, data }) => {
     const actor = await requireSuperAdmin(context.userId, context.bearerToken);
+    if (data.decision === "DECLINED" && !data.reviewNote?.trim()) {
+      throw new Error("Add a review reason before declining a screening request");
+    }
     const sql = await getSql();
     const result = await sql.transaction(async (tx) => {
       const rows = await tx<{ id: string; title_id: string; status: string }>`
