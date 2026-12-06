@@ -114,10 +114,8 @@ export function StoryConceptForm() {
       toast("Payment verified. Story / Concept submitted for review.");
       void navigate({ to: "/title/$id", params: { id: titleId } });
     },
-    onError: (err) => {
-      setCheckoutKey(crypto.randomUUID());
-      toast(err instanceof Error ? err.message : "Payment or submission could not be completed");
-    },
+    onError: (err) =>
+      toast(err instanceof Error ? err.message : "Payment or submission could not be completed"),
   });
 
   function toggle(value: string, list: string[], setList: (v: string[]) => void) {
