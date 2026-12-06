@@ -135,7 +135,6 @@ export const Route = createFileRoute("/api/loop/playback")({
               on a.title_id = t.id
              and a.s3_key = t.master_key
              and a.byte_size > 0
-             and a.storage_provider = 'OCI'
              and a.storage_verified_at is not null
              and a.checksum_sha256 ~ '^[a-fA-F0-9]{64}
               on e.title_id = l.id
