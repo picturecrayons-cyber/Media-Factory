@@ -237,7 +237,7 @@ export const completeOnboarding = createServerFn({ method: "POST" })
       await sql.transaction(async (tx) => {
         await persistSupabaseIdentityLink(tx, existing.userId, context.userId);
         await claimLegacyCreatorIntake(tx, email, existing.userId);
-        await ensureOrganizationMembership(tx, existing.userId, existing.accountType, existing.organizationName);
+        await ensureOrganizationMembership(tx, existing.userId, existing.accountType, existing.internalRole, existing.organizationName);
       });
       const refreshed = await loadActor(context.userId);
       return { home: workspaceHome(refreshed ?? existing), profile: refreshed ?? existing };
