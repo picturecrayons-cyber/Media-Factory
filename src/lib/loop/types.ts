@@ -17,9 +17,7 @@ export type LoopTitle = {
   maturityRating: string;
   genres: string[];
   accessTier: LoopAccessTier;
-  tvodRentalPrice: number;
-  tvodPurchasePrice: number;
-  featured: boolean;
+  pricePaise: number;
   published: boolean;
   authorizationStatus?: string;
   windowStart?: string | null;
