@@ -119,7 +119,7 @@ revoke all on public.bridge_story_concept_review_events,public.bridge_story_conc
 grant all on public.bridge_story_concept_review_events,public.bridge_story_concept_notifications
   to service_role;
 
-do $policy$
+do $
 begin
   if not exists (
     select 1 from pg_policy
@@ -141,7 +141,7 @@ begin
       for all to anon,authenticated
       using (false) with check (false);
   end if;
-end $policy$;
+end $;
 
 insert into public.bridge_service_catalog
   (code,category,name,description,why,classification,pricing_method,unit_label,customer_visible,active)
