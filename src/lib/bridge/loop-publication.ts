@@ -4,7 +4,6 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { assertInternalAal2 } from "@/lib/auth/assurance";
 import { getSql, type Sql } from "@/lib/db";
-import { loopStageType } from "@/lib/bridge/loop-lanes";
 import { assertPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
@@ -62,6 +61,7 @@ const publishInput = z.object({
   windowStart: z.string().datetime().nullable().optional(),
   windowEnd: z.string().datetime().nullable().optional(),
   accessTier: z.enum(["FREE", "SVOD", "TVOD"]),
+  consumerPricePaise: z.number().int().min(0).max(100000000).optional(),
   commercialTerms: z
     .object({
       rightsOwnerSharePct: z.number().min(0).max(100).optional(),
@@ -75,6 +75,12 @@ const publishInput = z.object({
 function iso(v: string | Date | null) {
   if (!v) return null;
   return v instanceof Date ? v.toISOString() : String(v);
+}
+
+function normalizeBridgeGenres(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim()).filter(Boolean).slice(0, 30);
 }
 
 /** Pre-flight verification checking rights, assets, QC and operator authority */
@@ -102,8 +108,9 @@ export async function verifyDistributionPreflight(
     year: number | null;
     runtime_minutes: number | null;
     content_type: string | null;
+    genres: unknown;
   }>`
-    select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type
+    select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type, genres
     from bridge_titles
     where id = ${titleId}
     limit 1
@@ -479,6 +486,12 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
     if (!data.exploitationModels.includes(data.accessTier)) {
       throw new Error("Consumer access tier must be covered by the requested exploitation models.");
     }
+    if (data.accessTier === "TVOD" && (!data.consumerPricePaise || data.consumerPricePaise <= 0)) {
+      throw new Error("A positive consumer TVOD price must be entered in paise before Loop publication.");
+    }
+    if (data.accessTier !== "TVOD" && (data.consumerPricePaise ?? 0) !== 0) {
+      throw new Error("A consumer TVOD price can only be set for TVOD titles.");
+    }
     return (await getSql()).transaction(async (sql) => {
       await sql`select id from bridge_titles where id=${data.bridgeTitleId} for update`;
       const preflight = await verifyDistributionPreflight(sql, data.bridgeTitleId, {
@@ -502,40 +515,33 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       // 1. Synchronize master publication record in Crayons Loop
       await sql`
       insert into loop_titles (
-        id, bridge_title_id, slug, title, synopsis, content_type, language, year,
-        duration_minutes, poster_path, playback_path, metadata, status, is_listed,
-        is_published, featured, access_tier, updated_at
+        id, bridge_title_id, slug, title, synopsis, language, genres,
+        runtime_minutes, release_year, access_tier, price_paise,
+        poster_url, playback_path, status, is_listed, is_published, updated_at
       ) values (
-        ${loopTitleId}, ${title.id}, ${title.slug}, ${title.name}, ${title.synopsis}, ${loopStageType(title.content_type)},
-        ${title.language}, ${title.year}, ${title.runtime_minutes}, ${title.poster_key}, ${title.master_key},
-        ${JSON.stringify({
-          source: "crayons-bridge-master-distribution",
-          lane: loopStageType(title.content_type),
-          rightsGrantId: preflight.rightsGrantId,
-          authorizedBy: actor.userId,
-          commercialTerms: preflight.commercialTerms || null,
-        })}::jsonb,
-        ${"approved"}, true, true, false,
-        ${data.accessTier}, now()
+        ${loopTitleId}, ${title.id}, ${title.slug}, ${title.name}, ${title.synopsis},
+        ${title.language}, ${normalizeBridgeGenres(title.genres)},
+        ${title.runtime_minutes}, ${title.year}, ${data.accessTier}, ${data.consumerPricePaise ?? 0},
+        ${title.poster_key}, ${title.master_key}, 'PUBLISHED', true, true, now()
       )
       on conflict (bridge_title_id) do update set
         slug = excluded.slug, title = excluded.title, synopsis = excluded.synopsis,
-        content_type = excluded.content_type,
-        language = excluded.language, year = excluded.year, duration_minutes = excluded.duration_minutes,
-        poster_path = excluded.poster_path, playback_path = excluded.playback_path,
-        status = 'approved', is_listed = true, is_published = true, access_tier = excluded.access_tier,
-        metadata = excluded.metadata, updated_at = now()
+        language = excluded.language, genres = excluded.genres,
+        runtime_minutes = excluded.runtime_minutes, release_year = excluded.release_year,
+        poster_url = excluded.poster_url, playback_path = excluded.playback_path,
+        status = 'PUBLISHED', is_listed = true, is_published = true,
+        access_tier = excluded.access_tier, price_paise = excluded.price_paise, updated_at = now()
     `;
 
       // 2. Authorize distribution record in Bridge control plane
       await sql`
       insert into bridge_loop_publications (
         id, bridge_title_id, loop_title_id, authorization_status, territories, languages,
-        exploitation_models, window_start, window_end, approved_by, approved_at, metadata, updated_at
+        exploitation_models, window_start, window_end, approved_by, approved_at, rights_grant_id, metadata, updated_at
       ) values (
-        ${randomUUID()}, ${title.id}, ${loopTitleId}, ${"authorized"}, ${data.territories}, ${data.languages},
+        ${randomUUID()}, ${title.id}, ${loopTitleId}, ${"AUTHORIZED"}, ${data.territories}, ${data.languages},
         ${data.exploitationModels}, ${data.windowStart ?? null}, ${data.windowEnd ?? null},
-        ${actor.userId}, now(),
+        ${actor.userId}, now(), ${preflight.rightsGrantId},
         ${JSON.stringify({
           destination: "CRAYONS_LOOP",
           commercialTerms: preflight.commercialTerms || null,
@@ -545,7 +551,8 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         now()
       )
       on conflict (bridge_title_id) do update set
-        loop_title_id = excluded.loop_title_id, authorization_status = 'authorized',
+        loop_title_id = excluded.loop_title_id, authorization_status = 'AUTHORIZED',
+        rights_grant_id = excluded.rights_grant_id,
         territories = excluded.territories, languages = excluded.languages,
         exploitation_models = excluded.exploitation_models, window_start = excluded.window_start,
         window_end = excluded.window_end, approved_by = excluded.approved_by, approved_at = now(),
@@ -594,13 +601,13 @@ export const suspendLoopPublication = createServerFn({ method: "POST" })
 
       await sql`
       update bridge_loop_publications
-      set authorization_status = 'suspended', updated_at = now()
+      set authorization_status = 'SUSPENDED', updated_at = now()
       where bridge_title_id = ${data.bridgeTitleId}
     `;
 
       await sql`
       update loop_titles
-      set status = 'suspended', is_listed = false, is_published = false, updated_at = now()
+      set status = 'APPROVED', is_listed = false, is_published = false, updated_at = now()
       where id = ${pubs[0].loop_title_id}
     `;
 
@@ -635,13 +642,13 @@ export const revokeLoopPublication = createServerFn({ method: "POST" })
 
       await sql`
       update bridge_loop_publications
-      set authorization_status = 'revoked', revoked_at = now(), updated_at = now()
+      set authorization_status = 'REVOKED', revoked_at = now(), updated_at = now()
       where bridge_title_id = ${data.bridgeTitleId}
     `;
 
       await sql`
       update loop_titles
-      set status = 'revoked', is_listed = false, is_published = false, updated_at = now()
+      set status = 'REVOKED', is_listed = false, is_published = false, updated_at = now()
       where id = ${pubs[0].loop_title_id}
     `;
 
@@ -709,7 +716,7 @@ export const extendDistributionWindow = createServerFn({ method: "POST" })
           metadata = metadata || ${JSON.stringify({ rightsGrantId: preflight.rightsGrantId })}::jsonb,
           updated_at = now()
       where bridge_title_id = ${data.bridgeTitleId}
-        and authorization_status in ('authorized', 'live')
+        and authorization_status in ('AUTHORIZED', 'LIVE')
         and revoked_at is null
       returning id
     `;
