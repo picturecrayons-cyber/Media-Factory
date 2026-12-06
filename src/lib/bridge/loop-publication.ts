@@ -47,6 +47,7 @@ export type PublicationRow = {
   listed: boolean;
   published: boolean;
   playback_path: string | null;
+  price_paise: number | null;
 };
 
 const publishInput = z.object({
@@ -318,6 +319,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       listed: boolean | null;
       published: boolean | null;
       playback_path: string | null;
+      price_paise: number | null;
       qc_approved: boolean;
       legal_grant_ids: string[] | null;
       ott_preparation_status: string | null;
@@ -329,7 +331,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
              b.synopsis, b.year, b.runtime_minutes,
              p.loop_title_id, p.authorization_status, p.window_start, p.window_end,
              p.territories, p.languages, p.exploitation_models,
-             l.status as loop_status, l.is_listed as listed, l.is_published as published, l.playback_path,
+             l.status as loop_status, l.is_listed as listed, l.is_published as published, l.playback_path, l.price_paise,
              exists(
                select 1 from bridge_qc_cases q
                where q.title_id=b.id and q.status='PASSED'
@@ -375,6 +377,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
         const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
           commercialTerms?.distributorSharePct === 20;
+        const consumerPriceValid = !(r.exploitation_models || []).includes("TVOD") || Number(r.price_paise ?? 0) > 0;
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -397,6 +400,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           publicationWindowOpen &&
           legalApproved &&
           commercialTermsValid &&
+          consumerPriceValid &&
           Boolean(r.qc_approved) &&
           gatesReady &&
           [
@@ -417,6 +421,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
         if (!commercialTermsValid) blockers.push("Approved TVOD revenue share must match 80% rightsholder / 20% Loop commission");
+        if (!consumerPriceValid) blockers.push("A positive consumer TVOD price must be recorded before publication");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
@@ -459,6 +464,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                 listed: Boolean(r.listed) && !publicationWindowEnded,
                 published: Boolean(r.published) && !publicationWindowEnded,
                 playbackPath: r.playback_path,
+                consumerPricePaise: r.price_paise,
               }
             : null,
         };
@@ -545,6 +551,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         ${JSON.stringify({
           destination: "CRAYONS_LOOP",
           commercialTerms: preflight.commercialTerms || null,
+          consumerPricePaise: data.consumerPricePaise ?? 0,
           authorizedOperator: actor.userId,
           rightsGrantId: preflight.rightsGrantId,
         })}::jsonb,
@@ -576,6 +583,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
             windowStart: data.windowStart,
             windowEnd: data.windowEnd,
             commercialTerms: preflight.commercialTerms,
+            consumerPricePaise: data.consumerPricePaise ?? 0,
           },
         },
         sql,
@@ -749,7 +757,7 @@ export const getLoopPublication = createServerFn({ method: "GET" })
     const sql = await getSql();
 
     const rows = await sql<PublicationRow>`
-      select p.*, l.status as loop_status, l.is_listed as listed, l.is_published as published, l.playback_path
+      select p.*, l.status as loop_status, l.is_listed as listed, l.is_published as published, l.playback_path, l.price_paise
       from bridge_loop_publications p
       join loop_titles l on l.id = p.loop_title_id
       where p.bridge_title_id = ${data.bridgeTitleId}
@@ -776,6 +784,7 @@ export const getLoopPublication = createServerFn({ method: "GET" })
         listed: r.listed,
         published: r.published,
         playbackPath: r.playback_path,
+                consumerPricePaise: r.price_paise,
       },
     };
   });
