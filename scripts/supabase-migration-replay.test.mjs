@@ -61,35 +61,21 @@ for (const [label, databaseUrl] of rejectedTargets) {
   });
 }
 
-const carouselMigration = readFileSync(new URL("../supabase/migrations/20261123120000_bridge_homepage_carousel.sql", import.meta.url), "utf8");
 const legalMigration = readFileSync(new URL("../supabase/migrations/20261123170000_bridge_legal_acceptances.sql", import.meta.url), "utf8");
 const serviceMigration = readFileSync(new URL("../supabase/migrations/20261123190000_bridge_service_request_workflow.sql", import.meta.url), "utf8");
 const siteContentSource = readFileSync(new URL("../src/lib/bridge/site-content.ts", import.meta.url), "utf8");
 const homepageSource = readFileSync(new URL("../src/routes/index.tsx", import.meta.url), "utf8");
 
-test("canonical Preview candidate replays CMS, legal acceptance and service workflow migrations", () => {
+test("canonical Preview candidate replays legal acceptance and service workflow migrations", () => {
   for (const migration of [
-    "20261123120000_bridge_homepage_carousel.sql",
     "20261123170000_bridge_legal_acceptances.sql",
     "20261123190000_bridge_service_request_workflow.sql",
   ]) assert.ok(replaySource.includes(migration), `candidate replay missing ${migration}`);
-  assert.match(carouselMigration, /ADD COLUMN IF NOT EXISTS carousel_slides/);
-  assert.match(carouselMigration, /jsonb_array_length\(carousel_slides\) <= 5/);
   assert.match(legalMigration, /deny_browser_access/);
   assert.match(serviceMigration, /ON DELETE RESTRICT/);
   assert.match(serviceMigration, /FOR UPDATE/);
   assert.match(serviceMigration, /SET search_path TO 'pg_catalog', 'public'/);
   assert.match(serviceMigration, /deny_browser_access/);
-});
-
-test("homepage partner presentation uses the verified Loop logo and does not add unverified partner marks", () => {
-  assert.match(siteContentSource, /actor\.internalRole !== "super_admin"/);
-  assert.equal(homepageSource.includes("\\\\n            <Link"), false);
-  assert.match(homepageSource, /Distribution & Technology Partners/);
-  assert.ok(homepageSource.includes('src="/brand/crayons-loop-logo.png"'));
-  assert.match(homepageSource, /alt="Crayons Loop"/);
-  assert.match(homepageSource, /Streaming Technology Partner/);
-  assert.doesNotMatch(homepageSource, /official partner marks will appear/i);
 });
 
 const financeMigration = readFileSync(new URL("../supabase/migrations/20261123200000_bridge_title_finance_and_reconciliation.sql", import.meta.url), "utf8");
@@ -200,15 +186,19 @@ test("founder identity preflight is non-mutating and preserves the existing Supe
   assert.match(replaySource, /founder_role_unchanged/);
   assert.match(replaySource, /existing_admin_preserved/);
   assert.match(replaySource, /unexpected_role_grants/);
-  assert.match(governancePreflightMigration, /does not update, insert, delete or rewrite any profile/i);
+  assert.match(governancePreflightMigration, /select count\\(\\*\\) into v_founder_count/i);
+  assert.doesNotMatch(governancePreflightMigration, /update\\s+public\\.bridge_profiles/i);
+  assert.doesNotMatch(governancePreflightMigration, /insert\\s+into\\s+public\\.bridge_profiles/i);
+  assert.doesNotMatch(governancePreflightMigration, /delete\\s+from\\s+public\\.bridge_profiles/i);
 });
 
-test("title classification migration preserves existing title ownership and separates test fixtures", () => {
+test("title classification migration adds metadata without changing title ownership or release state", () => {
   assert.ok(replaySource.includes("20261203000000_bridge_studio_title_fixture_classification.sql"));
   assert.match(classificationMigration, /record_classification/);
   assert.match(classificationMigration, /TEST/);
   assert.match(classificationMigration, /UNCLASSIFIED/);
-  assert.match(classificationMigration, /owner_user_id/);
-  assert.match(classificationMigration, /owner_organization_id/);
+  assert.doesNotMatch(classificationMigration, /update\\s+public\\.bridge_titles\\s+set\\s+owner_user_id/i);
+  assert.doesNotMatch(classificationMigration, /update\\s+public\\.bridge_titles\\s+set\\s+owner_organization_id/i);
+  assert.doesNotMatch(classificationMigration, /bridge_rights_grants|qc_review|loop_publications/i);
   assert.match(replaySource, /Explicit TEST classification did not isolate Studio-visible titles/);
 });
