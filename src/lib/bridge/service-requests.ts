@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertAal2BearerToken } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
@@ -231,6 +232,7 @@ export const listBridgeServiceRequestQueue = createServerFn({ method: "GET" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "service.request_manage");
+    await assertAal2BearerToken(context.bearerToken);
     const sql = await getSql();
     const rows = await sql.query<RequestRow>(
       requestSelect + " order by case when r.status in ('SUBMITTED','UNDER_REVIEW') then 0 when r.status in ('QUOTE_READY','AWAITING_PAYMENT') then 1 else 2 end, r.created_at asc limit 300",
@@ -256,6 +258,7 @@ export const createBridgeServiceRequestQuote = createServerFn({ method: "POST" }
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "service.request_manage");
+    await assertAal2BearerToken(context.bearerToken);
     const sql = await getSql();
     const result = await sql.transaction(async (tx) => {
       const found = await tx.query<{
@@ -321,6 +324,7 @@ export const transitionBridgeServiceRequest = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "service.request_manage");
+    await assertAal2BearerToken(context.bearerToken);
     const sql = await getSql();
     const result = await sql.transaction(async (tx) => {
       const found = await tx.query<{
