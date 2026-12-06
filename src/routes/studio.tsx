@@ -33,7 +33,7 @@ function Studio() {
 }
 
 function StudioWorkspace({ actor }: { actor: BridgeActor }) {
-  const [activeTab, setActiveTab] = useState<StudioTab>("home");
+  const [activeTab, setActiveTab] = useState<StudioTab>("home");\n  const [selectedSubmission, setSelectedSubmission] = useState<"finished_film" | "story_concept" | null>(null);
   return (
     <BridgeShell actor={actor} title="Studio workspace">
       <div className="mx-auto max-w-5xl space-y-6 px-1 pb-16">
@@ -57,26 +57,41 @@ function StudioWorkspace({ actor }: { actor: BridgeActor }) {
         </nav>
         {activeTab === "home" ? (
           <section className="space-y-4">
-            <section className="rounded-2xl border border-line bg-surface p-5">
-              <h2 className="font-display text-lg font-semibold">Your film submissions</h2>
-              <p className="mt-1 text-sm text-muted">Your submitted films and their current Bridge status.</p>
-              <div className="mt-3">
-                <TitleList empty="No film submissions yet. New film submissions will appear here." cacheScope="studio-home" />
-              </div>
-            </section>
-            <div className="rounded-2xl border border-line bg-surface p-5">
-              <h3 className="font-display text-xl font-semibold">Continue your Studio work</h3>
-              <p className="mt-1 text-sm text-muted">Choose one of the two separate submission products, or return to a title already in progress.</p>
-              <div className="mt-4"><NewSubmissionPanel /></div>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <button type="button" onClick={() => setActiveTab("films")} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg">Add or manage films</button>
-                <button type="button" onClick={() => setActiveTab("production")} className="rounded-full border border-line px-4 py-2 text-sm font-semibold">Open Production</button>
+            <div className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+              <p className="text-xs font-semibold uppercase tracking-widest text-accent">Studio Desk</p>
+              <h2 className="mt-1 font-display text-2xl font-semibold">What would you like to do?</h2>
+              <p className="mt-1 text-sm text-muted">Choose an action to get started.</p>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <button type="button" onClick={() => setSelectedSubmission("finished_film")} className="rounded-xl border border-line p-4 text-left transition hover:border-accent hover:bg-bg/60">
+                  <span className="font-semibold">Submit a Finished Film →</span><p className="mt-1 text-xs text-muted">Create a title and add film files and evidence.</p>
+                </button>
+                <button type="button" onClick={() => setSelectedSubmission("story_concept")} className="rounded-xl border border-line p-4 text-left transition hover:border-accent hover:bg-bg/60">
+                  <span className="font-semibold">Submit a Story / Concept →</span><p className="mt-1 text-xs text-muted">One-time payment: ₹1,768.82 including GST.</p>
+                </button>
+                <button type="button" onClick={() => setActiveTab("production")} className="rounded-xl border border-line p-4 text-left transition hover:border-accent hover:bg-bg/60">
+                  <span className="font-semibold">Production & DIT →</span><p className="mt-1 text-xs text-muted">Manage production and verified media copies.</p>
+                </button>
+                <button type="button" onClick={() => setActiveTab("documents")} className="rounded-xl border border-line p-4 text-left transition hover:border-accent hover:bg-bg/60">
+                  <span className="font-semibold">Upload Documents →</span><p className="mt-1 text-xs text-muted">Manage agreements and ownership evidence.</p>
+                </button>
+                <button type="button" onClick={() => setActiveTab("services")} className="rounded-xl border border-line p-4 text-left transition hover:border-accent hover:bg-bg/60">
+                  <span className="font-semibold">Request Services →</span><p className="mt-1 text-xs text-muted">Request support for your authorized films.</p>
+                </button>
+                <button type="button" onClick={() => setActiveTab("team")} className="rounded-xl border border-line p-4 text-left transition hover:border-accent hover:bg-bg/60">
+                  <span className="font-semibold">Manage Team →</span><p className="mt-1 text-xs text-muted">Manage authorized studio members.</p>
+                </button>
               </div>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <button type="button" onClick={() => setActiveTab("documents")} className="rounded-2xl border border-line p-4 text-left"><span className="font-semibold">Documents</span><p className="mt-1 text-xs text-muted">Upload signed agreements and title evidence.</p></button>
-              <button type="button" onClick={() => setActiveTab("services")} className="rounded-2xl border border-line p-4 text-left"><span className="font-semibold">Services & support</span><p className="mt-1 text-xs text-muted">Request support for your authorized films.</p></button>
-            </div>
+            {selectedSubmission ? (
+              <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
+                <NewSubmissionPanel initialPath={selectedSubmission} onClose={() => setSelectedSubmission(null)} />
+              </section>
+            ) : null}
+            <details className="rounded-2xl border border-line bg-surface p-4">
+              <summary className="cursor-pointer text-sm font-semibold">Recent studio films</summary>
+              <div className="mt-3"><TitleList empty="No film submissions yet." cacheScope="studio-home" /></div>
+            </details>
+            <Link to="/deliveries" className="inline-flex text-sm font-semibold text-accent hover:underline">View deliveries & updates →</Link>
           </section>
         ) : null}
         {activeTab === "films" ? (
