@@ -223,3 +223,19 @@ test("privileged Super Admin queues and financial actions require AAL2", () => {
   assert.ok(ownerSubmissionSource.includes("requireSuperAdminAal2"));
   assert.ok(integrationHealthSource.includes('actor.internalRole !== "super_admin"'));
 });
+
+const buyerScreeningMigration = readFileSync(
+  new URL("../supabase/migrations/20261206120000_bridge_buyer_screening_requests.sql", import.meta.url),
+  "utf8",
+);
+
+test("Buyer screening requests are idempotent, audited workflow records with no browser access", () => {
+  assert.ok(replaySource.includes("20261206120000_bridge_buyer_screening_requests.sql"));
+  assert.match(buyerScreeningMigration, /unique \(buyer_user_id, idempotency_key\)/i);
+  assert.match(buyerScreeningMigration, /enable row level security/i);
+  assert.match(buyerScreeningMigration, /force row level security/i);
+  assert.match(buyerScreeningMigration, /revoke all privileges.*anon, authenticated/i);
+  assert.match(buyerScreeningMigration, /deny_browser_access/i);
+  assert.match(buyerScreeningMigration, /organization_type in \('creator', 'studio', 'buyer', 'internal'\)/i);
+  assert.match(buyerScreeningMigration, /decisions are audited and do not create licensing rights or entitlements/i);
+});
