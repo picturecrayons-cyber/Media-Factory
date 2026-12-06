@@ -175,7 +175,6 @@ function OwnershipReconciliation() {
     TITLE_PROFILE_ACCOUNT_TYPE_MISMATCH: "Title owner account type differs from the linked Bridge profile",
     STUDIO_ORGANIZATION_MAPPING_MISMATCH: "Studio title organization differs from the linked profile organization",
     ACTIVE_STUDIO_OWNER_MEMBERSHIP_MISSING: "The linked profile has no active Studio owner membership",
-    OWNER_AUTH_IDENTITY_UNVERIFIED: "The linked Auth identity is not fully verified",
   };
 
   return (

@@ -774,6 +774,18 @@ export const listTitleOwnershipExceptions = createServerFn({ method: "GET" })
           t.owner_account_type = 'studio'
           and t.owner_organization_id is distinct from p.organization_id
         )
+        or (
+          t.owner_account_type = 'studio'
+          and p.organization_id is not null
+          and not exists (
+            select 1
+            from bridge_organization_memberships m
+            where m.user_id = p.user_id
+              and m.organization_id = p.organization_id
+              and m.membership_role = 'owner'
+              and m.status = 'active'
+          )
+        )
       order by t.updated_at desc, t.id
       limit 100
     `;
@@ -797,7 +809,6 @@ export const listTitleOwnershipExceptions = createServerFn({ method: "GET" })
           profileAccountType: row.profile_account_type,
           titleOwnerOrganizationId: row.title_owner_organization_id,
           profileOrganizationId: row.profile_organization_id,
-          identityVerified: row.identity_verified,
           activeOwnerMembership: row.active_owner_membership,
         }),
       })),
