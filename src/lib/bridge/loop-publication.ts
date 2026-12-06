@@ -385,7 +385,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       limit 200
     `;
 
-    const grants = await sql<BridgeRightsGrant & { title_id: string; evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null }>`
+    const grants = await sql<BridgeRightsGrant & { title_id: string; evidence: Array<Record<string, unknown> & { commercialTerms?: CommercialTermsSummary }> | null }>`
       select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
       from bridge_rights_grants where status = 'VALID'
     `;
