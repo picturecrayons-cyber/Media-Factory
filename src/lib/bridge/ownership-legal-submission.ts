@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertAal2BearerToken } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
@@ -220,6 +221,7 @@ export const listOwnershipLegalReviewQueue = createServerFn({ method: "GET" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     if (!["super_admin","legal_reviewer"].includes(actor.internalRole ?? "")) throw new Error("Legal Reviewer or Super Admin access required");
+    await assertAal2BearerToken(context.bearerToken);
     const sql = await getSql();
     const rows = await sql<{
       id: string; title_id: string; title_name: string; claimant_user_id: string; package_version: number;
@@ -256,7 +258,8 @@ export const decideOwnershipLegalPackage = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole !== "legal_reviewer") throw new Error("Independent Legal Reviewer role required");
+    if (!["legal_reviewer", "super_admin"].includes(actor.internalRole ?? "")) throw new Error("Legal Reviewer or Super Admin authority required");
+    await assertAal2BearerToken(context.bearerToken);
     const sql = await getSql();
     return await sql.transaction(async (tx) => {
       const rows = await tx<{ id:string; claimant_user_id:string; status:string; title_id:string }>`
@@ -302,6 +305,7 @@ export const decideOwnershipLegalIntake = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "super_admin") throw new Error("Super Admin intake authority required");
+    await assertAal2BearerToken(context.bearerToken);
     const sql = await getSql();
     return await sql.transaction(async (tx) => {
       const rows = await tx<{id:string;claimant_user_id:string;title_id:string;intake_status:string}>`
@@ -338,6 +342,7 @@ export const requestOwnershipLegalEvidenceDownload = createServerFn({ method: "P
     if (!["legal_reviewer","super_admin"].includes(actor.internalRole ?? "")) {
       throw new Error("Confidential Legal Reviewer or Super Admin access required");
     }
+    await assertAal2BearerToken(context.bearerToken);
     const sql = await getSql();
     const packages = await sql<{ payload: JsonObject; title_id: string }>`
       select payload,title_id from bridge_owner_legal_packages where id=${data.packageId}::uuid limit 1
