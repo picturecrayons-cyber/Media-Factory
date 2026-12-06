@@ -95,6 +95,7 @@ function signHeaders(opts: {
   url: URL;
   body?: string;
   contentType?: string;
+  range?: string;
 }) {
   const method = opts.method.toLowerCase();
   const date = new Date().toUTCString();
@@ -103,6 +104,11 @@ function signHeaders(opts: {
   const lines = [`(request-target): ${requestTarget}`, `host: ${host}`, `date: ${date}`];
   const signedHeaders = ["(request-target)", "host", "date"];
   const headers: Record<string, string> = { host, date };
+  if (opts.range) {
+    headers.range = opts.range;
+    lines.push(`range: ${opts.range}`);
+    signedHeaders.push("range");
+  }
 
   if (opts.body !== undefined) {
     const contentType = opts.contentType || "application/json";
@@ -135,6 +141,7 @@ async function signedFetch(opts: {
   path: string;
   body?: unknown;
   timeoutMs?: number;
+  range?: string;
 }) {
   const url = new URL(opts.path, endpoint(opts.cfg.region));
   const body = opts.body === undefined ? undefined : JSON.stringify(opts.body);
@@ -144,6 +151,7 @@ async function signedFetch(opts: {
     url,
     body,
     contentType: body === undefined ? undefined : "application/json",
+    range: opts.range,
   });
   const safeHeaders = Object.fromEntries(
     Object.entries(headers).map(([key, value]) => [toLatin1(key), toLatin1(value)]),
@@ -432,7 +440,7 @@ export function titleAssetKey(opts: { ownerUserId: string; titleId: string; kind
  * The caller streams this response to an authorized client; no PAR URL or
  * object path is returned to the browser.
  */
-export async function fetchObjectResponse(key: string, bucket?: string) {
+export async function fetchObjectResponse(key: string, bucket?: string, range?: string) {
   const cfg = config();
   const targetBucket = bucket?.trim() || cfg.bucket;
   const namespace = await resolveNamespace(cfg);
@@ -440,5 +448,5 @@ export async function fetchObjectResponse(key: string, bucket?: string) {
   // The response body is streamed after fetch() resolves. Allow enough time
   // for a large poster to finish instead of aborting the body at the default
   // 15-second control-plane deadline.
-  return signedFetch({ cfg, method: "GET", path, timeoutMs: 120_000 });
+  return signedFetch({ cfg, method: "GET", path, timeoutMs: 120_000, range });
 }
