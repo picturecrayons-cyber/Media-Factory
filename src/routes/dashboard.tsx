@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
+import { OpportunityAdminDesk } from "@/components/bridge/opportunity-admin-desk";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listTitles } from "@/lib/bridge/titles";
 import { getDashboardSession } from "@/lib/bridge/session";
@@ -145,6 +146,8 @@ function DashboardBody() {
           <Command to="/workspace" title="Full title workspace" />
         </div>
       </section>
+      <section id="commercial-network" className="border-t border-line pt-7"><OpportunityAdminDesk /></section>
+
     </div>
   );
 }

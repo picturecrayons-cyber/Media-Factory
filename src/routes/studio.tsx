@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { RequireBridge } from "@/components/bridge/gate";
+import { OpportunityOwnerWorkspace } from "@/components/bridge/opportunity-owner-workspace";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
@@ -82,6 +83,8 @@ function Studio() {
               </div>
               <DitAgentDesk actor={actor} />
             </section>
+
+            <section id="commercial-network" className="space-y-3"><OpportunityOwnerWorkspace userId={actor.userId} organizationId={actor.organizationId} /></section>
 
             <section id="studio-operations" className="space-y-3">
               <div>
