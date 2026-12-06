@@ -207,7 +207,7 @@ test("title classification migration adds metadata without changing title owners
 const legalSubmissionSource = readFileSync(new URL("../src/lib/bridge/ownership-legal-submission.ts", import.meta.url), "utf8");
 const serviceRequestsSource = readFileSync(new URL("../src/lib/bridge/service-requests.ts", import.meta.url), "utf8");
 const serviceRevenueSource = readFileSync(new URL("../src/lib/bridge/service-revenue.ts", import.meta.url), "utf8");
-const integrationHealthSource = readFileSync(new URL("../src/lib/bridge/integration-health-checks.ts", import.meta.url), "utf8");
+const integrationHealthSource = readFileSync(new URL("../src/lib/bridge/integration-health.ts", import.meta.url), "utf8");
 const userManagementSource = readFileSync(new URL("../src/lib/bridge/user-management.ts", import.meta.url), "utf8");
 
 test("privileged Super Admin queues and financial actions require AAL2", () => {
