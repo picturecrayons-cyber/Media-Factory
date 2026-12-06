@@ -112,7 +112,7 @@ export function StoryConceptForm() {
     },
     onSuccess: (titleId) => {
       toast("Payment verified. Story / Concept submitted for review.");
-      void navigate({ to: "/title/$id", params: { id: titleId } });
+      void navigate({ to: "/story/$id", params: { id: titleId } });
     },
     onError: (err) =>
       toast(err instanceof Error ? err.message : "Payment or submission could not be completed"),
