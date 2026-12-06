@@ -33,7 +33,7 @@ function Studio() {
 }
 
 function StudioWorkspace({ actor }: { actor: BridgeActor }) {
-  const [activeTab, setActiveTab] = useState<StudioTab>("home");
+  const [activeTab, setActiveTab] = useState<StudioTab>("services");
   return (
     <BridgeShell actor={actor} title="Studio workspace">
       <div className="mx-auto max-w-5xl space-y-6 px-1 pb-16">
@@ -107,6 +107,18 @@ function StudioWorkspace({ actor }: { actor: BridgeActor }) {
         {activeTab === "documents" ? <CreatorDocumentVault userId={actor.userId} /> : null}
         {activeTab === "services" ? (
           <section className="space-y-4">
+            <div className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+              <p className="text-xs font-semibold uppercase tracking-widest text-accent">Welcome to Crayons Bridge · Studio benefits</p>
+              <h2 className="mt-2 font-display text-2xl font-semibold">Your studio operations, connected in one workspace.</h2>
+              <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">Discover tools and services that help your team manage films, production media, documentation and delivery workflows. Choose what you need and request a review; availability, scope, price and timeline are confirmed before work begins.</p>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-xl border border-line p-3"><p className="font-semibold">Film portfolio</p><p className="mt-1 text-xs text-muted">Manage studio titles and track their workflow status.</p></div>
+                <div className="rounded-xl border border-line p-3"><p className="font-semibold">Production & DIT</p><p className="mt-1 text-xs text-muted">Coordinate media intake, verified copies and production support.</p></div>
+                <div className="rounded-xl border border-line p-3"><p className="font-semibold">Rights & documents</p><p className="mt-1 text-xs text-muted">Keep agreements and ownership evidence organised by title.</p></div>
+                <div className="rounded-xl border border-line p-3"><p className="font-semibold">Team & services</p><p className="mt-1 text-xs text-muted">Coordinate authorised team access and request specialist services.</p></div>
+              </div>
+              <p className="mt-4 text-xs text-muted">A request does not approve rights, QC, publication or distribution. Each service and access permission remains subject to verification and approval.</p>
+            </div>
             <ProductsServicesCatalogue audience="Studio" />
             <ServiceCentre audience="Studio" userId={actor.userId} />
           </section>
