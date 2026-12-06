@@ -3,16 +3,14 @@ import { requireUser, UnauthorizedError } from "@/lib/auth/verify.server";
 import { fetchObjectResponse } from "@/lib/bridge/oci-object-storage.server";
 import { getSql } from "@/lib/db";
 
-const ALLOWED_VIDEO_TYPES = new Set([
-  "video/mp4",
- ]);
-const MAX_RANGE_HEADER = 256;
+const ALLOWED_VIDEO_TYPES = new Set(["video/mp4"]);
+const MAX_RANGE_HEADER = 128;
 
 type GrantEvidence = Record<string, unknown> & {
   commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number };
 };
 
-function hasVerifiedEvidence(value: unknown, types: string[]) {
+function hasVerifiedEvidence(value: unknown, types: string[]): boolean {
   if (!Array.isArray(value)) return false;
   return value.some((item) => {
     if (!item || typeof item !== "object") return false;
@@ -33,8 +31,6 @@ export const Route = createFileRoute("/api/loop/playback")({
           const bearerToken = /^Bearer\s+(.+)$/i.exec(authorization)?.[1];
           if (!bearerToken) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
-          // Verify the viewer's Supabase session independently in Bridge.
-          // No Bridge staff role or service-role credential is accepted as a playback bypass.
           const viewer = await requireUser(bearerToken);
           const titleId = new URL(request.url).searchParams.get("titleId");
           if (!titleId || titleId.length > 128) {
@@ -42,15 +38,15 @@ export const Route = createFileRoute("/api/loop/playback")({
           }
 
           const range = request.headers.get("range");
-          if (range && (range.length > MAX_RANGE_HEADER || !/^bytes=\d*-\d*$/.test(range))) {
+          if (range && (range.length > MAX_RANGE_HEADER || !/^bytes=(?:\d+-\d*|-\d+)$/.test(range))) {
             return Response.json({ error: "Invalid range" }, { status: 416 });
           }
 
           const sql = await getSql();
           const rows = await sql<{
-            bridge_title_id: string;
             title_status: string;
             master_key: string | null;
+            poster_key: string | null;
             language: string;
             loop_status: string;
             access_tier: string;
@@ -62,7 +58,6 @@ export const Route = createFileRoute("/api/loop/playback")({
             territories: string[];
             languages: string[];
             exploitation_models: string[];
-            grant_id: string;
             grant_status: string;
             grant_start: string | Date | null;
             grant_end: string | Date | null;
@@ -77,11 +72,11 @@ export const Route = createFileRoute("/api/loop/playback")({
             asset_content_type: string | null;
             asset_byte_size: number | string | null;
             entitlement_id: string | null;
-          }>`
+          }>\`
             select
-              t.id as bridge_title_id,
               t.status as title_status,
               t.master_key,
+              t.poster_key,
               t.language,
               l.status as loop_status,
               l.access_tier,
@@ -93,7 +88,6 @@ export const Route = createFileRoute("/api/loop/playback")({
               p.territories,
               p.languages,
               p.exploitation_models,
-              rg.id::text as grant_id,
               rg.status as grant_status,
               rg.window_start as grant_start,
               rg.window_end as grant_end,
@@ -136,116 +130,7 @@ export const Route = createFileRoute("/api/loop/playback")({
              and a.s3_key = t.master_key
              and a.byte_size > 0
              and a.storage_verified_at is not null
-             and a.checksum_sha256 ~ '^[a-fA-F0-9]{64}
-              on e.title_id = l.id
-             and e.user_id = ${viewer.id}::uuid
-             and e.access_type = 'RENTAL'
-             and e.status = 'ACTIVE'
-             and e.expires_at > now()
-             and nullif(trim(e.payment_transaction_id), '') is not null
-            where (l.id::text = ${titleId} or l.slug = ${titleId})
-              and p.destination = 'CRAYONS_LOOP'
-              and p.revoked_at is null
-              and p.approved_at is not null
-              and t.poster_key is not null
-            limit 1
-          `;
-
-          const row = rows[0];
-          const now = Date.now();
-          const activeWindow = (start: string | Date | null, end: string | Date | null) =>
-            Boolean(start && end && new Date(start).getTime() <= now && new Date(end).getTime() > now);
-          if (
-            !row ||
-            !["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(row.title_status) ||
-            row.loop_status !== "approved" || row.access_tier !== "TVOD" ||
-            !row.listed || !row.published ||
-            !["authorized", "live"].includes(row.authorization_status.toLowerCase()) ||
-            !row.territories?.includes("WORLDWIDE") ||
-            !row.languages?.some((value) => value.toUpperCase() === row.language.toUpperCase()) ||
-            !row.exploitation_models?.includes("TVOD") ||
-            row.grant_status !== "VALID" ||
-            !activeWindow(row.publication_start, row.publication_end) ||
-            !activeWindow(row.grant_start, row.grant_end) ||
-            !row.legal_approved || !row.qc_approved ||
-            row.ott_status !== "READY" || row.packaging_status !== "COMPLETE" ||
-            row.curation_status !== "APPROVED" || row.delivery_status !== "READY" ||
-            !row.master_key || row.asset_key !== row.master_key ||
-            !row.asset_content_type || !ALLOWED_VIDEO_TYPES.has(row.asset_content_type.toLowerCase()) ||
-            !row.asset_byte_size || Number(row.asset_byte_size) <= 0
-          ) {
-            return new Response(null, { status: 404 });
-          }
-
-          if (!hasVerifiedEvidence(row.grant_evidence, [
-            "SIGNED_DISTRIBUTION_AGREEMENT",
-            "EXECUTED_DISTRIBUTION_AGREEMENT",
-          ]) || !hasVerifiedEvidence(row.grant_evidence, [
-            "VERIFIED_CHAIN_OF_TITLE",
-            "VERIFIED_OWNERSHIP_DOCUMENT",
-          ])) {
-            return new Response(null, { status: 404 });
-          }
-
-          const commercialTerms = (row.grant_evidence ?? [])
-            .find((item) => item.commercialTerms)?.commercialTerms;
-          if (commercialTerms?.rightsOwnerSharePct !== 80 ||
-              commercialTerms?.distributorSharePct !== 20) {
-            return new Response(null, { status: 404 });
-          }
-
-          // A valid Bridge publication does not replace the viewer's own paid rental.
-          if (!row.entitlement_id) {
-            return Response.json({ error: "Active rental entitlement required" }, { status: 403 });
-          }
-
-          const upstream = await fetchObjectResponse(row.master_key, undefined, range ?? undefined);
-          if (!upstream.ok || !upstream.body) {
-            await upstream.body?.cancel();
-            return new Response(null, { status: upstream.status === 416 ? 416 : 502 });
-          }
-
-          const upstreamType = (upstream.headers.get("content-type") ?? "")
-            .split(";")[0].trim().toLowerCase();
-          const upstreamLength = upstream.headers.get("content-length");
-          const expectedSize = Number(row.asset_byte_size);
-          const contentRange = upstream.headers.get("content-range");
-          const totalRangeSize = contentRange && /\/(\d+)$/.exec(contentRange)?.[1];
-          const lengthIsValid = range
-            ? upstream.status === 206 && Boolean(contentRange) && Number(totalRangeSize) === expectedSize
-            : upstream.status === 200 && Number(upstreamLength) === expectedSize;
-          if (upstreamType !== row.asset_content_type.toLowerCase() || !lengthIsValid) {
-            await upstream.body.cancel();
-            return new Response(null, { status: 502 });
-          }
-
-          const headers = new Headers({
-            "Content-Type": upstreamType,
-            "Cache-Control": "private, no-store",
-            "Vary": "Authorization",
-            "Accept-Ranges": "bytes",
-            "Cross-Origin-Resource-Policy": "same-origin",
-            "X-Content-Type-Options": "nosniff",
-          });
-          for (const name of ["content-length", "content-range"]) {
-            const value = upstream.headers.get(name);
-            if (value) headers.set(name, value);
-          }
-          return new Response(upstream.body, { status: upstream.status, headers });
-        } catch (error) {
-          if (error instanceof UnauthorizedError) {
-            return Response.json({ error: "Unauthorized" }, { status: 401 });
-          }
-          console.error("[bridge] loop playback proxy failed", {
-            errorType: error instanceof Error ? error.name : "unknown",
-          });
-          return Response.json({ error: "Playback unavailable" }, { status: 502 });
-        }
-      },
-    },
-  },
-});
-
+             and a.checksum_sha256 ~ '^[a-fA-F0-9]{64}$'
              and coalesce(a.legal_hold, false) = false
              and coalesce(a.commercial_hold, false) = false
              and (
@@ -258,60 +143,67 @@ export const Route = createFileRoute("/api/loop/playback")({
              )
             left join loop_user_tvod_entitlements e
               on e.title_id = l.id
-             and e.user_id = ${viewer.id}::uuid
+             and e.user_id = \${viewer.id}::uuid
              and e.access_type = 'RENTAL'
              and e.status = 'ACTIVE'
              and e.expires_at > now()
              and nullif(trim(e.payment_transaction_id), '') is not null
-            where (l.id::text = ${titleId} or l.slug = ${titleId})
+            where (l.id::text = \${titleId} or l.slug = \${titleId})
               and p.destination = 'CRAYONS_LOOP'
+              and p.revoked_at is null
+              and p.approved_at is not null
+              and t.poster_key is not null
             limit 1
-          `;
+          \`;
 
           const row = rows[0];
           const now = Date.now();
           const activeWindow = (start: string | Date | null, end: string | Date | null) =>
             Boolean(start && end && new Date(start).getTime() <= now && new Date(end).getTime() > now);
+
           if (
             !row ||
-            !["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(row.title_status) ||
-            row.loop_status !== "approved" || row.access_tier !== "TVOD" ||
-            !row.listed || !row.published ||
-            !["authorized", "live"].includes(row.authorization_status.toLowerCase()) ||
+            !["LICENSED", "LIVE_FOR_BUYERS", "DELIVERED"].includes(row.title_status) ||
+            row.loop_status !== "approved" ||
+            row.access_tier !== "TVOD" ||
+            !row.listed ||
+            !row.published ||
+            !["authorized", "live"].includes(String(row.authorization_status ?? "").toLowerCase()) ||
             !row.territories?.includes("WORLDWIDE") ||
             !row.languages?.some((value) => value.toUpperCase() === row.language.toUpperCase()) ||
             !row.exploitation_models?.includes("TVOD") ||
             row.grant_status !== "VALID" ||
             !activeWindow(row.publication_start, row.publication_end) ||
             !activeWindow(row.grant_start, row.grant_end) ||
-            !row.legal_approved || !row.qc_approved ||
-            row.ott_status !== "READY" || row.packaging_status !== "COMPLETE" ||
-            row.curation_status !== "APPROVED" || row.delivery_status !== "READY" ||
-            !row.master_key || row.asset_key !== row.master_key ||
-            !row.asset_content_type || !ALLOWED_VIDEO_TYPES.has(row.asset_content_type.toLowerCase()) ||
-            !row.asset_byte_size || Number(row.asset_byte_size) <= 0
+            !row.legal_approved ||
+            !row.qc_approved ||
+            row.ott_status !== "READY" ||
+            row.packaging_status !== "COMPLETE" ||
+            row.curation_status !== "APPROVED" ||
+            row.delivery_status !== "READY" ||
+            !row.master_key ||
+            row.asset_key !== row.master_key ||
+            !row.asset_content_type ||
+            !ALLOWED_VIDEO_TYPES.has(row.asset_content_type.toLowerCase()) ||
+            !row.asset_byte_size ||
+            Number(row.asset_byte_size) <= 0
           ) {
             return new Response(null, { status: 404 });
           }
 
-          if (!hasVerifiedEvidence(row.grant_evidence, [
-            "SIGNED_DISTRIBUTION_AGREEMENT",
-            "EXECUTED_DISTRIBUTION_AGREEMENT",
-          ]) || !hasVerifiedEvidence(row.grant_evidence, [
-            "VERIFIED_CHAIN_OF_TITLE",
-            "VERIFIED_OWNERSHIP_DOCUMENT",
-          ])) {
+          if (
+            !hasVerifiedEvidence(row.grant_evidence, ["SIGNED_DISTRIBUTION_AGREEMENT", "EXECUTED_DISTRIBUTION_AGREEMENT"]) ||
+            !hasVerifiedEvidence(row.grant_evidence, ["VERIFIED_CHAIN_OF_TITLE", "VERIFIED_OWNERSHIP_DOCUMENT"])
+          ) {
             return new Response(null, { status: 404 });
           }
 
           const commercialTerms = (row.grant_evidence ?? [])
             .find((item) => item.commercialTerms)?.commercialTerms;
-          if (commercialTerms?.rightsOwnerSharePct !== 80 ||
-              commercialTerms?.distributorSharePct !== 20) {
+          if (commercialTerms?.rightsOwnerSharePct !== 80 || commercialTerms?.distributorSharePct !== 20) {
             return new Response(null, { status: 404 });
           }
 
-          // A valid Bridge publication does not replace the viewer's own paid rental.
           if (!row.entitlement_id) {
             return Response.json({ error: "Active rental entitlement required" }, { status: 403 });
           }
@@ -322,15 +214,15 @@ export const Route = createFileRoute("/api/loop/playback")({
             return new Response(null, { status: upstream.status === 416 ? 416 : 502 });
           }
 
-          const upstreamType = (upstream.headers.get("content-type") ?? "")
-            .split(";")[0].trim().toLowerCase();
+          const upstreamType = (upstream.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
           const upstreamLength = upstream.headers.get("content-length");
           const expectedSize = Number(row.asset_byte_size);
           const contentRange = upstream.headers.get("content-range");
-          const totalRangeSize = contentRange && /\\/(\\d+)$/.exec(contentRange)?.[1];
+          const totalRangeSize = contentRange && /\/(\d+)$/.exec(contentRange)?.[1];
           const lengthIsValid = range
             ? upstream.status === 206 && Boolean(contentRange) && Number(totalRangeSize) === expectedSize
             : upstream.status === 200 && Number(upstreamLength) === expectedSize;
+
           if (upstreamType !== row.asset_content_type.toLowerCase() || !lengthIsValid) {
             await upstream.body.cancel();
             return new Response(null, { status: 502 });
