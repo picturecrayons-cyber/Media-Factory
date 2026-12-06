@@ -66,7 +66,7 @@ export function StoryConceptForm() {
   const [estimatedBudgetRange, setEstimatedBudgetRange] = useState("");
   const [treatmentUrl, setTreatmentUrl] = useState("");
   const [screenplayUrl, setScreenplayUrl] = useState("");
-  const [checkoutKey] = useState(() => crypto.randomUUID());
+  const [checkoutKey, setCheckoutKey] = useState(() => crypto.randomUUID());
 
   const mut = useMutation({
     mutationFn: async () => {
@@ -92,7 +92,10 @@ export function StoryConceptForm() {
           currency: order.currency,
           order_id: order.orderId,
           modal: {
-            ondismiss: () => reject(new Error("Checkout closed. No Story / Concept submission was accepted.")),
+            ondismiss: () => {
+              setCheckoutKey(crypto.randomUUID());
+              reject(new Error("Checkout closed. No Story / Concept submission was accepted."));
+            },
           },
           handler: (result) => {
             void verifyStoryConceptPayment({
@@ -111,8 +114,10 @@ export function StoryConceptForm() {
       toast("Payment verified. Story / Concept submitted for review.");
       void navigate({ to: "/title/$id", params: { id: titleId } });
     },
-    onError: (err) =>
-      toast(err instanceof Error ? err.message : "Payment or submission could not be completed"),
+    onError: (err) => {
+      setCheckoutKey(crypto.randomUUID());
+      toast(err instanceof Error ? err.message : "Payment or submission could not be completed");
+    },
   });
 
   function toggle(value: string, list: string[], setList: (v: string[]) => void) {
