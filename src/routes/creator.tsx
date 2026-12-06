@@ -45,7 +45,7 @@ function CreatorDashboard({
 }: {
   actor: { userId: string; organizationId?: string | null; displayName?: string };
 }) {
-  const [activeTab, setActiveTab] = useState<CreatorTab>("home");
+  const [activeTab, setActiveTab] = useState<CreatorTab>("home");\n  const [selectedSubmission, setSelectedSubmission] = useState<"finished_film" | "story_concept" | null>(null);
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", actor.userId, actor.organizationId],
     queryFn: () => listTitles(),
@@ -86,41 +86,26 @@ function CreatorDashboard({
       {activeTab === "home" ? (
         <section className="space-y-4">
           <div className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-widest text-accent">Creator overview</p>
-                <h2 className="mt-1 font-display text-2xl font-semibold">Welcome to your Creator Desk</h2>
-                <p className="mt-1 text-sm text-muted">Continue a film or start a new submission.</p>
-              </div>
-              <button type="button" onClick={() => setActiveTab("titles")} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg">
-                + Add a film
-              </button>
-            </div>
-            <div className="mt-5 grid gap-3 sm:grid-cols-3">
-              <SummaryCard label="My titles" value={titlesQ.isPending ? "—" : String(titles.length)} note="Your authorized title records" />
-              <SummaryCard label="In progress" value={titlesQ.isPending ? "—" : String(inProgress)} note="Preparation and review stages" />
-              <SummaryCard label="Authorized / live" value={titlesQ.isPending ? "—" : String(live)} note="Only confirmed title states" />
+            <p className="text-xs font-semibold uppercase tracking-widest text-accent">Creator Desk</p>
+            <h2 className="mt-1 font-display text-2xl font-semibold">What would you like to do?</h2>
+            <p className="mt-1 text-sm text-muted">Choose an action. You can save your work and continue later.</p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <QuickAction title="Submit a Finished Film" description="Create a film record and add media and rights documents." onClick={() => setSelectedSubmission("finished_film")} />
+              <QuickAction title="Submit a Story / Concept" description="Submit a story for review. One-time payment: ₹1,768.82 including GST." onClick={() => setSelectedSubmission("story_concept")} />
+              <QuickAction title="Upload Documents" description="Upload and link private agreements and ownership evidence." onClick={() => setActiveTab("assets")} />
+              <QuickAction title="Request Film Services" description="Request production, editing, QC or other support." onClick={() => setActiveTab("services")} />
             </div>
           </div>
-          <section className="rounded-2xl border border-line bg-surface p-5">
-            <h3 className="font-semibold">Choose a submission product</h3>
-            <p className="mt-1 text-sm text-muted">These are two separate submission products with separate records, payment rules and review workflows.</p>
-            <div className="mt-4"><NewSubmissionPanel /></div>
-          </section>
-          <section className="rounded-2xl border border-line bg-surface p-5">
-            <h3 className="font-semibold">What would you like to do?</h3>
-            <div className="mt-3 grid gap-3 sm:grid-cols-3">
-              <QuickAction title="My Films" description="Add a finished film or continue a saved submission." onClick={() => setActiveTab("titles")} />
-              <QuickAction title="Documents" description="Upload agreements and ownership evidence securely." onClick={() => setActiveTab("assets")} />
-              <QuickAction title="Services & Support" description="Explore production, post-production and film support." onClick={() => setActiveTab("services")} />
-            </div>
-          </section>
-          <OwnerSubmissionStatus userId={actor.userId} />
-          <div className="rounded-2xl border border-line bg-surface p-4">
-            <p className="font-semibold">Updates & deliveries</p>
-            <p className="mt-1 text-sm text-muted">Follow delivery updates only after the required Bridge approvals.</p>
-            <Link to="/deliveries" className="mt-2 inline-flex text-sm font-semibold text-accent hover:underline">Open updates →</Link>
-          </div>
+          {selectedSubmission ? (
+            <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
+              <NewSubmissionPanel initialPath={selectedSubmission} onClose={() => setSelectedSubmission(null)} />
+            </section>
+          ) : null}
+          <details className="rounded-2xl border border-line bg-surface p-4">
+            <summary className="cursor-pointer text-sm font-semibold">My submission status</summary>
+            <div className="mt-3"><OwnerSubmissionStatus userId={actor.userId} /></div>
+          </details>
+          <Link to="/deliveries" className="inline-flex text-sm font-semibold text-accent hover:underline">View updates & deliveries →</Link>
         </section>
       ) : null}
 
@@ -200,12 +185,8 @@ function SectionHeading({ title, description }: { title: string; description: st
   return <div><h2 className="font-display text-2xl font-semibold">{title}</h2><p className="mt-1 text-sm text-muted">{description}</p></div>;
 }
 
-function SummaryCard({ label, value, note }: { label: string; value: string; note: string }) {
-  return <div className="rounded-xl border border-line bg-bg/60 p-4"><p className="text-xs text-muted">{label}</p><p className="mt-1 font-display text-2xl font-semibold tabular-nums">{value}</p><p className="mt-1 text-xs text-muted">{note}</p></div>;
-}
-
 function QuickAction({ title, description, onClick }: { title: string; description: string; onClick: () => void }) {
-  return <button type="button" onClick={onClick} className="rounded-xl border border-line p-4 text-left transition hover:border-accent"><span className="font-semibold">{title}</span><p className="mt-1 text-xs leading-relaxed text-muted">{description}</p></button>;
+  return <button type="button" onClick={onClick} className="min-h-24 rounded-xl border border-line p-4 text-left transition hover:border-accent hover:bg-bg/60"><span className="font-semibold">{title} <span aria-hidden="true">→</span></span><p className="mt-1 text-xs leading-relaxed text-muted">{description}</p></button>;
 }
 
 
