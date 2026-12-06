@@ -4,6 +4,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { assertAal2BearerToken } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
+import { assertNotDevUser } from "./guards";
 import { bridgeEnv, integrationStatus } from "./env";
 
 type Check = {
@@ -17,6 +18,7 @@ export const checkBridgeIntegrationHealth = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({}).optional())
   .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
     await assertAal2BearerToken(context.bearerToken);
