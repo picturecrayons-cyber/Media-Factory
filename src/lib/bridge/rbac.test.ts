@@ -79,6 +79,23 @@ describe("PRD authorization matrix", () => {
     assert.equal(hasPermission(viewer(), "asset.sign_download"), false);
   });
 
+  it("service request permissions are limited to owners and administrative staff", () => {
+    for (const owner of [creator(), studio()]) {
+      assert.equal(hasPermission(owner, "service.request_create"), true);
+      assert.equal(hasPermission(owner, "service.request_read"), true);
+      assert.equal(hasPermission(owner, "service.request_manage"), false);
+    }
+    assert.equal(hasPermission(admin(), "service.request_create"), false);
+    assert.equal(hasPermission(admin(), "service.request_read"), true);
+    assert.equal(hasPermission(admin(), "service.request_manage"), true);
+    for (const account of [buyer(), investor(), viewer(), qc, legal, finance]) {
+      assert.equal(hasPermission(account, "service.request_create"), false);
+      assert.equal(hasPermission(account, "service.request_read"), false);
+      assert.equal(hasPermission(account, "service.request_manage"), false);
+    }
+    assert.equal(hasPermission(superAdmin(), "service.request_manage"), true);
+  });
+
   it("mixed account/staff roles never regain owner mutations through ownership alone", () => {
     const owned = { ownerUserId: "admin-a" };
     assert.equal(canOperateOnTitle(admin(), owned, "asset.sign_upload"), false);
