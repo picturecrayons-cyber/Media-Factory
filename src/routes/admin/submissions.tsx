@@ -32,7 +32,7 @@ function OwnerSubmissionsBody() {
       <OwnershipLegalReviewQueue canDecide canIntake />
       <section className="rounded-2xl border border-line bg-surface p-5">
         <h2 className="font-display text-xl font-semibold">Immutable owner submission register</h2>
-        <p className="mt-1 text-sm text-muted">Read-only queue inventory from the existing Bridge submission tables. Evidence packages and individual review decisions remain separate gated workflows.</p>
+        <p className="mt-1 text-sm text-muted">Read-only register of all submitted package versions. Intake and Legal review decisions are captured above and do not advance QC, rights grants or Loop publication.</p>
         <p className="mt-3 text-sm font-semibold">{query.isPending ? "Loading…" : `${submissions.length} submission packages`}</p>
       </section>
       {query.isError ? <p role="alert" className="rounded-lg border border-line p-3 text-sm">Submission inventory unavailable: {query.error.message}</p> : null}
