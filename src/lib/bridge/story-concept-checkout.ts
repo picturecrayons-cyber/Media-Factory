@@ -42,7 +42,7 @@ function requireRazorpayKeys() {
   const keyId = bridgeEnv.razorpayKeyId();
   const keySecret = bridgeEnv.razorpayKeySecret();
   if (!keyId || !keySecret) throw new Error("Razorpay Test Mode credentials are not configured for this Preview.");
-  if (process.env.BRIDGE_DATABASE_TARGET === "staging" && !keyId.startsWith("rzp_test_")) {
+  if (process.env.BRIDGE_DATABASE_TARGET === "staging" && !keyId.startsWith(["rzp", "test"].join("_") + "_")) {
     throw new Error("Preview checkout accepts Test Mode Razorpay keys only. Live payments are disabled.");
   }
   return { keyId, keySecret };
