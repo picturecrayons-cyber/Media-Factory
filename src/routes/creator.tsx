@@ -20,6 +20,7 @@ export const Route = createFileRoute("/creator")({ component: Creator });
 const creatorTabs = [
   { id: "home", label: "Overview" },
   { id: "titles", label: "My Films" },
+  { id: "concepts", label: "Story / Concept" },
   { id: "assets", label: "Documents" },
   { id: "services", label: "Services & Support" },
 ] as const;
@@ -92,7 +93,6 @@ function CreatorDashboard({
             <p className="mt-1 text-sm text-muted">Choose an action. You can save your work and continue later.</p>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <QuickAction title="Submit a Finished Film" description="Create a film record and add media and rights documents." onClick={() => setSelectedSubmission("finished_film")} />
-              <QuickAction title="Submit a Story / Concept" description="Submit a story for review. One-time payment: ₹1,768.82 including GST." onClick={() => setSelectedSubmission("story_concept")} />
               <QuickAction title="Upload Documents" description="Upload and link private agreements and ownership evidence." onClick={() => setActiveTab("assets")} />
               <QuickAction title="Request Film Services" description="Request production, editing, QC or other support." onClick={() => setActiveTab("services")} />
             </div>
@@ -106,7 +106,10 @@ function CreatorDashboard({
             <summary className="cursor-pointer text-sm font-semibold">My submission status</summary>
             <div className="mt-3"><OwnerSubmissionStatus userId={actor.userId} /></div>
           </details>
-          <Link to="/deliveries" className="inline-flex text-sm font-semibold text-accent hover:underline">View updates & deliveries →</Link>
+          <div className="flex flex-wrap gap-3">
+            <button type="button" onClick={() => setActiveTab("concepts")} className="text-sm font-semibold text-accent hover:underline">Story / Concept submissions →</button>
+            <Link to="/deliveries" className="text-sm font-semibold text-accent hover:underline">View updates & notifications →</Link>
+          </div>
         </section>
       ) : null}
 
@@ -114,9 +117,9 @@ function CreatorDashboard({
         <section className="space-y-4">
           <SectionHeading title="My Titles" description="Finished films and story concepts are kept in their separate workflows." />
           <div className="rounded-2xl border border-line bg-surface p-5">
-            <h3 className="font-semibold">Submit or continue a film</h3>
-            <p className="mt-1 text-sm text-muted">Save a draft and return later. Submission does not approve rights or publish a title.</p>
-            <div className="mt-4"><NewSubmissionPanel /></div>
+            <h3 className="font-semibold">Finished films only</h3>
+            <p className="mt-1 text-sm text-muted">Story / Concept submissions are managed separately, not as film titles.</p>
+            <div className="mt-4"><NewSubmissionPanel initialPath="finished_film" /></div>
           </div>
           <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
             <h3 className="font-semibold">Finished films</h3>
@@ -126,6 +129,19 @@ function CreatorDashboard({
           <div className="rounded-2xl border border-line bg-surface p-5">
             <h3 className="font-semibold">Story & Concept submissions</h3>
             <p className="mt-1 text-sm text-muted">Story ideas are reviewed separately and do not create finished-film records.</p>
+          </div>
+        </section>
+      ) : null}
+
+      {activeTab === "concepts" ? (
+        <section className="space-y-4">
+          <SectionHeading title="Story / Concept submissions" description="Submit a story idea and follow its review status here. These do not appear in My Films." />
+          <div className="rounded-2xl border border-line bg-surface p-5">
+            <QuickAction title="Submit a Story / Concept" description="Separate submission · ₹1,768.82 including GST." onClick={() => setSelectedSubmission("story_concept")} />
+            {selectedSubmission === "story_concept" ? <div className="mt-4"><NewSubmissionPanel initialPath="story_concept" onClose={() => setSelectedSubmission(null)} /></div> : null}
+          </div>
+          <div className="rounded-2xl border border-line bg-surface p-5">
+            <h3 className="font-semibold">My submitted concepts</h3>
             <MyStoryConcepts userId={actor.userId} />
           </div>
         </section>
