@@ -106,6 +106,7 @@ const data = {
   accessTier: "TVOD",
   windowStart: "2026-01-01T00:00:00.000Z",
   windowEnd: "2099-01-01T00:00:00.000Z",
+  consumerPricePaise: 7900,
 };
 const context = { userId: "operator" };
 
@@ -118,11 +119,30 @@ test("new and existing publications emit the status accepted by the Loop catalog
       write.query.includes("insert into bridge_loop_publications"),
     );
     assert.ok(publication);
-    assert.equal(publication.values[3], "authorized");
-    assert.match(publication.query, /authorization_status = 'authorized'/);
+    assert.equal(publication.values[3], "AUTHORIZED");
+    assert.match(publication.query, /authorization_status = 'AUTHORIZED'/);
+    const loopTitle = h.writes.find((write) => write.query.includes("insert into loop_titles"));
+    assert.ok(loopTitle);
+    assert.match(loopTitle.query, /runtime_minutes/);
+    assert.match(loopTitle.query, /release_year/);
+    assert.match(loopTitle.query, /poster_url/);
+    assert.match(loopTitle.query, /is_listed/);
+    assert.match(loopTitle.query, /is_published/);
+    assert.match(loopTitle.query, /status = 'PUBLISHED'/);
+    assert.doesNotMatch(loopTitle.query, /duration_minutes|poster_path|metadata|featured/);
     assert.ok(publication.values.includes(data.territories));
     assert.ok(publication.values.includes(data.windowEnd));
   }
+});
+
+test("TVOD publication fails closed without an explicit consumer price", async () => {
+  const h = harness([grant]);
+  const { consumerPricePaise: _price, ...withoutPrice } = data;
+  await assert.rejects(
+    h.authorize({ context, data: withoutPrice }),
+    /positive consumer TVOD price/,
+  );
+  assert.equal(h.writes.length, 0);
 });
 
 test("status alignment never bypasses operator, rights or commercial coverage", async () => {
