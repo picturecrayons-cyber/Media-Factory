@@ -64,5 +64,8 @@ export function integrationStatus() {
     ),
     mail: Boolean(bridgeEnv.smtpHost() && bridgeEnv.smtpUser() && bridgeEnv.smtpPass()),
     hostingerIncomingWebhook: Boolean(bridgeEnv.hostingerIncomingWebhookSecret()),
+    // Identity bindings are reported as presence only; never expose the configured user IDs.
+    founderSuperAdminIdentity: Boolean(process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID?.trim()),
+    existingSuperAdminIdentity: Boolean(process.env.BRIDGE_EXISTING_SUPER_ADMIN_USER_ID?.trim()),
   };
 }
