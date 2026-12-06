@@ -11,6 +11,7 @@ import { bridgeEnv } from "./env";
 import { paymentVerifyBody, verifyRazorpaySignature } from "./razorpay-crypto";
 import { STORY_CONCEPT_ENABLED, STORY_CONCEPT_SERVICE_CODE } from "./story-concept";
 import { calculateStoryConceptCheckoutTotals } from "./story-concept-pricing";
+import { notifyStoryConceptSuperAdmin } from "./story-concept-review";
 
 const payloadSchema = z.object({
   titleName: z.string().trim().min(1).max(160),
@@ -276,7 +277,7 @@ export async function captureStoryConceptPaymentFromProvider(opts: {
   }
 
   const sql = await getSql();
-  return sql.transaction(async (tx) => {
+  const result = await sql.transaction(async (tx) => {
     const rows = await tx<{
       intent_id: string; user_id: string; title_id: string; payload: Record<string, unknown>;
       status: string; total_paise: number; subtotal_paise: number; tax_paise: number;
@@ -389,6 +390,14 @@ export async function captureStoryConceptPaymentFromProvider(opts: {
     }, tx);
     return { titleId: item.title_id, conceptId, paymentId: item.payment_record_id, alreadyPaid: false };
   });
+  if (!result.alreadyPaid) {
+    await notifyStoryConceptSuperAdmin({
+      conceptId: result.conceptId,
+      titleId: result.titleId,
+      message: "A paid Story / Concept submission has entered the Super Admin review queue.",
+    });
+  }
+  return result;
 }
 
 export const verifyStoryConceptPayment = createServerFn({ method: "POST" })
