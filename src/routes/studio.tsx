@@ -33,7 +33,7 @@ function Studio() {
 }
 
 function StudioWorkspace({ actor }: { actor: BridgeActor }) {
-  const [activeTab, setActiveTab] = useState<StudioTab>("services");
+  const [activeTab, setActiveTab] = useState<StudioTab>("home");
   return (
     <BridgeShell actor={actor} title="Studio workspace">
       <div className="mx-auto max-w-5xl space-y-6 px-1 pb-16">
