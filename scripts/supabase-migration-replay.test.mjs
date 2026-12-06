@@ -186,10 +186,10 @@ test("founder identity preflight is non-mutating and preserves the existing Supe
   assert.match(replaySource, /founder_role_unchanged/);
   assert.match(replaySource, /existing_admin_preserved/);
   assert.match(replaySource, /unexpected_role_grants/);
-  assert.match(governancePreflightMigration, /select count\\(\\*\\) into v_founder_count/i);
-  assert.doesNotMatch(governancePreflightMigration, /update\\s+public\\.bridge_profiles/i);
-  assert.doesNotMatch(governancePreflightMigration, /insert\\s+into\\s+public\\.bridge_profiles/i);
-  assert.doesNotMatch(governancePreflightMigration, /delete\\s+from\\s+public\\.bridge_profiles/i);
+  assert.ok(governancePreflightMigration.includes("select count(*) into v_founder_count"));
+  assert.ok(!governancePreflightMigration.toLowerCase().includes("update public.bridge_profiles"));
+  assert.ok(!governancePreflightMigration.toLowerCase().includes("insert into public.bridge_profiles"));
+  assert.ok(!governancePreflightMigration.toLowerCase().includes("delete from public.bridge_profiles"));
 });
 
 test("title classification migration adds metadata without changing title ownership or release state", () => {
