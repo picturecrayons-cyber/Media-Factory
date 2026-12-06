@@ -12,6 +12,7 @@ import { assertNotDevUser } from "./guards";
 import { assertInternalRoleChange, assertOrganizationMembershipChange } from "./user-management-policy";
 
 const roleSchema = z.enum(["admin", "qc_reviewer", "legal_reviewer", "finance", "viewer", "super_admin"]);
+const dateToIso = (value: string | Date) => value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 const pageInput = z.object({
   query: z.string().trim().max(120).optional(),
   limit: z.number().int().min(1).max(100).default(50),
@@ -427,13 +428,13 @@ export const listBridgeOwnerSubmissions = createServerFn({ method: "GET" })
         ownerOrganizationId: row.owner_organization_id,
         organizationName: row.organization_name,
         status: row.submission_status,
-        submittedAt: row.submitted_at ? new Date(row.submitted_at).toISOString() : null,
+        submittedAt: row.submitted_at ? dateToIso(row.submitted_at) : null,
         packageVersion: row.package_version,
-        createdAt: new Date(row.created_at).toISOString(),
-        updatedAt: new Date(row.updated_at).toISOString(),
+        createdAt: dateToIso(row.created_at),
+        updatedAt: dateToIso(row.updated_at),
         eventCount: Number(row.event_count),
         latestAction: row.latest_action,
-        latestEventAt: row.latest_event_at ? new Date(row.latest_event_at).toISOString() : null,
+        latestEventAt: row.latest_event_at ? dateToIso(row.latest_event_at) : null,
       })),
       authority: "CRAYONS_BRIDGE",
       readOnly: true,
