@@ -23,7 +23,6 @@ const PR_ONLY_MIGRATIONS = new Set([
   "20261203000000_bridge_studio_title_fixture_classification.sql",
 ]);
 const CANDIDATE_MIGRATIONS = new Set([
-  "20261123120000_bridge_homepage_carousel.sql",
   "20261123170000_bridge_legal_acceptances.sql",
   "20261123190000_bridge_service_request_workflow.sql",
   "20261123200000_bridge_title_finance_and_reconciliation.sql",
