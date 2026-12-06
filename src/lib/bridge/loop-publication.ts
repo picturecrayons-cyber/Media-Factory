@@ -219,11 +219,19 @@ export async function verifyDistributionPreflight(
     reasons.push("Final delivery must be certified READY.");
 
   const licenses = rightsGrantId
-    ? await sql<{ evidence: Array<{ commercialTerms?: CommercialTermsSummary }> }>`
+    ? await sql<{ evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null }>`
     select evidence from bridge_rights_grants where id=${rightsGrantId}
   `
     : [];
-  const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
+  const grantEvidence = licenses[0]?.evidence ?? [];
+  const commercialTerms = grantEvidence[0]?.commercialTerms;
+  const verifiedEvidence = hasVerifiedPublicationEvidence({
+    evidence: grantEvidence,
+    legalApprovalExists: Boolean(reviews[0]?.legal_ok),
+  });
+  if (!verifiedEvidence) {
+    reasons.push("A verified chain-of-title/ownership document and executed distribution agreement, reviewed by an authorized Legal Reviewer, are required.");
+  }
   if (
     !commercialTerms ||
     commercialTerms.rightsOwnerSharePct !== 80 ||
