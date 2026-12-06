@@ -45,7 +45,7 @@ function CreatorDashboard({
 }: {
   actor: { userId: string; organizationId?: string | null; displayName?: string };
 }) {
-  const [activeTab, setActiveTab] = useState<CreatorTab>("services");
+  const [activeTab, setActiveTab] = useState<CreatorTab>("home");
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", actor.userId, actor.organizationId],
     queryFn: () => listTitles(),
