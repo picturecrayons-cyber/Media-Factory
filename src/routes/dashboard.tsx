@@ -11,12 +11,6 @@ export const Route = createFileRoute("/dashboard")({
   component: Dashboard,
 });
 
-const PRODUCTION_TITLE_IDS = new Set([
-  "cb8c141dc72d727a53a4f35d8851e100",
-  "f15e0a5385aaf8365f6ad730de747da0",
-  "858f0ec5a11bc9acd2e9c20266541a3a",
-]);
-
 const ACTION_GUIDANCE: Record<string, string> = {
   QC_REVIEW: "QC review pending",
   RIGHTS_REVIEW: "Rights review pending",
@@ -51,7 +45,7 @@ function DashboardBody() {
   if (dashboardQ.isPending) return <p className="text-sm text-muted">Checking access…</p>;
   if (dashboardQ.isError) return <p role="alert" className="text-sm text-accent">Super Admin access required.</p>;
 
-  const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
+  const titles = titlesQ.data?.titles ?? [];
   const actionItems = titles.filter((title) => title.status in ACTION_GUIDANCE);
   const liveOrCommercial = titles.filter((title) =>
     ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status),
@@ -74,7 +68,7 @@ function DashboardBody() {
   return (
     <div className="space-y-7">
       <section>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">StreamVista OPC PVT LTD · Internal control</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Crayons Bridge · Platform control</p>
         <p className="mt-1 text-sm text-muted">Business · Production · Access · Audit</p>
       </section>
 
@@ -138,11 +132,12 @@ function DashboardBody() {
           <Command to="/cms?tab=ingest" title="Direct ingest / Create Title" />
           <Command to="/cms?tab=licensing" title="Licensing control" />
           <Command to="/cms?tab=publishing" title="Publishing control" />
-          <Command to="/buyer" title="Business & buyer network" />
+          <Command to="/buyer" title="Buyer workspace & licensing demand" />
+          <Command to="/investor" title="Investor workspace & project interest" />
           <Command to="/deliveries" title="Delivery operations" />
           <Command to="/internal" title="People, roles & access" />
           <Command to="/admin-cms" title="Website control" />
-          <Command to="/workspace" title="Full title workspace" />
+          <Command to="/workspace" title="Full title catalogue & records" />
         </div>
       </section>
     </div>

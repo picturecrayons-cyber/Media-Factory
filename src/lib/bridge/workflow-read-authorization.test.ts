@@ -112,6 +112,7 @@ function buildWorkflowHandler() {
   );
   return {
     handler: exports.getTitleWorkflow as (args: { context: { userId: string }; data: { titleId: string } }) => Promise<unknown>,
+    revenueHandler: exports.getTitleRevenue as (args: { context: { userId: string }; data: { titleId: string } }) => Promise<unknown>,
     actors,
     queries,
   };
@@ -190,4 +191,22 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
   // Admin can inspect internal evidence, but its role does not grant review actions.
   assert.equal(rbac.hasPermission(admin, "title.rights_review"), false);
   assert.equal(rbac.hasPermission(admin, "title.qc_review"), false);
+});
+
+
+test("Creator and Studio cannot call the title revenue API even for their own title", async () => {
+  const f = buildWorkflowHandler();
+  const roles = [
+    actor("creator-user", "independent_creator"),
+    actor("studio-user", "studio", null, studioOrg),
+  ];
+  for (const current of roles) {
+    f.actors.set(current.userId, current);
+    const before = f.queries.length;
+    await assert.rejects(
+      f.revenueHandler({ context: { userId: current.userId }, data: { titleId: "creator-title" } }),
+      /Forbidden/,
+    );
+    assert.equal(f.queries.length, before, "revenue API must deny before title or financial queries");
+  }
 });

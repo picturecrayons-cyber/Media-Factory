@@ -10,7 +10,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
   if (actor.internalRole) {
     const items: NavItem[] = [
       { to: "/internal", label: "Operations" },
-      { to: "/workspace", label: "Titles" },
+      { to: "/workspace", label: "My Titles" },
     ];
 
     if (actor.internalRole === "admin" || actor.internalRole === "super_admin") {
@@ -30,14 +30,14 @@ function navigationFor(actor: BridgeActor): NavItem[] {
 
   const accountNavigation: Record<BridgeActor["accountType"], NavItem[]> = {
     independent_creator: [
-      { to: "/creator", label: "Creator Home" },
+      { to: "/creator", label: "Overview" },
       { to: "/workspace", label: "My Titles" },
-      { to: "/deliveries", label: "Updates & Deliveries" },
+      { to: "/deliveries", label: "Delivery Status" },
     ],
     studio: [
-      { to: "/studio", label: "Studio Home" },
+      { to: "/studio", label: "Overview" },
       { to: "/workspace", label: "Titles" },
-      { to: "/deliveries", label: "Deliveries" },
+      { to: "/deliveries", label: "Delivery Status" },
     ],
     buyer: [{ to: "/buyer", label: "Buyer Desk" }],
     investor: [{ to: "/investor", label: "Portfolio" }],

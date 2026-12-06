@@ -95,8 +95,8 @@ function RightsReadySubmission() {
         <BrandMark />
         <header>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">Crayons Bridge</p>
-          <h1 className="mt-2 font-display text-3xl">Submit a title for buyer review</h1>
-          <p className="mt-2 text-sm leading-relaxed text-muted">Prepare the rights scope once. Bridge verifies the evidence before a title can become Licensing Ready.</p>
+          <h1 className="mt-2 font-display text-3xl">Add a finished film</h1>
+          <p className="mt-2 text-sm leading-relaxed text-muted">Create the Bridge title record and provide its initial rights details. After creation, upload the main film and artwork in the Title Workspace, then submit for QC. Buyer access requires separate QC and rights approval.</p>
         </header>
 
         <section className="space-y-4">
@@ -153,7 +153,7 @@ function RightsReadySubmission() {
         </section>
 
         {error ? <p role="alert" className="text-sm text-accent">{error}</p> : null}
-        <Button type="submit" disabled={busy || !confirmed} className="w-full rounded-full">{busy ? "Creating submission…" : "Submit for Bridge review"}</Button>
+        <Button type="submit" disabled={busy || !confirmed} className="w-full rounded-full">{busy ? "Creating submission…" : "Create title record"}</Button>
         <p className="text-center text-xs text-muted">Crayons Bridge is operated by StreamVista OPC Pvt Ltd.</p>
       </form>
     </main>
