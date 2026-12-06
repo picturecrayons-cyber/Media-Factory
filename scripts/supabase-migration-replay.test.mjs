@@ -215,6 +215,7 @@ test("paid Story / Concept checkout is included in disposable replay and remains
   assert.ok(replaySource.includes("Story / Concept service rate must be ₹1,499 before GST"));
   assert.match(storyCheckoutMigration, /create table if not exists public\.bridge_story_concept_checkout_intents/);
   assert.match(storyCheckoutMigration, /alter table public\.bridge_story_concept_checkout_intents enable row level security/);
+  assert.match(storyCheckoutMigration, /do \$policy\$[\s\S]*end \$policy\$;/i);
   assert.match(storyCheckoutMigration, /revoke all on public\.bridge_story_concept_checkout_intents from public,anon,authenticated/i);
   assert.match(storyCheckoutMigration, /base_price_paise=149900/);
   assert.doesNotMatch(storyCheckoutMigration, /insert into public\.bridge_tax_rates/i);
