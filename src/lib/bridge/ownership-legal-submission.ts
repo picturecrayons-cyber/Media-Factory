@@ -7,6 +7,7 @@ import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
+import { sameOwner } from "./creator-document-policy";
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 type JsonObject = { [key: string]: JsonValue };
@@ -137,11 +138,16 @@ export const saveMyOwnershipLegalDraft = createServerFn({ method: "POST" })
     await requireClaim(sql, data.titleId, actor.userId);
     const docs = data.payload.evidenceDocumentIds;
     if (docs.length) {
-      const owned = await sql<{ id: string }>`
-        select id from bridge_creator_documents
-        where id = any(${docs}::text[]) and owner_user_id=${actor.userId} and status='VERIFIED'
+      const owned = await sql<{
+        id: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null;
+      }>`
+        select id,owner_user_id,owner_account_type,owner_organization_id
+        from bridge_creator_documents
+        where id = any(${docs}::text[]) and status='VERIFIED'
       `;
-      if (owned.length !== new Set(docs).size) throw new Error("Every linked evidence file must be verified and owned by this Creator account");
+      if (owned.length !== new Set(docs).size || owned.some((doc) => !sameOwner(actor, doc))) {
+        throw new Error("Every linked evidence file must be verified and owned by your Creator account or Studio organization");
+      }
     }
     await sql`
       insert into bridge_owner_legal_drafts(title_id,claimant_user_id,payload,updated_at)
@@ -172,11 +178,17 @@ export const submitMyOwnershipLegalPackage = createServerFn({ method: "POST" })
       if (data.signedName.toLocaleLowerCase() !== payload.legalName.toLocaleLowerCase()) throw new Error("The electronic signature name must match the declared legal name");
       const docs = payload.evidenceDocumentIds;
       if (docs.length) {
-        const owned = await tx<{ id: string; document_type: string }>`
-          select id,document_type from bridge_creator_documents
-          where id = any(${docs}::text[]) and owner_user_id=${actor.userId} and status='VERIFIED'
+        const owned = await tx<{
+          id: string; document_type: string; owner_user_id: string;
+          owner_account_type: string; owner_organization_id: string | null;
+        }>`
+          select id,document_type,owner_user_id,owner_account_type,owner_organization_id
+          from bridge_creator_documents
+          where id = any(${docs}::text[]) and status='VERIFIED'
         `;
-        if (owned.length !== new Set(docs).size) throw new Error("Evidence ownership or verification changed; review the selected documents");
+        if (owned.length !== new Set(docs).size || owned.some((doc) => !sameOwner(actor, doc))) {
+          throw new Error("Evidence ownership or verification changed; review the selected documents");
+        }
         for (const doc of owned) {
           await tx`
             insert into bridge_title_document_links(id,title_id,document_id,evidence_type,linked_by)
