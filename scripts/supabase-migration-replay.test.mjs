@@ -145,7 +145,7 @@ test("title relationship migration uses canonical Production private helpers", (
   const migration = readFileSync(new URL("../supabase/migrations/20261204140000_unified_title_relationship_register.sql", import.meta.url), "utf8");
   assert.doesNotMatch(migration, /bridge_private\./);
   assert.match(migration, /private\.bridge_current_user_id\(\)/);
-  assert.match(migration, /private\.bridge_current_internal_role\(\)/);
+  assert.match(migration, /private\.bridge_claim_review_actor_role\(\)/);
   assert.match(migration, /private\.bridge_is_title_owner\(/);
 });
 
@@ -248,5 +248,8 @@ test("confidential QC, Legal and rights evidence RLS excludes owner and buyer id
   assert.match(confidentialReviewMigration, /'qc_reviewer', 'admin', 'super_admin'/);
   assert.match(confidentialReviewMigration, /'legal_reviewer', 'admin', 'super_admin'/);
   assert.doesNotMatch(confidentialReviewMigration, /bridge_can_read_title/);
+  assert.match(confidentialReviewMigration, /drop policy if exists deny_browser_access on public\\.bridge_qc_cases/i);
+  assert.match(confidentialReviewMigration, /drop policy if exists deny_browser_access on public\\.bridge_legal_cases/i);
+  assert.match(confidentialReviewMigration, /drop policy if exists deny_browser_access on public\\.bridge_rights_grants/i);
   assert.match(confidentialReviewMigration, /for select to authenticated/i);
 });
