@@ -898,7 +898,15 @@ function UserManagementPanel() {
         />
       </label>
       {usersQ.isPending ? <p className="text-sm text-muted">Loading authoritative Auth inventory…</p> : null}
-      {usersQ.isError ? <p role="alert" className="text-sm text-accent">User directory unavailable. Verify Super Admin MFA and the server database binding.</p> : null}
+      {usersQ.isError ? (
+        <p role="alert" className="text-sm text-accent">
+          {/MFA_REQUIRED|AAL2/i.test(usersQ.error.message)
+            ? "Super Admin MFA is not verified at AAL2. Complete the authenticator challenge and refresh."
+            : /DATABASE_URL|POSTGRES_URL|database binding/i.test(usersQ.error.message)
+              ? "The Preview server database binding is unavailable. Check the branch-scoped Testing connection."
+              : "The authenticated user-directory request failed. Check Preview server logs; no account changes were made."}
+        </p>
+      ) : null}
       {usersQ.data ? (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1120px] text-left text-xs">
