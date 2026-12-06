@@ -74,3 +74,31 @@ This checklist is for Testing/Preview only. Do not promote or merge to Productio
 - [ ] Explicit Production release approval is obtained.
 
 Production remains HOLD until all boxes above are completed and reviewed.
+
+## 2026-12-06 Testing schema reconciliation
+
+Read-only inspection of Supabase Testing project `jbymleftneggcgutlcqu` confirmed the current Loop schema uses:
+
+| Area | Current Testing schema | Required application behavior |
+|---|---|---|
+| Loop title runtime/year | `runtime_minutes`, `release_year` | Do not query legacy `duration_minutes`, `year` columns |
+| Loop title artwork | `poster_url`, `backdrop_url` | Do not query legacy `poster_path`, `backdrop_path` columns |
+| Loop listing flags | `is_listed`, `is_published` | Public reads must require both flags |
+| Loop publication state | Uppercase values such as `AUTHORIZED`, `SUSPENDED`, `REVOKED` | Writes and predicates must use schema-supported uppercase values |
+| Loop consumer profiles | `loop_viewer_profiles` | Use `display_name`, `is_kids`, `is_primary`; no PIN column |
+| Watch progress | `loop_watch_progress.profile_id`, `title_id` | Scope reads/writes to the active viewer profile |
+| Watchlists | `loop_watchlists.profile_id`, `title_id` | Use plural table and profile-scoped unique key |
+| TVOD entitlements | `loop_user_tvod_entitlements.title_id`, `access_type`, `status` | Only active, unexpired entitlements may grant access |
+
+Bridge publication and Loop catalogue query plans were validated against Testing using read-only SELECTs and `EXPLAIN`; no INSERT/UPDATE statements were executed. Testing currently contains zero Loop title records, so positive publication and protected-playback cases require isolated fixtures and must not use real titles.
+
+The Super Admin Auth directory query executes against Testing. The read-only aggregate currently returns 4 Auth accounts, 2 verified identity links and 2 accounts requiring review. The Preview UI must still be tested with an authenticated Super Admin AAL2 session; the static AAL2 label is not proof of session assurance.
+
+## Current release status
+
+- Main CI gate: PASS (build, TypeScript, ESLint, unit tests, secret scan and legacy-dump guard).
+- Disposable PostgreSQL workflow: PASS.
+- Supabase migration replay: still running at the latest recorded check.
+- Creator, Studio and Super Admin authenticated browser E2E: NOT YET RUN on the latest Preview deployment.
+- OCI upload/protected playback, Hostinger SMTP, Razorpay Test Mode and independent security review: NOT VERIFIED.
+- Production: HOLD — NOT CERTIFIED. No Production data, deployment, rights or publication state was changed.
