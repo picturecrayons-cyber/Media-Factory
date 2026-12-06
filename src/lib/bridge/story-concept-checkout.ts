@@ -255,10 +255,12 @@ export async function captureStoryConceptPaymentFromProvider(opts: {
   return sql.transaction(async (tx) => {
     const rows = await tx<{
       intent_id: string; user_id: string; title_id: string; payload: Record<string, unknown>;
-      status: string; total_paise: number; payment_record_id: string; payment_status: string;
+      status: string; total_paise: number; subtotal_paise: number; tax_paise: number;
+      tax_rate_id: string; payment_record_id: string; payment_status: string;
       provider_payment_id: string | null; currency: string; purpose: string;
     }>`
       select i.id as intent_id,i.user_id,i.title_id,i.payload,i.status,i.total_paise,
+        i.subtotal_paise,i.tax_paise,i.tax_rate_id,
         p.id as payment_record_id,p.status as payment_status,p.provider_payment_id,p.currency,p.purpose
       from public.bridge_story_concept_checkout_intents i
       join public.bridge_payments p on p.id=i.payment_id
@@ -312,12 +314,47 @@ export async function captureStoryConceptPaymentFromProvider(opts: {
       update public.bridge_story_concept_checkout_intents
       set status='PAID',updated_at=now() where id=${item.intent_id}::uuid
     `;
+    await tx.query(
+      "insert into public.bridge_financial_ledger(title_id,payment_id,service_code,entry_type,classification,amount_paise,currency,reference,metadata,idempotency_key) values($1,$2,$3,'REVENUE','BILLABLE',$4,'INR',$5,$6::jsonb,$7) on conflict(idempotency_key) do nothing",
+      [
+        item.title_id,item.payment_record_id,STORY_CONCEPT_SERVICE_CODE,Number(item.subtotal_paise),
+        opts.orderId,JSON.stringify({purpose:"story_concept_submission",subtotalPaise:Number(item.subtotal_paise),taxPaise:Number(item.tax_paise),taxRateId:item.tax_rate_id}),
+        "story-concept-revenue:"+item.payment_record_id,
+      ],
+    );
+    if (Number(item.tax_paise) > 0) {
+      await tx.query(
+        "insert into public.bridge_financial_ledger(title_id,payment_id,service_code,entry_type,classification,amount_paise,currency,reference,metadata,idempotency_key) values($1,$2,$3,'TAX','INTERNAL',$4,'INR',$5,$6::jsonb,$7) on conflict(idempotency_key) do nothing",
+        [
+          item.title_id,item.payment_record_id,STORY_CONCEPT_SERVICE_CODE,Number(item.tax_paise),
+          opts.orderId,JSON.stringify({purpose:"story_concept_submission",taxRateId:item.tax_rate_id}),
+          "story-concept-tax:"+item.payment_record_id,
+        ],
+      );
+    }
+    if (Number(captured.fee ?? 0) > 0) {
+      await tx.query(
+        "insert into public.bridge_financial_ledger(title_id,payment_id,service_code,entry_type,classification,amount_paise,currency,reference,metadata,idempotency_key) values($1,$2,$3,'PAYMENT_FEE','INTERNAL',$4,'INR',$5,$6::jsonb,$7) on conflict(idempotency_key) do nothing",
+        [
+          item.title_id,item.payment_record_id,STORY_CONCEPT_SERVICE_CODE,Number(captured.fee),
+          opts.paymentId,JSON.stringify({provider:"razorpay",providerTaxPaise:Number(captured.tax ?? 0)}),
+          "story-concept-payment-fee:"+item.payment_record_id,
+        ],
+      );
+    }
     await tx`
       insert into public.bridge_story_concept_review_events
         (concept_id,title_id,from_status,to_status,actor_user_id,note)
       values
         (${conceptId}::uuid,${item.title_id},null,'PENDING',${opts.actorUserId ?? item.user_id},
          'Payment captured. Story / Concept submission entered the review queue.')
+    `;
+    await tx`
+      insert into public.bridge_story_concept_notifications
+        (concept_id,title_id,recipient_user_id,message)
+      values
+        (${conceptId}::uuid,${item.title_id},${item.user_id},
+         'Payment received. Your Story / Concept submission is now in the review queue.')
     `;
     await writeAudit({
       actorUserId: opts.actorUserId ?? item.user_id,
