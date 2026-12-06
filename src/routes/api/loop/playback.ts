@@ -75,7 +75,7 @@ export const Route = createFileRoute("/api/loop/playback")({
 
           const sql = await getSql();
           const rows = await sql.query<PlaybackRow>(
-            \`
+            `
               select
                 t.status as title_status,
                 t.master_key,
@@ -157,7 +157,7 @@ export const Route = createFileRoute("/api/loop/playback")({
                 and p.approved_at is not null
                 and t.poster_key is not null
               limit 1
-            \`,
+            `,
             [viewer.id, titleId],
           );
 
