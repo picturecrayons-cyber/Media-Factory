@@ -134,7 +134,10 @@ function DashboardBody() {
       <section aria-labelledby="control-title" className="space-y-3">
         <h2 id="control-title" className="font-display text-xl font-semibold">Control & network</h2>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          <Command to="/admin/workstations" title="Submissions & approvals" />
+          <Command to="/admin/workstations" title="Titles & concepts" />
+          <Command to="/admin/submissions" title="Owner submission queue" />
+          <Command to="/admin/services" title="Services desk" />
+          <Command to="/admin/integrations" title="Integration health" />
           <Command to="/cms?tab=ingest" title="Direct ingest / Create Title" />
           <Command to="/cms?tab=licensing" title="Licensing control" />
           <Command to="/cms?tab=publishing" title="Publishing control" />
