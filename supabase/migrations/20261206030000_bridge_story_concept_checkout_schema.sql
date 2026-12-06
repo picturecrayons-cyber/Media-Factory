@@ -16,27 +16,16 @@ alter table public.bridge_story_concept_submissions
   add column if not exists reviewed_by text,
   add column if not exists reviewed_at timestamptz;
 
-do $$
-begin
-  if not exists (
-    select 1 from pg_constraint
-    where conrelid='public.bridge_story_concept_submissions'::regclass
-      and conname='bridge_story_concept_payment_status_chk'
-  ) then
-    alter table public.bridge_story_concept_submissions
-      add constraint bridge_story_concept_payment_status_chk
-      check (payment_status in ('PENDING','PAID','REFUNDED'));
-  end if;
-  if not exists (
-    select 1 from pg_constraint
-    where conrelid='public.bridge_story_concept_submissions'::regclass
-      and conname='bridge_story_concept_submissions_payment_id_fkey'
-  ) then
-    alter table public.bridge_story_concept_submissions
-      add constraint bridge_story_concept_submissions_payment_id_fkey
-      foreign key (payment_id) references public.bridge_payments(id) on delete restrict;
-  end if;
-end $$;
+alter table public.bridge_story_concept_submissions
+  drop constraint if exists bridge_story_concept_payment_status_chk;
+alter table public.bridge_story_concept_submissions
+  add constraint bridge_story_concept_payment_status_chk
+  check (payment_status in ('PENDING','PAID','REFUNDED'));
+alter table public.bridge_story_concept_submissions
+  drop constraint if exists bridge_story_concept_submissions_payment_id_fkey;
+alter table public.bridge_story_concept_submissions
+  add constraint bridge_story_concept_submissions_payment_id_fkey
+  foreign key (payment_id) references public.bridge_payments(id) on delete restrict;
 
 create unique index if not exists bridge_story_concept_payment_unique_idx
   on public.bridge_story_concept_submissions(payment_id)
@@ -119,29 +108,16 @@ revoke all on public.bridge_story_concept_review_events,public.bridge_story_conc
 grant all on public.bridge_story_concept_review_events,public.bridge_story_concept_notifications
   to service_role;
 
-do $
-begin
-  if not exists (
-    select 1 from pg_policy
-    where polrelid='public.bridge_story_concept_review_events'::regclass
-      and polname='deny_browser_access'
-  ) then
-    create policy deny_browser_access
-      on public.bridge_story_concept_review_events
-      for all to anon,authenticated
-      using (false) with check (false);
-  end if;
-  if not exists (
-    select 1 from pg_policy
-    where polrelid='public.bridge_story_concept_notifications'::regclass
-      and polname='deny_browser_access'
-  ) then
-    create policy deny_browser_access
-      on public.bridge_story_concept_notifications
-      for all to anon,authenticated
-      using (false) with check (false);
-  end if;
-end $;
+drop policy if exists deny_browser_access on public.bridge_story_concept_review_events;
+create policy deny_browser_access
+  on public.bridge_story_concept_review_events
+  for all to anon,authenticated
+  using (false) with check (false);
+drop policy if exists deny_browser_access on public.bridge_story_concept_notifications;
+create policy deny_browser_access
+  on public.bridge_story_concept_notifications
+  for all to anon,authenticated
+  using (false) with check (false);
 
 insert into public.bridge_service_catalog
   (code,category,name,description,why,classification,pricing_method,unit_label,customer_visible,active)
