@@ -104,18 +104,20 @@ The following are known hard blockers from the live schema comparison and recove
 
 ## 5. Disposable replay status
 
-PR #1061 exact-head GitHub CI completed successfully. The workflow jobs reported:
-- `gate`: success (build, Vercel output check, typecheck, ESLint, unit tests, secret scan).
+PR #1065 exact-head CI run **#7869** completed successfully on commit `5708260d6e2371a27ca88b764fc0f668621541b3`. All three jobs passed:
+- `gate`: success — dependency installation, build, Vercel output check, typecheck, ESLint, unit tests, secret scan and legacy-dump guard.
 - `workflow-postgres`: success.
 - `supabase-migration-replay`: success.
 
-The exact workflow log states that **70 Production-ledger migrations** replayed in a fresh local Supabase stack. The same job also restored several verified pre-ledger schema helpers locally. This is not evidence that all 89 Production migration-ledger records were replayed, and it does not replay the 174-entry Testing ledger or all feature candidates. Do not describe it as full Testing replay certification.
+The replay job first applied 70 Production-ledger migrations to a fresh disposable local Supabase stack, then replayed the 10 exact-version Testing feature sources listed in Section 8. The Testing feature replay reported **10 attempted, 10 PASS, 0 FAIL**. The successful Testing source set includes the previously missing rights-evidence prerequisite and its dependent evidence-vault binding migration.
 
-Feature-by-feature replay remains incomplete. The latest live manifest has 178 Testing ledger entries: 17 exact-version sources recovered, 5 version-mismatched candidates located but not provenance-verified, and 156 missing/unverified. Ten exact-version files are in the active `supabase/testing-recovered-migrations/` replay allowlist; the other four recovered files remain excluded pending their prerequisite chain. The local-only runner executes after the 70-migration Production baseline, checks that the connection is loopback-only, wraps each candidate in its own transaction and records individual results.
+This validates only the ten exact SQL sources against the recovered disposable local baseline. It does not apply migrations to hosted Testing or Production, does not prove all 178 Testing ledger records are recovered, and does not certify Production promotion.
 
-The latest completed feature-replay attempt (CI run #7801) passed 8 of 9 candidates; the only failure was `20261130111741_bridge_rights_evidence_vault_binding.sql` because the disposable Production baseline lacked `public.bridge_rights_evidence`. The exact prerequisite has now been recovered: the Testing ledger row confirms version `20261110193739` and name `bridge_rights_evidence_verification_0021_staging`; its stored SQL is byte-for-byte identical to PR #506 file `migrations/0021_bridge_rights_evidence_verification.sql` (commit `54557af1d576380db05116f5726954bbb21a9556`, blob `1d3d70184ba62874b5c500f9b1fb75e434cf32cd`). The verified SQL is restored at `supabase/testing-recovered-migrations/20261110193739_bridge_rights_evidence_verification_0021_staging.sql` and added before its dependent migration in the local-only replay allowlist. This is a source-recovery and disposable-replay change only; no hosted migration is applied. The new exact-head CI replay is pending.
+The live Testing manifest contains 178 ledger entries: **17 exact-version sources recovered**, **5 version-mismatched candidates** located but not proven equivalent, and **156 missing/unverified sources**. Ten exact sources passed the local disposable replay and are marked `PASS_LOCAL_DISPOSABLE` in the CSV. Seven other exact sources remain preserved under `supabase/testing-source-recovery/` and are excluded from replay pending dependency review. The five version-mismatched candidates remain excluded.
 
-The candidate security SQL in PR #1061 remains outside `supabase/migrations/`, unmerged and unapplied. Vercel Bridge and Media-Factory checks are successful for that commit. Authenticated role-isolation E2E and protected playback are not verified by these CI checks.
+The runner is restricted to loopback Postgres at `localhost:55432/postgres`, executes each recovered migration in its own transaction and records individual results. It cannot connect to hosted Testing or Production.
+
+Authenticated role-isolation E2E, independent security review, and protected OCI playback are not proven by this migration replay. The candidate security SQL remains unmerged and unapplied.
 
 ## 6. Next safe execution sequence
 
@@ -135,15 +137,25 @@ This inventory did not apply SQL to either hosted database, copy Testing data, m
 
 ## 8. Current isolated feature replay candidate set
 
-Nine exact-version Testing source files are staged for local disposable replay. Seven additional exact-version files have been recovered into `supabase/testing-source-recovery/` for dependency review; they are deliberately not yet in the replay allowlist:
+Ten exact-version Testing source files are staged in `supabase/testing-recovered-migrations/` and passed the local disposable replay in CI #7869:
 
-- Loop viewer profiles and watchlists (2)
-- Studio production project / DIT lifecycle (1)
-- DIT HDD verification and evidence retention (2)
-- Legal evidence vault and rights evidence binding (2)
-- Distribution interest requests (1)
-- Production operations schema parity (1)
+1. `20261110193739_bridge_rights_evidence_verification_0021_staging.sql`
+2. `20261116224138_loop_viewer_profiles_20261117.sql`
+3. `20261116224140_loop_watchlists_20261117.sql`
+4. `20261126221143_bridge_production_projects_dit_lifecycle.sql`
+5. `20261129000012_bridge_dit_physical_hdd_20261129.sql`
+6. `20261129000435_bridge_dit_hdd_evidence_retention_20261129.sql`
+7. `20261129205417_bridge_legal_evidence_vault.sql`
+8. `20261130111741_bridge_rights_evidence_vault_binding.sql`
+9. `20261204162229_bridge_distribution_interest_requests_20261204.sql`
+10. `20261204162232_bridge_production_operations_schema_parity_20261204.sql`
 
-The four additional recovered sources are PR #974 (`fix/testing-ownership-claim-approval-20261130`): legal-case internal read policy, verified title-claim review, verified-owner privilege hardening, and claim-decision privileged-path hardening. Their exact Testing ledger versions and Git blob IDs are recorded in the CSV. Their dependency chain, especially the independent-title-claims base migration, must be recovered and verified before replay. The runner is local-only and refuses any non-loopback host, non-standard port, or non-`/postgres` database path. It executes each file separately so one failed candidate does not prevent independent candidates from being tested. This replay uses the clean local Supabase stack in GitHub Actions; it does not create a hosted Supabase branch or incur Supabase branch compute charges.
+Seven additional exact-version sources are recovered into `supabase/testing-source-recovery/` but remain excluded pending dependency review:
+- PR #974: legal-case internal read policy, verified title-claim review, verified-owner privilege hardening, and claim-decision privileged-path hardening (4).
+- PR #709: Studio invites and owner transfer (1).
+- PR #995: Super Admin vendor cost control (1).
+- PR #1056: Creator ownership / legal submissions (1).
 
-A successful result for these nine files would validate only these exact sources against the recovered local baseline. It would not certify the remaining 169 ledger entries, and it would not prove Production promotion safety.
+Five version-mismatched candidates remain unverified and are not replayed. A successful result for the ten listed files validates only those exact sources against the recovered local baseline; it does not certify the remaining 168 ledger entries or Production promotion safety.
+
+The runner is local-only and refuses any non-loopback host, non-standard port, or non-`/postgres` database path. It executes each file separately so one failed candidate does not prevent independent candidates from being tested. This replay uses the clean local Supabase stack in GitHub Actions; it does not create a hosted Supabase branch or incur Supabase branch compute charges.
