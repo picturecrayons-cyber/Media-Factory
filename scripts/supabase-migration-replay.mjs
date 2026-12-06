@@ -18,6 +18,13 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
 const EXPECTED_MIGRATIONS = 70;
+// These two additive migrations belong to the current Opportunity Network PR,
+// not the recovered Production ledger snapshot. They are replayed after the
+// 70 hash-verified ledger migrations in this disposable local database.
+const ADDITIVE_MIGRATIONS = new Set([
+  "20261205121000_bridge_commercial_opportunity_network.sql",
+  "20261205140000_bridge_opportunity_negotiation_agreements.sql",
+]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -54,9 +61,20 @@ const names = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
 
-if (names.length !== EXPECTED_MIGRATIONS) {
+const ledgerNames = names.filter((name) => !ADDITIVE_MIGRATIONS.has(name));
+const additiveNames = names.filter((name) => ADDITIVE_MIGRATIONS.has(name));
+if (ledgerNames.length !== EXPECTED_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
+    `Expected ${EXPECTED_MIGRATIONS} hash-manifested Production-ledger migrations; found ${ledgerNames.length}`,
+  );
+}
+if (
+  additiveNames.length !== ADDITIVE_MIGRATIONS.size ||
+  [...ADDITIVE_MIGRATIONS].some((name) => !additiveNames.includes(name))
+) {
+  throw new Error(
+    "The additive migration set does not match the explicitly approved Opportunity Network PR migrations: " +
+      JSON.stringify(additiveNames),
   );
 }
 if (new Set(names).size !== names.length) {
@@ -92,7 +110,7 @@ if (manifestRows.size !== EXPECTED_MIGRATIONS) {
   );
 }
 
-for (const name of names) {
+for (const name of ledgerNames) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
   if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
@@ -102,6 +120,11 @@ for (const name of names) {
     throw new Error(
       `Source integrity mismatch for ${name}: ${actualBytes} bytes / ${actualSha256}`,
     );
+  }
+}
+for (const name of additiveNames) {
+  if (manifestRows.has(name)) {
+    throw new Error(`Additive PR migration must not be represented as a recovered Production-ledger row: ${name}`);
   }
 }
 
@@ -732,7 +755,7 @@ try {
   }
 
   console.log(
-    `[migration-replay] PASS: all ${names.length} Production-ledger migrations replayed in a fresh local Supabase stack.`,
+    `[migration-replay] PASS: all ${ledgerNames.length} hash-verified Production-ledger migrations and ${additiveNames.length} explicitly allowlisted additive PR migrations replayed in a fresh local Supabase stack.`,
   );
 } finally {
   client.release();
