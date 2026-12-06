@@ -6,6 +6,7 @@ import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
+import { canPerformOwnerLegalReview } from "./owner-admin-submission-policy";
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 type JsonObject = { [key: string]: JsonValue };
@@ -219,7 +220,7 @@ export const listOwnershipLegalReviewQueue = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (!["super_admin","legal_reviewer"].includes(actor.internalRole ?? "")) throw new Error("Legal Reviewer or Super Admin access required");
+    if (!canPerformOwnerLegalReview(actor.internalRole)) throw new Error("Super Admin Legal Review access required");
     const sql = await getSql();
     const rows = await sql<{
       id: string; title_id: string; title_name: string; claimant_user_id: string; package_version: number;
@@ -238,9 +239,19 @@ export const listOwnershipLegalReviewQueue = createServerFn({ method: "GET" })
         select to_status from bridge_owner_legal_intake_events
         where package_id=p.id order by created_at desc,id desc limit 1
       ) iev on true
-      where (${actor.internalRole === "super_admin"} and coalesce(iev.to_status,'SUBMITTED') in ('SUBMITTED','CORRECTIONS_REQUESTED'))
-         or (${actor.internalRole === "legal_reviewer"} and coalesce(iev.to_status,'SUBMITTED')='ACCEPTED_INTAKE'
-             and coalesce(ev.to_status,p.status) in ('SUBMITTED','UNDER_LEGAL_REVIEW','CORRECTIONS_REQUESTED'))
+      where (
+        ${actor.internalRole === "super_admin"} and (
+          coalesce(iev.to_status,'SUBMITTED') in ('SUBMITTED','CORRECTIONS_REQUESTED')
+          or (
+            coalesce(iev.to_status,'SUBMITTED')='ACCEPTED_INTAKE'
+            and coalesce(ev.to_status,p.status) in ('SUBMITTED','UNDER_LEGAL_REVIEW','CORRECTIONS_REQUESTED')
+          )
+        )
+      ) or (
+        ${actor.internalRole === "legal_reviewer"}
+        and coalesce(iev.to_status,'SUBMITTED')='ACCEPTED_INTAKE'
+        and coalesce(ev.to_status,p.status) in ('SUBMITTED','UNDER_LEGAL_REVIEW','CORRECTIONS_REQUESTED')
+      )
       order by p.submitted_at asc
     `;
     return { packages: rows };
@@ -256,21 +267,27 @@ export const decideOwnershipLegalPackage = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole !== "legal_reviewer") throw new Error("Independent Legal Reviewer role required");
+    if (!canPerformOwnerLegalReview(actor.internalRole)) throw new Error("Super Admin Legal Review access required");
     const sql = await getSql();
     return await sql.transaction(async (tx) => {
-      const rows = await tx<{ id:string; claimant_user_id:string; status:string; title_id:string }>`
-        select p.id,p.claimant_user_id,p.title_id,coalesce(ev.to_status,p.status) as status
+      const rows = await tx<{ id:string; claimant_user_id:string; status:string; title_id:string; intake_status:string }>`
+        select p.id,p.claimant_user_id,p.title_id,coalesce(ev.to_status,p.status) as status,
+          coalesce(iev.to_status,'SUBMITTED') as intake_status
         from bridge_owner_legal_packages p
         left join lateral (
           select to_status from bridge_owner_legal_package_events
           where package_id=p.id order by created_at desc,id desc limit 1
         ) ev on true
+        left join lateral (
+          select to_status from bridge_owner_legal_intake_events
+          where package_id=p.id order by created_at desc,id desc limit 1
+        ) iev on true
         where p.id=${data.packageId}::uuid for update of p
       `;
       const item = rows[0];
       if (!item) throw new Error("Package not found");
       if (item.claimant_user_id === actor.userId) throw new Error("A claimant cannot review their own package");
+      if (item.intake_status !== "ACCEPTED_INTAKE") throw new Error("Super Admin must accept the intake package before Legal Review");
       const next = {
         START_REVIEW: "UNDER_LEGAL_REVIEW",
         REQUEST_CORRECTIONS: "CORRECTIONS_REQUESTED",
