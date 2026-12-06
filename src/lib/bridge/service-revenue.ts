@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { randomBytes, createHash } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertAal2BearerToken } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertPermission, canOperateOnTitle } from "./rbac";
@@ -1032,6 +1033,7 @@ export const recordServiceActualCost = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, "finance.configure");
+    await assertAal2BearerToken(context.bearerToken);
 
     const sql = await getSql();
     const orderRows = await sql.query<{ id: string; title_id: string }>(
@@ -1091,6 +1093,7 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, "finance.read");
+    await assertAal2BearerToken(context.bearerToken);
 
     const sql = await getSql();
     const rows = await sql.query<{ entry_type: string; amount_paise: number }>(
