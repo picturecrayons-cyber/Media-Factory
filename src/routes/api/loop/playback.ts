@@ -109,6 +109,8 @@ export const Route = createFileRoute("/api/loop/playback")({
                 select 1 from bridge_qc_cases q
                 where q.title_id = t.id
                   and q.status = 'PASSED'
+                  and q.asset_version_id = a.asset_version_id
+                  and a.asset_version_id is not null
                   and q.reviewer_findings->0->>'masterKey' = t.master_key
                   and q.reviewer_findings->0->>'posterKey' = t.poster_key
               ) as qc_approved,
@@ -133,6 +135,128 @@ export const Route = createFileRoute("/api/loop/playback")({
               on a.title_id = t.id
              and a.s3_key = t.master_key
              and a.byte_size > 0
+             and a.storage_provider = 'OCI'
+             and a.storage_verified_at is not null
+             and a.checksum_sha256 ~ '^[a-fA-F0-9]{64}
+              on e.title_id = l.id
+             and e.user_id = ${viewer.id}::uuid
+             and e.access_type = 'RENTAL'
+             and e.status = 'ACTIVE'
+             and e.expires_at > now()
+             and nullif(trim(e.payment_transaction_id), '') is not null
+            where (l.id::text = ${titleId} or l.slug = ${titleId})
+              and p.destination = 'CRAYONS_LOOP'
+              and p.revoked_at is null
+              and p.approved_at is not null
+              and t.poster_key is not null
+            limit 1
+          `;
+
+          const row = rows[0];
+          const now = Date.now();
+          const activeWindow = (start: string | Date | null, end: string | Date | null) =>
+            Boolean(start && end && new Date(start).getTime() <= now && new Date(end).getTime() > now);
+          if (
+            !row ||
+            !["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(row.title_status) ||
+            row.loop_status !== "approved" || row.access_tier !== "TVOD" ||
+            !row.listed || !row.published ||
+            !["authorized", "live"].includes(row.authorization_status.toLowerCase()) ||
+            !row.territories?.includes("WORLDWIDE") ||
+            !row.languages?.some((value) => value.toUpperCase() === row.language.toUpperCase()) ||
+            !row.exploitation_models?.includes("TVOD") ||
+            row.grant_status !== "VALID" ||
+            !activeWindow(row.publication_start, row.publication_end) ||
+            !activeWindow(row.grant_start, row.grant_end) ||
+            !row.legal_approved || !row.qc_approved ||
+            row.ott_status !== "READY" || row.packaging_status !== "COMPLETE" ||
+            row.curation_status !== "APPROVED" || row.delivery_status !== "READY" ||
+            !row.master_key || row.asset_key !== row.master_key ||
+            !row.asset_content_type || !ALLOWED_VIDEO_TYPES.has(row.asset_content_type.toLowerCase()) ||
+            !row.asset_byte_size || Number(row.asset_byte_size) <= 0
+          ) {
+            return new Response(null, { status: 404 });
+          }
+
+          if (!hasVerifiedEvidence(row.grant_evidence, [
+            "SIGNED_DISTRIBUTION_AGREEMENT",
+            "EXECUTED_DISTRIBUTION_AGREEMENT",
+          ]) || !hasVerifiedEvidence(row.grant_evidence, [
+            "VERIFIED_CHAIN_OF_TITLE",
+            "VERIFIED_OWNERSHIP_DOCUMENT",
+          ])) {
+            return new Response(null, { status: 404 });
+          }
+
+          const commercialTerms = (row.grant_evidence ?? [])
+            .find((item) => item.commercialTerms)?.commercialTerms;
+          if (commercialTerms?.rightsOwnerSharePct !== 80 ||
+              commercialTerms?.distributorSharePct !== 20) {
+            return new Response(null, { status: 404 });
+          }
+
+          // A valid Bridge publication does not replace the viewer's own paid rental.
+          if (!row.entitlement_id) {
+            return Response.json({ error: "Active rental entitlement required" }, { status: 403 });
+          }
+
+          const upstream = await fetchObjectResponse(row.master_key, undefined, range ?? undefined);
+          if (!upstream.ok || !upstream.body) {
+            await upstream.body?.cancel();
+            return new Response(null, { status: upstream.status === 416 ? 416 : 502 });
+          }
+
+          const upstreamType = (upstream.headers.get("content-type") ?? "")
+            .split(";")[0].trim().toLowerCase();
+          const upstreamLength = upstream.headers.get("content-length");
+          const expectedSize = Number(row.asset_byte_size);
+          const contentRange = upstream.headers.get("content-range");
+          const totalRangeSize = contentRange && /\\/(\\d+)$/.exec(contentRange)?.[1];
+          const lengthIsValid = range
+            ? upstream.status === 206 && Boolean(contentRange) && Number(totalRangeSize) === expectedSize
+            : upstream.status === 200 && Number(upstreamLength) === expectedSize;
+          if (upstreamType !== row.asset_content_type.toLowerCase() || !lengthIsValid) {
+            await upstream.body.cancel();
+            return new Response(null, { status: 502 });
+          }
+
+          const headers = new Headers({
+            "Content-Type": upstreamType,
+            "Cache-Control": "private, no-store",
+            "Vary": "Authorization",
+            "Accept-Ranges": "bytes",
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "X-Content-Type-Options": "nosniff",
+          });
+          for (const name of ["content-length", "content-range"]) {
+            const value = upstream.headers.get(name);
+            if (value) headers.set(name, value);
+          }
+          return new Response(upstream.body, { status: upstream.status, headers });
+        } catch (error) {
+          if (error instanceof UnauthorizedError) {
+            return Response.json({ error: "Unauthorized" }, { status: 401 });
+          }
+          console.error("[bridge] loop playback proxy failed", {
+            errorType: error instanceof Error ? error.name : "unknown",
+          });
+          return Response.json({ error: "Playback unavailable" }, { status: 502 });
+        }
+      },
+    },
+  },
+});
+
+             and coalesce(a.legal_hold, false) = false
+             and coalesce(a.commercial_hold, false) = false
+             and (
+               not (to_jsonb(a) ? 'storage_business_state')
+               or to_jsonb(a)->>'storage_business_state' = 'ACTIVE'
+             )
+             and (
+               not (to_jsonb(a) ? 'restore_state')
+               or to_jsonb(a)->>'restore_state' = 'READY'
+             )
             left join loop_user_tvod_entitlements e
               on e.title_id = l.id
              and e.user_id = ${viewer.id}::uuid
