@@ -327,9 +327,10 @@ export const decideOwnershipLegalIntake = createServerFn({ method: "POST" })
     await assertAal2BearerToken(context.bearerToken);
     const sql = await getSql();
     return await sql.transaction(async (tx) => {
-      const rows = await tx<{id:string;claimant_user_id:string;title_id:string;intake_status:string}>`
-        select p.id,p.claimant_user_id,p.title_id,coalesce(ev.to_status,'SUBMITTED') as intake_status
+      const rows = await tx<{id:string;claimant_user_id:string;title_id:string;intake_status:string;owner_organization_id:string | null}>`
+        select p.id,p.claimant_user_id,p.title_id,t.owner_organization_id,coalesce(ev.to_status,'SUBMITTED') as intake_status
         from bridge_owner_legal_packages p
+        join bridge_titles t on t.id=p.title_id
         left join lateral (
           select to_status from bridge_owner_legal_intake_events
           where package_id=p.id order by created_at desc,id desc limit 1
@@ -339,6 +340,16 @@ export const decideOwnershipLegalIntake = createServerFn({ method: "POST" })
       const item=rows[0];
       if(!item) throw new Error("Package not found");
       if(item.claimant_user_id===actor.userId) throw new Error("A claimant cannot accept their own intake package");
+      if(item.owner_organization_id) {
+        const membership = await tx<{active:boolean}>`
+          select exists (
+            select 1 from bridge_organization_memberships
+            where organization_id=${item.owner_organization_id}
+              and user_id=${actor.userId} and status='active'
+          ) as active
+        `;
+        if(membership[0]?.active) throw new Error("A Studio member cannot accept their own organization's legal intake");
+      }
       if(!["SUBMITTED","CORRECTIONS_REQUESTED"].includes(item.intake_status)) throw new Error("Package is not awaiting Super Admin intake");
       if(data.decision==="REQUEST_CORRECTIONS" && data.reason.length<8) throw new Error("A detailed correction reason is required");
       const next=data.decision==="ACCEPT_INTAKE"?"ACCEPTED_INTAKE":data.decision==="REQUEST_CORRECTIONS"?"CORRECTIONS_REQUESTED":"REJECTED";
