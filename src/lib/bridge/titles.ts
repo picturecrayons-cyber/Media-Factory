@@ -109,10 +109,12 @@ async function listOwned(
       ? sql<TitleRow>`select * from bridge_titles
           where owner_user_id = ${userId}
             and merged_into_title_id is null
+            and coalesce(submission_type, 'finished_film') = 'finished_film'
             and (${includeUnclassified} or record_classification <> 'TEST')
           order by updated_at desc limit 200`
       : sql<TitleRow>`select * from bridge_titles
           where owner_user_id = ${userId}
+            and coalesce(submission_type, 'finished_film') = 'finished_film'
             and (${includeUnclassified} or record_classification <> 'TEST')
           order by updated_at desc limit 200`;
   }
@@ -120,6 +122,7 @@ async function listOwned(
     ? sql<TitleRow>`
         select t.* from bridge_titles t
         where t.merged_into_title_id is null
+          and coalesce(t.submission_type, 'finished_film') = 'finished_film'
           and (
             t.owner_user_id = ${userId}
             or (
@@ -138,7 +141,8 @@ async function listOwned(
       `
     : sql<TitleRow>`
         select t.* from bridge_titles t
-        where (
+        where coalesce(t.submission_type, 'finished_film') = 'finished_film'
+          and (
           t.owner_user_id = ${userId}
           or (
             t.owner_account_type = 'studio'
