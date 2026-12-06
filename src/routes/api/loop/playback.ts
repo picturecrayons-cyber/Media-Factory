@@ -210,7 +210,7 @@ export const Route = createFileRoute("/api/loop/playback")({
           const upstreamLength = upstream.headers.get("content-length");
           const expectedSize = Number(row.asset_byte_size);
           const contentRange = upstream.headers.get("content-range");
-          const totalRangeSize = contentRange && /\\/(\\d+)$/.exec(contentRange)?.[1];
+          const totalRangeSize = contentRange && /\/(\d+)$/.exec(contentRange)?.[1];
           const lengthIsValid = range
             ? upstream.status === 206 && Boolean(contentRange) && Number(totalRangeSize) === expectedSize
             : upstream.status === 200 && Number(upstreamLength) === expectedSize;
