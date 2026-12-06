@@ -5,8 +5,14 @@ import { STORY_CONCEPT_ENABLED } from "@/lib/bridge/story-concept";
 
 type SubmissionPath = "none" | "finished_film" | "story_concept";
 
-export function NewSubmissionPanel() {
-  const [path, setPath] = useState<SubmissionPath>("none");
+export function NewSubmissionPanel({
+  initialPath = "none",
+  onClose,
+}: {
+  initialPath?: SubmissionPath;
+  onClose?: () => void;
+} = {}) {
+  const [path, setPath] = useState<SubmissionPath>(initialPath);
 
   if (path === "none") {
     return (
@@ -55,6 +61,9 @@ export function NewSubmissionPanel() {
             After creation, Bridge opens your film workspace. Add the master, poster and signed rights evidence there. Verified files are kept private until separately reviewed.
           </div>
         </div>
+      ) : null}
+      {path === "story_concept" && !STORY_CONCEPT_ENABLED ? (
+        <p role="status" className="rounded-xl border border-line p-4 text-sm text-muted">Story / Concept submission is temporarily unavailable.</p>
       ) : null}
       {path === "story_concept" && STORY_CONCEPT_ENABLED ? (
         <div className="rounded-xl border border-line bg-surface p-4 sm:p-5">
