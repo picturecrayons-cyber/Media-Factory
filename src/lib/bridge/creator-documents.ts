@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertAal2BearerToken } from "@/lib/auth/assurance";
 import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
@@ -191,6 +192,7 @@ export const listTitleDocumentEvidence = createServerFn({ method: "GET" })
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
     const reviewerAccess = canReadLinkedTitleEvidence(actor);
+    if (reviewerAccess) await assertAal2BearerToken(context.bearerToken);
     const sql = await getSql();
     const rows = await sql<{
       id: string; document_id: string; evidence_type: string; file_name: string;
@@ -240,6 +242,7 @@ export const requestCreatorDocumentDownload = createServerFn({ method: "POST" })
     const ownerAccess = canDownloadCreatorDocument(actor, doc);
     let reviewerAccess = false;
     if (canReadLinkedTitleEvidence(actor)) {
+      await assertAal2BearerToken(context.bearerToken);
       const linkedTitles = await sql<{
         owner_user_id: string;
         owner_account_type: string;
