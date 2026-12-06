@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { assertInternalAal2 } from "@/lib/auth/assurance";
 import { getSql, type Sql } from "@/lib/db";
 import type { AccountType, MasterLanguage, TitleStatus } from "./types";
 import { MASTER_LANGUAGES, TITLE_STATUSES, type BridgeTitle } from "./types";
@@ -23,6 +24,7 @@ type TitleRow = {
   owner_account_type: string;
   owner_organization_id?: string | null;
   status: string;
+  record_classification?: "UNCLASSIFIED" | "TEST" | null;
   synopsis: string;
   language: string;
   master_language?: MasterLanguage | null;
@@ -54,6 +56,7 @@ export function mapTitle(r: TitleRow): BridgeTitle {
     ownerAccountType: r.owner_account_type as AccountType,
     ownerOrganizationId: r.owner_organization_id ?? null,
     status: r.status as TitleStatus,
+    recordClassification: r.record_classification ?? "UNCLASSIFIED",
     synopsis: r.synopsis,
     language: r.language,
     masterLanguage: r.master_language ?? null,
@@ -91,13 +94,26 @@ async function listCatalog(sql: Sql): Promise<TitleRow[]> {
   return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
 }
 
-async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
+async function listOwned(
+  sql: Sql,
+  userId: string,
+  organizationId: string | null | undefined,
+  hideTestFixtures = false,
+): Promise<TitleRow[]> {
   const orgId = organizationId || null;
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
+  const includeUnclassified = !hideTestFixtures;
   if (!orgId) {
     return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null order by updated_at desc limit 200`
-      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
+      ? sql<TitleRow>`select * from bridge_titles
+          where owner_user_id = ${userId}
+            and merged_into_title_id is null
+            and (${includeUnclassified} or record_classification <> 'TEST')
+          order by updated_at desc limit 200`
+      : sql<TitleRow>`select * from bridge_titles
+          where owner_user_id = ${userId}
+            and (${includeUnclassified} or record_classification <> 'TEST')
+          order by updated_at desc limit 200`;
   }
   return mergeColumnAvailable
     ? sql<TitleRow>`
@@ -116,11 +132,13 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
               )
             )
           )
+          and (${includeUnclassified} or t.record_classification <> 'TEST')
         order by t.updated_at desc limit 200
       `
     : sql<TitleRow>`
         select t.* from bridge_titles t
-        where t.owner_user_id = ${userId}
+        where (
+          t.owner_user_id = ${userId}
           or (
             t.owner_account_type = 'studio'
             and t.owner_organization_id = ${orgId}
@@ -131,6 +149,8 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
                 and m.status = 'active'
             )
           )
+        )
+          and (${includeUnclassified} or t.record_classification <> 'TEST')
         order by t.updated_at desc limit 200
       `;
 }
@@ -212,7 +232,8 @@ export const createTitle = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "title.create");
     const id = randomBytes(16).toString("hex");
     const slug = slugify(data.name, id);
@@ -336,7 +357,8 @@ export const listTitles = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
+    assertInternalAal2(actor, context.bearerToken);
     const sql = await getSql();
     let rows: TitleRow[] = [];
     if (actor.internalRole && hasPermission(actor, "title.read_catalog")) {
@@ -361,7 +383,7 @@ export const listTitles = createServerFn({ method: "GET" })
       }
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null, actor.accountType === "studio" || actor.accountType === "independent_creator");
     }
     return { titles: rows.flatMap((row) => {
       try {
@@ -378,9 +400,12 @@ export const getTitle = createServerFn({ method: "GET" })
   .validator(z.object({ id: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
+    assertInternalAal2(actor, context.bearerToken);
     const title = await loadTitle(data.id);
     if (!title) throw new Error("Not found");
+    // Customer roles must not retrieve known synthetic TEST fixtures by guessing an ID.
+    if (title.recordClassification === "TEST" && !actor.internalRole) throw new Error("Not found");
     const sql = await getSql();
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
     if (buyerView) {
@@ -438,7 +463,8 @@ export const updateTitle = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
+    assertInternalAal2(actor, context.bearerToken);
     const title = await loadTitle(data.id);
     if (!title) throw new Error("Not found");
     const owns = !actor.internalRole && canMutateTitle(actor, title, "title.update_own", "title.license");
@@ -592,7 +618,8 @@ export const advanceTitle = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
+    assertInternalAal2(actor, context.bearerToken);
     const title = await loadTitle(data.id);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
     if (data.to === "LICENSED") {
@@ -615,7 +642,7 @@ export const advanceTitle = createServerFn({ method: "POST" })
     if (expected !== data.to) throw new Error("Illegal title transition");
     const sql = await getSql();
     if (data.to === "QC_REVIEW") {
-      return submitTitleForQc(sql, title, actor.userId, data.note);
+      return submitTitleForQc(sql, title, actor.userId, data.note, true);
     }
     return sql.transaction(async (tx) => {
       const [locked] = await tx<{
@@ -650,7 +677,8 @@ export const advanceTitle = createServerFn({ method: "POST" })
 export const listAuditLogs = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
+    assertInternalAal2(actor, context.bearerToken);
     assertPermission(actor, "audit.read");
     const sql = await getSql();
     const rows = await sql<{

@@ -1,4 +1,4 @@
-export type LoopAccessTier = "FREE" | "SVOD" | "TVOD";
+export type LoopAccessTier = "FREE" | "AVOD" | "SVOD" | "TVOD";
 
 export type LoopTitle = {
   id: string;
@@ -17,9 +17,7 @@ export type LoopTitle = {
   maturityRating: string;
   genres: string[];
   accessTier: LoopAccessTier;
-  tvodRentalPrice: number;
-  tvodPurchasePrice: number;
-  featured: boolean;
+  pricePaise: number;
   published: boolean;
   authorizationStatus?: string;
   windowStart?: string | null;
@@ -32,7 +30,6 @@ export type LoopProfile = {
   name: string;
   kind: "adult" | "kids";
   isActive: boolean;
-  pin: string;
   avatar: string;
   createdAt: string;
 };

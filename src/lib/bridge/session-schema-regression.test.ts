@@ -12,7 +12,7 @@ test("workspace profile query does not require organization tables or organizati
 
 test("studio organization lookup is optional and fails closed when schema is missing", () => {
   const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
-  assert.match(source, /if \(actor\.accountType !== "studio" \|\| !actor\.emailVerified\) return actor/);
+  assert.match(source, /if \(actor\.accountType === "studio" && actor\.emailVerified\)/);
   assert.match(source, /catch \(error\) \{\s*if \(!isMissingOrganizationSchemaError\(error\)\) throw error/);
   assert.match(source, /actor\.organizationId = null/);
   assert.match(source, /workspaceFailureCode/);
@@ -22,7 +22,10 @@ test("studio organization lookup is optional and fails closed when schema is mis
 
 test("conflicting Super Admin assignment is reduced to account-only permissions without a database write", () => {
   const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
-  assert.match(source, /isValidInternalRoleAssignment\(r\.account_type as AccountType, internalRole\)/);
+  assert.match(source, /const privilegedIdentity = founderIdentity \|\| existingSuperAdminIdentity/);
+  assert.match(source, /isValidInternalRoleAssignment\(r\.account_type as AccountType, internalRole, privilegedIdentity\)/);
+  const rbacSource = readFileSync(new URL("./rbac.ts", import.meta.url), "utf8");
+  assert.match(rbacSource, /BRIDGE_EXISTING_SUPER_ADMIN_USER_ID/);
   assert.match(source, /invalid Super Admin\/account-type combination; applying account-only permissions/);
   assert.match(source, /internalRole = null/);
   assert.doesNotMatch(source, /update bridge_profiles|delete from bridge_profiles/i);

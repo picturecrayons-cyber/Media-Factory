@@ -110,7 +110,7 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
       throw new Error("Story / Concept submissions are not enabled yet.");
     }
 
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "title.create");
 
     const titleId = randomBytes(16).toString("hex");
@@ -184,7 +184,7 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     const sql = await getSql();
 
     try {
@@ -192,12 +192,15 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
         select c.*, t.name as title_name
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
-        where t.owner_user_id = ${actor.userId}
-           or (
-             t.owner_account_type = 'studio'
-             and t.owner_organization_id is not null
-             and t.owner_organization_id = ${actor.organizationId ?? null}
-           )
+        where (
+          t.owner_user_id = ${actor.userId}
+          or (
+            t.owner_account_type = 'studio'
+            and t.owner_organization_id is not null
+            and t.owner_organization_id = ${actor.organizationId ?? null}
+          )
+        )
+          and (${actor.accountType !== "studio"} or t.record_classification <> 'TEST')
         order by c.created_at desc
         limit 100
       `;
@@ -221,7 +224,7 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     requireCurationStaff(actor);
 
     const sql = await getSql();
@@ -258,7 +261,7 @@ export const updateStoryConceptCuration = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     requireCurationStaff(actor);
 
     const sql = await getSql();

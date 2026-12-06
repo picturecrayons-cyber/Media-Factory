@@ -3,6 +3,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
+import { isFounderDualCapabilityActor } from "./rbac";
 
 export type StudioMember = {
   userId: string;
@@ -20,7 +21,7 @@ export const listStudioMembers = createServerFn({ method: "GET" })
   .handler(async ({ context }): Promise<{ members: StudioMember[] }> => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole || actor.accountType !== "studio") {
+    if ((actor.internalRole && !isFounderDualCapabilityActor(actor)) || actor.accountType !== "studio") {
       throw new Error("Studio account required");
     }
     if (!actor.organizationId) throw new Error("Studio organization membership required");
