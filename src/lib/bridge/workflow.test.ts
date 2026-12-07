@@ -178,6 +178,16 @@ test("legacy grant-only licensing cannot create a rights grant without a title s
     );
     assert.equal((await f.sql.query("select * from bridge_rights_grants")).length, 0);
     assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 0);
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, legal, {
+        titleId: "title-123",
+        stage: "LEGAL",
+        decision: "APPROVE",
+        note: "Legacy path must not approve a grant",
+        grantId: "00000000-0000-4000-8000-000000000001",
+      })),
+      /Legacy grant-only Legal approval is disabled/,
+    );
   } finally {
     await f.db.close();
   }
