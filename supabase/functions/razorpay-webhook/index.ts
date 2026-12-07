@@ -125,48 +125,40 @@ Deno.serve(async (req: Request) => {
       if (surface === "loop") {
         const order = payload?.payload?.order?.entity;
         const notes = { ...(order?.notes ?? {}), ...(payment?.notes ?? {}) };
-        const { data: loopTitle, error: titleError } = await supabase.from("loop_titles")
-          .select("id,bridge_title_id,language,access_tier,tvod_rental_price,status,listed,published")
-          .eq("id", String(notes.title_id ?? notes.titleId ?? ""))
-          .maybeSingle();
-        if (titleError || !loopTitle) return await failEvent(supabase, id, "Loop title order mapping not found");
-        const publicationQuery = await supabase.from("bridge_loop_publications")
-          .select("authorization_status,approved_at,revoked_at,window_start,window_end,territories,languages,exploitation_models,bridge_title_id")
-          .eq("loop_title_id", loopTitle.id).eq("bridge_title_id", loopTitle.bridge_title_id)
-          .maybeSingle();
-        const publication = publicationQuery.data;
-        if (publicationQuery.error || !publication || publication.authorization_status !== "authorized" ||
-            !publication.approved_at || publication.revoked_at ||
-            !publication.window_start || !publication.window_end ||
-            new Date(publication.window_start).getTime() > Date.now() ||
-            new Date(publication.window_end).getTime() <= Date.now() ||
-            !publication.territories?.includes("WORLDWIDE") ||
-            !publication.languages?.some((v: string) => String(v).toLowerCase() === String(loopTitle.language).toLowerCase()) ||
-            !publication.exploitation_models?.includes("TVOD") ||
-            loopTitle.status !== "approved" || !loopTitle.listed || !loopTitle.published || loopTitle.access_tier !== "TVOD") {
-          return await failEvent(supabase, id, "Loop publication is not currently authorized for TVOD");
-        }
-        const userId = String(notes.user_id ?? notes.userId ?? "");
-        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
-          return await failEvent(supabase, id, "Loop order has no valid server-bound user");
-        }
-        const expectedAmount = Math.round(Number(loopTitle.tvod_rental_price) * 100);
-        if (!Number.isSafeInteger(expectedAmount) || Number(payment.amount) !== expectedAmount ||
-            String(payment.currency ?? "").toUpperCase() !== "INR" ||
-            Number(order?.amount ?? payment.amount) !== expectedAmount) {
-          return await failEvent(supabase, id, "Loop TVOD amount or currency mismatch");
-        }
-        const purchasedAt = new Date(Number(payment.created_at ?? Math.floor(Date.now() / 1000)) * 1000);
-        const expiresAt = new Date(purchasedAt.getTime() + 48 * 60 * 60 * 1000);
+        const { data: binding, error: bindingError } = await supabase.rpc("loop_bind_tvod_capture", {
+          p_order_id: payment.order_id,
+          p_payment_id: payment.id,
+          p_amount_paise: Number(payment.amount),
+          p_currency: String(payment.currency ?? "").toUpperCase(),
+        });
+        if (bindingError || !binding) return await failEvent(supabase, id, "Loop order binding rejected payment");
         const { error: fulfilError } = await supabase.rpc("loop_fulfill_captured_rental", {
           p_payment_id: payment.id,
           p_order_id: payment.order_id,
-          p_user_id: userId,
-          p_title_id: loopTitle.id,
-          p_purchased_at: purchasedAt.toISOString(),
-          p_expires_at: expiresAt.toISOString(),
+          p_user_id: binding.user_id,
+          p_title_id: binding.title_id,
+          p_purchased_at: new Date(Number(payment.created_at ?? Math.floor(Date.now()/1000))*1000).toISOString(),
+          p_expires_at: new Date((Number(payment.created_at ?? Math.floor(Date.now()/1000))*1000)+48*60*60*1000).toISOString(),
         });
         if (fulfilError) return await failEvent(supabase, id, "Loop rental fulfillment rejected; manual reconciliation required");
+      }
+
+      if (eventName === "refund.processed" || eventName === "payment.refunded") {
+        const refund = payload?.payload?.refund?.entity;
+        const paymentId = String(refund?.payment_id ?? payment?.id ?? "");
+        const refundId = String(refund?.id ?? "");
+        if (paymentId && refundId) {
+          const { data: orderBinding, error: orderBindingError } = await supabase.rpc("loop_bind_tvod_refund", {
+            p_payment_id: paymentId, p_refund_id: refundId,
+          });
+          if (orderBindingError) return await failEvent(supabase, id, "Loop refund order reconciliation failed");
+          if (orderBinding?.matched) {
+            const { error: refundError } = await supabase.rpc("loop_refund_captured_rental", {
+              p_payment_id: paymentId, p_refund_id: refundId,
+            });
+            if (refundError) return await failEvent(supabase, id, "Loop rental entitlement refund failed");
+          }
+        }
       }
 
       if (surface === "bridge") {
