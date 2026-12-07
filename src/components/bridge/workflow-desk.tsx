@@ -63,7 +63,6 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     onError: (e) => setError(e instanceof Error ? e.message : "Action failed"),
   });
   const [selectedAgreementScheduleId, setSelectedAgreementScheduleId] = useState("");
-  const [ownership, setOwnership] = useState("");
   const ownerLicenseEligible = !actor.internalRole && ["studio", "independent_creator"].includes(actor.accountType);
   const agreementSchedules = useQuery({
     queryKey: ["title-agreement-schedules", title.id, actor.userId],
@@ -241,7 +240,6 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             windowEnd: selectedAgreementSchedule!.expires_at,
                             exclusivity: selectedAgreementSchedule!.exclusivity,
                             agreementReference,
-                            ownershipReference: ownership,
                             rightsOwnerSharePct: Number(selectedAgreementSchedule!.rights_holder_share_percent),
                             distributorSharePct: Number(selectedAgreementSchedule!.loop_share_percent),
                           },
@@ -274,10 +272,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         <p>Commercial split: {selectedAgreementSchedule.rights_holder_share_percent}% rights holder / {selectedAgreementSchedule.loop_share_percent}% Loop · {selectedAgreementSchedule.exclusivity}</p>
                       </div>
                     ) : null}
-                    {input("Ownership evidence reference", ownership, setOwnership)}
                     <p className="text-xs text-muted sm:col-span-2">The title-specific schedule is authoritative. Proposal dates, rights scope and revenue split are copied from it and cannot be changed here.</p>
                     <button
-                      disabled={action.isPending || !selectedAgreementSchedule || ownership.trim().length < 8}
+                      disabled={action.isPending || !selectedAgreementSchedule}
                       className="rounded-lg border border-line px-4 py-2 text-sm sm:col-span-2"
                     >
                       {action.isPending ? "Saving…" : "Save draft"}
