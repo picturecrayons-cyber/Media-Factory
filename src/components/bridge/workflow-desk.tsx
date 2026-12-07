@@ -70,12 +70,14 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     const safe = (v: string) =>
       '"' + (/^[=+@-]/.test(v) ? "'" : "") + v.replaceAll('"', '""') + '"';
     const lines = [
-      ["Payment", "Purchased at", "Captured paise", "Currency", "Reconciliation"],
+      ["Payment", "Purchased at", "Captured paise", "Currency", "Rights holder gross share paise", "Loop gross share paise", "Reconciliation"],
       ...(revenue.data?.receipts ?? []).map((r) => [
         r.paymentId,
         r.purchasedAt,
         r.amountPaise === null ? "" : String(r.amountPaise),
         r.currency ?? "",
+        r.grossProducerSharePaise === null ? "" : String(r.grossProducerSharePaise),
+        r.grossLoopCommissionPaise === null ? "" : String(r.grossLoopCommissionPaise),
         r.amountPaise === null
           ? "Amount evidence missing"
           : "Gross captured; fees/tax/refunds require reconciliation",
@@ -497,7 +499,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           <th>Payment</th>
                           <th>Date</th>
                           <th>Captured amount</th>
-                          <th>Gross producer share · reconciliation pending</th>
+                          <th>Rights holder gross share · reconciliation pending</th>
+                          <th>Loop gross share · reconciliation pending</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -514,6 +517,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               {r.grossProducerSharePaise === null
                                 ? "Amount/agreement evidence missing"
                                 : `₹${(r.grossProducerSharePaise / 100).toFixed(2)}`}
+                            </td>
+                            <td>
+                              {r.grossLoopCommissionPaise === null
+                                ? "Amount/agreement evidence missing"
+                                : `₹${(r.grossLoopCommissionPaise / 100).toFixed(2)}`}
                             </td>
                           </tr>
                         ))}
