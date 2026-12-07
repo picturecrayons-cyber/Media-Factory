@@ -173,7 +173,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
   if (lic.title_status !== "RIGHTS_REVIEW")
-    throw new Error("Jananam must remain in RIGHTS_REVIEW until this independent legal approval");
+    throw new Error("The title must be in RIGHTS_REVIEW until independent legal approval");
   if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
