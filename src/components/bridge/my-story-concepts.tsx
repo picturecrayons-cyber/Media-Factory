@@ -36,7 +36,11 @@ export function MyStoryConcepts() {
       <h2 className="mb-3 text-lg font-semibold">Story concepts</h2>
       <ul className="divide-y divide-line rounded-sm border border-line">
         {concepts.map((c) => {
-          const logline = listLogline(c.logline);
+          const isOriginalIdea = (c as { submissionType?: string }).submissionType === "original_idea";
+          const ideaText = (c as { idea_description?: string | null }).idea_description?.trim() ?? "";
+          const summary = isOriginalIdea
+            ? (ideaText.length > 80 ? `${ideaText.slice(0, 80)}…` : ideaText)
+            : listLogline(c.logline);
           return (
             <li key={c.id}>
               <Link
@@ -47,8 +51,9 @@ export function MyStoryConcepts() {
                 <div>
                   <p className="font-medium">{(c as { titleName?: string }).titleName ?? "Concept"}</p>
                   <p className="text-sm text-muted">
+                    {isOriginalIdea ? "Original Idea · " : "Story / Synopsis · "}
                     {STATUS_LABEL[c.curation_status] ?? c.curation_status}
-                    {logline ? ` · ${logline}` : ""}
+                    {summary ? ` · ${summary}` : ""}
                   </p>
                 </div>
               </Link>
