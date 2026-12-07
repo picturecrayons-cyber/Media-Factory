@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { createHash, createPrivateKey, createSign } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, createSign } from "node:crypto";
 
 type Json = Record<string, unknown>;
 type FileRow = { relative_path: string; byte_size: number; sha256: string };
@@ -54,11 +54,15 @@ function normalizePem(value: string) {
 }
 
 function ociConfig() {
+  const privateKey = normalizePem(requiredEnv("OCI_PRIVATE_KEY"));
+  const fingerprint = Deno.env.get("OCI_FINGERPRINT")?.trim() || createHash("md5")
+    .update(createPublicKey(createPrivateKey(privateKey)).export({ type: "spki", format: "der" }))
+    .digest("hex").match(/.{1,2}/g)!.join(":");
   return {
     tenancy: requiredEnv("OCI_TENANCY_OCID"),
     user: requiredEnv("OCI_USER_OCID"),
-    fingerprint: requiredEnv("OCI_FINGERPRINT"),
-    privateKey: normalizePem(requiredEnv("OCI_PRIVATE_KEY")),
+    fingerprint,
+    privateKey,
     region: requiredEnv("OCI_REGION"),
     primaryBucket: requiredEnv("OCI_BUCKET_NAME"),
     recoveryBucket: requiredEnv("OCI_RECOVERY_BUCKET_NAME"),
@@ -182,6 +186,15 @@ async function resolveBridgeActor(admin: ReturnType<typeof createClient>, authUs
     !profile.organization_id
   ) {
     throw new Error("A verified Studio account with an active organization is required");
+  }
+
+  const organization = await admin.from("bridge_organizations")
+    .select("id")
+    .eq("id", profile.organization_id)
+    .eq("status", "active")
+    .maybeSingle();
+  if (organization.error || !organization.data) {
+    throw new Error("Active Studio organization is required");
   }
 
   const membership = await admin.from("bridge_organization_memberships")
