@@ -40,7 +40,7 @@ function harness(
     effective_at: data.windowStart,
     expires_at: data.windowEnd,
     revenue_share_percent: commercialTerms.rightsOwnerSharePct,
-    agreement_version: commercialTerms.agreementVersion,
+    agreement_version: "agreement-version-1",
   };
   const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join("?");
@@ -198,16 +198,16 @@ test("title licence contract accepts title-specific non-exclusive TVOD terms tot
     distributorSharePct: 35,
   };
   assert.equal(loopLicenseInput.safeParse(valid).success, true);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, true);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 40 }).success, false);
   assert.equal(producerSharePaise(10000, 65), 6500);
   assert.equal(producerSharePaise(10000, 35), 3500);
 });
 
-test("Loop publication rejects mismatched revenue shares, exploitation model or agreement version", async () => {
+test("Loop publication accepts a non-default split when it matches the owner-accepted agreement", async () => {\n  const terms = { rightsOwnerSharePct: 65, distributorSharePct: 35, exploitationModel: "TVOD", agreementVersion: "agreement-version-1" };\n  const h = harness([grant], true, false, undefined, true, terms);\n  const result = await h.authorize({ context, data });\n  assert.equal((result as { status: string }).status, "AUTHORIZED");\n});\n\ntest("Loop publication rejects mismatched revenue shares, exploitation model or agreement version", async () => {
   const invalidSnapshots = [
-    { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+    { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", agreementVersion: "agreement-version-1" },
+    { rightsOwnerSharePct: 50, distributorSharePct: 40, exploitationModel: "TVOD", agreementVersion: "agreement-version-1" },
     { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "FREE", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
     { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "wrong-version" },
   ];
