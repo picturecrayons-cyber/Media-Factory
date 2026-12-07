@@ -98,8 +98,8 @@ export async function saveLoopLicense(
       schedule.exclusivity !== data.exclusivity ||
       Number(schedule.rights_holder_share_percent) !== data.rightsOwnerSharePct ||
       Number(schedule.loop_share_percent) !== data.distributorSharePct ||
-      new Date(schedule.effective_at).getTime() !== new Date(data.windowStart).getTime() ||
-      new Date(schedule.expires_at).getTime() !== new Date(data.windowEnd).getTime() ||
+      new Date(String(schedule.effective_at)).getTime() !== new Date(data.windowStart).getTime() ||
+      new Date(String(schedule.expires_at)).getTime() !== new Date(data.windowEnd).getTime() ||
       !sameList(schedule.territories, data.territories) || !sameList(schedule.languages, data.languages))
     throw new Error("Proposal terms must exactly match the executed title-specific schedule");
   const agreementVersion = scheduleAgreementReference;
@@ -274,8 +274,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       lic.master_owner_organization_id !== lic.current_title_owner_organization_id ||
       Number(lic.schedule_rights_holder_share_percent) !== Number(lic.revenue_share_percent) ||
       Number(lic.schedule_loop_share_percent) !== 100 - Number(lic.revenue_share_percent) ||
-      new Date(lic.schedule_effective_at).getTime() !== new Date(lic.effective_at).getTime() ||
-      new Date(lic.schedule_expires_at).getTime() !== new Date(lic.expires_at).getTime())
+      new Date(String(lic.schedule_effective_at)).getTime() !== new Date(lic.effective_at).getTime() ||
+      new Date(String(lic.schedule_expires_at)).getTime() !== new Date(lic.expires_at).getTime())
     throw new Error("Licence terms no longer match the owner-matched title schedule");
   const [verifiedDocs] = await tx<{ master_ok: boolean; schedule_ok: boolean; ownership_ok: boolean }>`select
     exists (select 1 from bridge_creator_documents d where d.id=${lic.master_document_id}
