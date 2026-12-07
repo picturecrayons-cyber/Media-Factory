@@ -309,6 +309,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       synopsis: string;
       year: number | null;
       runtime_minutes: number | null;
+      submission_type: string | null;
       loop_title_id: string | null;
       authorization_status: string | null;
       window_start: string | Date | null;
