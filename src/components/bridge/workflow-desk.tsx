@@ -7,6 +7,7 @@ import {
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
 import { approveBridgeDigitalLicense, submitLoopLicense } from "@/lib/bridge/title-licensing";
+import { listOwnTitleAgreementSchedules } from "@/lib/bridge/master-agreements";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
@@ -61,11 +62,18 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Action failed"),
   });
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
-  const [agreement, setAgreement] = useState("");
+  const [selectedAgreementScheduleId, setSelectedAgreementScheduleId] = useState("");
   const [ownership, setOwnership] = useState("");
-  const [shareSplit, setShareSplit] = useState("");
+  const ownerLicenseEligible = !actor.internalRole && ["studio", "independent_creator"].includes(actor.accountType);
+  const agreementSchedules = useQuery({
+    queryKey: ["title-agreement-schedules", title.id, actor.userId],
+    queryFn: () => listOwnTitleAgreementSchedules({ data: { titleId: title.id } }),
+    enabled: ownerLicenseEligible,
+  });
+  const selectedAgreementSchedule = agreementSchedules.data?.schedules.find((item) => item.id === selectedAgreementScheduleId);
+  const agreementReference = selectedAgreementSchedule
+    ? `${selectedAgreementSchedule.agreement_reference} / ${selectedAgreementSchedule.schedule_reference} v${selectedAgreementSchedule.schedule_version}`
+    : "";
   const [selectedGrantByAgreement, setSelectedGrantByAgreement] = useState<Record<string, string>>({});
   function downloadStatement() {
     const safe = (v: string) =>
@@ -102,8 +110,6 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     return groups;
   }, {});
   const valid = grants.find((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
-  const shareParts = shareSplit.split(":").map((part) => Number(part.trim()));
-  const validShareSplit = shareParts.length === 2 && shareParts.every((part) => Number.isInteger(part) && part >= 1 && part <= 99) && shareParts[0] + shareParts[1] === 100;
   const pub = publication.data?.publication;
   const button = (label: string, run: () => Promise<unknown>, disabled = false) => (
     <button
@@ -228,28 +234,50 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         submitLoopLicense({
                           data: {
                             titleId: title.id,
-                            territories: ["WORLDWIDE"],
-                            languages: [title.language],
-                            windowStart: new Date(start).toISOString(),
-                            windowEnd: new Date(end).toISOString(),
-                            exclusivity: "NON_EXCLUSIVE",
-                            agreementReference: agreement,
+                            agreementScheduleId: selectedAgreementSchedule!.id,
+                            territories: selectedAgreementSchedule!.territories,
+                            languages: selectedAgreementSchedule!.languages,
+                            windowStart: selectedAgreementSchedule!.effective_at,
+                            windowEnd: selectedAgreementSchedule!.expires_at,
+                            exclusivity: selectedAgreementSchedule!.exclusivity,
+                            agreementReference,
                             ownershipReference: ownership,
-                            rightsOwnerSharePct: shareParts[0],
-                            distributorSharePct: shareParts[1],
+                            rightsOwnerSharePct: Number(selectedAgreementSchedule!.rights_holder_share_percent),
+                            distributorSharePct: Number(selectedAgreementSchedule!.loop_share_percent),
                           },
                         }),
                       );
                     }}
                   >
-                    {input("License starts", start, setStart, "datetime-local")}
-                    {input("License ends", end, setEnd, "datetime-local")}
-                    {input("Agreement reference", agreement, setAgreement)}
+                    <label className="grid gap-1 text-sm sm:col-span-2">
+                      Executed Master Agreement · title Schedule
+                      <select value={selectedAgreementScheduleId} onChange={(e) => setSelectedAgreementScheduleId(e.target.value)} className="rounded-lg border border-line bg-elevated p-2" required>
+                        <option value="">Select a Legal-approved title schedule</option>
+                        {(agreementSchedules.data?.schedules ?? []).filter((item) => item.status === "PENDING_OWNER_ACCEPTANCE").map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.agreement_reference} · {item.schedule_reference} v{item.schedule_version} · {item.rights_holder_share_percent}:{item.loop_share_percent}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {agreementSchedules.isLoading ? <p className="text-xs text-muted sm:col-span-2">Loading executed title schedules…</p> : null}
+                    {agreementSchedules.isError ? <p role="alert" className="text-xs text-muted sm:col-span-2">Agreement schedules could not be verified. Licensing remains blocked.</p> : null}
+                    {!agreementSchedules.isLoading && !agreementSchedules.isError && !(agreementSchedules.data?.schedules.some((item) => item.status === "PENDING_OWNER_ACCEPTANCE")) ? (
+                      <p className="text-xs text-muted sm:col-span-2">No pending title schedule is available. Super Admin must register the executed Master Agreement and title-specific Schedule; independent Legal review is required before owner acceptance.</p>
+                    ) : null}
+                    {selectedAgreementSchedule ? (
+                      <div className="rounded-lg border border-line bg-elevated p-3 text-xs text-muted sm:col-span-2">
+                        <p className="font-semibold text-fg">{agreementReference}</p>
+                        <p>Rights: {selectedAgreementSchedule.rights_scope.join(", ")} · Media: {selectedAgreementSchedule.media.join(", ")}</p>
+                        <p>Territory: {selectedAgreementSchedule.territories.join(", ")} · Language: {selectedAgreementSchedule.languages.join(", ")}</p>
+                        <p>Term: {selectedAgreementSchedule.effective_at} → {selectedAgreementSchedule.expires_at}</p>
+                        <p>Commercial split: {selectedAgreementSchedule.rights_holder_share_percent}% rights holder / {selectedAgreementSchedule.loop_share_percent}% Loop · {selectedAgreementSchedule.exclusivity}</p>
+                      </div>
+                    ) : null}
                     {input("Ownership evidence reference", ownership, setOwnership)}
-                    {input("Revenue split (rights holder:Loop)", shareSplit, setShareSplit)}
-                    <p className="text-xs text-muted">Enter the split from the executed agreement (for example 80:20). Both shares must be positive and total 100%.</p>
+                    <p className="text-xs text-muted sm:col-span-2">The title-specific schedule is authoritative. Proposal dates, rights scope and revenue split are copied from it and cannot be changed here.</p>
                     <button
-                      disabled={action.isPending || !start || !end || agreement.trim().length < 8 || ownership.trim().length < 8 || !validShareSplit}
+                      disabled={action.isPending || !selectedAgreementSchedule || ownership.trim().length < 8}
                       className="rounded-lg border border-line px-4 py-2 text-sm sm:col-span-2"
                     >
                       {action.isPending ? "Saving…" : "Save draft"}
