@@ -165,8 +165,8 @@ const license = {
   exclusivity: "NON_EXCLUSIVE",
   agreementReference: "agreement-123",
   ownershipReference: "ownership-123",
-  rightsOwnerSharePct: 0,
-  distributorSharePct: 0,
+  rightsOwnerSharePct: 80,
+  distributorSharePct: 20,
 };
 
 test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
