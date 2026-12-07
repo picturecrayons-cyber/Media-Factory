@@ -135,6 +135,101 @@ async function requireSession(sql: Awaited<ReturnType<typeof getSql>>, sessionId
   return rows[0];
 }
 
+async function readBackDitStorage(
+  sql: Awaited<ReturnType<typeof getSql>>,
+  sessionId: string,
+  organizationId: string,
+) {
+  await requireSession(sql, sessionId, organizationId);
+  const { bridgeEnv, verifyObject, verifyObjectSha256 } = await loadDitOciStorage();
+  const primaryBucket = bridgeEnv.ociBucket();
+  const recoveryBucket = bridgeEnv.ociRecoveryBucket();
+  if (!primaryBucket || !recoveryBucket || primaryBucket === recoveryBucket) {
+    throw new Error("Distinct OCI Primary and Recovery Vaults are required for independent read-back");
+  }
+
+  const rows = await sql<{
+    relative_path: string;
+    byte_size: number | string;
+    sha256: string;
+    primary_key: string | null;
+    primary_bucket: string | null;
+    primary_status: string | null;
+    recovery_key: string | null;
+    recovery_bucket: string | null;
+    recovery_status: string | null;
+  }>`
+    select f.relative_path, f.byte_size, f.sha256,
+      p.object_key as primary_key, p.bucket_name as primary_bucket, p.status as primary_status,
+      r.object_key as recovery_key, r.bucket_name as recovery_bucket, r.status as recovery_status
+    from bridge_dit_ingest_files f
+    left join bridge_dit_storage_objects p
+      on p.session_id = f.session_id and p.relative_path = f.relative_path and p.copy_type = 'PRIMARY'
+    left join bridge_dit_storage_objects r
+      on r.session_id = f.session_id and r.relative_path = f.relative_path and r.copy_type = 'RECOVERY'
+    where f.session_id = ${sessionId}::uuid
+    order by f.relative_path
+  `;
+  if (!rows.length) throw new Error("No registered source files exist for this DIT session");
+
+  const verifyRow = async (row: (typeof rows)[number]) => {
+    const expectedBytes = Number(row.byte_size);
+    const expectedHash = row.sha256.toLowerCase();
+    const verifyCopy = async (copy: "PRIMARY" | "RECOVERY") => {
+      const key = copy === "PRIMARY" ? row.primary_key : row.recovery_key;
+      const bucket = copy === "PRIMARY" ? row.primary_bucket : row.recovery_bucket;
+      const status = copy === "PRIMARY" ? row.primary_status : row.recovery_status;
+      const expectedBucket = copy === "PRIMARY" ? primaryBucket : recoveryBucket;
+      if (!key || bucket !== expectedBucket || status !== "VERIFIED") {
+        return { verified: false, error: "Persisted object record missing, wrong vault or not marked VERIFIED" };
+      }
+      try {
+        const metadata = await verifyObject(key, "application/octet-stream", expectedBucket);
+        if (metadata.byteSize !== expectedBytes || !metadata.etag) {
+          return { verified: false, error: "OCI read-back size or ETag does not match the registered manifest" };
+        }
+        const digest = await verifyObjectSha256(key, expectedHash, expectedBytes, expectedBucket);
+        return {
+          verified: digest.byteSize === expectedBytes && digest.sha256.toLowerCase() === expectedHash,
+          byteSize: digest.byteSize,
+          sha256: digest.sha256,
+          etag: metadata.etag,
+        };
+      } catch (error) {
+        return { verified: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    };
+    const [primary, recovery] = await Promise.all([verifyCopy("PRIMARY"), verifyCopy("RECOVERY")]);
+    const hashesMatch = Boolean(primary.verified && recovery.verified &&
+      "sha256" in primary && "sha256" in recovery &&
+      primary.sha256.toLowerCase() === recovery.sha256.toLowerCase() &&
+      primary.sha256.toLowerCase() === expectedHash);
+    return { relativePath: row.relative_path, primary, recovery, verified: hashesMatch };
+  };
+
+  // Bound OCI request concurrency; a camera card may contain thousands of files.
+  const files = new Array<Awaited<ReturnType<typeof verifyRow>>>(rows.length);
+  let nextIndex = 0;
+  await Promise.all(Array.from({ length: Math.min(4, rows.length) }, async () => {
+    while (true) {
+      const index = nextIndex++;
+      if (index >= rows.length) return;
+      files[index] = await verifyRow(rows[index]!);
+    }
+  }));
+
+  const verifiedFileCount = files.filter((file) => file.verified).length;
+  const failedFiles = files.filter((file) => !file.verified);
+  return {
+    sessionId,
+    sourceFileCount: rows.length,
+    verifiedFileCount,
+    failedFileCount: failedFiles.length,
+    allVerified: files.length > 0 && verifiedFileCount === files.length,
+    failedFiles: failedFiles.slice(0, 100),
+  };
+}
+
 function audit(tx: Parameters<Parameters<Awaited<ReturnType<typeof getSql>>["transaction"]>[0]>[0], userId: string, action: string, entityId: string, metadata: object) {
   return tx`
     insert into bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
@@ -256,6 +351,7 @@ export const createDitIngestSession = createServerFn({ method: "POST" })
   });
 
 /** Re-read every persisted OCI object and independently recompute Primary/Recovery SHA-256. Read-only. */
+/** Re-read every persisted OCI object and independently recompute Primary/Recovery SHA-256. Read-only. */
 export const verifyDitSessionStorageEvidence = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ sessionId: z.string().uuid() }))
@@ -263,101 +359,7 @@ export const verifyDitSessionStorageEvidence = createServerFn({ method: "POST" }
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
-    await requireSession(sql, data.sessionId, actor.organizationId!);
-    const { bridgeEnv, verifyObject, verifyObjectSha256 } = await loadDitOciStorage();
-    const primaryBucket = bridgeEnv.ociBucket();
-    const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-    if (!primaryBucket || !recoveryBucket || primaryBucket === recoveryBucket) {
-      throw new Error("Distinct OCI Primary and Recovery Vaults are required for independent read-back");
-    }
-
-    const rows = await sql<{
-      relative_path: string;
-      byte_size: number | string;
-      sha256: string;
-      primary_key: string | null;
-      primary_bucket: string | null;
-      primary_status: string | null;
-      recovery_key: string | null;
-      recovery_bucket: string | null;
-      recovery_status: string | null;
-    }>`
-      select f.relative_path, f.byte_size, f.sha256,
-        p.object_key as primary_key, p.bucket_name as primary_bucket, p.status as primary_status,
-        r.object_key as recovery_key, r.bucket_name as recovery_bucket, r.status as recovery_status
-      from bridge_dit_ingest_files f
-      left join bridge_dit_storage_objects p
-        on p.session_id = f.session_id and p.relative_path = f.relative_path and p.copy_type = 'PRIMARY'
-      left join bridge_dit_storage_objects r
-        on r.session_id = f.session_id and r.relative_path = f.relative_path and r.copy_type = 'RECOVERY'
-      where f.session_id = ${data.sessionId}::uuid
-      order by f.relative_path
-    `;
-    if (!rows.length) throw new Error("No registered source files exist for this DIT session");
-
-    const verifyRow = async (row: (typeof rows)[number]) => {
-      const expectedBytes = Number(row.byte_size);
-      const expectedHash = row.sha256.toLowerCase();
-      const verifyCopy = async (copy: "PRIMARY" | "RECOVERY") => {
-        const key = copy === "PRIMARY" ? row.primary_key : row.recovery_key;
-        const bucket = copy === "PRIMARY" ? row.primary_bucket : row.recovery_bucket;
-        const status = copy === "PRIMARY" ? row.primary_status : row.recovery_status;
-        const expectedBucket = copy === "PRIMARY" ? primaryBucket : recoveryBucket;
-        if (!key || bucket !== expectedBucket || status !== "VERIFIED") {
-          return { verified: false, error: "Persisted object record missing, wrong vault or not marked VERIFIED" };
-        }
-        try {
-          const metadata = await verifyObject(key, "application/octet-stream", expectedBucket);
-          if (metadata.byteSize !== expectedBytes || !metadata.etag) {
-            return { verified: false, error: "OCI read-back size or ETag does not match the registered manifest" };
-          }
-          const digest = await verifyObjectSha256(key, expectedHash, expectedBytes, expectedBucket);
-          return {
-            verified: digest.byteSize === expectedBytes && digest.sha256.toLowerCase() === expectedHash,
-            byteSize: digest.byteSize,
-            sha256: digest.sha256,
-            etag: metadata.etag,
-          };
-        } catch (error) {
-          return { verified: false, error: error instanceof Error ? error.message : String(error) };
-        }
-      };
-      const [primary, recovery] = await Promise.all([verifyCopy("PRIMARY"), verifyCopy("RECOVERY")]);
-      const hashesMatch = Boolean(primary.verified && recovery.verified &&
-        "sha256" in primary && "sha256" in recovery &&
-        primary.sha256.toLowerCase() === recovery.sha256.toLowerCase() &&
-        primary.sha256.toLowerCase() === expectedHash);
-      return {
-        relativePath: row.relative_path,
-        expectedBytes,
-        expectedSha256: expectedHash,
-        primary,
-        recovery,
-        verified: hashesMatch,
-      };
-    };
-
-    // Bound OCI request concurrency; a camera card may contain thousands of files.
-    const files = new Array<Awaited<ReturnType<typeof verifyRow>>>(rows.length);
-    let nextIndex = 0;
-    await Promise.all(Array.from({ length: Math.min(4, rows.length) }, async () => {
-      while (true) {
-        const index = nextIndex++;
-        if (index >= rows.length) return;
-        files[index] = await verifyRow(rows[index]!);
-      }
-    }));
-
-    const verifiedFileCount = files.filter((file) => file.verified).length;
-    const failedFiles = files.filter((file) => !file.verified);
-    return {
-      sessionId: data.sessionId,
-      sourceFileCount: rows.length,
-      verifiedFileCount,
-      failedFileCount: failedFiles.length,
-      allVerified: files.length > 0 && verifiedFileCount === files.length,
-      failedFiles: failedFiles.slice(0, 100),
-    };
+    return readBackDitStorage(sql, data.sessionId, actor.organizationId!);
   });
 
 /** Issue a short-lived OCI upload URL for one manifest file in the Primary Vault. */
@@ -616,6 +618,10 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
+    const readback = await readBackDitStorage(sql, data.sessionId, actor.organizationId!);
+    if (!readback.allVerified) {
+      throw new Error(`DIT sign-off is blocked: ${readback.verifiedFileCount} of ${readback.sourceFileCount} files passed fresh OCI Primary/Recovery read-back and SHA-256 verification`);
+    }
     await sql.transaction(async (tx) => {
       const rows = await tx<SessionRow>`
         select id, title_id, organization_id, created_by, camera_unit, camera_label, card_label,
