@@ -49,8 +49,6 @@ jobs:
 
       - name: Refresh lockfile to patched dependency versions
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Apply compatible dependency security fixes
-        run: npm update --package-lock-only --ignore-scripts --no-audit --no-fund
       - run: npm ci
 
       - name: Bootstrap Supabase-compatible roles
