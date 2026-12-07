@@ -199,14 +199,19 @@ export async function verifyDistributionPreflight(
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  if (
-    !commercialTerms ||
-    commercialTerms.rightsOwnerSharePct !== 80 ||
-    commercialTerms.distributorSharePct !== 20 ||
-    commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
-  )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+  const validCommercialTerms = Boolean(
+    commercialTerms &&
+    Number.isInteger(commercialTerms.rightsOwnerSharePct) &&
+    Number.isInteger(commercialTerms.distributorSharePct) &&
+    commercialTerms.rightsOwnerSharePct! >= 0 &&
+    commercialTerms.distributorSharePct! >= 0 &&
+    commercialTerms.rightsOwnerSharePct! + commercialTerms.distributorSharePct! === 100 &&
+    commercialTerms.exploitationModel === "TVOD" &&
+    typeof commercialTerms.agreementVersion === "string" &&
+    commercialTerms.agreementVersion.trim().length >= 8
+  );
+  if (!validCommercialTerms)
+    reasons.push("Approved TVOD commercial terms must match the title's immutable owner-accepted agreement.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -367,10 +372,17 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
-          commercialTerms?.distributorSharePct === 20 &&
-          commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+        const commercialTermsValid = Boolean(
+          commercialTerms &&
+          Number.isInteger(commercialTerms.rightsOwnerSharePct) &&
+          Number.isInteger(commercialTerms.distributorSharePct) &&
+          commercialTerms.rightsOwnerSharePct! >= 0 &&
+          commercialTerms.distributorSharePct! >= 0 &&
+          commercialTerms.rightsOwnerSharePct! + commercialTerms.distributorSharePct! === 100 &&
+          commercialTerms.exploitationModel === "TVOD" &&
+          typeof commercialTerms.agreementVersion === "string" &&
+          commercialTerms.agreementVersion.trim().length >= 8
+        );
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -412,7 +424,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (!commercialTermsValid) blockers.push("Approved TVOD commercial terms must match the title-specific owner-accepted agreement");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
@@ -483,8 +495,8 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       await sql`select id from bridge_titles where id=${data.bridgeTitleId} for update`;
       const [activeLicense] = await sql<{
         id: string; rights_grant_id: string; status: string; effective_at: string | Date;
-        expires_at: string | Date; owner_user_id: string;
-      }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id
+        expires_at: string | Date; owner_user_id: string; revenue_share_percent: number; agreement_version: string;
+      }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id,revenue_share_percent,agreement_version
         from bridge_title_licenses
         where title_id=${data.bridgeTitleId} and status in ('APPROVED','AUTHORIZED')
           and effective_at <= now() and expires_at > now()
@@ -508,6 +520,13 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       }
       if (preflight.rightsGrantId !== activeLicense.rights_grant_id) {
         throw new Error("Publication rights grant does not match the approved title licence.");
+      }
+      const acceptedTerms = preflight.commercialTerms;
+      if (!acceptedTerms ||
+          acceptedTerms.agreementVersion !== activeLicense.agreement_version ||
+          acceptedTerms.rightsOwnerSharePct !== Number(activeLicense.revenue_share_percent) ||
+          acceptedTerms.rightsOwnerSharePct + acceptedTerms.distributorSharePct !== 100) {
+        throw new Error("Publication commercial terms do not match the exact owner-accepted title licence.");
       }
       const title = preflight.title;
       const existing = await sql<{ id: string }>`select id from loop_titles where bridge_title_id=${title.id} limit 1`;
@@ -577,7 +596,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) values (
         ${`title-license:${activeLicense.id}:destination:CRAYONS_LOOP:authorized:v1`},${owner.owner_user_id},'LICENSING',
         ${`Your title is licensed to Crayons Loop: ${title.name}`},
-        ${`Bridge authorized Crayons Loop. Digital TVOD, non-exclusive, 80% rights-holder share / 20% Loop commission, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
+        ${`Bridge authorized Crayons Loop. Digital TVOD, non-exclusive, ${preflight.commercialTerms?.rightsOwnerSharePct}% rights-holder share / ${preflight.commercialTerms?.distributorSharePct}% Loop commission, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
         ${`/title/${title.id}?tab=licensing`},'bridge_title',${title.id}
       ) on conflict(event_key) do nothing`;
       await writeAudit({
