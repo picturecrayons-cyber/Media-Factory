@@ -12,15 +12,24 @@ type ObjectRow = {
   status: string;
 };
 
-const corsHeaders = {
-  "access-control-allow-origin": "https://www.crayonspictures.in",
-  "access-control-allow-headers": "authorization, apikey, content-type, x-client-info",
-  "access-control-allow-methods": "POST, OPTIONS",
-  "content-type": "application/json; charset=utf-8",
-};
+const allowedOrigins = new Set([
+  "https://www.crayonspictures.in",
+  "https://bridge.crayonspictures.in",
+]);
 
-function response(status: number, body: Json) {
-  return new Response(JSON.stringify(body), { status, headers: corsHeaders });
+function corsHeaders(req: Request) {
+  const origin = req.headers.get("origin") ?? "";
+  return {
+    "access-control-allow-origin": allowedOrigins.has(origin) ? origin : "https://www.crayonspictures.in",
+    "access-control-allow-headers": "authorization, apikey, content-type, x-client-info",
+    "access-control-allow-methods": "POST, OPTIONS",
+    "content-type": "application/json; charset=utf-8",
+    vary: "Origin",
+  };
+}
+
+function response(req: Request, status: number, body: Json) {
+  return new Response(JSON.stringify(body), { status, headers: corsHeaders(req) });
 }
 
 function requiredEnv(name: string) {
@@ -197,24 +206,38 @@ async function verifySession(admin: ReturnType<typeof createClient>, organizatio
   if (session.error) throw new Error("DIT session lookup failed");
   if (!session.data) return { status: "BLOCKED", reason: "No DIT ingest session exists for this Studio organization" };
 
-  const filesResult = await admin.from("bridge_dit_ingest_files")
-    .select("relative_path,byte_size,sha256")
-    .eq("session_id", sessionId)
-    .order("relative_path", { ascending: true })
-    .limit(10000);
-  if (filesResult.error) throw new Error("DIT source manifest lookup failed");
-  const files = (filesResult.data ?? []) as FileRow[];
+  const files: FileRow[] = [];
+  for (let offset = 0; offset < 10000; offset += 500) {
+    const page = await admin.from("bridge_dit_ingest_files")
+      .select("relative_path,byte_size,sha256")
+      .eq("session_id", sessionId)
+      .order("relative_path", { ascending: true })
+      .range(offset, offset + 499);
+    if (page.error) throw new Error("DIT source manifest lookup failed");
+    files.push(...((page.data ?? []) as FileRow[]));
+    if ((page.data ?? []).length < 500) break;
+  }
   if (!files.length) return { status: "BLOCKED", reason: "The DIT session has no registered source manifest files" };
   if (files.length >= 10000) return { status: "BLOCKED", reason: "Manifest exceeds the 9,999-file verification safety limit" };
 
-  const objectResult = await admin.from("bridge_dit_storage_objects")
-    .select("relative_path,copy_type,object_key,bucket_name,status")
-    .eq("session_id", sessionId)
-    .in("copy_type", ["PRIMARY", "RECOVERY"])
-    .limit(20000);
-  if (objectResult.error) throw new Error("DIT storage object reference lookup failed");
-  const objects = (objectResult.data ?? []) as ObjectRow[];
-  const byKey = new Map(objects.map((item) => [`${item.copy_type}:${item.relative_path}`, item]));
+  const objects: ObjectRow[] = [];
+  for (let offset = 0; offset < 20000; offset += 500) {
+    const page = await admin.from("bridge_dit_storage_objects")
+      .select("relative_path,copy_type,object_key,bucket_name,status")
+      .eq("session_id", sessionId)
+      .in("copy_type", ["PRIMARY", "RECOVERY"])
+      .range(offset, offset + 499);
+    if (page.error) throw new Error("DIT storage object reference lookup failed");
+    objects.push(...((page.data ?? []) as ObjectRow[]));
+    if ((page.data ?? []).length < 500) break;
+  }
+  if (objects.length >= 20000) return { status: "BLOCKED", reason: "Storage reference count exceeds the verification safety limit" };
+  const byKey = new Map<string, ObjectRow>();
+  for (const item of objects) {
+    const key = `${item.copy_type}:${item.relative_path}`;
+    if (byKey.has(key)) return { status: "BLOCKED", reason: "Duplicate storage object references exist for a manifest file" };
+    byKey.set(key, item);
+  }
 
   const cfg = ociConfig();
   if (cfg.primaryBucket === cfg.recoveryBucket) {
@@ -267,13 +290,17 @@ async function verifySession(admin: ReturnType<typeof createClient>, organizatio
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  if (req.method !== "POST") return response(405, { status: "FAIL", error: "Method not allowed" });
+  if (req.method === "OPTIONS") {
+    const origin = req.headers.get("origin") ?? "";
+    if (origin && !allowedOrigins.has(origin)) return new Response("origin not allowed", { status: 403 });
+    return new Response("ok", { headers: corsHeaders(req) });
+  }
+  if (req.method !== "POST") return response(req, 405, { status: "FAIL", error: "Method not allowed" });
 
   try {
     const authorization = req.headers.get("authorization") ?? "";
     const match = authorization.match(/^Bearer\s+(.+)$/i);
-    if (!match) return response(401, { status: "FAIL", error: "Authenticated user session required" });
+    if (!match) return response(req, 401, { status: "FAIL", error: "Authenticated user session required" });
 
     const supabaseUrl = requiredEnv("SUPABASE_URL");
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
@@ -286,7 +313,7 @@ Deno.serve(async (req: Request) => {
       global: { headers: { Authorization: `Bearer ${match[1]}` } },
     });
     const { data: userData, error: userError } = await userClient.auth.getUser(match[1]);
-    if (userError || !userData.user) return response(401, { status: "FAIL", error: "Invalid or expired user session" });
+    if (userError || !userData.user) return response(req, 401, { status: "FAIL", error: "Invalid or expired user session" });
 
     const admin = createClient(supabaseUrl, serviceKey, {
       auth: { persistSession: false, autoRefreshToken: false },
@@ -295,14 +322,14 @@ Deno.serve(async (req: Request) => {
     const body = await req.json().catch(() => null);
     const sessionId = typeof body?.sessionId === "string" ? body.sessionId : "";
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId)) {
-      return response(400, { status: "FAIL", error: "A valid DIT sessionId is required" });
+      return response(req, 400, { status: "FAIL", error: "A valid DIT sessionId is required" });
     }
 
     const result = await verifySession(admin, actor.organizationId, sessionId);
-    return response(result.status === "PASS" ? 200 : result.status === "BLOCKED" ? 409 : 422, result as Json);
+    return response(req, result.status === "PASS" ? 200 : result.status === "BLOCKED" ? 409 : 422, result as Json);
   } catch (error) {
     console.error("[dit-storage-verify] read-only verification failed", error);
-    return response(503, {
+    return response(req, 503, {
       status: "BLOCKED",
       error: error instanceof Error ? error.message : "Verification service unavailable",
     });
