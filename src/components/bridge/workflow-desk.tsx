@@ -214,8 +214,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
           {stage === "Business" ? (
             <div className="space-y-4">
               <details className="rounded-xl border border-line p-3">
-                <summary className="cursor-pointer text-sm font-semibold">＋ Create TVOD license draft</summary>
-                <p className="mt-2 text-xs text-muted">Worldwide · {title.language}. Legal evidence is required before review.</p>
+                <summary className="cursor-pointer text-sm font-semibold">＋ Create digital licence proposal</summary>
+                <p className="mt-2 text-xs text-muted">Worldwide · {title.language} · Digital · Non-exclusive · 5 years · 0% revenue share. Owner acceptance and evidence-based Bridge approval are required.</p>
                 {canOperateOnTitle(actor, title, "title.update_own", "title.license") ? (
                   <form
                     className="mt-3 grid gap-3 sm:grid-cols-2"
@@ -229,7 +229,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             languages: [title.language],
                             windowStart: new Date(start).toISOString(),
                             windowEnd: new Date(end).toISOString(),
-                            exclusivity: exclusive ? "EXCLUSIVE" : "NON_EXCLUSIVE",
+                            exclusivity: "NON_EXCLUSIVE",
                             agreementReference: agreement,
                             ownershipReference: ownership,
                             rightsOwnerSharePct: 0,
@@ -243,15 +243,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                     {input("License ends", end, setEnd, "datetime-local")}
                     {input("Agreement reference", agreement, setAgreement)}
                     {input("Ownership evidence reference", ownership, setOwnership)}
-                    {input("Rights owner share (%)", ownerShare, setOwnerShare, "number")}
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={exclusive}
-                        onChange={(e) => setExclusive(e.target.checked)}
-                      />
-                      Exclusive license
-                    </label>
+                    <p className="text-xs text-muted">Revenue share: 0% / 0% · non-exclusive · five-year term</p>
                     <button
                       disabled={action.isPending || !start || !end || agreement.trim().length < 8 || ownership.trim().length < 8 || ownerShare === ""}
                       className="rounded-lg border border-line px-4 py-2 text-sm sm:col-span-2"
