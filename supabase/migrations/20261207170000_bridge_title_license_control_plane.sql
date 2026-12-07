@@ -13,6 +13,27 @@ create table if not exists public.bridge_audit_logs (
 alter table public.bridge_audit_logs enable row level security;
 revoke all privileges on table public.bridge_audit_logs from public, anon, authenticated;
 grant all privileges on table public.bridge_audit_logs to postgres, service_role;
+
+-- Owner-facing in-app licensing notifications. All reads/writes go through
+-- authenticated server functions; no direct client table access is granted.
+create table if not exists public.bridge_notifications (
+  id uuid primary key default gen_random_uuid(),
+  event_key text not null unique,
+  recipient_user_id text not null,
+  category text not null,
+  title text not null,
+  message text not null,
+  target_path text not null,
+  source_type text not null,
+  source_id text not null,
+  read_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists bridge_notifications_recipient_created_idx
+  on public.bridge_notifications(recipient_user_id, created_at desc);
+alter table public.bridge_notifications enable row level security;
+revoke all privileges on table public.bridge_notifications from public, anon, authenticated;
+grant all privileges on table public.bridge_notifications to postgres, service_role;
 create table if not exists public.bridge_title_licenses (
   id uuid primary key default gen_random_uuid(),
   title_id text not null references public.bridge_titles(id) on delete restrict,
