@@ -48,7 +48,6 @@ export function MasterAgreementDesk({ actor, titles }: { actor: BridgeActor; tit
   const [territories, setTerritories] = useState("WORLDWIDE");
   const [languages, setLanguages] = useState("");
   const [media, setMedia] = useState("DIGITAL,CRAYONS_LOOP,TVOD");
-  const [exclusivity, setExclusivity] = useState<"NON_EXCLUSIVE" | "EXCLUSIVE">("NON_EXCLUSIVE");
   const [shareSplit, setShareSplit] = useState("");
   const [scheduleEffectiveAt, setScheduleEffectiveAt] = useState("");
   const [scheduleExpiresAt, setScheduleExpiresAt] = useState("");
@@ -90,7 +89,7 @@ export function MasterAgreementDesk({ actor, titles }: { actor: BridgeActor; tit
         territories: csv(territories),
         languages: csv(languages),
         media: csv(media),
-        exclusivity,
+        exclusivity: "NON_EXCLUSIVE",
         rightsHolderSharePct: shares[0],
         loopSharePct: shares[1],
         effectiveAt: iso(scheduleEffectiveAt),
@@ -166,11 +165,7 @@ export function MasterAgreementDesk({ actor, titles }: { actor: BridgeActor; tit
             <Field label="Territories (comma separated)" value={territories} set={setTerritories} />
             <Field label="Languages (comma separated)" value={languages} set={setLanguages} />
             <Field label="Media (comma separated)" value={media} set={setMedia} />
-            <label className="grid gap-1 text-sm">Exclusivity
-              <select className="rounded-lg border border-line bg-elevated p-2" value={exclusivity} onChange={(e) => setExclusivity(e.target.value as "NON_EXCLUSIVE" | "EXCLUSIVE")}>
-                <option value="NON_EXCLUSIVE">Non-exclusive</option><option value="EXCLUSIVE">Exclusive</option>
-              </select>
-            </label>
+            <p className="text-xs text-muted">Loop TVOD schedules are non-exclusive only.</p>
             <Field label="Revenue split (rights holder:Loop)" value={shareSplit} set={setShareSplit} placeholder="Enter the executed split, e.g. 80:20" />
             <Field label="Schedule effective from" value={scheduleEffectiveAt} set={setScheduleEffectiveAt} type="datetime-local" />
             <Field label="Schedule expires at" value={scheduleExpiresAt} set={setScheduleExpiresAt} type="datetime-local" />
