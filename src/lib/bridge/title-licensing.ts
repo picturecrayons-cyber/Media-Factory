@@ -233,9 +233,18 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     master_agreement_id: string; agreement_schedule_id: string; status: string; effective_at: string;
     expires_at: string; created_by: string; agreement_version: string; title_status: string;
     schedule_status: string; master_status: string; schedule_owner_user_id: string;
+    master_document_id: string; schedule_document_id: string; ownership_evidence_document_id: string;
+    master_owner_user_id: string; master_owner_organization_id: string | null;
+    schedule_rights_holder_share_percent: number; schedule_loop_share_percent: number;
+    schedule_effective_at: string | Date; schedule_expires_at: string | Date;
   }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.master_agreement_id,l.agreement_schedule_id,
       l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status,
-      s.status as schedule_status,m.status as master_status,s.owner_user_id as schedule_owner_user_id
+      s.status as schedule_status,m.status as master_status,s.owner_user_id as schedule_owner_user_id,
+      m.executed_document_id as master_document_id,s.executed_document_id as schedule_document_id,
+      s.ownership_evidence_document_id,s.rights_holder_share_percent as schedule_rights_holder_share_percent,
+      s.loop_share_percent as schedule_loop_share_percent,s.effective_at as schedule_effective_at,
+      s.expires_at as schedule_expires_at,m.owner_user_id as master_owner_user_id,
+      m.owner_organization_id as master_owner_organization_id
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     join bridge_master_agreement_schedules s on s.id=l.agreement_schedule_id
     join bridge_master_agreements m on m.id=l.master_agreement_id
@@ -247,6 +256,23 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     throw new Error("The title must be in RIGHTS_REVIEW until independent legal approval");
   if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
+  if (lic.master_owner_user_id !== lic.owner_user_id ||
+      new Date(lic.schedule_effective_at).getTime() !== new Date(lic.effective_at).getTime() ||
+      new Date(lic.schedule_expires_at).getTime() !== new Date(lic.expires_at).getTime())
+    throw new Error("Licence terms no longer match the owner-matched title schedule");
+  const [verifiedDocs] = await tx<{ master_ok: boolean; schedule_ok: boolean; ownership_ok: boolean }>`select
+    exists (select 1 from bridge_creator_documents d where d.id=${lic.master_document_id}
+      and d.owner_user_id=${lic.master_owner_user_id}
+      and d.owner_organization_id is not distinct from ${lic.master_owner_organization_id}
+      and d.status='VERIFIED' and d.revoked_at is null) as master_ok,
+    exists (select 1 from bridge_legal_evidence_documents d where d.id::text=${lic.schedule_document_id}
+      and d.title_id=${lic.title_id} and d.document_type='DISTRIBUTION_AGREEMENT'
+      and d.status='UPLOAD_VERIFIED' and d.verified_at is not null) as schedule_ok,
+    exists (select 1 from bridge_legal_evidence_documents d where d.id::text=${lic.ownership_evidence_document_id}
+      and d.title_id=${lic.title_id} and d.document_type in ('OWNERSHIP_AGREEMENT','CHAIN_OF_TITLE','AUTHORIZATION_LETTER')
+      and d.status='UPLOAD_VERIFIED' and d.verified_at is not null) as ownership_ok`;
+  if (!verifiedDocs?.master_ok || !verifiedDocs?.schedule_ok || !verifiedDocs?.ownership_ok)
+    throw new Error("Legal approval blocked: executed Master Agreement, title Schedule and ownership evidence must remain independently verified");
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
   const [grant] = await tx<{ status: string }>`select status from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
