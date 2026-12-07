@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "npm:@supabase/supabase-js@2";
+/// <reference types="npm:@types/node@22.16.5" />
+import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import { createHash, createPrivateKey, createPublicKey, createSign } from "node:crypto";
 
 type Json = Record<string, unknown>;
