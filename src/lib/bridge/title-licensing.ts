@@ -109,6 +109,7 @@ export async function saveLoopLicense(
       ${JSON.stringify(schedule.media)}::jsonb,${schedule.effective_at},${schedule.expires_at},${schedule.exclusivity},
       ${JSON.stringify([{
         masterAgreementId: schedule.master_agreement_id,
+        agreementReference: scheduleAgreementReference,
         masterAgreementReference: schedule.agreement_reference,
         masterAgreementVersion: schedule.master_agreement_version,
         masterAgreementStatus: schedule.master_status,
@@ -493,6 +494,10 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       evidence: Array<{
         agreementReference?: string;
         ownershipReference?: string;
+        ownershipEvidenceDocumentId?: string;
+        masterAgreementReference?: string;
+        scheduleReference?: string;
+        scheduleVersion?: string;
         commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number; exploitationModel?: string; agreementVersion?: string };
       }>;
     }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
