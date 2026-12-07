@@ -24,7 +24,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
   });
   const accept = useMutation({
     mutationFn: (licenseId: string) => acceptBridgeDigitalLicense({
-      data: { licenseId, agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+      data: { licenseId, agreementVersion: licenses.data?.licenses.find((lic) => lic.id === licenseId)?.agreement_version ?? "" },
     }),
     onSuccess: async () => {
       setError("");
@@ -58,7 +58,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
               <p className="text-sm font-semibold">{lic.scope.replaceAll("_", " ")}</p>
               <span className="rounded-full border border-line px-2 py-1 text-xs">{lic.status}</span>
             </div>
-            <p className="text-sm text-muted">Digital TVOD · {lic.exclusivity.toLowerCase().replaceAll("_", " ")} · {Number(lic.revenue_share_percent)}% rights-holder share / 20% Loop</p>
+            <p className="text-sm text-muted">Digital TVOD · {lic.exclusivity.toLowerCase().replaceAll("_", " ")} · {Number(lic.revenue_share_percent)}% rights-holder share / {100 - Number(lic.revenue_share_percent)}% Loop</p>
             <p className="text-xs text-muted">Territory: {lic.territories.join(", ")} · Language: {lic.languages.join(", ")}</p>
             <p className="text-xs text-muted">Term: {lic.effective_at} to {lic.expires_at}</p>
             {lic.status === "PENDING_OWNER_ACCEPTANCE" ? (
