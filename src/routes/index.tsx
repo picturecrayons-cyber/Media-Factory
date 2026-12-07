@@ -379,7 +379,7 @@ function HeroCarousel({ slides }: { slides: Array<{ imageUrl: string; alt: strin
       {slides.length > 1 ? (
         <div className="flex items-center justify-center gap-2 border-t border-line px-4 py-3" aria-label="Choose carousel image">
           {slides.map((slide, index) => (
-            <button key={slide.imageUrl + index} type="button" aria-label={\`Show image \${index + 1}\`} aria-current={index === active ? "true" : undefined} onClick={() => setActive(index)} className={\`h-2.5 rounded-full transition-all \${index === active ? "w-7 bg-accent" : "w-2.5 bg-line-strong hover:bg-muted"}\`} />
+            <button key={slide.imageUrl + index} type="button" aria-label={`Show image ${index + 1}`} aria-current={index === active ? "true" : undefined} onClick={() => setActive(index)} className={`h-2.5 rounded-full transition-all ${index === active ? "w-7 bg-accent" : "w-2.5 bg-line-strong hover:bg-muted"}`} />
           ))}
         </div>
       ) : null}
