@@ -158,6 +158,7 @@ const qc = { ...owner, userId: "qc", internalRole: "qc_reviewer" as const };
 const legal = { ...owner, userId: "legal", internalRole: "legal_reviewer" as const };
 const license = {
   titleId: "title-123",
+  agreementScheduleId: "00000000-0000-4000-8000-000000000001",
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
   windowStart: "2026-01-01T00:00:00.000Z",
@@ -169,38 +170,15 @@ const license = {
   distributorSharePct: 20,
 };
 
-test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
+test("legacy grant-only licensing cannot create a rights grant without a title schedule", async () => {
   const f = await fixture();
   try {
-    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
-      grantId: string;
-    };
-    await f.sql.transaction((tx) =>
-      f.review(tx, qc, {
-        titleId: "title-123",
-        stage: "QC",
-        decision: "APPROVE",
-        note: "Playback and codec checked",
-      }),
+    await assert.rejects(
+      f.sql.transaction((tx) => f.save(tx, admin, license)),
+      /Legacy licence drafting is disabled/,
     );
-    await f.sql.transaction((tx) =>
-      f.review(tx, legal, {
-        titleId: "title-123",
-        stage: "LEGAL",
-        decision: "APPROVE",
-        note: "Ownership and agreement verified",
-        grantId: saved.grantId,
-      }),
-    );
-    assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
-      "LICENSING_READY",
-    );
-    assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "VALID",
-    );
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
+    assert.equal((await f.sql.query("select * from bridge_rights_grants")).length, 0);
+    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 0);
   } finally {
     await f.db.close();
   }
