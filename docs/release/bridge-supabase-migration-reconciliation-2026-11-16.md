@@ -89,13 +89,13 @@
 | 20261116090923 | bridge_title_owner_helper_search_path_hardening_20261116 | 824 | `486eba102805b78a28a4509466eecab3f2557cb4093dac20d619f51c6a946fba` |
 | 20261118123335 | bridge_master_language | 459 | `3a22cd57e41d7b0cbf0a40489c9b448981a9540bec672b0be34768213fc6b53c` |
 
-## Pending additive migration (not in the Production ledger)
+## Pending additive migrations (not in the Production ledger)
 
 This proposed DIT trigger hardening migration is included in disposable CI replay but has not been applied to any hosted database.
 
 | Version | Name | SQL bytes | SHA-256 |
 |---|---|---:|---|
-| 20261130135000 | harden_bridge_dit_hdd_trigger_search_path | 328 | `8b3da07fbdad974ba176d2ce7d8052441ee5ac30f754be91266efde13615454f` |
+| 20261130135000 | harden_bridge_dit_hdd_trigger_search_path | 328 | `8b3da07fbdad974ba176d2ce7d8052441ee5ac30f754be91266efde13615454f` |\n| 20261207120000 | bridge_original_idea_intake | 1221 | `e25d48229e02112a92f6d1035c413dfb5a9af90791d2e0955a61fb0d96e87658` |
 
 ## Previously committed files
 
