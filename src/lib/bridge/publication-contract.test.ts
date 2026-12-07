@@ -18,6 +18,7 @@ function harness(
     curation_status: "APPROVED",
     delivery_status: "READY",
   },
+  submissionType = "finished_film",
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
@@ -28,6 +29,7 @@ function harness(
     language: "Malayalam",
     master_key: "sealed/master",
     poster_key: "sealed/poster",
+    submission_type: submissionType,
   };
   const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join("?");
@@ -121,6 +123,18 @@ test("new and existing publications emit the status accepted by the Loop catalog
     assert.match(publication.query, /authorization_status = 'authorized'/);
     assert.ok(publication.values.includes(data.territories));
     assert.ok(publication.values.includes(data.windowEnd));
+  }
+});
+
+
+test("Story / Synopsis and Original Idea records cannot be published to Loop", async () => {
+  for (const submissionType of ["story_concept", "original_idea"]) {
+    const h = harness([grant], true, false, undefined, submissionType);
+    await assert.rejects(
+      h.authorize({ context, data }),
+      /Only completed Finished Film submissions can be authorized for Crayons Loop/,
+    );
+    assert.equal(h.writes.length, 0);
   }
 });
 
