@@ -50,9 +50,9 @@ export function StoryConceptDesk() {
   return (
     <section className="space-y-4">
       <div>
-        <h3 className="font-display text-2xl font-semibold">Story / Concept curation</h3>
+        <h3 className="font-display text-2xl font-semibold">Story / Synopsis & Original Idea curation</h3>
         <p className="mt-1 text-sm text-muted">
-          Review submissions before any buyer or investor introduction. Nothing auto-publishes to Loop.
+          Review both submission types in the existing curation queue before any buyer or investor introduction. Nothing auto-publishes to Loop.
         </p>
       </div>
 
