@@ -331,12 +331,22 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
+  it("allows an explicitly assigned Studio Super Admin while rejecting Buyer and Investor combinations", () => {
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
+  });
+
+  it("resolves the verified Studio Super Admin to the owner dashboard with staff-only permissions", () => {
+    const studioSuperAdmin = actor("studio-founder", "studio", "super_admin");
+    assert.equal(canAccessDashboard(studioSuperAdmin), true);
+    assert.equal(workspaceHome(studioSuperAdmin), "/dashboard");
+    assert.equal(hasPermission(studioSuperAdmin, "title.read_catalog"), true);
+    assert.equal(hasPermission(studioSuperAdmin, "loop.publish"), true);
+    assert.equal(hasPermission(studioSuperAdmin, "title.create"), false);
+    assert.equal(hasPermission(studioSuperAdmin, "title.update_own"), false);
   });
 });
