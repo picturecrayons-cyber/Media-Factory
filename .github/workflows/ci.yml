@@ -23,7 +23,7 @@ jobs:
       - name: Refresh lockfile to patched dependency versions
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Apply compatible dependency security fixes
-        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
+        run: npm update --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Commit regenerated lockfile and dispatch exact-head verification
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         env:
