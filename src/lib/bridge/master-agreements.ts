@@ -25,6 +25,7 @@ const scheduleInput = z.object({
   scheduleVersion: z.string().trim().min(1).max(80),
   executedDocumentId: z.string().trim().min(8).max(200),
   executedDocumentReference: z.string().trim().min(4).max(500),
+  ownershipEvidenceDocumentId: z.string().trim().min(8).max(200),
   rightsScope: z.array(z.string().trim().min(2).max(80)).min(1).max(30),
   territories: z.array(z.string().trim().min(2).max(32)).min(1).max(50),
   languages: z.array(z.string().trim().min(2).max(40)).min(1).max(20),
@@ -58,6 +59,13 @@ export const registerBridgeMasterAgreement = createServerFn({ method: "POST" })
       throw new Error("Master agreement dates are invalid");
     const sql = await getSql();
     return sql.transaction(async (tx) => {
+      const [document] = await tx<{ id: string }>`select id from bridge_creator_documents
+        where id=${data.executedDocumentId} and owner_user_id=${data.ownerUserId}
+          and owner_organization_id is not distinct from ${data.ownerOrganizationId ?? null}
+          and document_type in ('DISTRIBUTION_AGREEMENT','FINISHED_FILM_AGREEMENT')
+          and status='VERIFIED' and revoked_at is null
+        for update`;
+      if (!document) throw new Error("Master Agreement must be a verified private Creator/Studio document owned by the named rights holder");
       const [row] = await tx<{ id: string }>`insert into bridge_master_agreements(
         owner_user_id,owner_organization_id,agreement_reference,agreement_version,
         executed_document_id,executed_document_reference,signed_at,effective_at,expires_at,status,created_by
@@ -101,6 +109,13 @@ export const reviewBridgeMasterAgreement = createServerFn({ method: "POST" })
         if (new Date(agreement.effective_at) > new Date() ||
             (agreement.expires_at && new Date(agreement.expires_at) <= new Date()))
           throw new Error("Master agreement is outside its effective period");
+        const [evidence] = await tx<{ id: string }>`select d.id from bridge_master_agreements a
+          join bridge_creator_documents d on d.id=a.executed_document_id
+          where a.id=${agreement.id} and d.owner_user_id=a.owner_user_id
+            and d.owner_organization_id is not distinct from a.owner_organization_id
+            and d.document_type in ('DISTRIBUTION_AGREEMENT','FINISHED_FILM_AGREEMENT')
+            and d.status='VERIFIED' and d.revoked_at is null for update of d`;
+        if (!evidence) throw new Error("Executed Master Agreement evidence is no longer verified or owner-matched");
       }
       const next = data.decision === "APPROVE" ? "EXECUTED" : "REJECTED";
       await tx`update bridge_master_agreements
@@ -147,14 +162,23 @@ export const createBridgeTitleAgreementSchedule = createServerFn({ method: "POST
         throw new Error("Title schedule dates must fall within the Master Agreement term");
       if (!data.media.includes("TVOD") || !data.media.includes("CRAYONS_LOOP"))
         throw new Error("Loop TVOD schedule must explicitly include TVOD and CRAYONS_LOOP media");
+      const evidenceRows = await tx<{ id: string; document_type: string }>`select id::text,document_type
+        from bridge_legal_evidence_documents
+        where id::text in (${data.executedDocumentId},${data.ownershipEvidenceDocumentId})
+          and title_id=${data.titleId} and status='UPLOAD_VERIFIED' and verified_at is not null
+          and ((id::text=${data.executedDocumentId} and document_type='DISTRIBUTION_AGREEMENT')
+            or (id::text=${data.ownershipEvidenceDocumentId} and document_type in ('OWNERSHIP_AGREEMENT','CHAIN_OF_TITLE','AUTHORIZATION_LETTER')))
+        for update`;
+      if (evidenceRows.length !== 2 || data.executedDocumentId === data.ownershipEvidenceDocumentId)
+        throw new Error("The title needs separate verified executed-schedule and ownership/authority documents in the private Legal Evidence Vault");
       const [row] = await tx<{ id: string }>`insert into bridge_master_agreement_schedules(
         master_agreement_id,title_id,owner_user_id,owner_organization_id,schedule_reference,schedule_version,
-        executed_document_id,executed_document_reference,rights_scope,territories,languages,media,exclusivity,
+        executed_document_id,executed_document_reference,ownership_evidence_document_id,rights_scope,territories,languages,media,exclusivity,
         rights_holder_share_percent,loop_share_percent,effective_at,expires_at,status,created_by
       ) values (
         ${data.masterAgreementId},${data.titleId},${title.owner_user_id},${title.owner_organization_id},
         ${data.scheduleReference},${data.scheduleVersion},${data.executedDocumentId},${data.executedDocumentReference},
-        ${JSON.stringify(data.rightsScope)}::jsonb,${JSON.stringify(data.territories)}::jsonb,
+        ${data.ownershipEvidenceDocumentId},${JSON.stringify(data.rightsScope)}::jsonb,${JSON.stringify(data.territories)}::jsonb,
         ${JSON.stringify(data.languages)}::jsonb,${JSON.stringify(data.media)}::jsonb,${data.exclusivity},
         ${data.rightsHolderSharePct},${data.loopSharePct},${data.effectiveAt},${data.expiresAt},
         'PENDING_OWNER_ACCEPTANCE',${actor.userId}
