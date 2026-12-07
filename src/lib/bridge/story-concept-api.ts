@@ -205,7 +205,7 @@ export const createOriginalIdeaSubmission = createServerFn({ method: "POST" })
     const sql = await getSql();
     const slug = slugify(data.titleName, titleId);
 
-    const submissionId = await sql.transaction(async (tx) => {
+    await sql.transaction(async (tx) => {
       await tx`
         insert into bridge_titles (
           id, slug, name, owner_user_id, owner_account_type, status, synopsis,
@@ -242,7 +242,6 @@ export const createOriginalIdeaSubmission = createServerFn({ method: "POST" })
           titleId,
         },
       }, tx);
-      return id;
     });
     return { titleId, status: "DRAFT" as const, submissionType: "original_idea" as const };
   });
