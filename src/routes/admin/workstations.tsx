@@ -12,7 +12,7 @@ import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from
 
 export const Route = createFileRoute("/admin/workstations")({ component: AdminWorkstations });
 
-const TABS = ["Submissions", "Titles", "Concepts", "Duplicates", "QC", "Rights", "Assets", "Buyers", "Deliveries", "Audit"] as const;
+const TABS = ["Submissions", "Titles", "Duplicates", "QC", "Rights", "Assets", "Buyers", "Deliveries", "Audit"] as const;
 type Tab = (typeof TABS)[number];
 
 const STATUS_LABELS: Record<string, string> = {
@@ -74,11 +74,12 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
       </nav>
 
       {activeTab === "Submissions" ? (
-        <OwnerSubmissionQueue titles={data.titles} submissions={data.ownerSubmissions ?? []} />
+        <>
+          <OwnerSubmissionQueue titles={data.titles} submissions={data.ownerSubmissions ?? []} />
+          <StoryConceptDesk />
+        </>
       ) : activeTab === "Titles" ? (
         <TitleQueue titles={data.titles} review={review} />
-      ) : activeTab === "Concepts" ? (
-        <StoryConceptDesk />
       ) : activeTab === "Duplicates" ? (
         <DuplicateReviewSection actor={actor} />
       ) : activeTab === "QC" ? (
