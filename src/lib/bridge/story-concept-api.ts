@@ -227,22 +227,22 @@ export const createOriginalIdeaSubmission = createServerFn({ method: "POST" })
         ) values (
           ${titleId}, null, null, ${data.ideaDescription}, true, '{}', '{}', 'PENDING'
         )
-        returning id::text
+        returning id::text as id
       `;
-      return created[0]?.id ?? null;
-    });
-    if (!submissionId) throw new Error("Original Idea submission record was not created");
-
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "original_idea.create",
-      entityType: "bridge_story_concept_submission",
-      entityId: submissionId,
-      metadata: {
-        submissionType: "original_idea",
-        authorityConfirmed: true,
-        titleId,
-      },
+      const id = created[0]?.id;
+      if (!id) throw new Error("Original Idea submission record was not created");
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "original_idea.create",
+        entityType: "bridge_story_concept_submission",
+        entityId: id,
+        metadata: {
+          submissionType: "original_idea",
+          authorityConfirmed: true,
+          titleId,
+        },
+      }, tx);
+      return id;
     });
     return { titleId, status: "DRAFT" as const, submissionType: "original_idea" as const };
   });
