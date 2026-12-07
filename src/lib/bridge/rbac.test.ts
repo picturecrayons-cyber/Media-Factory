@@ -301,4 +301,26 @@ describe("server-side reviewer data isolation", () => {
   });
 
 
+  it("binds Super Admin role eligibility to the exact privileged identity result", () => {
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin", true), true);
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin", false), false);
+    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin", false), false);
+    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin", true), false);
+    assert.equal(isValidInternalRoleAssignment("investor", "super_admin", true), false);
+    assert.equal(isValidInternalRoleAssignment("studio", "admin", false), true);
+    assert.equal(isValidInternalRoleAssignment("studio", null, false), true);
+  });
+
+  it("does not give a Studio Super Admin owner capabilities without the founder binding", () => {
+    const unbound = { ...actor("studio-admin", "studio", "super_admin"), founderIdentityBound: false };
+    assert.equal(canAccessStudioWorkspace(unbound), false);
+    assert.equal(hasPermission(unbound, "title.create"), false);
+    assert.equal(hasPermission(unbound, "title.read_own"), false);
+    assert.equal(hasPermission(unbound, "title.read_catalog"), true);
+    const boundFounder = { ...unbound, founderIdentityBound: true };
+    assert.equal(canAccessStudioWorkspace(boundFounder), true);
+    assert.equal(hasPermission(boundFounder, "title.create"), true);
+    assert.equal(hasPermission(boundFounder, "title.read_own"), true);
+  });
+
 });
