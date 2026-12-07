@@ -33,6 +33,7 @@ export type VerifiedUser = {
   email: string | null;
   email_confirmed_at: string | null;
   user_metadata?: Record<string, unknown>;
+  assurance_level: "aal1" | "aal2" | null;
 };
 
 export async function getSessionUser(bearerToken?: string): Promise<VerifiedUser | null> {
@@ -60,11 +61,25 @@ export async function getSessionUser(bearerToken?: string): Promise<VerifiedUser
     };
 
     if (!user.id) return null;
+    // The Auth endpoint above validates this bearer token. Read the signed JWT's
+    // assurance claim only after that server-side validation succeeds.
+    let assuranceLevel: "aal1" | "aal2" | null = null;
+    try {
+      const payload = bearerToken.split(".")[1];
+      if (payload) {
+        const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
+        const claims = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="))) as { aal?: unknown };
+        if (claims.aal === "aal1" || claims.aal === "aal2") assuranceLevel = claims.aal;
+      }
+    } catch {
+      // Missing or malformed assurance claims remain null and fail closed.
+    }
     return {
       id: user.id,
       email: user.email ?? null,
       email_confirmed_at: user.email_confirmed_at ?? null,
       user_metadata: user.user_metadata,
+      assurance_level: assuranceLevel,
     };
   } catch (err) {
     if (err instanceof UnauthorizedError) throw err;
