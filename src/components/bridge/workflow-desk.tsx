@@ -352,6 +352,31 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             );
                           })()}
                         </div>
+                        {(() => {
+                          const titleLicense = workflow.data?.licenses?.find(
+                            (item) => item.rights_grant_id === selectedGrant.id,
+                          );
+                          const hasEvidence = Boolean(
+                            selectedGrant.evidence?.[0]?.agreementReference?.trim() &&
+                            selectedGrant.evidence?.[0]?.ownershipReference?.trim()
+                          );
+                          if (titleLicense?.status === "PENDING_OWNER_ACCEPTANCE") {
+                            return <p className="text-xs text-muted">Waiting for the registered title owner to accept this exact title licence.</p>;
+                          }
+                          return titleLicense?.status === "OWNER_ACCEPTED" &&
+                            hasEvidence &&
+                            hasPermission(actor, "title.rights_review") ? (
+                              <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+                                {button(
+                                  "Approve owner-accepted title licence",
+                                  () => approveBridgeDigitalLicense({
+                                    data: { licenseId: titleLicense.id, note },
+                                  }),
+                                  note.trim().length < 8,
+                                )}
+                              </div>
+                            ) : null;
+                        })()}
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
                         hasPermission(actor, "title.rights_review") ? (
