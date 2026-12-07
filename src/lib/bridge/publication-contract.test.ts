@@ -194,7 +194,6 @@ test("title licence contract accepts title-specific non-exclusive TVOD terms tot
     windowEnd: "2027-12-08T00:00:00.000Z",
     exclusivity: "NON_EXCLUSIVE",
     agreementReference: "agreement-version-1",
-    ownershipReference: "verified-ownership-evidence",
     rightsOwnerSharePct: 65,
     distributorSharePct: 35,
   };
