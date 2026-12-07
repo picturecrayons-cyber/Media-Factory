@@ -30,6 +30,10 @@ export const homepageSlideSchema = z.object({
 });
 const slidesSchema = z.array(homepageSlideSchema).max(5);
 
+export function canManageHomepageCarousel(actor: { internalRole: string | null }) {
+  return actor.internalRole === "super_admin";
+}
+
 type SiteRow = {
   hero_title: string;
   hero_body: string;
@@ -109,7 +113,7 @@ export const updateHomepageCarousel = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole !== "super_admin") {
+    if (!canManageHomepageCarousel(actor)) {
       throw new Error("Only the designated Super Admin can manage homepage carousel images");
     }
     const sql = await getSql();
