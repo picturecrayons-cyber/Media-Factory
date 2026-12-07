@@ -244,12 +244,14 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     schedule_status: string; master_status: string; schedule_owner_user_id: string;
     master_document_id: string; schedule_document_id: string; ownership_evidence_document_id: string;
     master_owner_user_id: string; master_owner_organization_id: string | null;
+    schedule_owner_organization_id: string | null; current_title_owner_user_id: string; current_title_owner_organization_id: string | null; current_title_owner_user_id: string; current_title_owner_organization_id: string | null;
     schedule_rights_holder_share_percent: number; schedule_loop_share_percent: number;
     schedule_effective_at: string | Date; schedule_expires_at: string | Date;
   }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.master_agreement_id,l.agreement_schedule_id,
       l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status,
       s.status as schedule_status,m.status as master_status,s.owner_user_id as schedule_owner_user_id,
-      m.executed_document_id as master_document_id,s.executed_document_id as schedule_document_id,
+      s.owner_organization_id as schedule_owner_organization_id,t.owner_user_id as current_title_owner_user_id,
+      t.owner_organization_id as current_title_owner_organization_id,m.executed_document_id as master_document_id,s.executed_document_id as schedule_document_id,
       s.ownership_evidence_document_id,s.rights_holder_share_percent as schedule_rights_holder_share_percent,
       s.loop_share_percent as schedule_loop_share_percent,s.effective_at as schedule_effective_at,
       s.expires_at as schedule_expires_at,m.owner_user_id as master_owner_user_id,
@@ -266,6 +268,10 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
   if (lic.master_owner_user_id !== lic.owner_user_id ||
+      lic.schedule_owner_user_id !== lic.owner_user_id || lic.current_title_owner_user_id !== lic.owner_user_id ||
+      lic.schedule_owner_organization_id !== lic.current_title_owner_organization_id ||
+      lic.master_owner_organization_id !== lic.current_title_owner_organization_id ||
+      Number(lic.schedule_rights_holder_share_percent) !== Number(lic.revenue_share_percent) ||
       new Date(lic.schedule_effective_at).getTime() !== new Date(lic.effective_at).getTime() ||
       new Date(lic.schedule_expires_at).getTime() !== new Date(lic.expires_at).getTime())
     throw new Error("Licence terms no longer match the owner-matched title schedule");
