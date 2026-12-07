@@ -65,6 +65,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   const [end, setEnd] = useState("");
   const [agreement, setAgreement] = useState("");
   const [ownership, setOwnership] = useState("");
+  const [shareSplit, setShareSplit] = useState("");
   const [selectedGrantByAgreement, setSelectedGrantByAgreement] = useState<Record<string, string>>({});
   function downloadStatement() {
     const safe = (v: string) =>
@@ -101,6 +102,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     return groups;
   }, {});
   const valid = grants.find((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
+  const shareParts = shareSplit.split(":").map((part) => Number(part.trim()));
+  const validShareSplit = shareParts.length === 2 && shareParts.every((part) => Number.isInteger(part) && part >= 1 && part <= 99) && shareParts[0] + shareParts[1] === 100;
   const pub = publication.data?.publication;
   const button = (label: string, run: () => Promise<unknown>, disabled = false) => (
     <button
@@ -213,10 +216,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
           ) : null}
           {stage === "Business" ? (
             <div className="space-y-4">
-              {title.id === "cb8c141dc72d727a53a4f35d8851e100" ? (
               <details className="rounded-xl border border-line p-3">
-                <summary className="cursor-pointer text-sm font-semibold">＋ Create digital licence proposal</summary>
-                <p className="mt-2 text-xs text-muted">Jananam · Digital TVOD · Non-exclusive · 80% rights holder / 20% Loop · agreement-defined window. Owner acceptance and evidence-based Bridge approval are required.</p>
+                <summary className="cursor-pointer text-sm font-semibold">＋ Create title licence proposal</summary>
+                <p className="mt-2 text-xs text-muted">Digital TVOD · Non-exclusive · commercial split and term must match this title's executed agreement. Owner acceptance and independent Bridge approval are required.</p>
                 {canOperateOnTitle(actor, title, "title.update_own", "title.license") ? (
                   <form
                     className="mt-3 grid gap-3 sm:grid-cols-2"
@@ -233,8 +235,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             exclusivity: "NON_EXCLUSIVE",
                             agreementReference: agreement,
                             ownershipReference: ownership,
-                            rightsOwnerSharePct: 80,
-                            distributorSharePct: 20,
+                            rightsOwnerSharePct: shareParts[0],
+                            distributorSharePct: shareParts[1],
                           },
                         }),
                       );
@@ -244,9 +246,10 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                     {input("License ends", end, setEnd, "datetime-local")}
                     {input("Agreement reference", agreement, setAgreement)}
                     {input("Ownership evidence reference", ownership, setOwnership)}
-                    <p className="text-xs text-muted">Rights holder share: 80% · Crayons Loop: 20% · TVOD · non-exclusive · dates from executed agreement</p>
+                    {input("Revenue split (rights holder:Loop)", shareSplit, setShareSplit)}
+                    <p className="text-xs text-muted">Enter the split from the executed agreement (for example 80:20). Both shares must be positive and total 100%.</p>
                     <button
-                      disabled={action.isPending || !start || !end || agreement.trim().length < 8 || ownership.trim().length < 8}
+                      disabled={action.isPending || !start || !end || agreement.trim().length < 8 || ownership.trim().length < 8 || !validShareSplit}
                       className="rounded-lg border border-line px-4 py-2 text-sm sm:col-span-2"
                     >
                       {action.isPending ? "Saving…" : "Save draft"}
@@ -254,7 +257,6 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   </form>
                 ) : null}
               </details>
-              ) : null}
               {input("Legal review note", note, setNote)}
               <p className="text-xs text-muted" aria-live="polite">
                 {note.trim().length < 8
