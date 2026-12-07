@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canManageHomepageCarousel, homepageSlideSchema } from "./site-content.ts";
+import { canManageHomepageCarousel, homepageSlideSchema } from "./site-content-policy.ts";
 
 test("accepts secure HTTPS carousel references with meaningful alt text", () => {
   assert.equal(homepageSlideSchema.safeParse({
