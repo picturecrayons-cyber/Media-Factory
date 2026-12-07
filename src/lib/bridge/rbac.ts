@@ -103,7 +103,14 @@ export function permissionsFor(actor: FounderAwareActor): Set<Permission> {
   if (isFounderDualCapabilityActor(actor)) {
     return new Set<Permission>([...(staff ?? []), ...ACCOUNT_PERMISSIONS.studio]);
   }
-  if (staff) return new Set<Permission>(staff);
+  if (staff) {
+    // Studio Super Admins retain internal powers, not owner powers, unless founder-bound.
+    if (actor.accountType === "studio" && actor.internalRole === "super_admin") {
+      const ownerOnly = new Set<Permission>(["title.create", "title.read_own", "title.update_own", "title.advance_upload", "asset.sign_upload"]);
+      return new Set<Permission>(staff.filter((permission) => !ownerOnly.has(permission)));
+    }
+    return new Set<Permission>(staff);
+  }
   return new Set<Permission>(ACCOUNT_PERMISSIONS[actor.accountType] ?? []);
 }
 
