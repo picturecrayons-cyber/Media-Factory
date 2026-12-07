@@ -42,6 +42,8 @@ async function writeAudit(tx: Sql, actorId: string, entityId: string, action: st
     values (${actorId},${action},'bridge_master_agreement',${entityId},${JSON.stringify(metadata)})`;
 }
 
+function toIso(value: string | Date) { return value instanceof Date ? value.toISOString() : new Date(value).toISOString(); }
+
 function requireSuperAdmin(actor: BridgeActor) {
   if (actor.internalRole !== "super_admin") throw new Error("Forbidden: Super Admin only");
 }
@@ -106,7 +108,7 @@ export const reviewBridgeMasterAgreement = createServerFn({ method: "POST" })
       if (agreement.created_by === actor.userId)
         throw new Error("The agreement author cannot perform its independent Legal review");
       if (data.decision === "APPROVE") {
-        if (agreement.expires_at && new Date(agreement.expires_at) <= new Date())
+        if (agreement.expires_at && new Date(String(agreement.expires_at)) <= new Date())
           throw new Error("Master agreement has expired");
         const [evidence] = await tx<{ id: string }>`select d.id from bridge_master_agreements a
           join bridge_creator_documents d on d.id=a.executed_document_id
@@ -156,7 +158,7 @@ export const createBridgeTitleAgreementSchedule = createServerFn({ method: "POST
         throw new Error("Master Agreement owner does not match the title's verified owner relationship");
       const start = new Date(data.effectiveAt);
       const end = new Date(data.expiresAt);
-      if (start < new Date(agreement.effective_at) ||
+      if (start < new Date(String(agreement.effective_at)) ||
           (agreement.expires_at && end > new Date(agreement.expires_at)))
         throw new Error("Title schedule dates must fall within the Master Agreement term");
       if (!data.media.includes("TVOD") || !data.media.includes("CRAYONS_LOOP"))
@@ -234,8 +236,8 @@ export const listOwnTitleAgreementSchedules = createServerFn({ method: "GET" })
       order by s.created_at desc limit 20`;
     return { schedules: rows.map((row) => ({
       ...row,
-      effective_at: row.effective_at instanceof Date ? row.effective_at.toISOString() : new Date(row.effective_at).toISOString(),
-      expires_at: row.expires_at instanceof Date ? row.expires_at.toISOString() : new Date(row.expires_at).toISOString(),
+      effective_at: row.effective_at instanceof Date ? row.effective_at.toISOString() : toIso(row.effective_at),
+      expires_at: row.expires_at instanceof Date ? row.expires_at.toISOString() : toIso(row.expires_at),
     })) };
   });
 
@@ -270,16 +272,16 @@ export const listBridgeMasterAgreements = createServerFn({ method: "GET" })
     return {
       agreements: agreements.map((row) => ({
         ...row,
-        signed_at: new Date(row.signed_at).toISOString(),
+        signed_at: toIso(row.signed_at),
         effective_at: new Date(row.effective_at).toISOString(),
         expires_at: row.expires_at ? new Date(row.expires_at).toISOString() : null,
-        legal_reviewed_at: row.legal_reviewed_at ? new Date(row.legal_reviewed_at).toISOString() : null,
+        legal_reviewed_at: row.legal_reviewed_at ? toIso(row.legal_reviewed_at) : null,
       })),
       schedules: schedules.map((row) => ({
         ...row,
         effective_at: new Date(row.effective_at).toISOString(),
         expires_at: new Date(row.expires_at).toISOString(),
-        owner_accepted_at: row.owner_accepted_at ? new Date(row.owner_accepted_at).toISOString() : null,
+        owner_accepted_at: row.owner_accepted_at ? toIso(row.owner_accepted_at) : null,
         legal_reviewed_at: row.legal_reviewed_at ? new Date(row.legal_reviewed_at).toISOString() : null,
       })),
     };
