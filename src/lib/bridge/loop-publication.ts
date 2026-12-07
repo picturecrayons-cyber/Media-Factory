@@ -480,7 +480,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         expires_at: string | Date; owner_user_id: string;
       }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id
         from bridge_title_licenses
-        where title_id=${data.bridgeTitleId} and status='APPROVED'
+        where title_id=${data.bridgeTitleId} and status in ('APPROVED','AUTHORIZED')
           and effective_at <= now() and expires_at > now()
         order by approved_at desc limit 1 for update`;
       if (!activeLicense) throw new Error("No Bridge-approved owner-consented title licence is active.");
@@ -563,14 +563,14 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) on conflict (license_id,destination) do update set
         status='AUTHORIZED',authorization_version=bridge_title_license_destinations.authorization_version+1,
         authorized_by=excluded.authorized_by,authorized_at=now(),revoked_at=null,metadata=excluded.metadata,updated_at=now()`;
-      await sql`update bridge_title_licenses set status='AUTHORIZED',updated_at=now() where id=${activeLicense.id}`;
+      -- Title licence approval remains distinct from each destination authorization.
       const [owner] = await sql<{ owner_user_id: string }>`select owner_user_id from bridge_titles where id=${title.id}`;
       await sql`insert into bridge_notifications(
         event_key,recipient_user_id,category,title,message,target_path,source_type,source_id
       ) values (
-        ${`title-license:${activeLicense.id}:loop-authorized`},${owner.owner_user_id},'LICENSING',
+        ${`title-license:${activeLicense.id}:destination:CRAYONS_LOOP:authorized:v1`},${owner.owner_user_id},'LICENSING',
         ${`Your title is licensed to Crayons Loop: ${title.name}`},
-        ${`Bridge authorized Crayons Loop. Digital distribution, non-exclusive, 0% revenue share, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
+        ${`Bridge authorized Crayons Loop. Digital distribution, non-exclusive, 0% rights-owner share / 100% distributor allocation, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
         ${`/title/${title.id}?tab=licensing`,'bridge_title',${title.id}
       ) on conflict(event_key) do nothing`;
       await writeAudit({
