@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { StoryConceptDesk } from "@/components/bridge/story-concept-desk";
+import { MasterAgreementDesk } from "@/components/bridge/master-agreement-desk";
 import { hasPermission } from "@/lib/bridge/rbac";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { listAdminWorkstations, reviewAdminTitle, setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
@@ -12,7 +13,7 @@ import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from
 
 export const Route = createFileRoute("/admin/workstations")({ component: AdminWorkstations });
 
-const TABS = ["Titles", "Concepts", "QC", "Rights", "Assets", "Buyers", "Deliveries", "Audit"] as const;
+const TABS = ["Titles", "Master Agreements", "Concepts", "QC", "Rights", "Assets", "Buyers", "Deliveries", "Audit"] as const;
 type Tab = (typeof TABS)[number];
 
 const STATUS_LABELS: Record<string, string> = {
@@ -65,7 +66,7 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
       </section>
 
       <nav className="flex gap-2 overflow-x-auto border-b border-line pb-2">
-        {TABS.map((tab) => (
+        {TABS.filter((tab) => tab !== "Master Agreements" || actor.internalRole === "super_admin" || hasPermission(actor, "title.rights_review")).map((tab) => (
           <button key={tab} type="button" onClick={() => setActiveTab(tab)}
             className={"whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition " + (activeTab === tab ? "bg-fg text-bg" : "border border-line bg-surface text-muted hover:text-fg")}>
             {tab}
@@ -75,7 +76,7 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
 
       {activeTab === "Titles" ? (
         <TitleQueue titles={data.titles} review={review} />
-      ) : activeTab === "Concepts" ? (
+      ) : activeTab === "Master Agreements" && (actor.internalRole === "super_admin" || hasPermission(actor, "title.rights_review")) ? (\n        <MasterAgreementDesk actor={actor} titles={data.titles} />\n      ) : activeTab === "Concepts" ? (
         <StoryConceptDesk />
       ) : activeTab === "QC" ? (
         <ReviewQueue title="QC Review" description="Review technical quality before rights review." titles={qcQueue}
