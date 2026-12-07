@@ -608,6 +608,21 @@ export const suspendLoopPublication = createServerFn({ method: "POST" })
       set status = 'suspended', listed = false, published = false, updated_at = now()
       where id = ${pubs[0].loop_title_id}
     `;
+      await sql`
+        update bridge_title_license_destinations
+        set status='SUSPENDED', authorization_version=authorization_version+1, updated_at=now()
+        where title_id=${data.bridgeTitleId} and destination='CRAYONS_LOOP' and status='AUTHORIZED'
+      `;
+      const [owner] = await sql<{owner_user_id:string}> `select owner_user_id from bridge_titles where id=${data.bridgeTitleId}`;
+      if (owner?.owner_user_id) await sql`
+        insert into bridge_notifications(event_key,recipient_user_id,category,title,message,target_path,source_type,source_id)
+        values (
+          ${'loop:' + data.bridgeTitleId + ':suspended:' + new Date().toISOString()},
+          ${owner.owner_user_id},'LICENSING','Crayons Loop publication suspended',
+          ${'Bridge suspended the Crayons Loop destination. Reason: ' + (data.reason || 'Operational suspension')},
+          ${'/title/' + data.bridgeTitleId + '?tab=licensing'},'bridge_title',${data.bridgeTitleId}
+        ) on conflict(event_key) do nothing
+      `;
 
       await writeAudit(
         {
@@ -648,6 +663,21 @@ export const revokeLoopPublication = createServerFn({ method: "POST" })
       set status = 'revoked', listed = false, published = false, updated_at = now()
       where id = ${pubs[0].loop_title_id}
     `;
+      await sql`
+        update bridge_title_license_destinations
+        set status='REVOKED', revoked_at=now(), authorization_version=authorization_version+1, updated_at=now()
+        where title_id=${data.bridgeTitleId} and destination='CRAYONS_LOOP' and status in ('AUTHORIZED','SUSPENDED')
+      `;
+      const [owner] = await sql<{owner_user_id:string}> `select owner_user_id from bridge_titles where id=${data.bridgeTitleId}`;
+      if (owner?.owner_user_id) await sql`
+        insert into bridge_notifications(event_key,recipient_user_id,category,title,message,target_path,source_type,source_id)
+        values (
+          ${'loop:' + data.bridgeTitleId + ':revoked:' + new Date().toISOString()},
+          ${owner.owner_user_id},'LICENSING','Crayons Loop publication revoked',
+          'Bridge revoked the Crayons Loop destination authorization. The title is no longer listed or playable through this destination.',
+          ${'/title/' + data.bridgeTitleId + '?tab=licensing'},'bridge_title',${data.bridgeTitleId}
+        ) on conflict(event_key) do nothing
+      `;
 
       await writeAudit(
         {
