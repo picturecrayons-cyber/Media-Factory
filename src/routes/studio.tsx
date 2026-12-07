@@ -49,8 +49,12 @@ function Studio() {
                     <p className="mt-1 text-sm text-muted">Submit a completed film for rights and buyer review</p>
                   </Link>
                   <Link to="/submit-concept" className="rounded-sm border border-line p-4 hover:border-accent">
-                    <strong>Story / Concept</strong>
-                    <p className="mt-1 text-sm text-muted">Submit a story or concept for separate curation</p>
+                    <strong>Story / Synopsis</strong>
+                    <p className="mt-1 text-sm text-muted">Submit a developed story or synopsis for curation</p>
+                  </Link>
+                  <Link to="/submit-idea" className="rounded-sm border border-line p-4 hover:border-accent">
+                    <strong>Original Idea</strong>
+                    <p className="mt-1 text-sm text-muted">Submit an idea without a film, screenplay or synopsis</p>
                   </Link>
                 </div>
               </div>
