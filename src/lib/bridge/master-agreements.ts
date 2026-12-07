@@ -5,6 +5,7 @@ import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor, type BridgeActor } from "./session";
 import { assertPermission, canReadTitle, canReadLegalReviewData } from "./rbac";
 import { loadTitle } from "./titles";
+import { assertIndependentAgreementReviewer } from "./master-agreement-policy";
 
 const agreementInput = z.object({
   ownerUserId: z.string().min(3).max(200),
@@ -48,10 +49,7 @@ function requireSuperAdmin(actor: BridgeActor) {
   if (actor.internalRole !== "super_admin") throw new Error("Forbidden: Super Admin only");
 }
 
-export function assertIndependentAgreementReviewer(agreement: { created_by: string }, actor: BridgeActor) {
-  if (agreement.created_by === actor.userId)
-    throw new Error("The agreement author cannot perform its independent Legal review");
-}
+
 
 export const registerBridgeMasterAgreement = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
