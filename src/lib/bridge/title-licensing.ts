@@ -11,9 +11,9 @@ import { loopLicenseInput } from "./workflow-policy";
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
   exclusivity: "NON_EXCLUSIVE",
-  revenueSharePercent: 0,
-  termYears: 5,
-  agreementVersion: "digital-nonexclusive-5y-zero-share-v1",
+  revenueSharePercent: 80,
+  
+  agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
 } as const;
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
@@ -65,14 +65,14 @@ export async function saveLoopLicense(
     throw new Error("License window must be in the future and end after its start");
   if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
     throw new Error("The fast digital licence template is non-exclusive only");
-  if (data.rightsOwnerSharePct !== 0 || data.distributorSharePct !== 100)
-    throw new Error("The proposed template allocates 0% to the rights owner and 100% to the distributor");
+  if (data.titleId !== "cb8c141dc72d727a53a4f35d8851e100")
+    throw new Error("The approved 80:20 TVOD template is currently scoped to Jananam only");
+  if (data.rightsOwnerSharePct !== 80 || data.distributorSharePct !== 20)
+    throw new Error("Jananam's approved split is 80% rights holder / 20% Crayons Loop");
   const start = new Date(data.windowStart);
   const end = new Date(data.windowEnd);
-  const expectedEnd = new Date(start);
-  expectedEnd.setUTCFullYear(expectedEnd.getUTCFullYear() + DEFAULT_DIGITAL_LICENSE.termYears);
-  if (Math.abs(end.getTime() - expectedEnd.getTime()) > 24 * 60 * 60 * 1000)
-    throw new Error("The fast digital licence template has a five-year term");
+  const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
+  if (!Number.isFinite(termYears) || termYears <= 0) throw new Error("A valid agreement term is required");
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
@@ -81,7 +81,7 @@ export async function saveLoopLicense(
         agreementReference: data.agreementReference,
         ownershipReference: data.ownershipReference,
         template: DEFAULT_DIGITAL_LICENSE,
-        commercialTerms: { rightsOwnerSharePct: 0, distributorSharePct: 100 },
+        commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: DEFAULT_DIGITAL_LICENSE.agreementVersion }, 
         ownerAcceptanceRequired: true,
       }])}::jsonb,'DRAFT',${actor.userId}) returning id`;
   const [license] = await tx<{ id: string }>`insert into bridge_title_licenses(
@@ -89,7 +89,7 @@ export async function saveLoopLicense(
     effective_at,expires_at,agreement_version,created_by
   ) values (
     ${data.titleId},${grant.id},${title.owner_user_id},'PENDING_OWNER_ACCEPTANCE',
-    'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',0,5,${data.windowStart},${data.windowEnd},
+    'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',80,${termYears},${data.windowStart},${data.windowEnd},
     ${DEFAULT_DIGITAL_LICENSE.agreementVersion},${actor.userId}
   ) returning id`;
   await notifyTitleOwner(tx, {
@@ -97,7 +97,7 @@ export async function saveLoopLicense(
     eventKey: `title-license:${license.id}:owner-acceptance`,
     category: "LICENSING",
     title: "Digital licence proposed",
-    message: "Bridge has prepared a five-year, non-exclusive digital distribution proposal with 0% allocated to the rights owner and 100% to the distributor. Review the exact title, destination, rights, territory, language, term and commercial terms. Accept only if authorized to bind the rights owner. Bridge approval remains separate.",
+    message: "Bridge has prepared a non-exclusive digital TVOD licence proposal with 80% of Net Receipts allocated to the rights holder and 20% to Crayons Loop. Review the exact title, destination, rights, territory, language, term and commercial terms. Accept only if authorized to bind the rights owner. Bridge approval remains separate.",
     targetPath: `/title/${data.titleId}?tab=licensing`,
   });
   await audit(tx, actor.userId, data.titleId, "license.digital_draft_created", {
