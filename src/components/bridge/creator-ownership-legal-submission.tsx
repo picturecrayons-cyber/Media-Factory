@@ -10,6 +10,7 @@ import {
   submitMyOwnershipLegalPackage,
 } from "@/lib/bridge/ownership-legal-submission";
 import { listCreatorDocuments } from "@/lib/bridge/creator-documents";
+import { supabase } from "@/lib/supabase";
 
 type Payload = {
   legalName:string; contactEmail:string; contactPhone:string; banner:string;
@@ -78,9 +79,54 @@ export function OwnershipLegalReviewQueue({canDecide,canIntake}:{canDecide:boole
   const q=useQuery({queryKey:["ownership-legal-review-queue"],queryFn:()=>listOwnershipLegalReviewQueue(),retry:false});
   const [reasons,setReasons]=useState<Record<string,string>>({});
   const [message,setMessage]=useState("");
+  const [mfaCode,setMfaCode]=useState("");
+  const [mfaFactorId,setMfaFactorId]=useState("");
+  const [mfaBusy,setMfaBusy]=useState(false);
+  const [mfaMessage,setMfaMessage]=useState("");
+  const requiresMfa=q.isError && /MFA_REQUIRED|AAL2 authentication required/i.test(q.error.message);
+  useEffect(()=>{
+    if(!requiresMfa)return;
+    let active=true;
+    void supabase.auth.mfa.listFactors().then(({data,error})=>{
+      if(!active)return;
+      if(error){setMfaMessage("Authenticator factors could not be loaded. Refresh your sign-in and retry.");return;}
+      const factor=data.totp.find(item=>item.status==="verified");
+      if(factor){setMfaFactorId(factor.id);setMfaMessage("Enter the current 6-digit code from your enrolled authenticator app.");}
+      else setMfaMessage("No verified authenticator is enrolled on this account. Enrol and verify TOTP in Account Security, then reload this queue.");
+    }).catch(()=>{if(active)setMfaMessage("Authenticator factors could not be loaded. Refresh your sign-in and retry.");});
+    return()=>{active=false;};
+  },[requiresMfa]);
+  const verifyMfa=async()=>{
+    if(!mfaFactorId || !/^\\d{6}$/.test(mfaCode)){setMfaMessage("Enter the 6-digit authenticator code.");return;}
+    setMfaBusy(true);setMfaMessage("");
+    try{
+      const {error}=await supabase.auth.mfa.challengeAndVerify({factorId:mfaFactorId,code:mfaCode});
+      if(error)throw error;
+      const {data:assurance,error:assuranceError}=await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if(assuranceError)throw assuranceError;
+      if(assurance.currentLevel!=="aal2")throw new Error("The session has not reached AAL2. Complete the authenticator challenge again.");
+      setMfaCode("");
+      await supabase.auth.refreshSession();
+      await qc.invalidateQueries({queryKey:["ownership-legal-review-queue"]});
+      setMfaMessage("Authenticator verified. Reloading the confidential Legal queue…");
+    }catch(error){setMfaMessage(error instanceof Error?error.message:"Authenticator verification failed.");}
+    finally{setMfaBusy(false);}
+  };
   const intakeDecision=useMutation({mutationFn:(x:{packageId:string;decision:"ACCEPT_INTAKE"|"REQUEST_CORRECTIONS"|"REJECT";reason?:string})=>decideOwnershipLegalIntake({data:x}),onSuccess:async()=>{setMessage("Super Admin intake decision recorded. Legal approval remains a separate gate.");await qc.invalidateQueries({queryKey:["ownership-legal-review-queue"]});},onError:e=>setMessage(e instanceof Error?e.message:"Intake decision failed.")});
   const decision=useMutation({mutationFn:(x:{packageId:string;decision:"START_REVIEW"|"REQUEST_CORRECTIONS"|"APPROVE"|"REJECT";reason?:string})=>decideOwnershipLegalPackage({data:x}),onSuccess:async()=>{setMessage("Legal review event recorded. Canonical ownership and rights grants remain unchanged.");await qc.invalidateQueries({queryKey:["ownership-legal-review-queue"]});},onError:e=>setMessage(e instanceof Error?e.message:"Decision failed.")});
   if(q.isPending)return <p className="text-sm text-muted">Loading private ownership packages…</p>;
+  if(q.isError && requiresMfa)return <section className="space-y-3 rounded-2xl border border-line bg-surface p-5" role="region" aria-label="Legal queue authenticator verification">
+    <p className="text-xs font-semibold uppercase tracking-widest text-accent">Super Admin / Legal security check</p>
+    <h2 className="font-display text-xl font-semibold">Authenticator verification required</h2>
+    <p className="text-sm text-muted">The confidential Legal queue requires an AAL2 session. Verify your enrolled authenticator to continue. No Legal data or decision controls are loaded before verification.</p>
+    {mfaMessage?<p role="status" className="text-sm text-muted">{mfaMessage}</p>:null}
+    {mfaFactorId?<form className="flex flex-wrap gap-2" onSubmit={event=>{event.preventDefault();void verifyMfa();}}>
+      <label className="sr-only" htmlFor="legal-queue-mfa-code">6-digit authenticator code</label>
+      <input id="legal-queue-mfa-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={mfaCode} onChange={event=>setMfaCode(event.target.value.replace(/\\D/g,"").slice(0,6))} placeholder="6-digit code" className="w-40 rounded-lg border border-line bg-elevated px-3 py-2 text-sm" />
+      <button type="submit" disabled={mfaBusy||mfaCode.length!==6} className="rounded-full bg-fg px-4 py-2 text-sm font-semibold text-bg disabled:opacity-40">{mfaBusy?"Verifying…":"Verify & open Legal queue"}</button>
+    </form>:null}
+    <button type="button" onClick={()=>void q.refetch()} className="text-xs font-semibold text-accent underline">Retry queue</button>
+  </section>;
   if(q.isError)return <p role="alert" className="text-sm text-red-500">Legal queue unavailable: {q.error.message}</p>;
   const packages=q.data?.packages ?? [];
   return <section className="space-y-4 rounded-2xl border border-line bg-surface p-5"><header><p className="text-xs font-semibold uppercase tracking-widest text-accent">Confidential · Legal / Super Admin</p><h2 className="font-display text-2xl font-semibold">Ownership & Chain-of-Title Review</h2><p className="text-sm text-muted">Full declarations and attached evidence are accessible only to Legal Reviewer and Super Admin. Final Legal decisions require the Legal Reviewer role.</p></header>{message?<p role="status" className="text-sm">{message}</p>:null}{packages.length===0?<p className="text-sm text-muted">No submitted ownership packages are awaiting Legal review.</p>:packages.map(p=><article key={p.id} className="space-y-3 rounded-xl border border-line p-4"><div className="flex flex-wrap justify-between gap-2"><div><h3 className="font-semibold">{p.title_name}</h3><p className="text-xs text-muted">Package v{p.package_version} · Intake: {p.intake_status} · Legal: {p.status} · Submitted {new Date(p.submitted_at).toLocaleString()}</p></div><span className="text-xs font-mono">{p.agreement_sha256.slice(0,16)}…</span></div><pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg bg-elevated p-3 text-xs">{p.generated_agreement}</pre><details><summary className="cursor-pointer text-sm font-semibold">Structured declaration and evidence references</summary><pre className="mt-2 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(p.payload,null,2)}</pre><div className="mt-2 flex flex-wrap gap-2">{(Array.isArray(p.payload.evidenceDocumentIds)?p.payload.evidenceDocumentIds:[]).filter((id):id is string=>typeof id==="string").map(id=><button key={id} type="button" onClick={async()=>{const tab=window.open("about:blank","_blank");try{const file=await requestOwnershipLegalEvidenceDownload({data:{packageId:p.id,documentId:id}});if(tab){tab.opener=null;tab.location.href=file.url;}else{setMessage("Allow pop-ups to open the private evidence file.");}}catch(error){tab?.close();setMessage(error instanceof Error?error.message:"Evidence download failed.");}}} className="rounded-full border border-line px-3 py-2 text-xs">Open evidence · {id.slice(0,8)}</button>)}</div></details>{canIntake && ["SUBMITTED","CORRECTIONS_REQUESTED"].includes(p.intake_status)?<><Area label="Super Admin intake reason" value={reasons[p.id]??""} onChange={v=>setReasons(s=>({...s,[p.id]:v}))}/><div className="flex flex-wrap gap-2"><button type="button" disabled={intakeDecision.isPending} onClick={()=>intakeDecision.mutate({packageId:p.id,decision:"ACCEPT_INTAKE"})} className="rounded-full border border-line px-3 py-2 text-xs font-semibold">Accept intake</button><button type="button" disabled={intakeDecision.isPending||(reasons[p.id]??"").trim().length<8} onClick={()=>intakeDecision.mutate({packageId:p.id,decision:"REQUEST_CORRECTIONS",reason:reasons[p.id]??""})} className="rounded-full border border-line px-3 py-2 text-xs font-semibold">Request corrections</button><button type="button" disabled={intakeDecision.isPending||(reasons[p.id]??"").trim().length<8} onClick={()=>intakeDecision.mutate({packageId:p.id,decision:"REJECT",reason:reasons[p.id]??""})} className="rounded-full border border-line px-3 py-2 text-xs font-semibold">Reject intake</button></div></>:null}{canDecide && p.intake_status==="ACCEPTED_INTAKE"?<><Area label="Legal review / correction reason" value={reasons[p.id]??""} onChange={v=>setReasons(s=>({...s,[p.id]:v}))}/><div className="flex flex-wrap gap-2">{(["START_REVIEW","REQUEST_CORRECTIONS","APPROVE","REJECT"] as const).map(d=><button key={d} type="button" disabled={decision.isPending||(["REQUEST_CORRECTIONS","APPROVE","REJECT"].includes(d)&&(reasons[p.id]??"").trim().length<8)} onClick={()=>decision.mutate({packageId:p.id,decision:d,reason:reasons[p.id]??""})} className="rounded-full border border-line px-3 py-2 text-xs font-semibold">{d.replaceAll("_"," ")}</button>)}</div></>:null}</article>)}</section>;
