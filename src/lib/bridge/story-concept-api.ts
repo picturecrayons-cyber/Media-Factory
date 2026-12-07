@@ -252,7 +252,7 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
     const sql = await getSql();
 
     try {
-      const rows = await sql<ConceptRow & { title_name: string }>`
+      const rows = await sql<ConceptRow & { title_name: string; submission_type: string }>`
         select c.*, t.name as title_name, t.submission_type
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
@@ -291,7 +291,7 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
 
     const sql = await getSql();
     try {
-      const rows = await sql<ConceptRow & { title_name: string; owner_user_id: string }>`
+      const rows = await sql<ConceptRow & { title_name: string; owner_user_id: string; submission_type: string }>`
         select c.*, t.name as title_name, t.owner_user_id, t.submission_type
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
