@@ -222,7 +222,7 @@ function OwnerSubmissionQueue({
                     onClick={() => mutation.mutate({ data: {
                       titleId: submission.title_id,
                       decision: "REQUEST_CORRECTIONS",
-                      reason: correctionReasons[submission.title_id].trim(),
+                      reason: (correctionReasons[submission.title_id] ?? "").trim(),
                     } })}
                   >
                     Request corrections
