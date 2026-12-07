@@ -484,7 +484,8 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           and effective_at <= now() and expires_at > now()
         order by approved_at desc limit 1 for update`;
       if (!activeLicense) throw new Error("No Bridge-approved owner-consented title licence is active.");
-      if (new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
+      if (!data.windowStart || !data.windowEnd ||
+          new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
           new Date(activeLicense.expires_at).toISOString() !== new Date(data.windowEnd).toISOString()) {
         throw new Error("Destination window must exactly match the owner-accepted Bridge licence term.");
       }
