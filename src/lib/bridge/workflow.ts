@@ -334,7 +334,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
       window_start: string | Date | null;
       window_end: string | Date | null;
       reviewed_at: string | Date;
-      evidence: Array<{ commercialTerms?: { rightsOwnerSharePct: number } }>;
+      evidence: Array<{ commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number } }>;
     }>`
       select g.window_start,g.window_end,l.reviewed_at,g.evidence from bridge_rights_grants g
         join bridge_legal_cases l on l.evidence->0->>'grantId'=g.id::text
@@ -350,19 +350,26 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
             new Date(g.window_end).getTime() > at &&
             new Date(g.reviewed_at).getTime() <= at,
         );
-        const share =
-          candidates.length === 1
-            ? candidates[0].evidence?.[0]?.commercialTerms?.rightsOwnerSharePct
-            : null;
+        const terms = candidates.length === 1 ? candidates[0].evidence?.[0]?.commercialTerms : null;
+        const ownerShare = terms?.rightsOwnerSharePct;
+        const loopShare = terms?.distributorSharePct;
+        const validSplit =
+          typeof ownerShare === "number" &&
+          typeof loopShare === "number" &&
+          Number.isInteger(ownerShare) &&
+          Number.isInteger(loopShare) &&
+          ownerShare >= 0 &&
+          loopShare >= 0 &&
+          ownerShare + loopShare === 100;
         return {
           ...receipt,
           grossProducerSharePaise:
-            receipt.amountPaise !== null &&
-            typeof share === "number" &&
-            Number.isInteger(share) &&
-            share >= 0 &&
-            share <= 100
-              ? producerSharePaise(receipt.amountPaise, share)
+            receipt.amountPaise !== null && validSplit
+              ? producerSharePaise(receipt.amountPaise, ownerShare)
+              : null,
+          grossLoopCommissionPaise:
+            receipt.amountPaise !== null && validSplit
+              ? producerSharePaise(receipt.amountPaise, loopShare)
               : null,
         };
       }),
