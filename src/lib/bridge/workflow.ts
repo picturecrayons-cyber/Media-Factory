@@ -169,6 +169,21 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
 
     // Do not query restricted data for actors without the corresponding
     // permission; response-field redaction after retrieval is insufficient.
+    // Title licence proposals are visible only to their owner or authorized rights reviewers.
+    const licenses = (canReadLegal || (!actor.internalRole && (actor.accountType === "studio" || actor.accountType === "independent_creator")))
+      ? await sql<{
+          id: string; rights_grant_id: string; status: string; scope: string; exclusivity: string;
+          revenue_share_percent: number; term_years: number; effective_at: string | Date;
+          expires_at: string | Date; owner_accepted_at: string | Date | null; agreement_version: string;
+        }>`select id,rights_grant_id,status,scope,exclusivity,revenue_share_percent,term_years,
+          effective_at,expires_at,owner_accepted_at,agreement_version
+          from bridge_title_licenses
+          where title_id=${data.titleId} and (
+            owner_user_id=${actor.userId} or ${canReadLegal}
+          )
+          order by created_at desc limit 10`
+      : [];
+
     const grants = canReadLegal ? await sql<{
       id: string;
       status: string;
@@ -180,7 +195,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       evidence: Array<{
         agreementReference?: string;
         ownershipReference?: string;
-        commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number };
+        commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number; exploitationModel?: string; agreementVersion?: string };
       }>;
     }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
 
@@ -204,6 +219,12 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
 
     return {
+      licenses: licenses.map((row) => ({
+        ...row,
+        effective_at: safeIsoDate(row.effective_at),
+        expires_at: safeIsoDate(row.expires_at),
+        owner_accepted_at: row.owner_accepted_at ? safeIsoDate(row.owner_accepted_at) : null,
+      })),
       grants: grants.map((g) => ({
         ...g,
         window_start: safeIsoDate(g.window_start),
@@ -313,7 +334,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
       window_start: string | Date | null;
       window_end: string | Date | null;
       reviewed_at: string | Date;
-      evidence: Array<{ commercialTerms?: { rightsOwnerSharePct: number } }>;
+      evidence: Array<{ commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number } }>;
     }>`
       select g.window_start,g.window_end,l.reviewed_at,g.evidence from bridge_rights_grants g
         join bridge_legal_cases l on l.evidence->0->>'grantId'=g.id::text
@@ -329,19 +350,26 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
             new Date(g.window_end).getTime() > at &&
             new Date(g.reviewed_at).getTime() <= at,
         );
-        const share =
-          candidates.length === 1
-            ? candidates[0].evidence?.[0]?.commercialTerms?.rightsOwnerSharePct
-            : null;
+        const terms = candidates.length === 1 ? candidates[0].evidence?.[0]?.commercialTerms : null;
+        const ownerShare = terms?.rightsOwnerSharePct;
+        const loopShare = terms?.distributorSharePct;
+        const validSplit =
+          typeof ownerShare === "number" &&
+          typeof loopShare === "number" &&
+          Number.isInteger(ownerShare) &&
+          Number.isInteger(loopShare) &&
+          ownerShare >= 0 &&
+          loopShare >= 0 &&
+          ownerShare + loopShare === 100;
         return {
           ...receipt,
           grossProducerSharePaise:
-            receipt.amountPaise !== null &&
-            typeof share === "number" &&
-            Number.isInteger(share) &&
-            share >= 0 &&
-            share <= 100
-              ? producerSharePaise(receipt.amountPaise, share)
+            receipt.amountPaise !== null && validSplit
+              ? producerSharePaise(receipt.amountPaise, ownerShare)
+              : null,
+          grossLoopCommissionPaise:
+            receipt.amountPaise !== null && validSplit
+              ? producerSharePaise(receipt.amountPaise, loopShare)
               : null,
         };
       }),

@@ -4,9 +4,9 @@ import {
   getTitleWorkflow,
   getTitleRevenue,
   recordSettlementEvidence,
-  submitLoopLicense,
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
+import { approveBridgeDigitalLicense, submitLoopLicense } from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
@@ -63,21 +63,21 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   });
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
-  const [exclusive, setExclusive] = useState(false);
   const [agreement, setAgreement] = useState("");
   const [ownership, setOwnership] = useState("");
-  const [ownerShare, setOwnerShare] = useState("");
   const [selectedGrantByAgreement, setSelectedGrantByAgreement] = useState<Record<string, string>>({});
   function downloadStatement() {
     const safe = (v: string) =>
       '"' + (/^[=+@-]/.test(v) ? "'" : "") + v.replaceAll('"', '""') + '"';
     const lines = [
-      ["Payment", "Purchased at", "Captured paise", "Currency", "Reconciliation"],
+      ["Payment", "Purchased at", "Captured paise", "Currency", "Rights holder gross share paise", "Loop gross share paise", "Reconciliation"],
       ...(revenue.data?.receipts ?? []).map((r) => [
         r.paymentId,
         r.purchasedAt,
         r.amountPaise === null ? "" : String(r.amountPaise),
         r.currency ?? "",
+        r.grossProducerSharePaise === null ? "" : String(r.grossProducerSharePaise),
+        r.grossLoopCommissionPaise === null ? "" : String(r.grossLoopCommissionPaise),
         r.amountPaise === null
           ? "Amount evidence missing"
           : "Gross captured; fees/tax/refunds require reconciliation",
@@ -213,9 +213,10 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
           ) : null}
           {stage === "Business" ? (
             <div className="space-y-4">
+              {title.id === "cb8c141dc72d727a53a4f35d8851e100" ? (
               <details className="rounded-xl border border-line p-3">
-                <summary className="cursor-pointer text-sm font-semibold">＋ Create TVOD license draft</summary>
-                <p className="mt-2 text-xs text-muted">Worldwide · {title.language}. Legal evidence is required before review.</p>
+                <summary className="cursor-pointer text-sm font-semibold">＋ Create digital licence proposal</summary>
+                <p className="mt-2 text-xs text-muted">Jananam · Digital TVOD · Non-exclusive · 80% rights holder / 20% Loop · agreement-defined window. Owner acceptance and evidence-based Bridge approval are required.</p>
                 {canOperateOnTitle(actor, title, "title.update_own", "title.license") ? (
                   <form
                     className="mt-3 grid gap-3 sm:grid-cols-2"
@@ -229,11 +230,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             languages: [title.language],
                             windowStart: new Date(start).toISOString(),
                             windowEnd: new Date(end).toISOString(),
-                            exclusivity: exclusive ? "EXCLUSIVE" : "NON_EXCLUSIVE",
+                            exclusivity: "NON_EXCLUSIVE",
                             agreementReference: agreement,
                             ownershipReference: ownership,
-                            rightsOwnerSharePct: Number(ownerShare),
-                            distributorSharePct: 100 - Number(ownerShare),
+                            rightsOwnerSharePct: 80,
+                            distributorSharePct: 20,
                           },
                         }),
                       );
@@ -243,17 +244,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                     {input("License ends", end, setEnd, "datetime-local")}
                     {input("Agreement reference", agreement, setAgreement)}
                     {input("Ownership evidence reference", ownership, setOwnership)}
-                    {input("Rights owner share (%)", ownerShare, setOwnerShare, "number")}
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={exclusive}
-                        onChange={(e) => setExclusive(e.target.checked)}
-                      />
-                      Exclusive license
-                    </label>
+                    <p className="text-xs text-muted">Rights holder share: 80% · Crayons Loop: 20% · TVOD · non-exclusive · dates from executed agreement</p>
                     <button
-                      disabled={action.isPending || !start || !end || agreement.trim().length < 8 || ownership.trim().length < 8 || ownerShare === ""}
+                      disabled={action.isPending || !start || !end || agreement.trim().length < 8 || ownership.trim().length < 8}
                       className="rounded-lg border border-line px-4 py-2 text-sm sm:col-span-2"
                     >
                       {action.isPending ? "Saving…" : "Save draft"}
@@ -261,6 +254,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   </form>
                 ) : null}
               </details>
+              ) : null}
               {input("Legal review note", note, setNote)}
               <p className="text-xs text-muted" aria-live="polite">
                 {note.trim().length < 8
@@ -319,14 +313,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             const terms = evidence?.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
-                            const validSplit =
-                              typeof ownerShare === "number" &&
-                              typeof distributorShare === "number" &&
-                              Number.isInteger(ownerShare) &&
-                              Number.isInteger(distributorShare) &&
-                              ownerShare >= 0 &&
-                              distributorShare >= 0 &&
-                              ownerShare + distributorShare === 100;
+                            const validSplit = ownerShare === 80 && distributorShare === 20 && terms?.exploitationModel === "TVOD";
                             const validWindow =
                               Boolean(selectedGrant.window_start) &&
                               Boolean(selectedGrant.window_end) &&
@@ -338,7 +325,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               ["Ownership evidence reference recorded", Boolean(evidence?.ownershipReference?.trim())],
                               ["Agreement reference recorded", Boolean(evidence?.agreementReference?.trim())],
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Revenue-share split recorded and totals 100%", validSplit],
+                              ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
                               ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
                             ] as const;
@@ -369,32 +356,43 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             );
                           })()}
                         </div>
+                        {(() => {
+                          const titleLicense = workflow.data?.licenses?.find(
+                            (item) => item.rights_grant_id === selectedGrant.id,
+                          );
+                          const hasEvidence = Boolean(
+                            selectedGrant.evidence?.[0]?.agreementReference?.trim() &&
+                            selectedGrant.evidence?.[0]?.ownershipReference?.trim()
+                          );
+                          if (titleLicense?.status === "PENDING_OWNER_ACCEPTANCE") {
+                            return <p className="text-xs text-muted">Waiting for the registered title owner to accept this exact title licence.</p>;
+                          }
+                          return titleLicense?.status === "OWNER_ACCEPTED" &&
+                            hasEvidence &&
+                            hasPermission(actor, "title.rights_review") ? (
+                              <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+                                {button(
+                                  "Approve owner-accepted title licence",
+                                  () => approveBridgeDigitalLicense({
+                                    data: { licenseId: titleLicense.id, note },
+                                  }),
+                                  note.trim().length < 8,
+                                )}
+                              </div>
+                            ) : null;
+                        })()}
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
                         hasPermission(actor, "title.rights_review") ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                             {button(
-                              "Approve rights / license",
+                              "Review existing rights grant",
                               () =>
                                 reviewTitleWorkflow({
                                   data: {
                                     titleId: title.id,
                                     stage: "LEGAL",
                                     decision: "APPROVE",
-                                    note,
-                                    grantId: selectedGrant.id,
-                                  },
-                                }),
-                              note.trim().length < 8,
-                            )}
-                            {button(
-                              "Reject",
-                              () =>
-                                reviewTitleWorkflow({
-                                  data: {
-                                    titleId: title.id,
-                                    stage: "LEGAL",
-                                    decision: "REJECT",
                                     note,
                                     grantId: selectedGrant.id,
                                   },
@@ -501,7 +499,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           <th>Payment</th>
                           <th>Date</th>
                           <th>Captured amount</th>
-                          <th>Gross producer share · reconciliation pending</th>
+                          <th>Rights holder gross share · reconciliation pending</th>
+                          <th>Loop gross share · reconciliation pending</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -518,6 +517,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               {r.grossProducerSharePaise === null
                                 ? "Amount/agreement evidence missing"
                                 : `₹${(r.grossProducerSharePaise / 100).toFixed(2)}`}
+                            </td>
+                            <td>
+                              {r.grossLoopCommissionPaise === null
+                                ? "Amount/agreement evidence missing"
+                                : `₹${(r.grossLoopCommissionPaise / 100).toFixed(2)}`}
                             </td>
                           </tr>
                         ))}

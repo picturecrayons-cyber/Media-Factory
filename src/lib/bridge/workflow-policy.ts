@@ -10,16 +10,19 @@ export const loopLicenseInput = z
     exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
     agreementReference: z.string().trim().min(8).max(500),
     ownershipReference: z.string().trim().min(8).max(500),
-    rightsOwnerSharePct: z.number().int().min(0).max(100),
-    distributorSharePct: z.number().int().min(0).max(100),
+    rightsOwnerSharePct: z.literal(80),
+    distributorSharePct: z.literal(20),
   })
   .superRefine((v, ctx) => {
     if (v.territories[0] !== "WORLDWIDE")
-      ctx.addIssue({ code: "custom", message: "Loop currently supports WORLDWIDE TVOD only" });
+      ctx.addIssue({ code: "custom", message: "The default Loop distribution package currently requires WORLDWIDE territory" });
+    if (v.exclusivity !== "NON_EXCLUSIVE")
+      ctx.addIssue({ code: "custom", message: "The default digital licence is non-exclusive" });
+    if (v.rightsOwnerSharePct !== 80 || v.distributorSharePct !== 20)
+      ctx.addIssue({ code: "custom", message: "Jananam's approved TVOD licence allocates 80% to the rights holder and 20% to Loop" });
     if (new Date(v.windowEnd) <= new Date(v.windowStart))
       ctx.addIssue({ code: "custom", message: "License end must follow start" });
-    if (v.rightsOwnerSharePct + v.distributorSharePct !== 100)
-      ctx.addIssue({ code: "custom", message: "Revenue shares must total 100%" });
+    
   });
 
 export function publicationIsActive(
