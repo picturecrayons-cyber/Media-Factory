@@ -145,3 +145,14 @@ Production contains six pre-ledger tables that are not created by any of the 69 
 - `public.bridge_buyer_interest`: exact Production columns, UUID primary key, submission FK, interest-state check/index, RLS enabled with no client policies. Production has zero rows; none are copied into CI.
 
 The replay runner recreates all six empty pre-ledger table schemas and their verified baseline access settings only in the fresh local database; it inserts no live data and uses no remote Supabase credentials. The local stack uses dedicated Postgres/API ports 55432/55431 to avoid collisions with parallel CI jobs. It validates RLS and the exact expected policies on all six tables: `deny_client_access` on the three server-only tables, both verified policies on `bridge_story_concept_submissions`, no client policies on `bridge_buyer_interest`, and the internal-only `bridge_delivery_jobs` policy. These fixtures do not create a new Production migration and do not change the Production schema.
+
+
+## Testing migration reconciliation snapshot (2026-12-07)
+
+- Testing project: `jbymleftneggcgutlcqu` (`ap-south-1`), reported `ACTIVE_HEALTHY`.
+- The hosted Testing migration inventory ends at `20261207091914_bridge_title_license_server_only_deny_policies_20261207`.
+- The PR's additive migration `20261130135000_harden_bridge_dit_hdd_trigger_search_path` is not present in the hosted Testing ledger under that version. Testing instead records `20261204113643_harden_dit_trigger_search_path`.
+- Read-only catalog inspection confirms `public.bridge_dit_prevent_hdd_evidence_delete()` currently has `SET search_path TO ''`; its body raises on deletion of append-only HDD verification evidence. This matches the intended security effect of the PR's 328-byte migration. **Do not replay the older migration or mark its version applied on Testing**; the effective schema hardening is already present under the later Testing version.
+- The Testing branch listing reports its `main` branch as `MIGRATIONS_FAILED`, despite the database project being `ACTIVE_HEALTHY`. The branch state is therefore a separate unresolved preview/branch orchestration issue; the available read-only Postgres logs did not identify a failed DIT migration. Do not reset, rebase, repair, or recreate the branch until the actual branch deployment error is retrieved.
+- The exact-head CI migration replay is a disposable local replay and does not establish that the hosted Testing branch has successfully replayed its migration chain.
+- No Testing or Production schema, migration history, Auth configuration, role assignment, payment, mail, or deployment was changed by this snapshot.
