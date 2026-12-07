@@ -608,7 +608,7 @@ export const createLoopRentalOrder = createServerFn({ method: "POST" })
     }
     const { bridgeEnv } = await import("./env");
     const keyId = bridgeEnv.razorpayKeyId();
-    const keySecret = bridgeEnv.razorpayKeySecret();
+    const { keySecret } = (await import("./payments")).requireLoopRazorpayKeys();
     if (!keyId || !keySecret) throw new Error("Razorpay is not configured.");
     const amountPaise = Math.round(Number(title.tvod_rental_price) * 100);
     if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) throw new Error("Invalid TVOD price.");
