@@ -12,6 +12,7 @@ create table if not exists public.bridge_audit_logs (
 );
 alter table public.bridge_audit_logs enable row level security;
 revoke all privileges on table public.bridge_audit_logs from public, anon, authenticated;
+grant all privileges on table public.bridge_audit_logs to postgres, service_role;
 create table if not exists public.bridge_title_licenses (
   id uuid primary key default gen_random_uuid(),
   title_id text not null references public.bridge_titles(id) on delete restrict,
