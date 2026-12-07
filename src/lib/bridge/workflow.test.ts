@@ -165,7 +165,6 @@ const license = {
   windowEnd: "2031-01-01T00:00:00.000Z",
   exclusivity: "NON_EXCLUSIVE",
   agreementReference: "agreement-123",
-  ownershipReference: "ownership-123",
   rightsOwnerSharePct: 80,
   distributorSharePct: 20,
 };
