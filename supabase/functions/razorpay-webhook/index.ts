@@ -109,24 +109,6 @@ Deno.serve(async (req: Request) => {
   if (!claimed) return Response.json({ ok: true, duplicate: true, in_progress: true });
 
   try {
-    if (eventName === "refund.processed" || eventName === "payment.refunded") {
-      const refund = payload?.payload?.refund?.entity;
-      const paymentId = String(refund?.payment_id ?? "");
-      const refundId = String(refund?.id ?? "");
-      if (paymentId && refundId) {
-        const { data: binding, error: bindError } = await supabase.rpc("loop_bind_tvod_refund", {
-          p_payment_id: paymentId, p_refund_id: refundId,
-        });
-        if (bindError) return await failEvent(supabase, id, "Loop refund order reconciliation failed");
-        if (binding?.matched) {
-          const { error: refundError } = await supabase.rpc("loop_refund_captured_rental", {
-            p_payment_id: paymentId, p_refund_id: refundId,
-          });
-          if (refundError) return await failEvent(supabase, id, "Loop rental entitlement refund failed");
-        }
-      }
-    }
-
     if (eventName === "payment.captured") {
       const payment = payload?.payload?.payment?.entity;
       if (!payment?.order_id || !payment?.id) return await failEvent(supabase, id, "Capture missing payment identifiers");
@@ -139,27 +121,6 @@ Deno.serve(async (req: Request) => {
         .eq("provider_order_id", payment.order_id).maybeSingle();
       if (lookupError) return await failEvent(supabase, id, "Bridge payment lookup failed");
       if (localPayment) surface = "bridge";
-
-      if (surface === "loop") {
-        const bindingNotes = { ...(payload?.payload?.order?.entity?.notes ?? {}), ...(payment?.notes ?? {}) };
-        const { data: binding, error: bindingError } = await supabase.rpc("loop_bind_tvod_capture", {
-          p_order_id: payment.order_id,
-          p_payment_id: payment.id,
-          p_amount_paise: Number(payment.amount),
-          p_currency: String(payment.currency ?? "").toUpperCase(),
-        });
-        if (bindingError || !binding) return await failEvent(supabase, id, "Loop order binding rejected payment");
-        const purchasedAt = new Date(Number(payment.created_at ?? Math.floor(Date.now()/1000))*1000);
-        const { error: fulfilError } = await supabase.rpc("loop_fulfill_captured_rental", {
-          p_payment_id: payment.id,
-          p_order_id: payment.order_id,
-          p_user_id: binding.user_id,
-          p_title_id: binding.title_id,
-          p_purchased_at: purchasedAt.toISOString(),
-          p_expires_at: new Date(purchasedAt.getTime()+48*60*60*1000).toISOString(),
-        });
-        if (fulfilError) return await failEvent(supabase, id, "Loop rental fulfillment rejected; manual reconciliation required");
-      }
 
       if (surface === "bridge") {
         if (!localPayment) return await failEvent(supabase, id, "Bridge order not persisted yet");
