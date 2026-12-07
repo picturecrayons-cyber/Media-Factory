@@ -16,48 +16,13 @@ async function audit(tx: Sql, user: string, title: string, action: string, metad
 
 // Business drafts are immutable. Approval/rejection is a separate reviewer action.
 export async function saveLoopLicense(
-  tx: Sql,
+  _tx: Sql,
   actor: Actor,
   data: z.infer<typeof loopLicenseInput>,
 ) {
-  data = loopLicenseInput.parse(data);
-  // TVOD evidence drafting requires licensing authority; legal approval is checked separately.
-  // Draft creation is a licensing operation, not a legal approval action.
-  // Admin/Super Admin may prepare evidence; only Legal Reviewer/Super Admin may approve it.
+  loopLicenseInput.parse(data);
   assertPermission(actor, "title.license");
-  const [title] = await tx<{
-    owner_user_id: string;
-    owner_account_type: string;
-    owner_organization_id: string | null;
-    status: string;
-  }>`select owner_user_id,owner_account_type,owner_organization_id,status from bridge_titles where id=${data.titleId} for update`;
-  if (
-    !title ||
-    !canOperateOnTitle(
-      actor,
-      { ownerUserId: title.owner_user_id, ownerAccountType: title.owner_account_type as "independent_creator" | "studio" | "buyer" | "investor", ownerOrganizationId: title.owner_organization_id },
-      "title.update_own",
-      "title.license",
-    )
-  )
-    throw new Error("Forbidden");
-  if (new Date(data.windowEnd) <= new Date()) throw new Error("License window has expired");
-  const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
-    (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
-    values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
-      '["CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},${data.exclusivity},
-      ${JSON.stringify([
-        {
-          agreementReference: data.agreementReference,
-          ownershipReference: data.ownershipReference,
-          commercialTerms: {
-            rightsOwnerSharePct: data.rightsOwnerSharePct,
-            distributorSharePct: data.distributorSharePct,
-          },
-        },
-      ])}::jsonb,'DRAFT',${actor.userId}) returning id`;
-  await audit(tx, actor.userId, data.titleId, "license.loop_draft", { grantId: grant.id });
-  return { grantId: grant.id };
+  throw new Error("Legacy licence drafting is disabled. Use an executed Master Agreement and title-specific Schedule.");
 }
 
 export const submitLoopLicense = createServerFn({ method: "POST" })
@@ -79,6 +44,7 @@ const reviewInput = z.object({
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
   assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
+  if (data.stage === "LEGAL") throw new Error("Legacy grant-only Legal approval is disabled. Use the owner-accepted Master Agreement schedule workflow.");
   const [title] = await tx<{
     status: string;
     master_key: string | null;
