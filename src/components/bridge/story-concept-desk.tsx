@@ -69,7 +69,7 @@ export function StoryConceptDesk() {
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="font-medium">{(c as { titleName?: string }).titleName ?? "Untitled"}</p>
+                  <p className="font-medium">{(c as { titleName?: string }).titleName ?? "Untitled"}</p>\n                  <p className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-accent">{(c as { submissionType?: string }).submissionType === "original_idea" ? "Original Idea · idea-only" : "Story / Synopsis"}</p>
                   <p className="mt-1 text-xs text-muted">
                     {STATUS_LABEL[c.curation_status] ?? c.curation_status}
                     {c.created_at ? ` · ${new Date(c.created_at).toLocaleDateString()}` : ""}
