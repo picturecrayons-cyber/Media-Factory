@@ -152,6 +152,9 @@ Deno.serve(async (req: Request) => {
       else return await failEvent(supabase, id, "Unmatched Razorpay order; no entitlement granted");
 
       if (surface === "loop") {
+        if (!Number.isSafeInteger(Number(payment.amount)) || String(payment.currency ?? "").toUpperCase() !== "INR") {
+          return await failEvent(supabase, id, "Loop payment amount/currency is invalid");
+        }
         const { data: binding, error: bindingError } = await supabase.rpc("loop_bind_tvod_capture", {
           p_order_id: payment.order_id,
           p_payment_id: payment.id,
