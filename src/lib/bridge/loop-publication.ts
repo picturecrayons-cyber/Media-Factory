@@ -369,7 +369,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
         const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
           commercialTerms?.distributorSharePct === 20 &&
-          commercialTerms?.exploitationModel === "TVOD";
+          commercialTerms?.exploitationModel === "TVOD" &&
+          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
