@@ -70,14 +70,14 @@ export async function saveLoopLicense(
   const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
   if (!Number.isFinite(termYears) || termYears <= 0) throw new Error("A valid agreement term is required");
   const [schedule] = await tx<{
-    id: string; master_agreement_id: string; owner_user_id: string; owner_organization_id: string | null; executed_document_id: string;
+    id: string; master_agreement_id: string; owner_user_id: string; owner_organization_id: string | null; executed_document_id: string; ownership_evidence_document_id: string;
     schedule_reference: string; schedule_version: string; rights_scope: string[]; territories: string[];
     languages: string[]; media: string[]; exclusivity: string; rights_holder_share_percent: number;
     loop_share_percent: number; effective_at: string | Date; expires_at: string | Date; status: string;
     agreement_reference: string; master_agreement_version: string; master_status: string;
     master_owner_user_id: string; master_owner_organization_id: string | null;
   }>`select s.id,s.master_agreement_id,s.owner_user_id,s.owner_organization_id,s.schedule_reference,s.schedule_version,
-      s.rights_scope,s.territories,s.languages,s.media,s.exclusivity,s.rights_holder_share_percent,s.loop_share_percent,s.executed_document_id,
+      s.rights_scope,s.territories,s.languages,s.media,s.exclusivity,s.rights_holder_share_percent,s.loop_share_percent,s.executed_document_id,s.ownership_evidence_document_id,
       s.effective_at,s.expires_at,s.status,m.agreement_reference,m.agreement_version as master_agreement_version,
       m.status as master_status,m.owner_user_id as master_owner_user_id,m.owner_organization_id as master_owner_organization_id
     from bridge_master_agreement_schedules s
@@ -116,7 +116,7 @@ export async function saveLoopLicense(
         scheduleReference: schedule.schedule_reference,
         scheduleVersion: schedule.schedule_version,
         executedScheduleDocumentId: schedule.executed_document_id,
-        ownershipReference: data.ownershipReference,
+        ownershipEvidenceDocumentId: schedule.ownership_evidence_document_id,
         template: DEFAULT_DIGITAL_LICENSE,
         commercialTerms: { rightsOwnerSharePct: schedule.rights_holder_share_percent, distributorSharePct: schedule.loop_share_percent, exploitationModel: "TVOD", agreementVersion },
         ownerAcceptanceRequired: true,
