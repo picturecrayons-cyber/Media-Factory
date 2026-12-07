@@ -17,16 +17,15 @@ const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
   independent_creator: [
     "title.create", "title.read_own", "title.update_own", "title.advance_upload",
     "service.quote_create", "service.order_create", "asset.sign_upload", "asset.sign_download",
-    "entitlement.read_own", "delivery.read", "delivery.read_finance", "finance.read_own",
+    "entitlement.read_own", "delivery.read", "delivery.read_finance",
   ],
   studio: [
     "title.create", "title.read_own", "title.update_own", "title.advance_upload",
     "service.quote_create", "service.order_create", "asset.sign_upload", "asset.sign_download",
-    "entitlement.read_own", "delivery.read", "delivery.read_finance", "finance.read_own",
+    "entitlement.read_own", "delivery.read", "delivery.read_finance",
   ],
   buyer: ["title.read_catalog", "payment.create_order", "entitlement.read_own", "asset.sign_download"],
   investor: ["entitlement.read_own"],
-  platform_admin: [],
 };
 
 export type Actor = {
@@ -75,12 +74,12 @@ export function isExistingSuperAdminIdentity(input: { userId: string; email: str
 }
 
 export function isValidInternalRoleAssignment(
-  accountType: AccountType | "platform_admin",
+  accountType: AccountType,
   internalRole: InternalRole | null,
   privilegedIdentity = false,
 ): boolean {
   if (internalRole !== "super_admin") return true;
-  return (accountType === "studio" || accountType === "independent_creator" || accountType === "platform_admin") && privilegedIdentity;
+  return (accountType === "studio" || accountType === "independent_creator") && privilegedIdentity;
 }
 
 export type FounderAwareActor = Actor & { email?: string };
