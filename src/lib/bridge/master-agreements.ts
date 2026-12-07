@@ -30,7 +30,7 @@ const scheduleInput = z.object({
   territories: z.array(z.string().trim().min(2).max(32)).min(1).max(50),
   languages: z.array(z.string().trim().min(2).max(40)).min(1).max(20),
   media: z.array(z.string().trim().min(2).max(40)).min(1).max(30),
-  exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
+  exclusivity: z.literal("NON_EXCLUSIVE"),
   rightsHolderSharePct: z.number().int().min(1).max(99),
   loopSharePct: z.number().int().min(1).max(99),
   effectiveAt: z.string().datetime(),
