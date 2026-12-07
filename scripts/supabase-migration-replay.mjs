@@ -92,10 +92,6 @@ if (manifestRows.size !== EXPECTED_MIGRATIONS) {
   );
 }
 
-const latestReconciledVersion = [...manifestRows.keys()]
-  .map((name) => name.slice(0, 14))
-  .sort((a, b) => a.localeCompare(b))
-  .at(-1);
 for (const name of names) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
