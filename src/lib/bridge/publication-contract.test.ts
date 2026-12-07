@@ -20,7 +20,7 @@ function harness(
     delivery_status: "READY",
   },
   licenseAvailable = true,
-  commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+  commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "agreement-version-1" },
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
@@ -39,6 +39,8 @@ function harness(
     status: "APPROVED",
     effective_at: data.windowStart,
     expires_at: data.windowEnd,
+    revenue_share_percent: commercialTerms.rightsOwnerSharePct,
+    agreement_version: commercialTerms.agreementVersion,
   };
   const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join("?");
@@ -182,27 +184,27 @@ test("publication requires all four release certifications", async () => {
 });
 
 
-test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () => {
+test("title licence contract accepts title-specific non-exclusive TVOD terms totalling 100%", () => {
   const valid = {
-    titleId: "cb8c141dc72d727a53a4f35d8851e100",
+    titleId: "title-2",
     territories: ["WORLDWIDE"],
     languages: ["Malayalam"],
     windowStart: "2026-12-08T00:00:00.000Z",
     windowEnd: "2027-12-08T00:00:00.000Z",
     exclusivity: "NON_EXCLUSIVE",
-    agreementReference: "executed-agreement-reference",
+    agreementReference: "agreement-version-1",
     ownershipReference: "verified-ownership-evidence",
-    rightsOwnerSharePct: 80,
-    distributorSharePct: 20,
+    rightsOwnerSharePct: 65,
+    distributorSharePct: 35,
   };
   assert.equal(loopLicenseInput.safeParse(valid).success, true);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
-  assert.equal(producerSharePaise(10000, 80), 8000);
-  assert.equal(producerSharePaise(10000, 20), 2000);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, true);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 40 }).success, false);
+  assert.equal(producerSharePaise(10000, 65), 6500);
+  assert.equal(producerSharePaise(10000, 35), 3500);
 });
 
-test("Loop publication rejects a wrong revenue split, exploitation model or agreement version", async () => {
+test("Loop publication rejects mismatched revenue shares, exploitation model or agreement version", async () => {
   const invalidSnapshots = [
     { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
     { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
