@@ -11,6 +11,14 @@ type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string
 type JsonObject = { [key: string]: JsonValue };
 
 const DECLARATION_VERSION = "CRAYONS-BRIDGE-OWNER-DECLARATION-1.0";
+
+function requireAal2(assuranceLevel: "aal1" | "aal2" | null | undefined) {
+  if (assuranceLevel !== "aal2") {
+    const error = new Error("MFA_REQUIRED: Complete your authenticator challenge to access Legal review.");
+    error.name = "MfaRequiredError";
+    throw error;
+  }
+}
 const payloadSchema = z.object({
   legalName: z.string().trim().min(3).max(180),
   contactEmail: z.string().trim().email().max(254),
@@ -217,6 +225,7 @@ export const submitMyOwnershipLegalPackage = createServerFn({ method: "POST" })
 export const listOwnershipLegalReviewQueue = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
+    requireAal2(context.assuranceLevel);
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     if (!["super_admin","legal_reviewer"].includes(actor.internalRole ?? "")) throw new Error("Legal Reviewer or Super Admin access required");
@@ -255,6 +264,7 @@ export const decideOwnershipLegalPackage = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
+    requireAal2(context.assuranceLevel);
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "legal_reviewer") throw new Error("Independent Legal Reviewer role required");
     const sql = await getSql();
@@ -300,6 +310,7 @@ export const decideOwnershipLegalIntake = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
+    requireAal2(context.assuranceLevel);
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "super_admin") throw new Error("Super Admin intake authority required");
     const sql = await getSql();
@@ -334,6 +345,7 @@ export const requestOwnershipLegalEvidenceDownload = createServerFn({ method: "P
   .validator(z.object({ packageId: z.string().uuid(), documentId: z.string().min(16).max(64) }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
+    requireAal2(context.assuranceLevel);
     const actor = await requireVerifiedActor(context.userId);
     if (!["legal_reviewer","super_admin"].includes(actor.internalRole ?? "")) {
       throw new Error("Confidential Legal Reviewer or Super Admin access required");
