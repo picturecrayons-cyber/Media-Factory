@@ -8,6 +8,7 @@ import {
   requestDitFileUpload,
   signOffDitIngestSession,
   verifyDitFileUpload,
+  verifyDitSessionStorageEvidence,
 } from "@/lib/bridge/dit-agent";
 
 type StudioActor = {
@@ -52,6 +53,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   const folderInputRef = useRef<HTMLInputElement>(null);
   const [attestations, setAttestations] = useState<Record<string, Attestations>>({});
   const [signoffNotes, setSignoffNotes] = useState<Record<string, string>>({});
+  const [storageEvidence, setStorageEvidence] = useState<Record<string, any>>({});
   const [fileError, setFileError] = useState("");
 
   const refresh = async () => queryClient.invalidateQueries({ queryKey });
@@ -139,6 +141,10 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
       setUploadProgress(null);
       await refresh();
     },
+  });
+  const storageVerifyMutation = useMutation({
+    mutationFn: (sessionId: string) => verifyDitSessionStorageEvidence({ data: { sessionId } }),
+    onSuccess: (result) => setStorageEvidence((current) => ({ ...current, [result.sessionId]: result })),
   });
   const signoffMutation = useMutation({
     mutationFn: (args: { sessionId: string; signoffNote: string }) =>
@@ -255,6 +261,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
           const recovery = session.copies.find((copy) => copy.copyType === "RECOVERY");
           const att = attestations[session.id] ?? { folders: false, names: false, card: false };
           const signedOff = session.status === "SIGNED_OFF";
+          const readback = storageEvidence[session.id];
           return (
             <article key={session.id} className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -265,6 +272,10 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{session.status.replaceAll("_", " ")}</span>
+                  <Button size="sm" variant="outline" disabled={storageVerifyMutation.isPending}
+                    onClick={() => storageVerifyMutation.mutate(session.id)}>
+                    {storageVerifyMutation.isPending ? "Reading OCI…" : "Verify OCI objects"}
+                  </Button>
                   {!signedOff ? <Button size="sm" variant="outline" onClick={() => {
                     setActiveSessionId(session.id);
                     setTitleId(session.title_id);
@@ -277,6 +288,16 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                   }}>Resume ingest</Button> : null}
                 </div>
               </div>
+              {readback ? (
+                <div className="mt-3 rounded-xl border border-line p-3 text-xs">
+                  <p className="font-semibold">Fresh OCI read-back: {readback.allVerified ? "PASS" : "FAIL"}</p>
+                  <p className="mt-1 text-muted">{readback.verifiedFileCount} / {readback.sourceFileCount} files independently read from both vaults and SHA-256 matched.</p>
+                  <div className="mt-2 space-y-1">
+                    {readback.files.map((file: any) => <p key={file.relativePath} className="break-all text-muted">{file.verified ? "PASS" : "FAIL"} · {file.relativePath}{!file.verified ? ` · Primary: ${file.primary.error ?? "hash mismatch"} · Recovery: ${file.recovery.error ?? "hash mismatch"}` : ""}</p>)}
+                  </div>
+                </div>
+              ) : null}
+              {storageVerifyMutation.isError ? <p role="alert" className="mt-2 text-sm text-red-600">{storageVerifyMutation.error.message}</p> : null}
               <div className="mt-4 grid gap-3 md:grid-cols-2">
                 {(["PRIMARY", "RECOVERY"] as const).map((type) => {
                   const copy = type === "PRIMARY" ? primary : recovery;
@@ -301,7 +322,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                   </div>
                   <textarea className="mt-3 min-h-20 w-full rounded-lg border border-line bg-bg p-3 text-sm" placeholder="DIT sign-off note (minimum 8 characters)" value={signoffNotes[session.id] ?? ""} onChange={(event) => setSignoffNotes((current) => ({ ...current, [session.id]: event.target.value }))} />
                   <div className="mt-3 flex flex-wrap items-center gap-3">
-                    <Button size="sm" disabled={!primary?.verified || !recovery?.verified || !att.folders || !att.names || !att.card || (signoffNotes[session.id] ?? "").trim().length < 8 || signoffMutation.isPending}
+                    <Button size="sm" disabled={!primary?.verified || !recovery?.verified || !readback?.allVerified || !att.folders || !att.names || !att.card || (signoffNotes[session.id] ?? "").trim().length < 8 || signoffMutation.isPending}
                       onClick={() => signoffMutation.mutate({ sessionId: session.id, signoffNote: signoffNotes[session.id] ?? "" })}>Sign off ingest</Button>
                     <span className="text-xs text-muted">Both checksum matches and all three operator attestations are required.</span>
                   </div>
