@@ -151,6 +151,20 @@ Deno.serve(async (req: Request) => {
       else if (localPayment) surface = "bridge";
       else return await failEvent(supabase, id, "Unmatched Razorpay order; no entitlement granted");
 
+      const { data: loopBindingCheck, error: loopBindingCheckError } = await supabase.from("loop_tvod_orders")
+        .select("razorpay_order_id").eq("razorpay_order_id", payment.order_id).maybeSingle();
+      if (loopBindingCheckError) return await failEvent(supabase, id, "Loop order lookup failed");
+      const { data: bridgeBindingCheck, error: bridgeBindingCheckError } = await supabase.from("bridge_payments")
+        .select("id").eq("provider_order_id", payment.order_id).maybeSingle();
+      if (bridgeBindingCheckError) return await failEvent(supabase, id, "Bridge order lookup failed");
+      if (loopBindingCheck && bridgeBindingCheck) return await failEvent(supabase, id, "Ambiguous Loop and Bridge order binding");
+      if (bridgeBindingCheck) {
+        return await failEvent(supabase, id, "Bridge order surface conflict; routed to Bridge processor");
+      }
+      if (!loopBindingCheck) {
+        return await failEvent(supabase, id, "No server-registered Loop order; no entitlement granted");
+      }
+
       if (surface === "loop") {
         if (!Number.isSafeInteger(Number(payment.amount)) || String(payment.currency ?? "").toUpperCase() !== "INR") {
           return await failEvent(supabase, id, "Loop payment amount/currency is invalid");
