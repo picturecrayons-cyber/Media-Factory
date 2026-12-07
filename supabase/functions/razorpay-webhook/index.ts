@@ -134,11 +134,18 @@ Deno.serve(async (req: Request) => {
         return await failEvent(supabase, id, "Razorpay payment is not captured");
       }
 
+      // Resolve exact provider order against persisted Loop and Bridge records before trusting notes.
+      const { data: loopOrder, error: loopOrderError } = await supabase.from("loop_tvod_orders")
+        .select("razorpay_order_id").eq("razorpay_order_id", payment.order_id).maybeSingle();
+      if (loopOrderError) return await failEvent(supabase, id, "Loop order lookup failed");
       const { data: localPayment, error: lookupError } = await supabase.from("bridge_payments")
         .select("id,user_id,title_id,purpose,provider,provider_order_id,provider_payment_id,package_id,amount_paise,currency,status")
         .eq("provider_order_id", payment.order_id).maybeSingle();
       if (lookupError) return await failEvent(supabase, id, "Bridge payment lookup failed");
-      if (localPayment) surface = "bridge";
+      if (loopOrder && localPayment) return await failEvent(supabase, id, "Payment order is ambiguously bound to Loop and Bridge");
+      if (loopOrder) surface = "loop";
+      else if (localPayment) surface = "bridge";
+      else return await failEvent(supabase, id, "Unmatched Razorpay order; no entitlement granted");
 
       if (surface === "loop") {
         const { data: binding, error: bindingError } = await supabase.rpc("loop_bind_tvod_capture", {
