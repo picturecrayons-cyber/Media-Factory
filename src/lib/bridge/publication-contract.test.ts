@@ -198,6 +198,7 @@ test("title licence contract accepts title-specific non-exclusive TVOD terms tot
     distributorSharePct: 35,
   };
   assert.equal(loopLicenseInput.safeParse(valid).success, true);
+  assert.equal(loopLicenseInput.safeParse(({ agreementScheduleId: undefined, ...valid })).success, false);
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 40 }).success, false);
   assert.equal(producerSharePaise(10000, 65), 6500);
