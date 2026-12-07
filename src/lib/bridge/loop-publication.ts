@@ -621,30 +621,7 @@ export const createLoopRentalOrder = createServerFn({ method: "POST" })
       metadata: { orderId: order.id, amountPaise, currency: "INR", rentalHours: 48 },
     });
     return { orderId: order.id, amountPaise, currency: "INR", keyId };
-    /*
-      method: "POST",
-      headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        amount: amountPaise,
-        currency: "INR",
-        receipt: `loop-${randomUUID().replace(/-/g, "").slice(0, 32)}`,
-        notes: { surface: "loop", accessType: "RENTAL" },
-      }),
-    });
-    if (!response.ok) throw new Error("Razorpay could not create the rental order.");
-    const order = await response.json() as { id: string; amount: number; currency: string };
-    if (order.amount !== amountPaise || order.currency !== "INR" || !order.id) {
-      throw new Error("Razorpay returned an unexpected order amount or currency.");
-    }
-    await sql`select public.loop_register_tvod_order(${order.id},${actor.userId}::uuid,${title.id}::uuid,${amountPaise}::bigint,'INR')`;
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "loop.tvod_order_created",
-      entityType: "loop_title",
-      entityId: title.id,
-      metadata: { orderId: order.id, amountPaise, currency: "INR", rentalHours: 48 },
-    });
-    */
+
 export const suspendLoopPublication = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ bridgeTitleId: z.string().min(1), reason: z.string().optional() }))
