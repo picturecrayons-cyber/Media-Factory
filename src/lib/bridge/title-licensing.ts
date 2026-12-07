@@ -179,7 +179,7 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
       m.owner_user_id as master_owner_user_id,m.owner_organization_id as master_owner_organization_id,
       t.owner_user_id as current_title_owner_user_id,t.owner_organization_id as current_title_owner_organization_id,
       s.rights_holder_share_percent as schedule_rights_holder_share_percent,s.loop_share_percent as schedule_loop_share_percent,
-      exists (select 1 from bridge_creator_documents md where md.id=m.executed_document_id and md.owner_user_id=m.owner_user_id and md.owner_organization_id is not distinct from m.owner_organization_id and md.status='VERIFIED' and md.revoked_at is null) as master_doc_verified,
+      exists (select 1 from bridge_creator_documents md where md.id=m.executed_document_id and md.owner_user_id=m.owner_user_id and md.owner_organization_id is not distinct from m.owner_organization_id and md.status='VERIFIED' and md.verified_at is not null and md.revoked_at is null) as master_doc_verified,
       exists (select 1 from bridge_legal_evidence_documents sd where sd.id::text=s.executed_document_id and sd.title_id=s.title_id and sd.document_type='DISTRIBUTION_AGREEMENT' and sd.status='UPLOAD_VERIFIED' and sd.verified_at is not null) as schedule_doc_verified,
       exists (select 1 from bridge_legal_evidence_documents od where od.id::text=s.ownership_evidence_document_id and od.title_id=s.title_id and od.document_type in ('OWNERSHIP_AGREEMENT','CHAIN_OF_TITLE','AUTHORIZATION_LETTER') and od.status='UPLOAD_VERIFIED' and od.verified_at is not null) as ownership_doc_verified
     from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
