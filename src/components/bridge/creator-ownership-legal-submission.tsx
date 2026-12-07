@@ -97,7 +97,7 @@ export function OwnershipLegalReviewQueue({canDecide,canIntake}:{canDecide:boole
     return()=>{active=false;};
   },[requiresMfa]);
   const verifyMfa=async()=>{
-    if(!mfaFactorId || !/^\\d{6}$/.test(mfaCode)){setMfaMessage("Enter the 6-digit authenticator code.");return;}
+    if(!mfaFactorId || !/^\d{6}$/.test(mfaCode)){setMfaMessage("Enter the 6-digit authenticator code.");return;}
     setMfaBusy(true);setMfaMessage("");
     try{
       const {error}=await supabase.auth.mfa.challengeAndVerify({factorId:mfaFactorId,code:mfaCode});
@@ -122,7 +122,7 @@ export function OwnershipLegalReviewQueue({canDecide,canIntake}:{canDecide:boole
     {mfaMessage?<p role="status" className="text-sm text-muted">{mfaMessage}</p>:null}
     {mfaFactorId?<form className="flex flex-wrap gap-2" onSubmit={event=>{event.preventDefault();void verifyMfa();}}>
       <label className="sr-only" htmlFor="legal-queue-mfa-code">6-digit authenticator code</label>
-      <input id="legal-queue-mfa-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={mfaCode} onChange={event=>setMfaCode(event.target.value.replace(/\\D/g,"").slice(0,6))} placeholder="6-digit code" className="w-40 rounded-lg border border-line bg-elevated px-3 py-2 text-sm" />
+      <input id="legal-queue-mfa-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={mfaCode} onChange={event=>setMfaCode(event.target.value.replace(/\D/g,"").slice(0,6))} placeholder="6-digit code" className="w-40 rounded-lg border border-line bg-elevated px-3 py-2 text-sm" />
       <button type="submit" disabled={mfaBusy||mfaCode.length!==6} className="rounded-full bg-fg px-4 py-2 text-sm font-semibold text-bg disabled:opacity-40">{mfaBusy?"Verifying…":"Verify & open Legal queue"}</button>
     </form>:null}
     <button type="button" onClick={()=>void q.refetch()} className="text-xs font-semibold text-accent underline">Retry queue</button>
