@@ -5,9 +5,7 @@ import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
-import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
-import { bridgeEnv } from "./env";
-import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+import { loopLicenseInput } from "./workflow-policy";
 
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
@@ -66,8 +64,8 @@ export async function saveLoopLicense(
     throw new Error("License window must be in the future and end after its start");
   if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
     throw new Error("The fast digital licence template is non-exclusive only");
-  if (data.rightsOwnerSharePct !== 0 || data.distributorSharePct !== 0)
-    throw new Error("The fast digital licence template requires zero revenue-share percentages");
+  if (data.rightsOwnerSharePct !== 0 || data.distributorSharePct !== 100)
+    throw new Error("The proposed template allocates 0% to the rights owner and 100% to the distributor");
   const start = new Date(data.windowStart);
   const end = new Date(data.windowEnd);
   const expectedEnd = new Date(start);
@@ -82,7 +80,7 @@ export async function saveLoopLicense(
         agreementReference: data.agreementReference,
         ownershipReference: data.ownershipReference,
         template: DEFAULT_DIGITAL_LICENSE,
-        commercialTerms: { rightsOwnerSharePct: 0, distributorSharePct: 0 },
+        commercialTerms: { rightsOwnerSharePct: 0, distributorSharePct: 100 },
         ownerAcceptanceRequired: true,
       }])}::jsonb,'DRAFT',${actor.userId}) returning id`;
   const [license] = await tx<{ id: string }>`insert into bridge_title_licenses(
@@ -98,7 +96,7 @@ export async function saveLoopLicense(
     eventKey: `title-license:${license.id}:owner-acceptance`,
     category: "LICENSING",
     title: "Digital licence proposed",
-    message: "Bridge has prepared a five-year, non-exclusive digital distribution licence with 0% revenue share. Review and accept the exact licence terms before Bridge can approve or authorize any destination.",
+    message: "Bridge has prepared a five-year, non-exclusive digital distribution proposal with 0% allocated to the rights owner and 100% to the distributor. Review the exact title, destination, rights, territory, language, term and commercial terms. Accept only if authorized to bind the rights owner. Bridge approval remains separate.",
     targetPath: `/title/${data.titleId}?tab=licensing`,
   });
   await audit(tx, actor.userId, data.titleId, "license.digital_draft_created", {
@@ -164,7 +162,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     status: string; effective_at: string; expires_at: string; created_by: string;
   }>`select id,title_id,owner_user_id,rights_grant_id,status,effective_at,expires_at,created_by from bridge_title_licenses where id=${data.licenseId} for update`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
-  if (lic.created_by === actor.userId && actor.internalRole !== "super_admin")
+  if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
   const [grant] = await tx<{ status: string }>`select status from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
@@ -178,7 +176,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     eventKey: `title-license:${lic.id}:approved`,
     category: "LICENSING",
     title: "Bridge approved your digital licence",
-    message: "Your title-specific digital licence has been approved by Bridge. A destination will be activated only after its publication readiness checks pass.",
+    message: "Bridge has approved your title-specific digital licence. Your title remains unpublished until a destination-specific publication authorization is issued and its readiness checks pass.",
     targetPath: `/title/${lic.title_id}?tab=licensing`,
   });
   await audit(tx, actor.userId, lic.title_id, "license.digital_approved", { licenseId: lic.id, grantId: lic.rights_grant_id, note: data.note });
