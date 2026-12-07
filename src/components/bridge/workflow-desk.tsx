@@ -238,7 +238,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             languages: selectedAgreementSchedule!.languages,
                             windowStart: selectedAgreementSchedule!.effective_at,
                             windowEnd: selectedAgreementSchedule!.expires_at,
-                            exclusivity: selectedAgreementSchedule!.exclusivity,
+                            exclusivity: "NON_EXCLUSIVE",
                             agreementReference,
                             rightsOwnerSharePct: Number(selectedAgreementSchedule!.rights_holder_share_percent),
                             distributorSharePct: Number(selectedAgreementSchedule!.loop_share_percent),
