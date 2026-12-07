@@ -47,8 +47,6 @@ jobs:
           node-version: "22"
           cache: npm
 
-      - name: Regenerate lockfile after dependency manifest changes
-        run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm ci
 
       - name: Bootstrap Supabase-compatible roles
