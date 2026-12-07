@@ -102,11 +102,12 @@ export function OwnershipLegalReviewQueue({canDecide,canIntake}:{canDecide:boole
     try{
       const {error}=await supabase.auth.mfa.challengeAndVerify({factorId:mfaFactorId,code:mfaCode});
       if(error)throw error;
+      const {error:refreshError}=await supabase.auth.refreshSession();
+      if(refreshError)throw refreshError;
       const {data:assurance,error:assuranceError}=await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if(assuranceError)throw assuranceError;
       if(assurance.currentLevel!=="aal2")throw new Error("The session has not reached AAL2. Complete the authenticator challenge again.");
       setMfaCode("");
-      await supabase.auth.refreshSession();
       await qc.invalidateQueries({queryKey:["ownership-legal-review-queue"]});
       setMfaMessage("Authenticator verified. Reloading the confidential Legal queue…");
     }catch(error){setMfaMessage(error instanceof Error?error.message:"Authenticator verification failed.");}
