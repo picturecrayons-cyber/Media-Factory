@@ -614,7 +614,22 @@ export const createLoopRentalOrder = createServerFn({ method: "POST" })
     const amountPaise = Math.round(Number(title.tvod_rental_price) * 100);
     if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) throw new Error("Invalid TVOD price.");
     const auth = Buffer.from(`${keyId}:${keySecret}`).toString("base64");
-    const response = await fetch("https://api.razorpay.com/v1/orders", {
+    const { requireLoopRazorpayOrder } = await import("./payments");
+    const order = await requireLoopRazorpayOrder({
+      amountPaise,
+      userId: actor.userId,
+      titleId: title.id,
+    });
+    await sql`select public.loop_register_tvod_order(${order.id},${actor.userId}::uuid,${title.id}::uuid,${amountPaise}::bigint,'INR')`;
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "loop.tvod_order_created",
+      entityType: "loop_title",
+      entityId: title.id,
+      metadata: { orderId: order.id, amountPaise, currency: "INR", rentalHours: 48 },
+    });
+    return { orderId: order.id, amountPaise, currency: "INR", keyId };
+    /*
       method: "POST",
       headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -637,9 +652,7 @@ export const createLoopRentalOrder = createServerFn({ method: "POST" })
       entityId: title.id,
       metadata: { orderId: order.id, amountPaise, currency: "INR", rentalHours: 48 },
     });
-    return { orderId: order.id, amountPaise, currency: "INR", keyId };
-  });
-
+    */
 export const suspendLoopPublication = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ bridgeTitleId: z.string().min(1), reason: z.string().optional() }))
