@@ -18,6 +18,7 @@ function harness(
     curation_status: "APPROVED",
     delivery_status: "READY",
   },
+  licenseAvailable = true,
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
@@ -29,12 +30,22 @@ function harness(
     master_key: "sealed/master",
     poster_key: "sealed/poster",
   };
+  const license = {
+    id: "license-1",
+    rights_grant_id: "grant-1",
+    owner_user_id: "owner-1",
+    status: "APPROVED",
+    effective_at: data.windowStart,
+    expires_at: data.windowEnd,
+  };
   const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join("?");
+    if (query.includes("from bridge_title_licenses"))
+      return licenseAvailable ? [license] : [];
     if (query.includes("from bridge_titles")) return [title];
     if (query.includes("select evidence from bridge_rights_grants"))
       return [
-        { evidence: [{ commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20 } }] },
+        { evidence: [{ commercialTerms: { rightsOwnerSharePct: 0, distributorSharePct: 100 } }] },
       ];
     if (query.includes("from bridge_rights_grants")) return grants;
     if (query.includes("as qc_ok")) return [{ qc_ok: true, legal_ok: true }];
@@ -122,6 +133,16 @@ test("new and existing publications emit the status accepted by the Loop catalog
     assert.ok(publication.values.includes(data.territories));
     assert.ok(publication.values.includes(data.windowEnd));
   }
+});
+
+
+test("publication fails closed without an owner-consented Bridge licence", async () => {
+  const h = harness([grant], true, false, undefined, false);
+  await assert.rejects(
+    h.authorize({ context, data }),
+    /No Bridge-approved owner-consented title licence is active/,
+  );
+  assert.equal(h.writes.length, 0);
 });
 
 test("status alignment never bypasses operator, rights or commercial coverage", async () => {
