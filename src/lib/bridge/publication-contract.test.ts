@@ -31,6 +31,8 @@ function harness(
     language: "Malayalam",
     master_key: "sealed/master",
     poster_key: "sealed/poster",
+    owner_user_id: "owner-1",
+    owner_organization_id: null,
   };
   const license = {
     id: "license-1",
@@ -41,6 +43,21 @@ function harness(
     expires_at: data.windowEnd,
     revenue_share_percent: commercialTerms.rightsOwnerSharePct,
     agreement_version: "agreement-version-1",
+    master_status: "EXECUTED",
+    schedule_status: "LEGAL_APPROVED",
+    schedule_owner_user_id: "owner-1",
+    master_owner_user_id: "owner-1",
+    current_title_owner_user_id: "owner-1",
+    schedule_owner_organization_id: null,
+    master_owner_organization_id: null,
+    current_title_owner_organization_id: null,
+    schedule_rights_holder_share_percent: commercialTerms.rightsOwnerSharePct,
+    schedule_loop_share_percent: commercialTerms.distributorSharePct,
+    schedule_effective_at: data.windowStart,
+    schedule_expires_at: data.windowEnd,
+    master_doc_verified: true,
+    schedule_doc_verified: true,
+    ownership_doc_verified: true,
   };
   const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join("?");
