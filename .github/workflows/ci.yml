@@ -7,6 +7,10 @@ on:
     branches: ["main", "feat/super-admin-command-dashboard", "fix/canonical-supabase-url-resolution-20261024", "fix/signup-role-dashboards-rbac-20261024", "fix/workspace-studio-rbac-20261024"]
   workflow_dispatch:
 
+permissions:
+  contents: write
+  actions: write
+
 jobs:
   gate:
     runs-on: ubuntu-latest
@@ -18,6 +22,22 @@ jobs:
           cache: npm
       - name: Refresh lockfile to patched dependency versions
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Commit regenerated lockfile and dispatch exact-head verification
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "Dependency lockfile already matches package.json."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "security(deps): update patched dependency lockfile"
+          git push origin "HEAD:${GITHUB_HEAD_REF}"
+          gh workflow run ci.yml --ref "${GITHUB_HEAD_REF}"
+          gh workflow run scope-a-postgres.yml --ref "${GITHUB_HEAD_REF}"
       - run: npm ci
       - uses: actions/upload-artifact@v4
         with:
