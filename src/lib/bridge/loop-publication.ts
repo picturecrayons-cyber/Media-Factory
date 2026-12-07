@@ -621,6 +621,7 @@ export const createLoopRentalOrder = createServerFn({ method: "POST" })
       metadata: { orderId: order.id, amountPaise, currency: "INR", rentalHours: 48 },
     });
     return { orderId: order.id, amountPaise, currency: "INR", keyId };
+  });
 
 export const suspendLoopPublication = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
