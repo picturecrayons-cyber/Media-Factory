@@ -295,7 +295,7 @@ export const verifyDitSessionStorageEvidence = createServerFn({ method: "POST" }
     `;
     if (!rows.length) throw new Error("No registered source files exist for this DIT session");
 
-    const files = await Promise.all(rows.map(async (row) => {
+    const verifyRow = async (row: (typeof rows)[number]) => {
       const expectedBytes = Number(row.byte_size);
       const expectedHash = row.sha256.toLowerCase();
       const verifyCopy = async (copy: "PRIMARY" | "RECOVERY") => {
@@ -325,7 +325,8 @@ export const verifyDitSessionStorageEvidence = createServerFn({ method: "POST" }
       const [primary, recovery] = await Promise.all([verifyCopy("PRIMARY"), verifyCopy("RECOVERY")]);
       const hashesMatch = Boolean(primary.verified && recovery.verified &&
         "sha256" in primary && "sha256" in recovery &&
-        primary.sha256 === recovery.sha256 && primary.sha256 === expectedHash);
+        primary.sha256.toLowerCase() === recovery.sha256.toLowerCase() &&
+        primary.sha256.toLowerCase() === expectedHash);
       return {
         relativePath: row.relative_path,
         expectedBytes,
@@ -334,14 +335,28 @@ export const verifyDitSessionStorageEvidence = createServerFn({ method: "POST" }
         recovery,
         verified: hashesMatch,
       };
+    };
+
+    // Bound OCI request concurrency; a camera card may contain thousands of files.
+    const files = new Array<Awaited<ReturnType<typeof verifyRow>>>(rows.length);
+    let nextIndex = 0;
+    await Promise.all(Array.from({ length: Math.min(4, rows.length) }, async () => {
+      while (true) {
+        const index = nextIndex++;
+        if (index >= rows.length) return;
+        files[index] = await verifyRow(rows[index]!);
+      }
     }));
 
+    const verifiedFileCount = files.filter((file) => file.verified).length;
+    const failedFiles = files.filter((file) => !file.verified);
     return {
       sessionId: data.sessionId,
       sourceFileCount: rows.length,
-      verifiedFileCount: files.filter((file) => file.verified).length,
-      allVerified: files.length > 0 && files.every((file) => file.verified),
-      files,
+      verifiedFileCount,
+      failedFileCount: failedFiles.length,
+      allVerified: files.length > 0 && verifiedFileCount === files.length,
+      failedFiles: failedFiles.slice(0, 100),
     };
   });
 
