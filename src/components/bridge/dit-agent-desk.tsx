@@ -292,9 +292,12 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                 <div className="mt-3 rounded-xl border border-line p-3 text-xs">
                   <p className="font-semibold">Fresh OCI read-back: {readback.allVerified ? "PASS" : "FAIL"}</p>
                   <p className="mt-1 text-muted">{readback.verifiedFileCount} / {readback.sourceFileCount} files independently read from both vaults and SHA-256 matched.</p>
-                  <div className="mt-2 space-y-1">
-                    {readback.files.map((file: any) => <p key={file.relativePath} className="break-all text-muted">{file.verified ? "PASS" : "FAIL"} · {file.relativePath}{!file.verified ? ` · Primary: ${file.primary.error ?? "hash mismatch"} · Recovery: ${file.recovery.error ?? "hash mismatch"}` : ""}</p>)}
-                  </div>
+                  {readback.failedFileCount > 0 ? (
+                    <div className="mt-2 space-y-1">
+                      {readback.failedFiles.map((file: any) => <p key={file.relativePath} className="break-all text-muted">FAIL · {file.relativePath} · Primary: {file.primary.error ?? "hash mismatch"} · Recovery: {file.recovery.error ?? "hash mismatch"}</p>)}
+                      {readback.failedFileCount > readback.failedFiles.length ? <p className="text-muted">Showing the first {readback.failedFiles.length} of {readback.failedFileCount} failed files.</p> : null}
+                    </div>
+                  ) : <p className="mt-2 text-muted">Every registered source file matched independently in both vaults.</p>}
                 </div>
               ) : null}
               {storageVerifyMutation.isError ? <p role="alert" className="mt-2 text-sm text-red-600">{storageVerifyMutation.error.message}</p> : null}
