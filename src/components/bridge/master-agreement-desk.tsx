@@ -10,7 +10,7 @@ import {
 import { hasPermission } from "@/lib/bridge/rbac";
 import type { BridgeActor } from "@/lib/bridge/session";
 
-type TitleOption = { id: string; name: string; language?: string | null; status?: string };
+type TitleOption = { id: string; name: string; owner_user_id: string; owner_organization_id: string | null; submission_type?: string | null; language?: string | null; status?: string };
 
 function iso(value: string) {
   return value ? new Date(value).toISOString() : "";
@@ -28,8 +28,8 @@ export function MasterAgreementDesk({ actor, titles }: { actor: BridgeActor; tit
     queryFn: () => listBridgeMasterAgreements(),
     enabled: superAdmin || canReview,
   });
-  const [ownerUserId, setOwnerUserId] = useState("");
-  const [ownerOrganizationId, setOwnerOrganizationId] = useState("");
+  const [ownerTitleId, setOwnerTitleId] = useState("");
+  const ownerTitle = titles.find((item) => item.id === ownerTitleId);
   const [agreementReference, setAgreementReference] = useState("");
   const [agreementVersion, setAgreementVersion] = useState("1.0");
   const [masterDocumentId, setMasterDocumentId] = useState("");
@@ -59,8 +59,8 @@ export function MasterAgreementDesk({ actor, titles }: { actor: BridgeActor; tit
   };
   const register = useMutation({
     mutationFn: () => registerBridgeMasterAgreement({ data: {
-      ownerUserId: ownerUserId.trim(),
-      ownerOrganizationId: ownerOrganizationId.trim() || null,
+      ownerUserId: ownerTitle?.owner_user_id ?? "",
+      ownerOrganizationId: ownerTitle?.owner_organization_id ?? null,
       agreementReference: agreementReference.trim(),
       agreementVersion: agreementVersion.trim(),
       executedDocumentId: masterDocumentId.trim(),
@@ -124,8 +124,13 @@ export function MasterAgreementDesk({ actor, titles }: { actor: BridgeActor; tit
           <summary className="cursor-pointer font-semibold">＋ Register executed Master Agreement</summary>
           <p className="mt-2 text-xs text-muted">Upload the signed agreement through the owner's private Creator/Studio Document Vault first. The document must be VERIFIED and owned by the named rights holder. Registration only queues independent Legal review.</p>
           <form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); register.mutate(); }}>
-            <Field label="Rights-holder user ID" value={ownerUserId} set={setOwnerUserId} />
-            <Field label="Studio organization ID (if applicable)" value={ownerOrganizationId} set={setOwnerOrganizationId} />
+            <label className="grid gap-1 text-sm sm:col-span-2">Rights-holder / representative finished-film title
+              <select className="rounded-lg border border-line bg-elevated p-2" value={ownerTitleId} onChange={(e) => setOwnerTitleId(e.target.value)} required>
+                <option value="">Select a title to resolve its canonical owner</option>
+                {titles.filter((item) => item.submission_type === "finished_film").map((item) => <option key={item.id} value={item.id}>{item.name} · {item.owner_user_id} · {item.owner_organization_id ?? "Independent Creator"}</option>)}
+              </select>
+            </label>
+            {ownerTitle ? <p className="text-xs text-muted sm:col-span-2">Resolved owner: {ownerTitle.owner_user_id} · Organization: {ownerTitle.owner_organization_id ?? "Independent Creator"} · Server will recheck document ownership.</p> : null}
             <Field label="Master Agreement reference" value={agreementReference} set={setAgreementReference} />
             <Field label="Agreement version" value={agreementVersion} set={setAgreementVersion} />
             <Field label="Verified Creator Document ID" value={masterDocumentId} set={setMasterDocumentId} />
@@ -133,7 +138,7 @@ export function MasterAgreementDesk({ actor, titles }: { actor: BridgeActor; tit
             <Field label="Signed at" value={signedAt} set={setSignedAt} type="datetime-local" />
             <Field label="Effective from" value={masterEffectiveAt} set={setMasterEffectiveAt} type="datetime-local" />
             <Field label="Expires at (optional)" value={masterExpiresAt} set={setMasterExpiresAt} type="datetime-local" />
-            <Button type="submit" disabled={register.isPending || !ownerUserId.trim() || agreementReference.trim().length < 4 || !masterDocumentId.trim() || !masterDocumentReference.trim() || !signedAt || !masterEffectiveAt}>
+            <Button type="submit" disabled={register.isPending || !ownerTitle || agreementReference.trim().length < 4 || !masterDocumentId.trim() || !masterDocumentReference.trim() || !signedAt || !masterEffectiveAt}>
               {register.isPending ? "Registering…" : "Register for Legal review"}
             </Button>
           </form>
