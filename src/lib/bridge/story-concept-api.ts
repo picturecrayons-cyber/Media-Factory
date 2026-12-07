@@ -180,6 +180,65 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
     }
   });
 
+export const createOriginalIdeaSubmission = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    titleName: z.string().trim().min(1).max(160),
+    ideaDescription: z.string().trim().min(30).max(8000),
+    language: z.string().trim().min(2).max(40),
+    authorityConfirmed: z.literal(true),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    if (!ORIGINAL_IDEA_ENABLED) throw new Error("Original Idea submissions are not enabled yet.");
+    const actor = await requireVerifiedActor(context.userId);
+    if (!["independent_creator", "studio"].includes(actor.accountType) || actor.internalRole) {
+      throw new Error("A verified Creator or Studio account is required");
+    }
+    assertPermission(actor, "title.create");
+    const titleId = randomBytes(16).toString("hex");
+    const sql = await getSql();
+    const slug = slugify(data.titleName, titleId);
+
+    await sql.transaction(async (tx) => {
+      await tx`
+        insert into bridge_titles (
+          id, slug, name, owner_user_id, owner_account_type, status, synopsis,
+          language, original_language, content_type, owner_organization_id, submission_type
+        ) values (
+          ${titleId}, ${slug}, ${data.titleName}, ${actor.userId}, ${actor.accountType},
+          'DRAFT', null, ${data.language}, ${data.language}, 'OTHER',
+          ${actor.accountType === "studio" ? actor.organizationId ?? null : null}, 'original_idea'
+        )
+      `;
+      await tx`
+        insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note)
+        values (${titleId}, null, 'DRAFT', ${actor.userId}, 'original idea submission received')
+      `;
+      await tx`
+        insert into bridge_story_concept_submissions (
+          title_id, logline, synopsis, idea_description, submitter_authority_confirmed,
+          genre, target_platforms, curation_status
+        ) values (
+          ${titleId}, null, null, ${data.ideaDescription}, true, '{}', '{}', 'PENDING'
+        )
+      `;
+    });
+
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "original_idea.create",
+      entityType: "bridge_story_concept_submission",
+      entityId: titleId,
+      metadata: {
+        submissionType: "original_idea",
+        authorityConfirmed: true,
+        titleId,
+      },
+    });
+    return { titleId, status: "DRAFT" as const, submissionType: "original_idea" as const };
+  });
+
 export const listMyStoryConcepts = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
