@@ -123,6 +123,10 @@ Deno.serve(async (req: Request) => {
             p_payment_id: paymentId, p_refund_id: refundId,
           });
           if (refundError) return await failEvent(supabase, id, "Loop rental entitlement refund failed");
+        } else {
+          const { data: legacyPayment } = await supabase.from("bridge_payments")
+            .select("id").eq("provider_payment_id", paymentId).maybeSingle();
+          if (legacyPayment) return Response.json({ok:true,ignored_non_loop_refund:true});
         }
       }
     }
