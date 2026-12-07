@@ -25,6 +25,8 @@ type ConceptRow = {
   title_id: string;
   logline: string | null;
   synopsis: string | null;
+  idea_description: string | null;
+  submitter_authority_confirmed: boolean;
   treatment_url: string | null;
   screenplay_url: string | null;
   genre: string[] | null;
@@ -48,6 +50,8 @@ function mapConcept(r: ConceptRow): StoryConceptSubmission {
     title_id: r.title_id,
     logline: r.logline,
     synopsis: r.synopsis,
+    idea_description: r.idea_description ?? null,
+    submitter_authority_confirmed: Boolean(r.submitter_authority_confirmed),
     treatment_url: r.treatment_url,
     screenplay_url: r.screenplay_url,
     genre: r.genre ?? [],
@@ -249,7 +253,7 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
 
     try {
       const rows = await sql<ConceptRow & { title_name: string }>`
-        select c.*, t.name as title_name
+        select c.*, t.name as title_name, t.submission_type
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
         where t.owner_user_id = ${actor.userId}
@@ -266,6 +270,7 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
         concepts: rows.map((r) => ({
           ...mapConcept(r),
           titleName: r.title_name,
+          submissionType: r.submission_type ?? "story_concept",
         })),
       };
     } catch (err) {
@@ -287,7 +292,7 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
     const sql = await getSql();
     try {
       const rows = await sql<ConceptRow & { title_name: string; owner_user_id: string }>`
-        select c.*, t.name as title_name, t.owner_user_id
+        select c.*, t.name as title_name, t.owner_user_id, t.submission_type
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
         where c.curation_status in ('PENDING', 'UNDER_REVIEW', 'APPROVED')
@@ -300,6 +305,7 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
           ...mapConcept(r),
           titleName: r.title_name,
           ownerUserId: r.owner_user_id,
+          submissionType: r.submission_type ?? "story_concept",
         })),
       };
     } catch (err) {
