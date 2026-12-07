@@ -225,11 +225,19 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   assertPermission(actor, "title.rights_review");
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
-    status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string;
-  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status
+    master_agreement_id: string; agreement_schedule_id: string; status: string; effective_at: string;
+    expires_at: string; created_by: string; agreement_version: string; title_status: string;
+    schedule_status: string; master_status: string; schedule_owner_user_id: string;
+  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.master_agreement_id,l.agreement_schedule_id,
+      l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status,
+      s.status as schedule_status,m.status as master_status,s.owner_user_id as schedule_owner_user_id
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
-    where l.id=${data.licenseId} for update of l,t`;
-  if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
+    join bridge_master_agreement_schedules s on s.id=l.agreement_schedule_id
+    join bridge_master_agreements m on m.id=l.master_agreement_id
+    where l.id=${data.licenseId} for update of l,t,s,m`;
+  if (!lic || lic.status !== "OWNER_ACCEPTED" || lic.schedule_status !== "OWNER_ACCEPTED" ||
+      lic.master_status !== "EXECUTED" || lic.schedule_owner_user_id !== lic.owner_user_id)
+    throw new Error("Owner-accepted title schedule under an executed Master Agreement is required before Legal approval");
   if (lic.title_status !== "RIGHTS_REVIEW")
     throw new Error("The title must be in RIGHTS_REVIEW until independent legal approval");
   if (lic.created_by === actor.userId)
@@ -239,8 +247,9 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
   await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now() where id=${lic.id}`;
+  await tx`update bridge_master_agreement_schedules set status='LEGAL_APPROVED',legal_reviewed_by=${actor.userId},legal_reviewed_at=now(),legal_review_note=${data.note},updated_at=now() where id=${lic.agreement_schedule_id} and status='OWNER_ACCEPTED'`;
   await tx`insert into bridge_legal_cases(title_id,status,evidence,restrictions,reviewed_by,reviewed_at)
-    values (${lic.title_id},'APPROVED',${JSON.stringify([{grantId:lic.rights_grant_id,licenseId:lic.id,agreementVersion:lic.agreement_version,note:data.note}])}::jsonb,'[]'::jsonb,${actor.userId},now())`;
+    values (${lic.title_id},'APPROVED',${JSON.stringify([{grantId:lic.rights_grant_id,licenseId:lic.id,masterAgreementId:lic.master_agreement_id,scheduleId:lic.agreement_schedule_id,agreementVersion:lic.agreement_version,note:data.note}])}::jsonb,'[]'::jsonb,${actor.userId},now())`;
   await tx`update bridge_titles set status='LICENSING_READY',updated_at=now() where id=${lic.title_id} and status='RIGHTS_REVIEW'`;
   await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
     values (${lic.title_id},'RIGHTS_REVIEW','LICENSING_READY',${actor.userId},${data.note})`;
@@ -252,7 +261,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     message: "Bridge has approved your title-specific digital licence. Your title remains unpublished until a destination-specific publication authorization is issued and its readiness checks pass.",
     targetPath: `/title/${lic.title_id}?tab=licensing`,
   });
-  await audit(tx, actor.userId, lic.title_id, "license.digital_approved", { licenseId: lic.id, grantId: lic.rights_grant_id, note: data.note });
+  await audit(tx, actor.userId, lic.title_id, "license.digital_approved", { licenseId: lic.id, grantId: lic.rights_grant_id, masterAgreementId: lic.master_agreement_id, scheduleId: lic.agreement_schedule_id, note: data.note });
   return { status: "APPROVED" as const };
 }
 
