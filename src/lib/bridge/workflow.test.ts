@@ -161,12 +161,12 @@ const license = {
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
   windowStart: "2026-01-01T00:00:00.000Z",
-  windowEnd: "2099-01-01T00:00:00.000Z",
+  windowEnd: "2031-01-01T00:00:00.000Z",
   exclusivity: "NON_EXCLUSIVE",
   agreementReference: "agreement-123",
   ownershipReference: "ownership-123",
-  rightsOwnerSharePct: 80,
-  distributorSharePct: 20,
+  rightsOwnerSharePct: 0,
+  distributorSharePct: 0,
 };
 
 test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
