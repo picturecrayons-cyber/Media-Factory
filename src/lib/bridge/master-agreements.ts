@@ -31,8 +31,8 @@ const scheduleInput = z.object({
   languages: z.array(z.string().trim().min(2).max(40)).min(1).max(20),
   media: z.array(z.string().trim().min(2).max(40)).min(1).max(30),
   exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
-  rightsHolderSharePct: z.number().min(0.01).max(99.99),
-  loopSharePct: z.number().min(0.01).max(99.99),
+  rightsHolderSharePct: z.number().int().min(1).max(99),
+  loopSharePct: z.number().int().min(1).max(99),
   effectiveAt: z.string().datetime(),
   expiresAt: z.string().datetime(),
 });
@@ -106,9 +106,8 @@ export const reviewBridgeMasterAgreement = createServerFn({ method: "POST" })
       if (agreement.created_by === actor.userId)
         throw new Error("The agreement author cannot perform its independent Legal review");
       if (data.decision === "APPROVE") {
-        if (new Date(agreement.effective_at) > new Date() ||
-            (agreement.expires_at && new Date(agreement.expires_at) <= new Date()))
-          throw new Error("Master agreement is outside its effective period");
+        if (agreement.expires_at && new Date(agreement.expires_at) <= new Date())
+          throw new Error("Master agreement has expired");
         const [evidence] = await tx<{ id: string }>`select d.id from bridge_master_agreements a
           join bridge_creator_documents d on d.id=a.executed_document_id
           where a.id=${agreement.id} and d.owner_user_id=a.owner_user_id
@@ -215,6 +214,23 @@ export const listOwnTitleAgreementSchedules = createServerFn({ method: "GET" })
       where s.title_id=${data.titleId} and s.owner_user_id=${actor.userId}
         and m.status='EXECUTED'
         and s.status in ('PENDING_OWNER_ACCEPTANCE','OWNER_ACCEPTED')
+        and exists (
+          select 1 from bridge_creator_documents md
+          where md.id=m.executed_document_id and md.owner_user_id=m.owner_user_id
+            and md.owner_organization_id is not distinct from m.owner_organization_id
+            and md.status='VERIFIED' and md.revoked_at is null
+        )
+        and exists (
+          select 1 from bridge_legal_evidence_documents sd
+          where sd.id::text=s.executed_document_id and sd.title_id=s.title_id
+            and sd.document_type='DISTRIBUTION_AGREEMENT' and sd.status='UPLOAD_VERIFIED' and sd.verified_at is not null
+        )
+        and exists (
+          select 1 from bridge_legal_evidence_documents od
+          where od.id::text=s.ownership_evidence_document_id and od.title_id=s.title_id
+            and od.document_type in ('OWNERSHIP_AGREEMENT','CHAIN_OF_TITLE','AUTHORIZATION_LETTER')
+            and od.status='UPLOAD_VERIFIED' and od.verified_at is not null
+        )
       order by s.created_at desc limit 20`;
     return { schedules: rows.map((row) => ({
       ...row,
