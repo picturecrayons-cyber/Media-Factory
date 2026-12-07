@@ -93,7 +93,7 @@ function buildWorkflowHandler() {
       },
     },
     "./workflow-policy": policy,
-    "./env": { bridgeEnv: {} },
+    "./env": { bridgeEnv: { razorpayKeyId: () => null, razorpayKeySecret: () => null } },
     "./asset-roles": assetRoles,
   };
   const exports: Record<string, unknown> = {};
@@ -112,6 +112,7 @@ function buildWorkflowHandler() {
   );
   return {
     handler: exports.getTitleWorkflow as (args: { context: { userId: string }; data: { titleId: string } }) => Promise<unknown>,
+    revenueHandler: exports.getTitleRevenue as (args: { context: { userId: string }; data: { titleId: string } }) => Promise<unknown>,
     actors,
     queries,
   };
@@ -190,4 +191,54 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
   // Admin can inspect internal evidence, but its role does not grant review actions.
   assert.equal(rbac.hasPermission(admin, "title.rights_review"), false);
   assert.equal(rbac.hasPermission(admin, "title.qc_review"), false);
+});
+
+
+test("Revenue GET API requires explicit Finance permission independently of title ownership", async () => {
+  const f = buildWorkflowHandler();
+  const studio = actor("studio-user", "studio", null, studioOrg);
+  const creator = actor("creator-user", "independent_creator");
+  const buyer = actor("buyer-user", "buyer");
+  const investor = actor("investor-user", "investor");
+  const legal = actor("legal-user", "independent_creator", "legal_reviewer");
+  const qc = actor("qc-user", "independent_creator", "qc_reviewer");
+  const admin = actor("admin-user", "independent_creator", "admin");
+  const finance = actor("finance-user", "independent_creator", "finance");
+  const superAdmin = actor("super-user", "independent_creator", "super_admin");
+
+  // Studio owns this title and can read its production workflow, but ownership
+  // must never substitute for the separate Finance capability.
+  f.actors.set(studio.userId, studio);
+  const beforeStudio = f.queries.length;
+  await assert.rejects(
+    f.revenueHandler({ context: { userId: studio.userId }, data: { titleId: "studio-title" } }),
+    /Forbidden/,
+  );
+  assert.equal(f.queries.length, beforeStudio, "Studio must be denied before any financial query");
+
+  for (const denied of [creator, buyer, investor, legal, qc]) {
+    f.actors.set(denied.userId, denied);
+    const before = f.queries.length;
+    await assert.rejects(
+      f.revenueHandler({ context: { userId: denied.userId }, data: { titleId: "creator-title" } }),
+      /Forbidden/,
+      denied.userId,
+    );
+    assert.equal(f.queries.length, before, `${denied.userId} must be denied before financial queries`);
+  }
+
+  // Finance has the explicit read capability and catalog scope. Admin and
+  // Super Admin retain only their explicitly registered Finance permissions.
+  for (const allowed of [finance, admin, superAdmin]) {
+    f.actors.set(allowed.userId, allowed);
+    const before = f.queries.length;
+    await f.revenueHandler({
+      context: { userId: allowed.userId },
+      data: { titleId: "creator-title" },
+    });
+    assert.ok(
+      f.queries.slice(before).some((query) => /from loop_payment_events/i.test(query)),
+      `${allowed.userId} should reach the authorized financial read`,
+    );
+  }
 });

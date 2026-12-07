@@ -245,9 +245,11 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
+    // Financial data is never granted by title ownership. Require the explicit
+    // Finance capability first, then independently enforce the actor's title scope.
+    assertPermission(actor, "finance.read");
     const title = await loadTitle(data.titleId);
-    if (!title || !canOperateOnTitle(actor, title, "title.read_own", "finance.read"))
-      throw new Error("Forbidden");
+    if (!title || !canReadTitle(actor, title)) throw new Error("Forbidden");
     const sql = await getSql();
     const rows = await sql<{
       payment_id: string;
