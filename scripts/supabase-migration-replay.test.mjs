@@ -60,3 +60,16 @@ for (const [label, databaseUrl] of rejectedTargets) {
     assert.doesNotMatch(result.stderr, /ECONNREFUSED|ENOTFOUND|ETIMEDOUT/);
   });
 }
+
+
+test("homepage carousel migration is explicitly allowlisted as additive and replayed after the fixed historical manifest", () => {
+  assert.match(replaySource, /const APPROVED_EXTRA_MIGRATIONS = new Set\\(\\["20261207150000_bridge_homepage_carousel\\.sql"\\]\\)/);
+  assert.match(replaySource, /historicalNames = names\\.filter/);
+  assert.match(replaySource, /for \\(const name of names\\)/);
+  const migration = readFileSync(
+    fileURLToPath(new URL("../supabase/migrations/20261207150000_bridge_homepage_carousel.sql", import.meta.url)),
+    "utf8",
+  );
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS carousel_slides jsonb NOT NULL DEFAULT '\\[\\]'::jsonb/);
+  assert.match(migration, /jsonb_array_length\\(carousel_slides\\) <= 5/);
+});
