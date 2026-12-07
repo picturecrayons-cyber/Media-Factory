@@ -171,13 +171,13 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
     evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }>;
     schedule_status: string; master_status: string; schedule_owner_user_id: string;
     schedule_owner_organization_id: string | null; master_owner_user_id: string; master_owner_organization_id: string | null;
-    current_title_owner_user_id: string; current_title_owner_organization_id: string | null;
+    current_title_owner_user_id: string; current_title_owner_organization_id: string | null; current_title_status: string;
     schedule_rights_holder_share_percent: number; schedule_loop_share_percent: number;
     master_doc_verified: boolean; schedule_doc_verified: boolean; ownership_doc_verified: boolean;
   }>`select l.revenue_share_percent,l.scope,l.exclusivity,g.evidence,s.status as schedule_status,
       m.status as master_status,s.owner_user_id as schedule_owner_user_id,s.owner_organization_id as schedule_owner_organization_id,
       m.owner_user_id as master_owner_user_id,m.owner_organization_id as master_owner_organization_id,
-      t.owner_user_id as current_title_owner_user_id,t.owner_organization_id as current_title_owner_organization_id,
+      t.owner_user_id as current_title_owner_user_id,t.owner_organization_id as current_title_owner_organization_id,t.status as current_title_status,
       s.rights_holder_share_percent as schedule_rights_holder_share_percent,s.loop_share_percent as schedule_loop_share_percent,
       exists (select 1 from bridge_creator_documents md where md.id=m.executed_document_id and md.owner_user_id=m.owner_user_id and md.owner_organization_id is not distinct from m.owner_organization_id and md.status='VERIFIED' and md.verified_at is not null and md.revoked_at is null) as master_doc_verified,
       exists (select 1 from bridge_legal_evidence_documents sd where sd.id::text=s.executed_document_id and sd.title_id=s.title_id and sd.document_type='DISTRIBUTION_AGREEMENT' and sd.status='UPLOAD_VERIFIED' and sd.verified_at is not null) as schedule_doc_verified,
@@ -187,11 +187,11 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
     join bridge_master_agreement_schedules s on s.id=l.agreement_schedule_id
     join bridge_master_agreements m on m.id=l.master_agreement_id
     where l.id=${lic.id} and s.id=${lic.agreement_schedule_id} and m.id=${lic.master_agreement_id}
-    for update of l,s,m`;
+    for update of l,t,s,m`;
   const terms = snapshot?.evidence?.[0]?.commercialTerms;
   if (snapshot?.master_status !== "EXECUTED" || snapshot?.schedule_status !== "PENDING_OWNER_ACCEPTANCE" ||
       snapshot?.schedule_owner_user_id !== actor.userId ||
-      snapshot?.current_title_owner_user_id !== actor.userId ||
+      snapshot?.current_title_owner_user_id !== actor.userId || snapshot?.current_title_status !== "RIGHTS_REVIEW" ||
       snapshot?.master_owner_user_id !== actor.userId ||
       snapshot?.schedule_owner_organization_id !== snapshot?.current_title_owner_organization_id ||
       snapshot?.master_owner_organization_id !== snapshot?.current_title_owner_organization_id ||
@@ -248,7 +248,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     schedule_owner_organization_id: string | null; current_title_owner_user_id: string; current_title_owner_organization_id: string | null;
     schedule_rights_holder_share_percent: number; schedule_loop_share_percent: number;
     schedule_effective_at: string | Date; schedule_expires_at: string | Date;
-  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.master_agreement_id,l.agreement_schedule_id,
+  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.revenue_share_percent,l.master_agreement_id,l.agreement_schedule_id,
       l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status,
       s.status as schedule_status,m.status as master_status,s.owner_user_id as schedule_owner_user_id,
       s.owner_organization_id as schedule_owner_organization_id,t.owner_user_id as current_title_owner_user_id,
@@ -273,6 +273,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       lic.schedule_owner_organization_id !== lic.current_title_owner_organization_id ||
       lic.master_owner_organization_id !== lic.current_title_owner_organization_id ||
       Number(lic.schedule_rights_holder_share_percent) !== Number(lic.revenue_share_percent) ||
+      Number(lic.schedule_loop_share_percent) !== 100 - Number(lic.revenue_share_percent) ||
       new Date(lic.schedule_effective_at).getTime() !== new Date(lic.effective_at).getTime() ||
       new Date(lic.schedule_expires_at).getTime() !== new Date(lic.expires_at).getTime())
     throw new Error("Licence terms no longer match the owner-matched title schedule");
