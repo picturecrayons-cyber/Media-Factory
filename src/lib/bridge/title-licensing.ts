@@ -69,24 +69,65 @@ export async function saveLoopLicense(
   const end = new Date(data.windowEnd);
   const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
   if (!Number.isFinite(termYears) || termYears <= 0) throw new Error("A valid agreement term is required");
+  const [schedule] = await tx<{
+    id: string; master_agreement_id: string; owner_user_id: string; owner_organization_id: string | null;
+    schedule_reference: string; schedule_version: string; rights_scope: string[]; territories: string[];
+    languages: string[]; media: string[]; exclusivity: string; rights_holder_share_percent: number;
+    loop_share_percent: number; effective_at: string | Date; expires_at: string | Date; status: string;
+    agreement_reference: string; master_agreement_version: string; master_status: string;
+    master_owner_user_id: string; master_owner_organization_id: string | null;
+  }>`select s.id,s.master_agreement_id,s.owner_user_id,s.owner_organization_id,s.schedule_reference,s.schedule_version,
+      s.rights_scope,s.territories,s.languages,s.media,s.exclusivity,s.rights_holder_share_percent,s.loop_share_percent,
+      s.effective_at,s.expires_at,s.status,m.agreement_reference,m.agreement_version as master_agreement_version,
+      m.status as master_status,m.owner_user_id as master_owner_user_id,m.owner_organization_id as master_owner_organization_id
+    from bridge_master_agreement_schedules s
+    join bridge_master_agreements m on m.id=s.master_agreement_id
+    where s.id=${data.agreementScheduleId} and s.title_id=${data.titleId}
+    for update of s,m`;
+  if (!schedule || schedule.status !== "PENDING_OWNER_ACCEPTANCE" || schedule.master_status !== "EXECUTED")
+    throw new Error("An executed Master Agreement and pending title-specific schedule are required");
+  if (schedule.owner_user_id !== title.owner_user_id || schedule.master_owner_user_id !== title.owner_user_id ||
+      (schedule.owner_organization_id && schedule.owner_organization_id !== title.owner_organization_id) ||
+      (schedule.master_owner_organization_id && schedule.master_owner_organization_id !== title.owner_organization_id))
+    throw new Error("The agreement schedule does not match this title's verified owner");
+  const scheduleAgreementReference = `${schedule.agreement_reference} / ${schedule.schedule_reference} v${schedule.schedule_version}`;
+  const sameList = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+  if (data.agreementReference.trim() !== scheduleAgreementReference ||
+      !schedule.rights_scope.includes("DIGITAL_DISTRIBUTION") ||
+      !schedule.media.includes("TVOD") || !schedule.media.includes("CRAYONS_LOOP") ||
+      schedule.exclusivity !== data.exclusivity ||
+      Number(schedule.rights_holder_share_percent) !== data.rightsOwnerSharePct ||
+      Number(schedule.loop_share_percent) !== data.distributorSharePct ||
+      new Date(schedule.effective_at).getTime() !== new Date(data.windowStart).getTime() ||
+      new Date(schedule.expires_at).getTime() !== new Date(data.windowEnd).getTime() ||
+      !sameList(schedule.territories, data.territories) || !sameList(schedule.languages, data.languages))
+    throw new Error("Proposal terms must exactly match the executed title-specific schedule");
+  const agreementVersion = scheduleAgreementReference;
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
-    values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
-      '["DIGITAL","CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},'NON_EXCLUSIVE',
+    values (${data.titleId},'DISTRIBUTION',${JSON.stringify(schedule.territories)}::jsonb,${JSON.stringify(schedule.languages)}::jsonb,
+      ${JSON.stringify(schedule.media)}::jsonb,${schedule.effective_at},${schedule.expires_at},${schedule.exclusivity},
       ${JSON.stringify([{
-        agreementReference: data.agreementReference,
+        masterAgreementId: schedule.master_agreement_id,
+        masterAgreementReference: schedule.agreement_reference,
+        masterAgreementVersion: schedule.master_agreement_version,
+        masterAgreementStatus: schedule.master_status,
+        scheduleId: schedule.id,
+        scheduleReference: schedule.schedule_reference,
+        scheduleVersion: schedule.schedule_version,
+        executedScheduleDocumentId: null,
         ownershipReference: data.ownershipReference,
         template: DEFAULT_DIGITAL_LICENSE,
-        commercialTerms: { rightsOwnerSharePct: data.rightsOwnerSharePct, distributorSharePct: data.distributorSharePct, exploitationModel: "TVOD", agreementVersion: data.agreementReference }, 
+        commercialTerms: { rightsOwnerSharePct: schedule.rights_holder_share_percent, distributorSharePct: schedule.loop_share_percent, exploitationModel: "TVOD", agreementVersion },
         ownerAcceptanceRequired: true,
       }])}::jsonb,'DRAFT',${actor.userId}) returning id`;
   const [license] = await tx<{ id: string }>`insert into bridge_title_licenses(
     title_id,rights_grant_id,owner_user_id,status,scope,exclusivity,revenue_share_percent,term_years,
-    effective_at,expires_at,agreement_version,created_by
+    effective_at,expires_at,agreement_version,master_agreement_id,agreement_schedule_id,created_by
   ) values (
     ${data.titleId},${grant.id},${title.owner_user_id},'PENDING_OWNER_ACCEPTANCE',
-    'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',${data.rightsOwnerSharePct},${termYears},${data.windowStart},${data.windowEnd},
-    ${data.agreementReference},${actor.userId}
+    'DIGITAL_DISTRIBUTION',${schedule.exclusivity},${schedule.rights_holder_share_percent},${termYears},
+    ${schedule.effective_at},${schedule.expires_at},${agreementVersion},${schedule.master_agreement_id},${schedule.id},${actor.userId}
   ) returning id`;
   await notifyTitleOwner(tx, {
     titleId: data.titleId,
@@ -97,7 +138,7 @@ export async function saveLoopLicense(
     targetPath: `/title/${data.titleId}?tab=licensing`,
   });
   await audit(tx, actor.userId, data.titleId, "license.digital_draft_created", {
-    grantId: grant.id, licenseId: license.id, template: DEFAULT_DIGITAL_LICENSE,
+    grantId: grant.id, licenseId: license.id, masterAgreementId: schedule.master_agreement_id, scheduleId: schedule.id, template: DEFAULT_DIGITAL_LICENSE,
     ownerAcceptanceRequired: true,
   });
   return { grantId: grant.id, licenseId: license.id, status: "PENDING_OWNER_ACCEPTANCE" as const };
