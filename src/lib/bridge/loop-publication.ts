@@ -553,7 +553,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       if (!acceptedTerms ||
           acceptedTerms.agreementVersion !== activeLicense.agreement_version ||
           acceptedTerms.rightsOwnerSharePct !== Number(activeLicense.revenue_share_percent) ||
-          acceptedTerms.rightsOwnerSharePct + acceptedTerms.distributorSharePct !== 100) {
+          Number(acceptedTerms.rightsOwnerSharePct) + Number(acceptedTerms.distributorSharePct) !== 100) {
         throw new Error("Publication commercial terms do not match the exact owner-accepted title licence.");
       }
       const title = preflight.title;
