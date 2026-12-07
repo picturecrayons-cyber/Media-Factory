@@ -342,27 +342,37 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
 
     const grants = await sql<BridgeRightsGrant & { title_id: string; evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null }>`
       select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
-      from bridge_rights_grants where status = 'VALID'
+      from bridge_rights_grants
+      where title_id = any(${rows.map((row) => row.id)})
+      order by created_at desc
     `;
 
     return {
       titles: rows.map((r) => {
-        const coveringGrant = r.loop_title_id
-          ? findCoveringRightsGrant(
-              grants.filter((grant) => grant.title_id === r.id),
-              {
-                destination: "CRAYONS_LOOP",
-                territories: r.territories || [],
-                languages: r.languages || [],
-                exploitationModels: r.exploitation_models || [],
-                windowStart: iso(r.window_start),
-                windowEnd: iso(r.window_end),
-              },
-            )
-          : null;
+        const titleGrants = grants.filter((grant) => grant.title_id === r.id);
+        const activeGrant = titleGrants.find((grant) =>
+          grant.status === "VALID" &&
+          Boolean(grant.window_start) && Boolean(grant.window_end) &&
+          new Date(grant.window_start).getTime() <= Date.now() &&
+          new Date(grant.window_end).getTime() > Date.now() &&
+          (grant.media || []).includes("CRAYONS_LOOP") &&
+          (grant.territories || []).includes("WORLDWIDE") &&
+          (grant.languages || []).includes(r.language) &&
+          (grant.exclusivity === "NON_EXCLUSIVE" || grant.exclusivity === "EXCLUSIVE")
+        ) ?? null;
+        const coveringGrant = activeGrant && r.loop_title_id
+          ? findCoveringRightsGrant([activeGrant], {
+              destination: "CRAYONS_LOOP",
+              territories: r.territories || [],
+              languages: r.languages || [],
+              exploitationModels: r.exploitation_models || [],
+              windowStart: iso(r.window_start),
+              windowEnd: iso(r.window_end),
+            })
+          : activeGrant;
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
-        const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
+        const commercialTerms = titleGrants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
         const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
           commercialTerms?.distributorSharePct === 20;
         const gatesReady =
@@ -400,10 +410,14 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           Boolean(r.poster_key);
 
         const blockers: string[] = [];
-        if (!coveringGrant)
-          blockers.push("A matching rights grant and explicit publication dimensions are required");
-        if (!publicationWindowOpen)
+        const latestGrant = titleGrants[0] ?? null;
+        if (!latestGrant) blockers.push("No Bridge distribution-rights grant has been recorded");
+        else if (latestGrant.status !== "VALID") blockers.push(`Latest rights grant is ${latestGrant.status}; legal approval is outstanding`);
+        else if (!coveringGrant) blockers.push("No active grant covers Crayons Loop, WORLDWIDE territory and the film's language");
+        if (!publicationWindowOpen && r.loop_title_id)
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
+        if (coveringGrant && !r.loop_title_id) blockers.push("Rights grant is ready for legal review; a Bridge publication authorization has not been created");
+        if (!r.loop_title_id && !titleGrants.length) blockers.push("Add and verify ownership evidence and the executed distribution agreement before creating a rights grant");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
         if (!commercialTermsValid) blockers.push("Approved TVOD revenue share must match 80% rightsholder / 20% Loop commission");
