@@ -10,7 +10,6 @@ export const loopLicenseInput = z
     windowEnd: z.string().datetime(),
     exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
     agreementReference: z.string().trim().min(8).max(500),
-    ownershipReference: z.string().trim().min(8).max(500),
     rightsOwnerSharePct: z.number().int().min(1).max(99),
     distributorSharePct: z.number().int().min(1).max(99),
   })
