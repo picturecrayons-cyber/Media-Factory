@@ -187,6 +187,7 @@ test("publication requires all four release certifications", async () => {
 test("title licence contract accepts title-specific non-exclusive TVOD terms totalling 100%", () => {
   const valid = {
     titleId: "title-002",
+    agreementScheduleId: "00000000-0000-4000-8000-000000000001",
     territories: ["WORLDWIDE"],
     languages: ["Malayalam"],
     windowStart: "2026-12-08T00:00:00.000Z",
