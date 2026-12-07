@@ -263,7 +263,7 @@ async function verifySession(admin: ReturnType<typeof createClient>, organizatio
     while (true) {
       const index = next++;
       if (index >= files.length) return;
-      const file = files[index];
+      const file = files[index]!;
       const verifyCopy = async (copyType: "PRIMARY" | "RECOVERY", expectedBucket: string): Promise<Json> => {
         const ref = byKey.get(`${copyType}:${file.relative_path}`);
         if (!ref || ref.status !== "VERIFIED" || ref.bucket_name !== expectedBucket || !ref.object_key) {
