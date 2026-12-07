@@ -241,7 +241,7 @@ export const markOwnTitleNotificationRead = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
-    const updated = await sql`update bridge_notifications set read_at=now()
+    await sql`update bridge_notifications set read_at=now()
       where id=${data.notificationId}::uuid and recipient_user_id=${actor.userId}`;
     return { ok: true };
   });
