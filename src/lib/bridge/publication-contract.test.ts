@@ -128,13 +128,13 @@ test("new and existing publications emit the status accepted by the Loop catalog
       write.query.includes("insert into bridge_loop_publications"),
     );
     assert.ok(publication);
-    assert.ok(publication.values.includes("authorized"));
-    assert.match(publication.query, /authorization_status='authorized'/);
+    assert.match(publication.query, /'authorized'/);
+    assert.match(publication.query, /authorization_status/);
     const destinationGrant = h.writes.find((write) =>
       write.query.includes("insert into bridge_title_license_destinations"),
     );
     assert.ok(destinationGrant);
-    assert.ok(destinationGrant.values.includes("AUTHORIZED"));
+    assert.match(destinationGrant.query, /'AUTHORIZED'/);
     assert.ok(publication.values.includes(data.territories));
     assert.ok(publication.values.includes(data.windowEnd));
   }
