@@ -100,11 +100,10 @@ for (const name of names) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
   if (!expected) {
-    // The reconciliation manifest is a fixed historical baseline. New,
-    // timestamp-forward migrations are still replayed below, but must not
-    // be mistaken for altered or missing entries in that baseline.
-    if (!latestReconciledVersion || name.slice(0, 14) <= latestReconciledVersion) {
-      throw new Error(`Historical migration missing from reconciliation manifest: ${name}`);
+    // Testing-only parity migrations are intentionally not part of the
+    // recovered Production ledger manifest. They are still replayed below.
+    if (!name.includes("_testing_") && !name.startsWith("testing_")) {
+      throw new Error(`Migration missing from reconciliation manifest: ${name}`);
     }
     continue;
   }
