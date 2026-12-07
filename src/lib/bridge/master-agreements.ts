@@ -63,7 +63,7 @@ export const registerBridgeMasterAgreement = createServerFn({ method: "POST" })
         where id=${data.executedDocumentId} and owner_user_id=${data.ownerUserId}
           and owner_organization_id is not distinct from ${data.ownerOrganizationId ?? null}
           and document_type in ('DISTRIBUTION_AGREEMENT','FINISHED_FILM_AGREEMENT')
-          and status='VERIFIED' and revoked_at is null
+          and status='VERIFIED' and verified_at is not null and revoked_at is null
         for update`;
       if (!document) throw new Error("Master Agreement must be a verified private Creator/Studio document owned by the named rights holder");
       const [row] = await tx<{ id: string }>`insert into bridge_master_agreements(
@@ -218,7 +218,7 @@ export const listOwnTitleAgreementSchedules = createServerFn({ method: "GET" })
           select 1 from bridge_creator_documents md
           where md.id=m.executed_document_id and md.owner_user_id=m.owner_user_id
             and md.owner_organization_id is not distinct from m.owner_organization_id
-            and md.status='VERIFIED' and md.revoked_at is null
+            and md.status='VERIFIED' and md.verified_at is not null and md.revoked_at is null
         )
         and exists (
           select 1 from bridge_legal_evidence_documents sd
