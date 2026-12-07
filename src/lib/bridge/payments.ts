@@ -20,6 +20,10 @@ function requireRazorpayKeys() {
   return { keyId, keySecret };
 }
 
+export function requireLoopRazorpayKeys() {
+  return requireRazorpayKeys();
+}
+
 async function razorpayFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { keyId, keySecret } = requireRazorpayKeys();
   const auth = Buffer.from(`${keyId}:${keySecret}`).toString("base64");
