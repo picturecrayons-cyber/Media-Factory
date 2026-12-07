@@ -350,16 +350,20 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
     return {
       titles: rows.map((r) => {
         const titleGrants = grants.filter((grant) => grant.title_id === r.id);
-        const activeGrant = titleGrants.find((grant) =>
-          grant.status === "VALID" &&
-          Boolean(grant.window_start) && Boolean(grant.window_end) &&
-          new Date(grant.window_start).getTime() <= Date.now() &&
-          new Date(grant.window_end).getTime() > Date.now() &&
-          (grant.media || []).includes("CRAYONS_LOOP") &&
-          (grant.territories || []).includes("WORLDWIDE") &&
-          (grant.languages || []).includes(r.language) &&
-          (grant.exclusivity === "NON_EXCLUSIVE" || grant.exclusivity === "EXCLUSIVE")
-        ) ?? null;
+        const activeGrant = titleGrants.find((grant) => {
+          const start = grant.window_start ? new Date(grant.window_start).getTime() : Number.NaN;
+          const end = grant.window_end ? new Date(grant.window_end).getTime() : Number.NaN;
+          const territories = Array.isArray(grant.territories) ? grant.territories : [];
+          const languages = Array.isArray(grant.languages) ? grant.languages : [];
+          const media = Array.isArray(grant.media) ? grant.media : [];
+          return grant.status === "VALID" &&
+            Number.isFinite(start) && Number.isFinite(end) &&
+            start <= Date.now() && end > Date.now() &&
+            media.includes("CRAYONS_LOOP") &&
+            territories.includes("WORLDWIDE") &&
+            languages.includes(r.language) &&
+            (grant.exclusivity === "NON_EXCLUSIVE" || grant.exclusivity === "EXCLUSIVE");
+        }) ?? null;
         const coveringGrant = activeGrant && r.loop_title_id
           ? findCoveringRightsGrant([activeGrant], {
               destination: "CRAYONS_LOOP",
