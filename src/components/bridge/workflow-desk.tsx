@@ -213,7 +213,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
             <div className="space-y-4">
               <details className="rounded-xl border border-line p-3">
                 <summary className="cursor-pointer text-sm font-semibold">＋ Create digital licence proposal</summary>
-                <p className="mt-2 text-xs text-muted">Worldwide · {title.language} · Digital · Non-exclusive · 5 years · 0% revenue share. Owner acceptance and evidence-based Bridge approval are required.</p>
+                <p className="mt-2 text-xs text-muted">Jananam · Digital TVOD · Non-exclusive · 80% rights holder / 20% Loop · agreement-defined window. Owner acceptance and evidence-based Bridge approval are required.</p>
                 {canOperateOnTitle(actor, title, "title.update_own", "title.license") ? (
                   <form
                     className="mt-3 grid gap-3 sm:grid-cols-2"
@@ -230,8 +230,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             exclusivity: "NON_EXCLUSIVE",
                             agreementReference: agreement,
                             ownershipReference: ownership,
-                            rightsOwnerSharePct: 0,
-                            distributorSharePct: 100,
+                            rightsOwnerSharePct: 80,
+                            distributorSharePct: 20,
                           },
                         }),
                       );
@@ -241,7 +241,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                     {input("License ends", end, setEnd, "datetime-local")}
                     {input("Agreement reference", agreement, setAgreement)}
                     {input("Ownership evidence reference", ownership, setOwnership)}
-                    <p className="text-xs text-muted">Rights owner share: 0% · distributor allocation: 100% · non-exclusive · five-year term</p>
+                    <p className="text-xs text-muted">Rights holder share: 80% · Crayons Loop: 20% · TVOD · non-exclusive · dates from executed agreement</p>
                     <button
                       disabled={action.isPending || !start || !end || agreement.trim().length < 8 || ownership.trim().length < 8}
                       className="rounded-lg border border-line px-4 py-2 text-sm sm:col-span-2"
@@ -309,7 +309,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             const terms = evidence?.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
-                            const validSplit = ownerShare === 0 && distributorShare === 100;
+                            const validSplit = ownerShare === 80 && distributorShare === 20 && terms?.exploitationModel === "TVOD";
                             const validWindow =
                               Boolean(selectedGrant.window_start) &&
                               Boolean(selectedGrant.window_end) &&
@@ -321,7 +321,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               ["Ownership evidence reference recorded", Boolean(evidence?.ownershipReference?.trim())],
                               ["Agreement reference recorded", Boolean(evidence?.agreementReference?.trim())],
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Rights-owner share 0% / distributor allocation 100%", validSplit],
+                              ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
                               ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
                             ] as const;
@@ -432,8 +432,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         destination: "CRAYONS_LOOP",
                         territories: valid.territories,
                         languages: valid.languages,
-                        exploitationModels: ["FREE"],
-                        accessTier: "FREE",
+                        exploitationModels: ["TVOD"],
+                        accessTier: "TVOD",
                         windowStart: valid.window_start,
                         windowEnd: valid.window_end,
                         commercialTerms: valid.evidence[0]?.commercialTerms,
