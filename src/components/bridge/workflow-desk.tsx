@@ -6,7 +6,7 @@ import {
   recordSettlementEvidence,
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
-import { submitLoopLicense } from "@/lib/bridge/title-licensing";
+import { approveBridgeDigitalLicense, submitLoopLicense } from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
@@ -63,10 +63,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   });
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
-  const [exclusive, setExclusive] = useState(false);
   const [agreement, setAgreement] = useState("");
   const [ownership, setOwnership] = useState("");
-  const [ownerShare, setOwnerShare] = useState("0");
   const [selectedGrantByAgreement, setSelectedGrantByAgreement] = useState<Record<string, string>>({});
   function downloadStatement() {
     const safe = (v: string) =>
@@ -233,7 +231,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             agreementReference: agreement,
                             ownershipReference: ownership,
                             rightsOwnerSharePct: 0,
-                            distributorSharePct: 0,
+                            distributorSharePct: 100,
                           },
                         }),
                       );
@@ -243,9 +241,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                     {input("License ends", end, setEnd, "datetime-local")}
                     {input("Agreement reference", agreement, setAgreement)}
                     {input("Ownership evidence reference", ownership, setOwnership)}
-                    <p className="text-xs text-muted">Revenue share: 0% / 0% · non-exclusive · five-year term</p>
+                    <p className="text-xs text-muted">Rights owner share: 0% · distributor allocation: 100% · non-exclusive · five-year term</p>
                     <button
-                      disabled={action.isPending || !start || !end || agreement.trim().length < 8 || ownership.trim().length < 8 || ownerShare === ""}
+                      disabled={action.isPending || !start || !end || agreement.trim().length < 8 || ownership.trim().length < 8}
                       className="rounded-lg border border-line px-4 py-2 text-sm sm:col-span-2"
                     >
                       {action.isPending ? "Saving…" : "Save draft"}
@@ -311,7 +309,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             const terms = evidence?.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
-                            const validSplit = ownerShare === 0 && distributorShare === 0;
+                            const validSplit = ownerShare === 0 && distributorShare === 100;
                             const validWindow =
                               Boolean(selectedGrant.window_start) &&
                               Boolean(selectedGrant.window_end) &&
@@ -323,7 +321,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               ["Ownership evidence reference recorded", Boolean(evidence?.ownershipReference?.trim())],
                               ["Agreement reference recorded", Boolean(evidence?.agreementReference?.trim())],
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Zero revenue-share allocation recorded (0% / 0%)", validSplit],
+                              ["Rights-owner share 0% / distributor allocation 100%", validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
                               ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
                             ] as const;
@@ -359,27 +357,13 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         hasPermission(actor, "title.rights_review") ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                             {button(
-                              "Approve rights / license",
+                              "Review existing rights grant",
                               () =>
                                 reviewTitleWorkflow({
                                   data: {
                                     titleId: title.id,
                                     stage: "LEGAL",
                                     decision: "APPROVE",
-                                    note,
-                                    grantId: selectedGrant.id,
-                                  },
-                                }),
-                              note.trim().length < 8,
-                            )}
-                            {button(
-                              "Reject",
-                              () =>
-                                reviewTitleWorkflow({
-                                  data: {
-                                    titleId: title.id,
-                                    stage: "LEGAL",
-                                    decision: "REJECT",
                                     note,
                                     grantId: selectedGrant.id,
                                   },
