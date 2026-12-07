@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listBridgeOwnerSubmissions } from "@/lib/bridge/user-management";
@@ -98,6 +99,61 @@ function MalayalakkaraAuditSnapshot() {
   );
 }
 
+
+function MalayalakkaraLegalNotifications() {
+  const storageKey = "bridge:malayalakkara:legal-rights-notifications";
+  const [enabled, setEnabled] = useState(true);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(storageKey);
+      if (stored !== null) setEnabled(stored === "enabled");
+    } catch {
+      setSaved(false);
+    }
+  }, []);
+
+  function submitPreference(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    try {
+      window.localStorage.setItem(storageKey, enabled ? "enabled" : "disabled");
+      setSaved(true);
+    } catch {
+      setSaved(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="malayalakkara-notifications-title" className="rounded-2xl border border-line bg-surface p-5">
+      <h2 id="malayalakkara-notifications-title" className="font-display text-xl font-semibold">Legal &amp; Rights Notifications</h2>
+      <p className="mt-1 text-sm text-muted">Choose whether this browser should be marked for updates about Malayalakkara Residency.</p>
+      <form className="mt-4 space-y-3" onSubmit={submitPreference}>
+        <label className="flex cursor-pointer items-start gap-3 text-sm">
+          <input
+            aria-describedby="malayalakkara-notifications-help"
+            checked={enabled}
+            className="mt-1 size-4 accent-current"
+            onChange={(event) => {
+              setEnabled(event.target.checked);
+              setSaved(false);
+            }}
+            type="checkbox"
+          />
+          <span>Notify me about new and updated Legal &amp; Rights documents and status changes.</span>
+        </label>
+        <p id="malayalakkara-notifications-help" className="text-xs text-muted">
+          This saves your preference in this browser only. Automatic email / push delivery when a legal record changes is not connected yet.
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <button className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white" type="submit">Submit</button>
+          {saved ? <p role="status" className="text-sm text-muted">Preference saved on this browser.</p> : null}
+        </div>
+      </form>
+    </section>
+  );
+}
+
 function OwnerSubmissionsBody() {
   const query = useQuery({
     queryKey: ["bridge-super-admin-owner-submissions"],
@@ -108,6 +164,7 @@ function OwnerSubmissionsBody() {
   return (
     <div className="space-y-4">
       <MalayalakkaraAuditSnapshot />
+      <MalayalakkaraLegalNotifications />
       <SuperAdminOwnerSubmissionQueue />
       <OwnershipLegalReviewQueue canDecide canIntake />
       <section className="rounded-2xl border border-line bg-surface p-5">
