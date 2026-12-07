@@ -54,6 +54,8 @@ export interface StoryConceptSubmission {
   title_id: string;
   logline: string | null;
   synopsis: string | null;
+  idea_description?: string | null;
+  submitter_authority_confirmed?: boolean;
   treatment_url: string | null;
   screenplay_url: string | null;
   genre: string[];
