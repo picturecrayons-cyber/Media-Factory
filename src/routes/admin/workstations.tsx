@@ -9,10 +9,11 @@ import { hasPermission } from "@/lib/bridge/rbac";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { listAdminWorkstations, reviewAdminTitle, setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
 import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from "@/lib/bridge/duplicate-reconciliation";
+import { listBridgeAdminOwnerSubmissionQueue, decideBridgeOwnerSubmission } from "@/lib/bridge/owner-submission-intake";
 
 export const Route = createFileRoute("/admin/workstations")({ component: AdminWorkstations });
 
-const TABS = ["Titles", "Concepts", "QC", "Rights", "Assets", "Buyers", "Deliveries", "Audit"] as const;
+const TABS = ["Titles", "Submissions", "Concepts", "QC", "Rights", "Assets", "Buyers", "Deliveries", "Audit"] as const;
 type Tab = (typeof TABS)[number];
 
 const STATUS_LABELS: Record<string, string> = {
@@ -41,6 +42,16 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-workstations"] }),
   });
   const [activeTab, setActiveTab] = useState<Tab>("Titles");
+  const [correctionReasons, setCorrectionReasons] = useState<Record<string, string>>({});
+  const submissionQueue = useQuery({
+    queryKey: ["bridge-admin-owner-submission-queue"],
+    queryFn: () => listBridgeAdminOwnerSubmissionQueue(),
+    enabled: actor.internalRole === "super_admin",
+  });
+  const submissionDecision = useMutation({
+    mutationFn: decideBridgeOwnerSubmission,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["bridge-admin-owner-submission-queue"] }),
+  });
 
   const data = query.data;
   if (query.isLoading) return <div className="p-8 text-sm text-muted">Loading Admin…</div>;
@@ -65,7 +76,7 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
       </section>
 
       <nav className="flex gap-2 overflow-x-auto border-b border-line pb-2">
-        {TABS.map((tab) => (
+        {TABS.filter((tab) => tab !== "Submissions" || actor.internalRole === "super_admin").map((tab) => (
           <button key={tab} type="button" onClick={() => setActiveTab(tab)}
             className={"whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition " + (activeTab === tab ? "bg-fg text-bg" : "border border-line bg-surface text-muted hover:text-fg")}>
             {tab}
@@ -75,6 +86,13 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
 
       {activeTab === "Titles" ? (
         <TitleQueue titles={data.titles} review={review} />
+      ) : activeTab === "Submissions" && actor.internalRole === "super_admin" ? (
+        <OwnerSubmissionQueue
+          query={submissionQueue}
+          mutation={submissionDecision}
+          correctionReasons={correctionReasons}
+          setCorrectionReasons={setCorrectionReasons}
+        />
       ) : activeTab === "Concepts" ? (
         <StoryConceptDesk />
       ) : activeTab === "QC" ? (
@@ -103,7 +121,7 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
           rows={data.audit} fields={["action", "entity_type", "entity_id", "actor_user_id", "created_at"]} />
       )}
 
-      {review.isError || gate.isError ? <p className="rounded-xl border border-line p-4 text-sm">Action failed: {String(review.error ?? gate.error)}</p> : null}
+      {review.isError || gate.isError || submissionDecision.isError ? <p role="alert" className="rounded-xl border border-line p-4 text-sm">Action failed: {String(review.error ?? gate.error ?? submissionDecision.error)}</p> : null}
     </div>
   );
 }
@@ -126,6 +144,95 @@ function TitleQueue({ titles, review }: { titles: any[]; review: any }) {
           </div>
         )) : <Empty text="No titles in the Bridge catalog." />}
       </div>
+    </section>
+  );
+}
+
+
+function OwnerSubmissionQueue({
+  query,
+  mutation,
+  correctionReasons,
+  setCorrectionReasons,
+}: {
+  query: any;
+  mutation: any;
+  correctionReasons: Record<string, string>;
+  setCorrectionReasons: (next: Record<string, string>) => void;
+}) {
+  const submissions = query.data?.submissions ?? [];
+  return (
+    <section className="space-y-4">
+      <SectionHeader
+        title="Owner submissions"
+        description="Verified owner intake only. Intake decisions do not advance the canonical title workflow or approve QC, Rights, Legal, Licensing or Loop publication."
+      />
+      {query.isLoading ? <Empty text="Loading owner submissions…" /> : query.isError ? (
+        <Empty text="Owner submission queue unavailable. No empty queue is inferred." />
+      ) : !submissions.length ? <Empty text="No verified owner submissions are awaiting intake review." /> : (
+        <div className="space-y-3">
+          {submissions.map((submission: any) => (
+            <article key={submission.title_id} className="space-y-3 rounded-2xl border border-line bg-surface p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold">{submission.title_name}</p>
+                  <p className="mt-1 text-xs text-muted">
+                    Owner: {submission.owner_display_name ?? submission.owner_email ?? submission.owner_user_id}
+                    {submission.owner_organization_name ? ` · ${submission.owner_organization_name}` : ""}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">
+                    Title workflow: {STATUS_LABELS[submission.title_status] ?? submission.title_status}
+                    {" · "}Owner submission: {submission.submission_status}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">
+                    Submitted: {submission.submitted_at ? new Date(submission.submitted_at).toLocaleString() : "Timestamp unavailable"}
+                  </p>
+                </div>
+                <Link to="/title/$id" params={{ id: submission.title_id }} className="text-sm font-semibold text-accent hover:underline">
+                  Open canonical title →
+                </Link>
+              </div>
+              <div className="flex flex-col gap-2 border-t border-line pt-3 sm:flex-row sm:items-end">
+                <div className="min-w-0 flex-1">
+                  <label className="mb-1 block text-xs font-medium text-muted" htmlFor={`correction-${submission.title_id}`}>
+                    Correction reason (required only when requesting corrections)
+                  </label>
+                  <textarea
+                    id={`correction-${submission.title_id}`}
+                    value={correctionReasons[submission.title_id] ?? ""}
+                    onChange={(event) => setCorrectionReasons({ ...correctionReasons, [submission.title_id]: event.target.value })}
+                    rows={2}
+                    maxLength={2000}
+                    className="w-full rounded-lg border border-line bg-elevated px-3 py-2 text-sm"
+                    placeholder="Explain what the owner must correct…"
+                  />
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <Button
+                    size="sm"
+                    disabled={mutation.isPending}
+                    onClick={() => mutation.mutate({ data: { titleId: submission.title_id, decision: "ACCEPT" } })}
+                  >
+                    Accept intake
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={mutation.isPending || !(correctionReasons[submission.title_id] ?? "").trim()}
+                    onClick={() => mutation.mutate({ data: {
+                      titleId: submission.title_id,
+                      decision: "REQUEST_CORRECTIONS",
+                      reason: correctionReasons[submission.title_id].trim(),
+                    } })}
+                  >
+                    Request corrections
+                  </Button>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
