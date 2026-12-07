@@ -129,7 +129,11 @@ function LicensingDesk({ titles }: { titles: Array<any> }) {
       <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-accent">02 · Rights</p>
       <h3 className="mt-1 font-display text-2xl font-semibold">Licensing status</h3>
       <div className="mt-5 space-y-3">
-        {titles.map((title) => <article key={title.id} className="flex flex-col gap-3 rounded-xl border border-line bg-elevated/50 p-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><h4 className="font-semibold">{title.name}</h4><p className="mt-1 text-xs text-muted">{title.language} · {String(title.status).replaceAll("_", " ")}</p></div><Link to="/title/$id" params={{ id: title.id }} className="text-sm font-semibold text-accent hover:underline">Open rights record →</Link></article>)}
+        {titles.map((title) => {
+          const readiness = publications.find((item) => item.id === title.id);
+          const grantStatus = readiness?.rightsGrantStatus || "NO_GRANT";
+          return <article key={title.id} className="flex flex-col gap-3 rounded-xl border border-line bg-elevated/50 p-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><h4 className="font-semibold">{title.name}</h4><p className="mt-1 text-xs text-muted">{title.language} · {String(title.status).replaceAll("_", " ")} · Rights: {String(grantStatus).replaceAll("_", " ")}</p><p className="mt-1 text-xs text-muted">{readiness?.blockers?.length ? readiness.blockers.slice(0, 3).join(" · ") : "No recorded blockers"}</p></div><Link to="/title/$id" params={{ id: title.id }} className="text-sm font-semibold text-accent hover:underline">Open rights record →</Link></article>;
+        })}
         {!titles.length ? <p className="text-sm text-muted">No matching film records returned.</p> : null}
       </div>
       <div className="mt-4"><Link to="/internal"><Button variant="outline">Internal review desk</Button></Link></div>
