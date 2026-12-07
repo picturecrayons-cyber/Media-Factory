@@ -17,7 +17,7 @@ jobs:
           node-version: "22"
           cache: npm
       - name: Refresh lockfile to patched dependency versions
-        run: npm audit fix --package-lock-only --ignore-scripts
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - run: npm ci
       - uses: actions/upload-artifact@v4
         with:
