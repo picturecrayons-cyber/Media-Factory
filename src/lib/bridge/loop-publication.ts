@@ -101,8 +101,9 @@ export async function verifyDistributionPreflight(
     year: number | null;
     runtime_minutes: number | null;
     content_type: string | null;
+    submission_type: string | null;
   }>`
-    select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type
+    select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type, submission_type
     from bridge_titles
     where id = ${titleId}
     limit 1
@@ -113,6 +114,9 @@ export async function verifyDistributionPreflight(
   }
 
   const reasons: string[] = [];
+  if (title.submission_type !== "finished_film") {
+    reasons.push("Only completed Finished Film submissions can be authorized for Crayons Loop; Story / Synopsis and Original Idea records remain in their curation workflow.");
+  }
   if (!rightsRequest || !rightsRequest.windowStart || !rightsRequest.windowEnd ||
       rightsRequest.territories.length!==1 || rightsRequest.territories[0]!=="WORLDWIDE" ||
       rightsRequest.exploitationModels.length!==1 || rightsRequest.exploitationModels[0]!=="TVOD")
@@ -227,11 +231,19 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
     assertPermission(actor, "loop.publish");
     const sql = await getSql();
 
-    const titleRows = await sql<{ id: string; language: string; name: string }>`
-      select id, language, name from bridge_titles where id = ${data.bridgeTitleId} limit 1
+    const titleRows = await sql<{ id: string; language: string; name: string; submission_type: string | null }>`
+      select id, language, name, submission_type from bridge_titles where id = ${data.bridgeTitleId} limit 1
     `;
     const title = titleRows[0];
     if (!title) return { eligible: false, reasons: ["Bridge title record does not exist."], request: null };
+    if (title.submission_type !== "finished_film") {
+      return {
+        eligible: false,
+        reasons: ["Only completed Finished Film submissions can be authorized for Crayons Loop; Story / Synopsis and Original Idea records remain in their curation workflow."],
+        title,
+        request: null,
+      };
+    }
 
     const grants = await sql<BridgeRightsGrant>`
       select id, status, territories, languages, media, window_start, window_end, exclusivity
@@ -316,7 +328,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       delivery_status: string | null;
     }>`
       select b.id, b.slug, b.name, b.status, b.language, b.master_key, b.poster_key,
-             b.synopsis, b.year, b.runtime_minutes,
+             b.synopsis, b.year, b.runtime_minutes, b.submission_type,
              p.loop_title_id, p.authorization_status, p.window_start, p.window_end,
              p.territories, p.languages, p.exploitation_models,
              l.status as loop_status, l.listed, l.published, l.playback_path,
@@ -383,6 +395,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
             ? "EXPIRED"
             : (r.authorization_status?.toUpperCase() || "PENDING");
         const isReady =
+          r.submission_type === "finished_film" &&
           Boolean(coveringGrant) &&
           publicationWindowOpen &&
           legalApproved &&
@@ -400,6 +413,9 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           Boolean(r.poster_key);
 
         const blockers: string[] = [];
+        if (r.submission_type !== "finished_film") {
+          blockers.push("Only completed Finished Film submissions can be published to Loop");
+        }
         if (!coveringGrant)
           blockers.push("A matching rights grant and explicit publication dimensions are required");
         if (!publicationWindowOpen)
@@ -430,6 +446,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           slug: r.slug,
           name: r.name,
           bridgeStatus: r.status,
+          submissionType: r.submission_type,
           language: r.language,
           hasMaster: Boolean(r.master_key),
           hasPoster: Boolean(r.poster_key),
