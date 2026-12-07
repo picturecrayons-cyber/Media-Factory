@@ -200,10 +200,14 @@ async function readBackDitStorage(
       }
     };
     const [primary, recovery] = await Promise.all([verifyCopy("PRIMARY"), verifyCopy("RECOVERY")]);
-    const hashesMatch = Boolean(primary.verified && recovery.verified &&
-      "sha256" in primary && "sha256" in recovery &&
-      primary.sha256.toLowerCase() === recovery.sha256.toLowerCase() &&
-      primary.sha256.toLowerCase() === expectedHash);
+    const primaryHash = "sha256" in primary ? primary.sha256 : undefined;
+    const recoveryHash = "sha256" in recovery ? recovery.sha256 : undefined;
+    const hashesMatch = Boolean(
+      primary.verified && recovery.verified &&
+      typeof primaryHash === "string" && typeof recoveryHash === "string" &&
+      primaryHash.toLowerCase() === recoveryHash.toLowerCase() &&
+      primaryHash.toLowerCase() === expectedHash
+    );
     return { relativePath: row.relative_path, primary, recovery, verified: hashesMatch };
   };
 
