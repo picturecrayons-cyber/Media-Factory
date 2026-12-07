@@ -364,6 +364,11 @@ export const decideBridgeOwnerSubmission = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
+    // Intake decisions are privileged internal mutations: require a Supabase
+    // session whose server-validated JWT carries aal2, not merely enrolled MFA.
+    if (context.assuranceLevel !== "aal2") {
+      throw new Error("AAL2 authentication required. Complete MFA verification and retry.");
+    }
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "super_admin") {
       throw new Error("Only Super Admin can decide owner submissions");
