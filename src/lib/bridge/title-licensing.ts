@@ -183,8 +183,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
   await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now() where id=${lic.id}`;
-  await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at,rights_grant_id)
-    values (${lic.title_id},'APPROVED',${JSON.stringify([{grantId:lic.rights_grant_id,licenseId:lic.id,note:data.note}])}::jsonb,${actor.userId},now(),${lic.rights_grant_id})`;
+  await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
+    values (${lic.title_id},'APPROVED',${JSON.stringify([{grantId:lic.rights_grant_id,licenseId:lic.id,agreementVersion:lic.agreement_version,note:data.note}])}::jsonb,${actor.userId},now())`;
   await tx`update bridge_titles set status='LICENSING_READY',updated_at=now() where id=${lic.title_id} and status='RIGHTS_REVIEW'`;
   await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
     values (${lic.title_id},'RIGHTS_REVIEW','LICENSING_READY',${actor.userId},${data.note})`;
