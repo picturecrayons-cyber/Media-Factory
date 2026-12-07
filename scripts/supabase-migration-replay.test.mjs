@@ -60,3 +60,14 @@ for (const [label, databaseUrl] of rejectedTargets) {
     assert.doesNotMatch(result.stderr, /ECONNREFUSED|ENOTFOUND|ETIMEDOUT/);
   });
 }
+
+test("Master Agreement migrations are explicitly allowlisted as additive and replayed after the fixed historical manifest", () => {
+  for (const name of [
+    "20261207143000_bridge_title_license_agreement_terms.sql",
+    "20261207180000_bridge_master_agreements_and_title_schedules.sql",
+    "20261207190000_bridge_master_agreement_legal_evidence_binding.sql",
+    "20261207200000_bridge_title_licenses_require_agreement_schedule.sql",
+  ]) assert.ok(replaySource.includes(name), `missing approved additive migration: ${name}`);
+  assert.ok(replaySource.includes("historicalNames = names.filter"));
+  assert.ok(replaySource.includes("for (const name of names)"));
+});
