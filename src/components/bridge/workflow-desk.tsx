@@ -4,9 +4,9 @@ import {
   getTitleWorkflow,
   getTitleRevenue,
   recordSettlementEvidence,
-  submitLoopLicense,
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
+import { submitLoopLicense } from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
@@ -66,7 +66,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   const [exclusive, setExclusive] = useState(false);
   const [agreement, setAgreement] = useState("");
   const [ownership, setOwnership] = useState("");
-  const [ownerShare, setOwnerShare] = useState("");
+  const [ownerShare, setOwnerShare] = useState("0");
   const [selectedGrantByAgreement, setSelectedGrantByAgreement] = useState<Record<string, string>>({});
   function downloadStatement() {
     const safe = (v: string) =>
@@ -232,8 +232,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             exclusivity: exclusive ? "EXCLUSIVE" : "NON_EXCLUSIVE",
                             agreementReference: agreement,
                             ownershipReference: ownership,
-                            rightsOwnerSharePct: Number(ownerShare),
-                            distributorSharePct: 100 - Number(ownerShare),
+                            rightsOwnerSharePct: 0,
+                            distributorSharePct: 0,
                           },
                         }),
                       );
@@ -319,14 +319,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             const terms = evidence?.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
-                            const validSplit =
-                              typeof ownerShare === "number" &&
-                              typeof distributorShare === "number" &&
-                              Number.isInteger(ownerShare) &&
-                              Number.isInteger(distributorShare) &&
-                              ownerShare >= 0 &&
-                              distributorShare >= 0 &&
-                              ownerShare + distributorShare === 100;
+                            const validSplit = ownerShare === 0 && distributorShare === 0;
                             const validWindow =
                               Boolean(selectedGrant.window_start) &&
                               Boolean(selectedGrant.window_end) &&
@@ -338,7 +331,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               ["Ownership evidence reference recorded", Boolean(evidence?.ownershipReference?.trim())],
                               ["Agreement reference recorded", Boolean(evidence?.agreementReference?.trim())],
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Revenue-share split recorded and totals 100%", validSplit],
+                              ["Zero revenue-share allocation recorded (0% / 0%)", validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
                               ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
                             ] as const;
@@ -438,8 +431,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         destination: "CRAYONS_LOOP",
                         territories: valid.territories,
                         languages: valid.languages,
-                        exploitationModels: ["TVOD"],
-                        accessTier: "TVOD",
+                        exploitationModels: ["FREE"],
+                        accessTier: "FREE",
                         windowStart: valid.window_start,
                         windowEnd: valid.window_end,
                         commercialTerms: valid.evidence[0]?.commercialTerms,
