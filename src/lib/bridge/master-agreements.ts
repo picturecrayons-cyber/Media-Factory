@@ -149,8 +149,8 @@ export const createBridgeTitleAgreementSchedule = createServerFn({ method: "POST
         owner_user_id: string; owner_organization_id: string | null; submission_type: string | null; status: string;
       }>`select owner_user_id,owner_organization_id,submission_type,status
         from bridge_titles where id=${data.titleId} for update`;
-      if (!title || title.submission_type !== "finished_film")
-        throw new Error("Title schedules are available only for canonical finished-film records");
+      if (!title || title.submission_type !== "finished_film" || title.status !== "RIGHTS_REVIEW")
+        throw new Error("Title schedules require a canonical finished-film record in RIGHTS_REVIEW after QC");
       if (title.owner_user_id !== agreement.owner_user_id ||
           (agreement.owner_organization_id && title.owner_organization_id !== agreement.owner_organization_id))
         throw new Error("Master Agreement owner does not match the title's verified owner relationship");
