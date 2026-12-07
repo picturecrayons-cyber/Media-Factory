@@ -40,13 +40,17 @@ export const STORY_CONCEPT_SERVICE_CODE = "STORY_CONCEPT_NETWORK_SUBMISSION";
 
 export const ORIGINAL_IDEA_ENABLED = (() => {
   try {
-    if (typeof process !== "undefined" && process.env?.ORIGINAL_IDEA_ENABLED === "true") return true;
+    const configured = typeof process !== "undefined" ? process.env?.ORIGINAL_IDEA_ENABLED : undefined;
+    if (configured === "true") return true;
+    if (configured === "false") return false;
   } catch { /* ignore */ }
   try {
     const viteEnv = (import.meta as { env?: Record<string, string> }).env;
     if (viteEnv?.VITE_ORIGINAL_IDEA_ENABLED === "true") return true;
+    if (viteEnv?.VITE_ORIGINAL_IDEA_ENABLED === "false") return false;
   } catch { /* ignore */ }
-  return false;
+  // Reuse the existing Story / Concept release gate unless explicitly overridden.
+  return STORY_CONCEPT_ENABLED;
 })();
 
 export interface StoryConceptSubmission {
