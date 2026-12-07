@@ -3,7 +3,7 @@
 - Source: Supabase Production `supabase_migrations.schema_migrations`.
 - Project ref: `mlmgugivsyoxzdgwkbpu`.
 - Snapshot date: 2026-11-18.
-- Recorded remote migrations restored to active `supabase/migrations/`: **70**.
+- Recorded remote migrations restored to active `supabase/migrations/`: **70**. The new additive title-licensing migration is a proposed, not-yet-applied Production change and is included separately in the source manifest.
 - SQL bytes: **144632**.
 - Every active SQL file now preserves the exact stored statement text joined with LF, including all trailing spaces and newline characters. No trailing-whitespace normalization is performed. SHA-256 values are calculated from the same exact stored statement text.
 - The additive `bridge_master_language` migration (version `20261118123335`) was applied to canonical Production project `mlmgugivsyoxzdgwkbpu`. Read-back confirmed the column exists; all 42 existing title rows retain `master_language = NULL`. No `language` values, title rows, asset rows, or OCI objects were changed.
@@ -18,6 +18,7 @@
 
 | Version | Name | SQL bytes | SHA-256 |
 |---|---|---:|---|
+| 20261207170000 | bridge_title_license_control_plane | 4807 | `13452b2c01ed43fe5a218f182d05be89095b22bba430d77a0333ae4475704365` |
 | 20260925141006 | create_legacy_import_schema | 5132 | `3acbcbd468f5548961115a5330ee1dcc31fb1a86710a67f82d12a01e219ae94a` |
 | 20260925170237 | bridge_auth_schema | 1661 | `4976e9459298d9aceac9d7b0e2b32db95a6bb73f04784eb2ab27f9c1da7fb50b` |
 | 20260925170239 | bridge_operational_schema | 4428 | `3860f2568f616d9fb247319d1f598b292f3398b4424e7cf834cf9e92e775d29f` |
