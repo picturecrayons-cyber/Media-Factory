@@ -571,7 +571,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         ${`title-license:${activeLicense.id}:destination:CRAYONS_LOOP:authorized:v1`},${owner.owner_user_id},'LICENSING',
         ${`Your title is licensed to Crayons Loop: ${title.name}`},
         ${`Bridge authorized Crayons Loop. Digital distribution, non-exclusive, 0% rights-owner share / 100% distributor allocation, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
-        ${`/title/${title.id}?tab=licensing`,'bridge_title',${title.id}
+        ${`/title/${title.id}?tab=licensing`},'bridge_title',${title.id}
       ) on conflict(event_key) do nothing`;
       await writeAudit({
         actorUserId: actor.userId, action: "distribution.authorize_loop",
