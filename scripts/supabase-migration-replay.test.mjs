@@ -63,13 +63,13 @@ for (const [label, databaseUrl] of rejectedTargets) {
 
 
 test("homepage carousel migration is explicitly allowlisted as additive and replayed after the fixed historical manifest", () => {
-  assert.match(replaySource, /const APPROVED_EXTRA_MIGRATIONS = new Set\\(\\["20261207150000_bridge_homepage_carousel\\.sql"\\]\\)/);
-  assert.match(replaySource, /historicalNames = names\\.filter/);
-  assert.match(replaySource, /for \\(const name of names\\)/);
+  assert.ok(replaySource.includes('const APPROVED_EXTRA_MIGRATIONS = new Set(["20261207150000_bridge_homepage_carousel.sql"])'));
+  assert.ok(replaySource.includes("historicalNames = names.filter"));
+  assert.ok(replaySource.includes("for (const name of names)"));
   const migration = readFileSync(
     fileURLToPath(new URL("../supabase/migrations/20261207150000_bridge_homepage_carousel.sql", import.meta.url)),
     "utf8",
   );
-  assert.match(migration, /ADD COLUMN IF NOT EXISTS carousel_slides jsonb NOT NULL DEFAULT '\\[\\]'::jsonb/);
-  assert.match(migration, /jsonb_array_length\\(carousel_slides\\) <= 5/);
+  assert.ok(migration.includes("ADD COLUMN IF NOT EXISTS carousel_slides jsonb NOT NULL DEFAULT '[]'::jsonb"));
+  assert.ok(migration.includes("jsonb_array_length(carousel_slides) <= 5"));
 });
