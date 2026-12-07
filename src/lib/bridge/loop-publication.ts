@@ -580,6 +580,7 @@ export const createLoopRentalOrder = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "payment.create_order");
     const sql = await getSql();
     const rows = await sql<{
       id: string;
