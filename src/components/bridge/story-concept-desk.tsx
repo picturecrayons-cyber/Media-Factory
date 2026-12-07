@@ -74,9 +74,12 @@ export function StoryConceptDesk() {
                     {STATUS_LABEL[c.curation_status] ?? c.curation_status}
                     {c.created_at ? ` · ${new Date(c.created_at).toLocaleDateString()}` : ""}
                   </p>
-                  {c.logline ? (
+                  {(c as { submissionType?: string }).submissionType === "original_idea" ? (
+                    <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-fg/90">{(c as { idea_description?: string | null }).idea_description ?? "Idea description not recorded"}</p>
+                  ) : c.logline ? (
                     <p className="mt-3 text-sm leading-relaxed text-fg/90">{c.logline}</p>
                   ) : null}
+                  {(c as { submissionType?: string }).submissionType === "original_idea" ? <p className="mt-2 text-xs text-muted">Submitter declaration: {(c as { submitter_authority_confirmed?: boolean }).submitter_authority_confirmed ? "confirmed" : "NOT CONFIRMED"} · Does not establish ownership or rights clearance</p> : null}
                   {c.genre?.length ? (
                     <p className="mt-2 text-xs text-muted">{c.genre.join(" · ")}</p>
                   ) : null}
