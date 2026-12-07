@@ -48,6 +48,11 @@ function requireSuperAdmin(actor: BridgeActor) {
   if (actor.internalRole !== "super_admin") throw new Error("Forbidden: Super Admin only");
 }
 
+export function assertIndependentAgreementReviewer(agreement: { created_by: string }, actor: BridgeActor) {
+  if (agreement.created_by === actor.userId)
+    throw new Error("The agreement author cannot perform its independent Legal review");
+}
+
 export const registerBridgeMasterAgreement = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(agreementInput)
@@ -105,8 +110,7 @@ export const reviewBridgeMasterAgreement = createServerFn({ method: "POST" })
         from bridge_master_agreements where id=${data.masterAgreementId} for update`;
       if (!agreement || agreement.status !== "PENDING_LEGAL_REVIEW")
         throw new Error("Master agreement is not awaiting Legal review");
-      if (agreement.created_by === actor.userId)
-        throw new Error("The agreement author cannot perform its independent Legal review");
+      assertIndependentAgreementReviewer(agreement, actor);
       if (data.decision === "APPROVE") {
         if (agreement.expires_at && new Date(String(agreement.expires_at)) <= new Date())
           throw new Error("Master agreement has expired");
