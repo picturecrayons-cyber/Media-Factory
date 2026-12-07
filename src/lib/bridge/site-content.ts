@@ -112,15 +112,15 @@ export const updateHomepageCarousel = createServerFn({ method: "POST" })
       throw new Error("Only the designated Super Admin can manage homepage carousel images");
     }
     const sql = await getSql();
-    const rows = await sql<SiteRow>\`
+    const rows = await sql<SiteRow>`
       insert into bridge_site_content (
         content_key, hero_title, hero_body, workflow_heading, audience_heading,
         final_cta_heading, carousel_slides, updated_by, updated_at
       ) values (
-        'homepage', \${DEFAULT_BRIDGE_SITE_CONTENT.heroTitle}, \${DEFAULT_BRIDGE_SITE_CONTENT.heroBody},
-        \${DEFAULT_BRIDGE_SITE_CONTENT.workflowHeading}, \${DEFAULT_BRIDGE_SITE_CONTENT.audienceHeading},
-        \${DEFAULT_BRIDGE_SITE_CONTENT.finalCtaHeading}, \${JSON.stringify(data.slides)}::jsonb,
-        \${context.userId}::uuid, now()
+        'homepage', ${DEFAULT_BRIDGE_SITE_CONTENT.heroTitle}, ${DEFAULT_BRIDGE_SITE_CONTENT.heroBody},
+        ${DEFAULT_BRIDGE_SITE_CONTENT.workflowHeading}, ${DEFAULT_BRIDGE_SITE_CONTENT.audienceHeading},
+        ${DEFAULT_BRIDGE_SITE_CONTENT.finalCtaHeading}, ${JSON.stringify(data.slides)}::jsonb,
+        ${context.userId}::uuid, now()
       )
       on conflict (content_key) do update set
         carousel_slides = excluded.carousel_slides,
@@ -128,7 +128,7 @@ export const updateHomepageCarousel = createServerFn({ method: "POST" })
         updated_at = now()
       returning hero_title, hero_body, workflow_heading, audience_heading,
                 final_cta_heading, carousel_slides, updated_at
-    \`;
+    `;
     await writeAudit({
       actorUserId: context.userId,
       action: "cms.homepage_carousel_updated",
