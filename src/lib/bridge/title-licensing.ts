@@ -161,8 +161,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   assertPermission(actor, "title.rights_review");
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
-    status: string; effective_at: string; expires_at: string;
-  }>`select id,title_id,owner_user_id,rights_grant_id,status,effective_at,expires_at from bridge_title_licenses where id=${data.licenseId} for update`;
+    status: string; effective_at: string; expires_at: string; created_by: string;
+  }>`select id,title_id,owner_user_id,rights_grant_id,status,effective_at,expires_at,created_by from bridge_title_licenses where id=${data.licenseId} for update`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
   if (lic.created_by === actor.userId && actor.internalRole !== "super_admin")
     throw new Error("The licence author cannot approve their own licence");
