@@ -12,7 +12,7 @@ import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from
 
 export const Route = createFileRoute("/admin/workstations")({ component: AdminWorkstations });
 
-const TABS = ["Titles", "Concepts", "Duplicates", "QC", "Rights", "Assets", "Buyers", "Deliveries", "Audit"] as const;
+const TABS = ["Submissions", "Titles", "Concepts", "Duplicates", "QC", "Rights", "Assets", "Buyers", "Deliveries", "Audit"] as const;
 type Tab = (typeof TABS)[number];
 
 const STATUS_LABELS: Record<string, string> = {
@@ -73,7 +73,9 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
         ))}
       </nav>
 
-      {activeTab === "Titles" ? (
+      {activeTab === "Submissions" ? (
+        <OwnerSubmissionQueue titles={data.titles} submissions={data.ownerSubmissions ?? []} />
+      ) : activeTab === "Titles" ? (
         <TitleQueue titles={data.titles} review={review} />
       ) : activeTab === "Concepts" ? (
         <StoryConceptDesk />
@@ -128,6 +130,57 @@ function TitleQueue({ titles, review }: { titles: any[]; review: any }) {
           </div>
         )) : <Empty text="No titles in the Bridge catalog." />}
       </div>
+    </section>
+  );
+}
+
+function OwnerSubmissionQueue({ titles, submissions }: { titles: any[]; submissions: any[] }) {
+  const targetIds = new Set([
+    "cb8c141dc72d727a53a4f35d8851e100",
+    "f15e0a5385aaf8365f6ad730de747da0",
+    "858f0ec5a11bc9acd2e9c20266541a3a",
+  ]);
+  const records = new Map(submissions.map((submission: any) => [submission.title_id, submission]));
+  const rows = titles.filter((title: any) => targetIds.has(title.id));
+  return (
+    <section className="space-y-4">
+      <SectionHeader title="Owner submissions" description="Verified owner intake only. A title record or draft is never treated as a submitted package." />
+      <div className="space-y-3">
+        {rows.map((title: any) => {
+          const submission: any = records.get(title.id);
+          const hasSubmission = Boolean(submission);
+          const authorizationVerified = Boolean(
+            submission?.submitted_at &&
+            submission?.submitted_by &&
+            submission?.authorization_confirmed === true
+          );
+          const status = !hasSubmission
+            ? "SUBMISSION REQUIRED"
+            : submission.submission_status === "DRAFT"
+              ? "DRAFT"
+              : authorizationVerified
+                ? submission.submission_status
+                : "BLOCKED — AUTHORIZATION UNVERIFIED";
+          return (
+            <article key={title.id} className="rounded-2xl border border-line bg-surface p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold">{title.name}</p>
+                  <p className="mt-1 text-xs text-muted">{title.language} · {title.status} · {title.id}</p>
+                </div>
+                <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{status}</span>
+              </div>
+              <div className="mt-3 grid gap-2 text-xs text-muted sm:grid-cols-3">
+                <span>Owner submission: {hasSubmission ? submission.submission_status : "No record"}</span>
+                <span>Submitted at: {submission?.submitted_at ?? "—"}</span>
+                <span>Owner authorization: {authorizationVerified ? "Confirmed" : "Not verified"}</span>
+              </div>
+              <p className="mt-3 text-xs text-muted">This queue status does not approve ownership, rights, QC, licensing, delivery or Loop publication.</p>
+            </article>
+          );
+        })}
+      </div>
+      {!rows.length ? <Empty text="The three configured production title records were not returned by the backend." /> : null}
     </section>
   );
 }
