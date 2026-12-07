@@ -211,6 +211,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
           ) : null}
           {stage === "Business" ? (
             <div className="space-y-4">
+              {title.id === "cb8c141dc72d727a53a4f35d8851e100" ? (
               <details className="rounded-xl border border-line p-3">
                 <summary className="cursor-pointer text-sm font-semibold">＋ Create digital licence proposal</summary>
                 <p className="mt-2 text-xs text-muted">Jananam · Digital TVOD · Non-exclusive · 80% rights holder / 20% Loop · agreement-defined window. Owner acceptance and evidence-based Bridge approval are required.</p>
@@ -251,6 +252,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   </form>
                 ) : null}
               </details>
+              ) : null}
               {input("Legal review note", note, setNote)}
               <p className="text-xs text-muted" aria-live="polite">
                 {note.trim().length < 8
