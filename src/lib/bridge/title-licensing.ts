@@ -193,6 +193,35 @@ export const approveBridgeDigitalLicense = createServerFn({ method: "POST" })
     return (await getSql()).transaction((tx) => approveDigitalLicense(tx, actor, data));
   });
 
+export const getOwnTitleLicenses = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || !["studio", "independent_creator"].includes(actor.accountType))
+      throw new Error("Forbidden");
+    const title = await loadTitle(data.titleId);
+    if (!title || !canReadTitle(actor, title) || title.ownerUserId !== actor.userId)
+      throw new Error("Not found");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string; status: string; scope: string; exclusivity: string;
+      revenue_share_percent: number; term_years: number;
+      effective_at: string | Date; expires_at: string | Date;
+      owner_accepted_at: string | Date | null; agreement_version: string;
+      rights_grant_id: string; territories: string[]; languages: string[];
+    }>`select l.id,l.status,l.scope,l.exclusivity,l.revenue_share_percent,l.term_years,
+      l.effective_at,l.expires_at,l.owner_accepted_at,l.agreement_version,l.rights_grant_id,
+      g.territories,g.languages
+      from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
+      where l.title_id=${data.titleId} and l.owner_user_id=${actor.userId}
+      order by l.created_at desc limit 20`;
+    return { licenses: rows.map((row) => ({
+      ...row, effective_at: safeIsoDate(row.effective_at), expires_at: safeIsoDate(row.expires_at),
+      owner_accepted_at: row.owner_accepted_at ? safeIsoDate(row.owner_accepted_at) : null,
+    })) };
+  });
+
 export const listOwnTitleNotifications = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
