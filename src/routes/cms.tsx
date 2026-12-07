@@ -83,7 +83,7 @@ function CmsBody({ actor }: { actor: any }) {
         <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
           <div className="min-w-0">
             {tab === "ingest" ? <IngestDesk actor={actor} titles={titles} /> : null}
-            {tab === "licensing" ? <LicensingDesk titles={titles} /> : null}
+            {tab === "licensing" ? <LicensingDesk titles={titles} publications={publications} /> : null}
             {tab === "publishing" ? <PublishingDesk publications={publications} /> : null}
           </div>
           <aside className="h-fit rounded-2xl border border-line bg-surface p-5">
@@ -123,7 +123,7 @@ function IngestDesk({ actor, titles }: { actor: any; titles: Array<any> }) {
   );
 }
 
-function LicensingDesk({ titles }: { titles: Array<any> }) {
+function LicensingDesk({ titles, publications }: { titles: Array<any>; publications: Array<any> }) {
   return (
     <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
       <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-accent">02 · Rights</p>
