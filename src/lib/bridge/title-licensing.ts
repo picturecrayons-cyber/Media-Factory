@@ -239,13 +239,13 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   data = approveLicenseInput.parse(data);
   assertPermission(actor, "title.rights_review");
   const [lic] = await tx<{
-    id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
+    id: string; title_id: string; owner_user_id: string; rights_grant_id: string; revenue_share_percent: number;
     master_agreement_id: string; agreement_schedule_id: string; status: string; effective_at: string;
     expires_at: string; created_by: string; agreement_version: string; title_status: string;
     schedule_status: string; master_status: string; schedule_owner_user_id: string;
     master_document_id: string; schedule_document_id: string; ownership_evidence_document_id: string;
     master_owner_user_id: string; master_owner_organization_id: string | null;
-    schedule_owner_organization_id: string | null; current_title_owner_user_id: string; current_title_owner_organization_id: string | null; current_title_owner_user_id: string; current_title_owner_organization_id: string | null;
+    schedule_owner_organization_id: string | null; current_title_owner_user_id: string; current_title_owner_organization_id: string | null;
     schedule_rights_holder_share_percent: number; schedule_loop_share_percent: number;
     schedule_effective_at: string | Date; schedule_expires_at: string | Date;
   }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.master_agreement_id,l.agreement_schedule_id,
