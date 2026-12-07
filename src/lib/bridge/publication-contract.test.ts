@@ -208,7 +208,7 @@ test("Loop publication accepts a non-default split when it matches the owner-acc
   const invalidSnapshots = [
     { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", agreementVersion: "agreement-version-1" },
     { rightsOwnerSharePct: 50, distributorSharePct: 40, exploitationModel: "TVOD", agreementVersion: "agreement-version-1" },
-    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "FREE", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "FREE", agreementVersion: "agreement-version-1" },
     { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "wrong-version" },
   ];
   for (const commercialTerms of invalidSnapshots) {
