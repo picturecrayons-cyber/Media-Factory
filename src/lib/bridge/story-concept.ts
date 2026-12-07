@@ -3,7 +3,7 @@
  * Additive module for Crayons Bridge.
  */
 
-export type SubmissionType = "finished_film" | "story_concept";
+export type SubmissionType = "finished_film" | "story_concept" | "original_idea";
 
 export type CurationStatus =
   | "PENDING"
@@ -37,6 +37,17 @@ export const STORY_CONCEPT_ENABLED = (() => {
 })();
 
 export const STORY_CONCEPT_SERVICE_CODE = "STORY_CONCEPT_NETWORK_SUBMISSION";
+
+export const ORIGINAL_IDEA_ENABLED = (() => {
+  try {
+    if (typeof process !== "undefined" && process.env?.ORIGINAL_IDEA_ENABLED === "true") return true;
+  } catch { /* ignore */ }
+  try {
+    const viteEnv = (import.meta as { env?: Record<string, string> }).env;
+    if (viteEnv?.VITE_ORIGINAL_IDEA_ENABLED === "true") return true;
+  } catch { /* ignore */ }
+  return false;
+})();
 
 export interface StoryConceptSubmission {
   id: string;
