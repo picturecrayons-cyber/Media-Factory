@@ -199,7 +199,16 @@ export async function verifyDistributionPreflight(
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
+  const acceptedLicenses = rightsGrantId ? await sql<{
+    revenue_share_percent: number; agreement_version: string;
+  }>`select revenue_share_percent,agreement_version from bridge_title_licenses
+    where title_id=${titleId} and rights_grant_id=${rightsGrantId}
+      and status in ('APPROVED','AUTHORIZED') and owner_accepted_at is not null
+      and effective_at <= now() and expires_at > now()
+    order by approved_at desc limit 1` : [];
+  const acceptedLicense = acceptedLicenses[0];
   const validCommercialTerms = Boolean(
+    acceptedLicense &&
     commercialTerms &&
     Number.isInteger(commercialTerms.rightsOwnerSharePct) &&
     Number.isInteger(commercialTerms.distributorSharePct) &&
@@ -208,7 +217,9 @@ export async function verifyDistributionPreflight(
     commercialTerms.rightsOwnerSharePct! + commercialTerms.distributorSharePct! === 100 &&
     commercialTerms.exploitationModel === "TVOD" &&
     typeof commercialTerms.agreementVersion === "string" &&
-    commercialTerms.agreementVersion.trim().length >= 8
+    commercialTerms.agreementVersion.trim().length >= 8 &&
+    commercialTerms.agreementVersion === acceptedLicense.agreement_version &&
+    commercialTerms.rightsOwnerSharePct === Number(acceptedLicense.revenue_share_percent)
   );
   if (!validCommercialTerms)
     reasons.push("Approved TVOD commercial terms must match the title's immutable owner-accepted agreement.");
@@ -353,6 +364,13 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
       from bridge_rights_grants where status = 'VALID'
     `;
+    const activeLicenses = await sql<{
+      title_id: string; rights_grant_id: string; status: string;
+      revenue_share_percent: number; agreement_version: string;
+      effective_at: string | Date; expires_at: string | Date; owner_accepted_at: string | Date | null;
+    }>`select title_id,rights_grant_id,status,revenue_share_percent,agreement_version,
+        effective_at,expires_at,owner_accepted_at
+      from bridge_title_licenses where status in ('APPROVED','AUTHORIZED')`;
 
     return {
       titles: rows.map((r) => {
@@ -372,7 +390,15 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
+        const acceptedLicense = activeLicenses.find((license) =>
+          license.title_id === r.id &&
+          license.rights_grant_id === coveringGrant?.id &&
+          license.owner_accepted_at !== null &&
+          new Date(license.effective_at).getTime() <= Date.now() &&
+          new Date(license.expires_at).getTime() > Date.now()
+        );
         const commercialTermsValid = Boolean(
+          acceptedLicense &&
           commercialTerms &&
           Number.isInteger(commercialTerms.rightsOwnerSharePct) &&
           Number.isInteger(commercialTerms.distributorSharePct) &&
@@ -381,7 +407,9 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           commercialTerms.rightsOwnerSharePct! + commercialTerms.distributorSharePct! === 100 &&
           commercialTerms.exploitationModel === "TVOD" &&
           typeof commercialTerms.agreementVersion === "string" &&
-          commercialTerms.agreementVersion.trim().length >= 8
+          commercialTerms.agreementVersion.trim().length >= 8 &&
+          commercialTerms.agreementVersion === acceptedLicense.agreement_version &&
+          commercialTerms.rightsOwnerSharePct === Number(acceptedLicense.revenue_share_percent)
         );
         const gatesReady =
           r.ott_preparation_status === "READY" &&
