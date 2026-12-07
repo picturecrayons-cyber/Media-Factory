@@ -199,10 +199,11 @@ export async function verifyDistributionPreflight(
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
   if (
     !commercialTerms ||
-    commercialTerms.rightsOwnerSharePct !== 0 ||
-    commercialTerms.distributorSharePct !== 100
+    commercialTerms.rightsOwnerSharePct !== 80 ||
+    commercialTerms.distributorSharePct !== 20 ||
+    commercialTerms.exploitationModel !== "TVOD"
   )
-    reasons.push("Approved digital licence must allocate 0% to the rights owner and 100% to the distributor.");
+    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -363,8 +364,9 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 0 &&
-          commercialTerms?.distributorSharePct === 100;
+        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
+          commercialTerms?.distributorSharePct === 20 &&
+          commercialTerms?.exploitationModel === "TVOD";
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
