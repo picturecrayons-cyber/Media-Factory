@@ -563,7 +563,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) on conflict (license_id,destination) do update set
         status='AUTHORIZED',authorization_version=bridge_title_license_destinations.authorization_version+1,
         authorized_by=excluded.authorized_by,authorized_at=now(),revoked_at=null,metadata=excluded.metadata,updated_at=now()`;
-      -- Title licence approval remains distinct from each destination authorization.
+      // Title licence approval remains distinct from each destination authorization.
       const [owner] = await sql<{ owner_user_id: string }>`select owner_user_id from bridge_titles where id=${title.id}`;
       await sql`insert into bridge_notifications(
         event_key,recipient_user_id,category,title,message,target_path,source_type,source_id
