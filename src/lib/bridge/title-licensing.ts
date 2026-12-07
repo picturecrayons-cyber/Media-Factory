@@ -70,14 +70,14 @@ export async function saveLoopLicense(
   const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
   if (!Number.isFinite(termYears) || termYears <= 0) throw new Error("A valid agreement term is required");
   const [schedule] = await tx<{
-    id: string; master_agreement_id: string; owner_user_id: string; owner_organization_id: string | null;
+    id: string; master_agreement_id: string; owner_user_id: string; owner_organization_id: string | null; executed_document_id: string;
     schedule_reference: string; schedule_version: string; rights_scope: string[]; territories: string[];
     languages: string[]; media: string[]; exclusivity: string; rights_holder_share_percent: number;
     loop_share_percent: number; effective_at: string | Date; expires_at: string | Date; status: string;
     agreement_reference: string; master_agreement_version: string; master_status: string;
     master_owner_user_id: string; master_owner_organization_id: string | null;
   }>`select s.id,s.master_agreement_id,s.owner_user_id,s.owner_organization_id,s.schedule_reference,s.schedule_version,
-      s.rights_scope,s.territories,s.languages,s.media,s.exclusivity,s.rights_holder_share_percent,s.loop_share_percent,
+      s.rights_scope,s.territories,s.languages,s.media,s.exclusivity,s.rights_holder_share_percent,s.loop_share_percent,s.executed_document_id,
       s.effective_at,s.expires_at,s.status,m.agreement_reference,m.agreement_version as master_agreement_version,
       m.status as master_status,m.owner_user_id as master_owner_user_id,m.owner_organization_id as master_owner_organization_id
     from bridge_master_agreement_schedules s
@@ -115,7 +115,7 @@ export async function saveLoopLicense(
         scheduleId: schedule.id,
         scheduleReference: schedule.schedule_reference,
         scheduleVersion: schedule.schedule_version,
-        executedScheduleDocumentId: null,
+        executedScheduleDocumentId: schedule.executed_document_id,
         ownershipReference: data.ownershipReference,
         template: DEFAULT_DIGITAL_LICENSE,
         commercialTerms: { rightsOwnerSharePct: schedule.rights_holder_share_percent, distributorSharePct: schedule.loop_share_percent, exploitationModel: "TVOD", agreementVersion },
@@ -160,23 +160,40 @@ const acceptLicenseInput = z.object({
 export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<typeof acceptLicenseInput>) {
   data = acceptLicenseInput.parse(data);
   const [lic] = await tx<{
-    id: string; title_id: string; owner_user_id: string; status: string; agreement_version: string;
-  }>`select id,title_id,owner_user_id,status,agreement_version from bridge_title_licenses where id=${data.licenseId} for update`;
+    id: string; title_id: string; owner_user_id: string; status: string; agreement_version: string; master_agreement_id: string | null; agreement_schedule_id: string | null;
+  }>`select id,title_id,owner_user_id,status,agreement_version,master_agreement_id,agreement_schedule_id from bridge_title_licenses where id=${data.licenseId} for update`;
   if (!lic || lic.owner_user_id !== actor.userId || lic.agreement_version !== data.agreementVersion)
     throw new Error("Licence not found for this owner or agreement version");
   if (lic.status !== "PENDING_OWNER_ACCEPTANCE") throw new Error("Licence is not awaiting owner acceptance");
-  const [snapshot] = await tx<{ revenue_share_percent: number; scope: string; exclusivity: string; evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }> }>`select l.revenue_share_percent,l.scope,l.exclusivity,g.evidence from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id where l.id=${lic.id} for update`;
+  const [snapshot] = await tx<{
+    revenue_share_percent: number; scope: string; exclusivity: string;
+    evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }>;
+    schedule_status: string; master_status: string; schedule_owner_user_id: string;
+    schedule_rights_holder_share_percent: number; schedule_loop_share_percent: number;
+  }>`select l.revenue_share_percent,l.scope,l.exclusivity,g.evidence,s.status as schedule_status,
+      m.status as master_status,s.owner_user_id as schedule_owner_user_id,
+      s.rights_holder_share_percent as schedule_rights_holder_share_percent,s.loop_share_percent as schedule_loop_share_percent
+    from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
+    join bridge_master_agreement_schedules s on s.id=l.agreement_schedule_id
+    join bridge_master_agreements m on m.id=l.master_agreement_id
+    where l.id=${lic.id} and s.id=${lic.agreement_schedule_id} and m.id=${lic.master_agreement_id}
+    for update of l,s,m`;
   const terms = snapshot?.evidence?.[0]?.commercialTerms;
-  if (snapshot?.scope !== "DIGITAL_DISTRIBUTION" || snapshot?.exclusivity !== "NON_EXCLUSIVE" ||
+  if (snapshot?.master_status !== "EXECUTED" || snapshot?.schedule_status !== "PENDING_OWNER_ACCEPTANCE" ||
+      snapshot?.schedule_owner_user_id !== actor.userId ||
+      snapshot?.scope !== "DIGITAL_DISTRIBUTION" || snapshot?.exclusivity !== "NON_EXCLUSIVE" ||
       !Number.isInteger(Number(snapshot?.revenue_share_percent)) ||
       terms?.rightsOwnerSharePct !== Number(snapshot?.revenue_share_percent) ||
       !Number.isInteger(terms?.distributorSharePct) ||
       Number(terms?.rightsOwnerSharePct) < 1 || Number(terms?.rightsOwnerSharePct) > 99 ||
       Number(terms?.distributorSharePct) < 1 || Number(terms?.distributorSharePct) > 99 ||
       Number(terms.rightsOwnerSharePct) + Number(terms.distributorSharePct) !== 100 ||
-      terms?.exploitationModel !== "TVOD" || terms?.agreementVersion !== lic.agreement_version)
+      terms?.exploitationModel !== "TVOD" || terms?.agreementVersion !== lic.agreement_version ||
+      Number(snapshot?.schedule_rights_holder_share_percent) !== Number(snapshot?.revenue_share_percent) ||
+      Number(snapshot?.schedule_loop_share_percent) !== Number(terms?.distributorSharePct))
     throw new Error("Owner acceptance requires the exact immutable title-specific TVOD agreement snapshot");
   await tx`update bridge_title_licenses set status='OWNER_ACCEPTED',owner_accepted_at=now(),owner_accepted_by=${actor.userId},updated_at=now() where id=${lic.id}`;
+  await tx`update bridge_master_agreement_schedules set status='OWNER_ACCEPTED',owner_accepted_at=now(),owner_accepted_by=${actor.userId},updated_at=now() where id=${lic.agreement_schedule_id} and status='PENDING_OWNER_ACCEPTANCE'`;
   await notifyTitleOwner(tx, {
     titleId: lic.title_id,
     eventKey: `title-license:${lic.id}:owner-accepted`,
