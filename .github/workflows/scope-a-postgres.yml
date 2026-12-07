@@ -47,8 +47,6 @@ jobs:
           node-version: "22"
           cache: npm
 
-      - name: Refresh lockfile to patched dependency versions
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - run: npm ci
 
       - name: Bootstrap Supabase-compatible roles
