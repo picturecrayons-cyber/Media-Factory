@@ -130,6 +130,8 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
       !Number.isInteger(Number(snapshot?.revenue_share_percent)) ||
       terms?.rightsOwnerSharePct !== Number(snapshot?.revenue_share_percent) ||
       !Number.isInteger(terms?.distributorSharePct) ||
+      Number(terms?.rightsOwnerSharePct) < 1 || Number(terms?.rightsOwnerSharePct) > 99 ||
+      Number(terms?.distributorSharePct) < 1 || Number(terms?.distributorSharePct) > 99 ||
       terms.rightsOwnerSharePct + terms.distributorSharePct !== 100 ||
       terms?.exploitationModel !== "TVOD" || terms?.agreementVersion !== lic.agreement_version)
     throw new Error("Owner acceptance requires the exact immutable title-specific TVOD agreement snapshot");
