@@ -103,8 +103,9 @@ export async function verifyDistributionPreflight(
     year: number | null;
     runtime_minutes: number | null;
     content_type: string | null;
+    owner_user_id: string; owner_organization_id: string | null;
   }>`
-    select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type
+    select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type, owner_user_id, owner_organization_id
     from bridge_titles
     where id = ${titleId}
     limit 1
@@ -200,12 +201,42 @@ export async function verifyDistributionPreflight(
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
   const acceptedLicenses = rightsGrantId ? await sql<{
-    revenue_share_percent: number; agreement_version: string;
-  }>`select revenue_share_percent,agreement_version from bridge_title_licenses
-    where title_id=${titleId} and rights_grant_id=${rightsGrantId}
-      and status in ('APPROVED','AUTHORIZED') and owner_accepted_at is not null
-      and effective_at <= now() and expires_at > now()
-    order by approved_at desc limit 1` : [];
+    revenue_share_percent: number; agreement_version: string; owner_user_id: string;
+    master_status: string; schedule_status: string; schedule_owner_user_id: string; master_owner_user_id: string;
+    schedule_owner_organization_id: string | null; master_owner_organization_id: string | null;
+    schedule_rights_holder_share_percent: number; schedule_loop_share_percent: number;
+    schedule_effective_at: string | Date; schedule_expires_at: string | Date;
+    effective_at: string | Date; expires_at: string | Date;
+    master_doc_verified: boolean; schedule_doc_verified: boolean; ownership_doc_verified: boolean;
+  }>`select l.revenue_share_percent,l.agreement_version,l.owner_user_id,l.effective_at,l.expires_at,
+      m.status as master_status,s.status as schedule_status,s.owner_user_id as schedule_owner_user_id,
+      m.owner_user_id as master_owner_user_id,s.owner_organization_id as schedule_owner_organization_id,
+      m.owner_organization_id as master_owner_organization_id,s.rights_holder_share_percent as schedule_rights_holder_share_percent,
+      s.loop_share_percent as schedule_loop_share_percent,s.effective_at as schedule_effective_at,s.expires_at as schedule_expires_at,
+      exists (select 1 from bridge_creator_documents md where md.id=m.executed_document_id
+        and md.owner_user_id=m.owner_user_id and md.owner_organization_id is not distinct from m.owner_organization_id
+        and md.status='VERIFIED' and md.verified_at is not null and md.revoked_at is null) as master_doc_verified,
+      exists (select 1 from bridge_legal_evidence_documents sd where sd.id::text=s.executed_document_id
+        and sd.title_id=s.title_id and sd.document_type='DISTRIBUTION_AGREEMENT'
+        and sd.status='UPLOAD_VERIFIED' and sd.verified_at is not null) as schedule_doc_verified,
+      exists (select 1 from bridge_legal_evidence_documents od where od.id::text=s.ownership_evidence_document_id
+        and od.title_id=s.title_id and od.document_type in ('OWNERSHIP_AGREEMENT','CHAIN_OF_TITLE','AUTHORIZATION_LETTER')
+        and od.status='UPLOAD_VERIFIED' and od.verified_at is not null) as ownership_doc_verified
+    from bridge_title_licenses l
+    join bridge_master_agreement_schedules s on s.id=l.agreement_schedule_id
+    join bridge_master_agreements m on m.id=l.master_agreement_id
+    join bridge_titles t on t.id=l.title_id
+    where l.title_id=${titleId} and l.rights_grant_id=${rightsGrantId}
+      and l.status in ('APPROVED','AUTHORIZED') and l.owner_accepted_at is not null
+      and l.effective_at <= now() and l.expires_at > now()
+      and m.status='EXECUTED' and s.status='LEGAL_APPROVED'
+      and l.owner_user_id=t.owner_user_id and s.owner_user_id=t.owner_user_id and m.owner_user_id=t.owner_user_id
+      and s.owner_organization_id is not distinct from t.owner_organization_id
+      and m.owner_organization_id is not distinct from t.owner_organization_id
+      and l.effective_at=s.effective_at and l.expires_at=s.expires_at
+      and l.revenue_share_percent=s.rights_holder_share_percent
+      and s.loop_share_percent=100-l.revenue_share_percent
+    order by l.approved_at desc limit 1` : [];
   const acceptedLicense = acceptedLicenses[0];
   const validCommercialTerms = Boolean(
     acceptedLicense &&
@@ -219,7 +250,17 @@ export async function verifyDistributionPreflight(
     typeof commercialTerms.agreementVersion === "string" &&
     commercialTerms.agreementVersion.trim().length >= 8 &&
     commercialTerms.agreementVersion === acceptedLicense.agreement_version &&
-    commercialTerms.rightsOwnerSharePct === Number(acceptedLicense.revenue_share_percent)
+    commercialTerms.rightsOwnerSharePct === Number(acceptedLicense.revenue_share_percent) &&
+    acceptedLicense.master_status === "EXECUTED" && acceptedLicense.schedule_status === "LEGAL_APPROVED" &&
+    acceptedLicense.owner_user_id === title.owner_user_id &&
+    acceptedLicense.schedule_owner_user_id === title.owner_user_id && acceptedLicense.master_owner_user_id === title.owner_user_id &&
+    acceptedLicense.schedule_owner_organization_id === title.owner_organization_id &&
+    acceptedLicense.master_owner_organization_id === title.owner_organization_id &&
+    Number(acceptedLicense.schedule_rights_holder_share_percent) === Number(acceptedLicense.revenue_share_percent) &&
+    Number(acceptedLicense.schedule_loop_share_percent) === Number(commercialTerms.distributorSharePct) &&
+    new Date(String(acceptedLicense.schedule_effective_at)).getTime() === new Date(String(acceptedLicense.effective_at)).getTime() &&
+    new Date(String(acceptedLicense.schedule_expires_at)).getTime() === new Date(String(acceptedLicense.expires_at)).getTime() &&
+    acceptedLicense.master_doc_verified && acceptedLicense.schedule_doc_verified && acceptedLicense.ownership_doc_verified
   );
   if (!validCommercialTerms)
     reasons.push("Approved TVOD commercial terms must match the title's immutable owner-accepted agreement.");
