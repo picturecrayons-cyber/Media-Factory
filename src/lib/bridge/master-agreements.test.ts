@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assertIndependentAgreementReviewer } from "./master-agreements";
-import type { BridgeActor } from "./session";
+import { assertIndependentAgreementReviewer } from "./master-agreements.ts";
+import type { BridgeActor } from "./session.ts";
 
 test("Master Agreement author cannot perform independent Legal review", () => {
   const author = { userId: "agreement-author" } as unknown as BridgeActor;
