@@ -259,12 +259,12 @@ export const listBridgeMasterAgreements = createServerFn({ method: "GET" })
     const schedules = await sql<{
       id: string; master_agreement_id: string; title_id: string; owner_user_id: string;
       schedule_reference: string; schedule_version: string; executed_document_id: string;
-      executed_document_reference: string; rights_scope: string[]; territories: string[];
+      executed_document_reference: string; ownership_evidence_document_id: string; rights_scope: string[]; territories: string[];
       languages: string[]; media: string[]; exclusivity: string; rights_holder_share_percent: number;
       loop_share_percent: number; effective_at: string | Date; expires_at: string | Date;
       status: string; owner_accepted_at: string | Date | null; legal_reviewed_at: string | Date | null;
     }>`select id,master_agreement_id,title_id,owner_user_id,schedule_reference,schedule_version,
-      executed_document_id,executed_document_reference,rights_scope,territories,languages,media,exclusivity,
+      executed_document_id,executed_document_reference,ownership_evidence_document_id,rights_scope,territories,languages,media,exclusivity,
       rights_holder_share_percent,loop_share_percent,effective_at,expires_at,status,owner_accepted_at,legal_reviewed_at
       from bridge_master_agreement_schedules order by created_at desc limit 250`;
     return {
