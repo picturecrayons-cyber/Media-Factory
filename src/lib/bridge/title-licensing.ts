@@ -167,9 +167,15 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   assertPermission(actor, "title.rights_review");
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
-    status: string; effective_at: string; expires_at: string; created_by: string;
-  }>`select id,title_id,owner_user_id,rights_grant_id,status,effective_at,expires_at,created_by from bridge_title_licenses where id=${data.licenseId} for update`;
+    status: string; effective_at: string; expires_at: string; created_by: string; title_status: string;
+  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,t.status as title_status
+    from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
+    where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
+  if (lic.title_id !== "cb8c141dc72d727a53a4f35d8851e100")
+    throw new Error("This approved 80:20 TVOD licence flow is scoped to Jananam");
+  if (lic.title_status !== "RIGHTS_REVIEW")
+    throw new Error("Jananam must remain in RIGHTS_REVIEW until this independent legal approval");
   if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
@@ -179,6 +185,9 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now() where id=${lic.id}`;
   await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at,rights_grant_id)
     values (${lic.title_id},'APPROVED',${JSON.stringify([{grantId:lic.rights_grant_id,licenseId:lic.id,note:data.note}])}::jsonb,${actor.userId},now(),${lic.rights_grant_id})`;
+  await tx`update bridge_titles set status='LICENSING_READY',updated_at=now() where id=${lic.title_id} and status='RIGHTS_REVIEW'`;
+  await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
+    values (${lic.title_id},'RIGHTS_REVIEW','LICENSING_READY',${actor.userId},${data.note})`;
   await notifyTitleOwner(tx, {
     titleId: lic.title_id,
     eventKey: `title-license:${lic.id}:approved`,
