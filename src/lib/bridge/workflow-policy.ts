@@ -10,16 +10,23 @@ export const loopLicenseInput = z
     exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
     agreementReference: z.string().trim().min(8).max(500),
     ownershipReference: z.string().trim().min(8).max(500),
-    rightsOwnerSharePct: z.number().int().min(0).max(100),
-    distributorSharePct: z.number().int().min(0).max(100),
+    rightsOwnerSharePct: z.literal(0),
+    distributorSharePct: z.literal(0),
   })
   .superRefine((v, ctx) => {
     if (v.territories[0] !== "WORLDWIDE")
-      ctx.addIssue({ code: "custom", message: "Loop currently supports WORLDWIDE TVOD only" });
+      ctx.addIssue({ code: "custom", message: "The default Loop distribution package currently requires WORLDWIDE territory" });
+    if (v.exclusivity !== "NON_EXCLUSIVE")
+      ctx.addIssue({ code: "custom", message: "The default digital licence is non-exclusive" });
+    if (v.rightsOwnerSharePct !== 0 || v.distributorSharePct !== 0)
+      ctx.addIssue({ code: "custom", message: "The default digital licence uses 0% revenue-share allocations" });
+    const expectedEnd = new Date(v.windowStart);
+    expectedEnd.setUTCFullYear(expectedEnd.getUTCFullYear() + 5);
+    if (Math.abs(new Date(v.windowEnd).getTime() - expectedEnd.getTime()) > 24 * 60 * 60 * 1000)
+      ctx.addIssue({ code: "custom", message: "The default digital licence term is five years" });
     if (new Date(v.windowEnd) <= new Date(v.windowStart))
       ctx.addIssue({ code: "custom", message: "License end must follow start" });
-    if (v.rightsOwnerSharePct + v.distributorSharePct !== 100)
-      ctx.addIssue({ code: "custom", message: "Revenue shares must total 100%" });
+    
   });
 
 export function publicationIsActive(
