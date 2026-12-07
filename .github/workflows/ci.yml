@@ -7,9 +7,6 @@ on:
     branches: ["main", "feat/super-admin-command-dashboard", "fix/canonical-supabase-url-resolution-20261024", "fix/signup-role-dashboards-rbac-20261024", "fix/workspace-studio-rbac-20261024"]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
   gate:
     runs-on: ubuntu-latest
@@ -19,24 +16,6 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - name: Regenerate lockfile after dependency manifest changes
-        run: npm install --ignore-scripts --no-audit --no-fund
-      - name: Commit regenerated lockfile to PR branch
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        run: |
-          if git diff --quiet -- package-lock.json; then
-            echo "Dependency lockfile already matches the merged manifest."
-            exit 0
-          fi
-          cp package-lock.json "$RUNNER_TEMP/patched-package-lock.json"
-          git fetch origin "${GITHUB_HEAD_REF}"
-          git checkout -B "${GITHUB_HEAD_REF}" "origin/${GITHUB_HEAD_REF}"
-          cp "$RUNNER_TEMP/patched-package-lock.json" package-lock.json
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package-lock.json
-          git commit -m "security(deps): synchronize npm lockfile"
-          git push origin "${GITHUB_HEAD_REF}"
       - run: npm ci
       - name: Report dependency vulnerabilities
         run: |
