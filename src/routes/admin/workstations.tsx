@@ -76,7 +76,9 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
 
       {activeTab === "Titles" ? (
         <TitleQueue titles={data.titles} review={review} />
-      ) : activeTab === "Master Agreements" && (actor.internalRole === "super_admin" || hasPermission(actor, "title.rights_review")) ? (\n        <MasterAgreementDesk actor={actor} titles={data.titles} />\n      ) : activeTab === "Concepts" ? (
+      ) : activeTab === "Master Agreements" && (actor.internalRole === "super_admin" || hasPermission(actor, "title.rights_review")) ? ( 
+        <MasterAgreementDesk actor={actor} titles={data.titles} />
+      ) : activeTab === "Concepts" ? (
         <StoryConceptDesk />
       ) : activeTab === "QC" ? (
         <ReviewQueue title="QC Review" description="Review technical quality before rights review." titles={qcQueue}
