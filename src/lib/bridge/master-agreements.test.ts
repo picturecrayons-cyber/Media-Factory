@@ -1,0 +1,17 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { assertIndependentAgreementReviewer } from "./master-agreements";
+import type { BridgeActor } from "./session";
+
+test("Master Agreement author cannot perform independent Legal review", () => {
+  const author = { userId: "agreement-author" } as BridgeActor;
+  assert.throws(
+    () => assertIndependentAgreementReviewer({ created_by: "agreement-author" }, author),
+    /agreement author cannot perform its independent Legal review/,
+  );
+});
+
+test("a different reviewer can pass the independent Master Agreement author check", () => {
+  const reviewer = { userId: "legal-reviewer" } as BridgeActor;
+  assert.doesNotThrow(() => assertIndependentAgreementReviewer({ created_by: "agreement-author" }, reviewer));
+});
