@@ -31,11 +31,15 @@ jobs:
             echo "Dependency lockfile already matches package.json."
             exit 0
           fi
+          cp package-lock.json "$RUNNER_TEMP/patched-package-lock.json"
+          git fetch origin "${GITHUB_HEAD_REF}"
+          git checkout -B "${GITHUB_HEAD_REF}" "origin/${GITHUB_HEAD_REF}"
+          cp "$RUNNER_TEMP/patched-package-lock.json" package-lock.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package-lock.json
           git commit -m "security(deps): update patched dependency lockfile"
-          git push origin "HEAD:${GITHUB_HEAD_REF}"
+          git push origin "${GITHUB_HEAD_REF}"
           gh workflow run ci.yml --ref "${GITHUB_HEAD_REF}"
           gh workflow run scope-a-postgres.yml --ref "${GITHUB_HEAD_REF}"
       - run: npm ci
