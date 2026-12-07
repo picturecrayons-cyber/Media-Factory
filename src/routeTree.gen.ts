@@ -10,6 +10,9 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as FilmsRouteImport } from './routes/films'
+import { Route as FilmsSlugRouteImport } from './routes/films.$slug'
+import { Route as ApiCataloguePosterRouteImport } from './routes/api/catalogue/poster'
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AdminCmsRouteImport } from './routes/admin-cms'
@@ -48,6 +51,9 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FilmsRoute = FilmsRouteImport.update({ id: '/films', path: '/films', getParentRoute: () => rootRouteImport } as any)
+const FilmsSlugRoute = FilmsSlugRouteImport.update({ id: '/films/$slug', path: '/films/$slug', getParentRoute: () => rootRouteImport } as any)
+const ApiCataloguePosterRoute = ApiCataloguePosterRouteImport.update({ id: '/api/catalogue/poster', path: '/api/catalogue/poster', getParentRoute: () => rootRouteImport } as any)
 const AccountRoute = AccountRouteImport.update({
   id: '/account',
   path: '/account',
@@ -467,6 +473,9 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/films': { id: '/films'; path: '/films'; fullPath: '/films'; preLoaderRoute: typeof FilmsRouteImport; parentRoute: typeof rootRouteImport }
+    '/films/$slug': { id: '/films/$slug'; path: '/films/$slug'; fullPath: '/films/$slug'; preLoaderRoute: typeof FilmsSlugRouteImport; parentRoute: typeof rootRouteImport }
+    '/api/catalogue/poster': { id: '/api/catalogue/poster'; path: '/api/catalogue/poster'; fullPath: '/api/catalogue/poster'; preLoaderRoute: typeof ApiCataloguePosterRouteImport; parentRoute: typeof rootRouteImport }
     '/account': {
       id: '/account'
       path: '/account'
@@ -705,6 +714,9 @@ const AdminRouteChildren: AdminRouteChildren = {
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
+  FilmsRoute: FilmsRoute,
+  FilmsSlugRoute: FilmsSlugRoute,
+  ApiCataloguePosterRoute: ApiCataloguePosterRoute,
   IndexRoute: IndexRoute,
   AccountRoute: AccountRoute,
   AdminRoute: AdminRouteWithChildren,
