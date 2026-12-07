@@ -57,8 +57,8 @@ export async function saveLoopLicense(
       "title.license",
     )
   ) throw new Error("Forbidden");
-  if (title.submission_type !== "finished_film")
-    throw new Error("The fast digital licence template is only available for finished-film submissions");
+  if (title.submission_type !== "finished_film" || title.status !== "RIGHTS_REVIEW")
+    throw new Error("TVOD licensing requires a canonical finished film in RIGHTS_REVIEW after QC");
   if (new Date(data.windowEnd) <= new Date() || new Date(data.windowEnd) <= new Date(data.windowStart))
     throw new Error("License window must be in the future and end after its start");
   if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
