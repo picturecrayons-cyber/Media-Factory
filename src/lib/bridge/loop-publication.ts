@@ -203,8 +203,8 @@ export async function verifyDistributionPreflight(
     commercialTerms &&
     Number.isInteger(commercialTerms.rightsOwnerSharePct) &&
     Number.isInteger(commercialTerms.distributorSharePct) &&
-    commercialTerms.rightsOwnerSharePct! >= 0 &&
-    commercialTerms.distributorSharePct! >= 0 &&
+    commercialTerms.rightsOwnerSharePct! >= 1 && commercialTerms.rightsOwnerSharePct! <= 99 &&
+    commercialTerms.distributorSharePct! >= 1 && commercialTerms.distributorSharePct! <= 99 &&
     commercialTerms.rightsOwnerSharePct! + commercialTerms.distributorSharePct! === 100 &&
     commercialTerms.exploitationModel === "TVOD" &&
     typeof commercialTerms.agreementVersion === "string" &&
@@ -376,8 +376,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           commercialTerms &&
           Number.isInteger(commercialTerms.rightsOwnerSharePct) &&
           Number.isInteger(commercialTerms.distributorSharePct) &&
-          commercialTerms.rightsOwnerSharePct! >= 0 &&
-          commercialTerms.distributorSharePct! >= 0 &&
+          commercialTerms.rightsOwnerSharePct! >= 1 && commercialTerms.rightsOwnerSharePct! <= 99 &&
+          commercialTerms.distributorSharePct! >= 1 && commercialTerms.distributorSharePct! <= 99 &&
           commercialTerms.rightsOwnerSharePct! + commercialTerms.distributorSharePct! === 100 &&
           commercialTerms.exploitationModel === "TVOD" &&
           typeof commercialTerms.agreementVersion === "string" &&
