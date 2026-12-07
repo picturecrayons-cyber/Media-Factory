@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor, type BridgeActor } from "./session";
-import { assertPermission, canReadTitle } from "./rbac";
+import { assertPermission, canReadTitle, canReadLegalReviewData } from "./rbac";
 import { loadTitle } from "./titles";
 
 const agreementInput = z.object({
@@ -197,4 +197,50 @@ export const listOwnTitleAgreementSchedules = createServerFn({ method: "GET" })
       effective_at: row.effective_at instanceof Date ? row.effective_at.toISOString() : new Date(row.effective_at).toISOString(),
       expires_at: row.expires_at instanceof Date ? row.expires_at.toISOString() : new Date(row.expires_at).toISOString(),
     })) };
+  });
+
+
+export const listBridgeMasterAgreements = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    if (!canReadLegalReviewData(actor)) throw new Error("Forbidden");
+    const sql = await getSql();
+    const agreements = await sql<{
+      id: string; owner_user_id: string; owner_organization_id: string | null;
+      agreement_reference: string; agreement_version: string; executed_document_id: string;
+      executed_document_reference: string; signed_at: string | Date; effective_at: string | Date;
+      expires_at: string | Date | null; status: string; created_by: string;
+      legal_reviewed_by: string | null; legal_reviewed_at: string | Date | null; legal_review_note: string | null;
+    }>`select id,owner_user_id,owner_organization_id,agreement_reference,agreement_version,
+      executed_document_id,executed_document_reference,signed_at,effective_at,expires_at,status,created_by,
+      legal_reviewed_by,legal_reviewed_at,legal_review_note
+      from bridge_master_agreements order by created_at desc limit 100`;
+    const schedules = await sql<{
+      id: string; master_agreement_id: string; title_id: string; owner_user_id: string;
+      schedule_reference: string; schedule_version: string; executed_document_id: string;
+      executed_document_reference: string; rights_scope: string[]; territories: string[];
+      languages: string[]; media: string[]; exclusivity: string; rights_holder_share_percent: number;
+      loop_share_percent: number; effective_at: string | Date; expires_at: string | Date;
+      status: string; owner_accepted_at: string | Date | null; legal_reviewed_at: string | Date | null;
+    }>`select id,master_agreement_id,title_id,owner_user_id,schedule_reference,schedule_version,
+      executed_document_id,executed_document_reference,rights_scope,territories,languages,media,exclusivity,
+      rights_holder_share_percent,loop_share_percent,effective_at,expires_at,status,owner_accepted_at,legal_reviewed_at
+      from bridge_master_agreement_schedules order by created_at desc limit 250`;
+    return {
+      agreements: agreements.map((row) => ({
+        ...row,
+        signed_at: new Date(row.signed_at).toISOString(),
+        effective_at: new Date(row.effective_at).toISOString(),
+        expires_at: row.expires_at ? new Date(row.expires_at).toISOString() : null,
+        legal_reviewed_at: row.legal_reviewed_at ? new Date(row.legal_reviewed_at).toISOString() : null,
+      })),
+      schedules: schedules.map((row) => ({
+        ...row,
+        effective_at: new Date(row.effective_at).toISOString(),
+        expires_at: new Date(row.expires_at).toISOString(),
+        owner_accepted_at: row.owner_accepted_at ? new Date(row.owner_accepted_at).toISOString() : null,
+        legal_reviewed_at: row.legal_reviewed_at ? new Date(row.legal_reviewed_at).toISOString() : null,
+      })),
+    };
   });
