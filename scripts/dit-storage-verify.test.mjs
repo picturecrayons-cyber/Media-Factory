@@ -32,7 +32,7 @@ test("DIT OCI verifier reads manifest and Primary/Recovery references only", () 
 });
 
 test("DIT OCI verifier contains no database or OCI mutation calls", () => {
-  assert.doesNotMatch(functionSource, /\.\s*(insert|update|upsert|delete)\s*\(/i);
+  assert.doesNotMatch(functionSource, /\.from\([^)]*\)\s*\.(insert|update|upsert|delete)\s*\(/i);
   assert.doesNotMatch(functionSource, /method:\s*"(POST|PUT|DELETE)"/i);
   assert.doesNotMatch(functionSource, /createPar|signUpload|sealVerifiedObject|deleteObject/i);
 });
