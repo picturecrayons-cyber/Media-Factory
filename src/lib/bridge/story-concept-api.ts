@@ -205,7 +205,7 @@ export const createOriginalIdeaSubmission = createServerFn({ method: "POST" })
     const sql = await getSql();
     const slug = slugify(data.titleName, titleId);
 
-    await sql.transaction(async (tx) => {
+    const submissionId = await sql.transaction(async (tx) => {
       await tx`
         insert into bridge_titles (
           id, slug, name, owner_user_id, owner_account_type, status, synopsis,
@@ -220,21 +220,24 @@ export const createOriginalIdeaSubmission = createServerFn({ method: "POST" })
         insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note)
         values (${titleId}, null, 'DRAFT', ${actor.userId}, 'original idea submission received')
       `;
-      await tx`
+      const created = await tx<{ id: string }>`
         insert into bridge_story_concept_submissions (
           title_id, logline, synopsis, idea_description, submitter_authority_confirmed,
           genre, target_platforms, curation_status
         ) values (
           ${titleId}, null, null, ${data.ideaDescription}, true, '{}', '{}', 'PENDING'
         )
+        returning id::text
       `;
+      return created[0]?.id ?? null;
     });
+    if (!submissionId) throw new Error("Original Idea submission record was not created");
 
     await writeAudit({
       actorUserId: actor.userId,
       action: "original_idea.create",
       entityType: "bridge_story_concept_submission",
-      entityId: titleId,
+      entityId: submissionId,
       metadata: {
         submissionType: "original_idea",
         authorityConfirmed: true,
