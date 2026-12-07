@@ -574,6 +574,71 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
     });
   });
 
+export const createLoopRentalOrder = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ loopTitleId: z.string().uuid() }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string;
+      bridge_title_id: string;
+      language: string;
+      access_tier: string;
+      tvod_rental_price: number | null;
+    }>`
+      select l.id, l.bridge_title_id, l.language, l.access_tier, l.tvod_rental_price
+      from loop_titles l
+      join bridge_loop_publications p on p.loop_title_id=l.id and p.bridge_title_id=l.bridge_title_id
+      where l.id=${data.loopTitleId}
+        and p.authorization_status='authorized'
+        and p.approved_at is not null and p.revoked_at is null
+        and p.window_start is not null and p.window_start<=now()
+        and p.window_end is not null and p.window_end>now()
+        and 'WORLDWIDE'=any(p.territories)
+        and exists(select 1 from unnest(p.languages) lang where lower(lang)=lower(l.language))
+        and 'TVOD'=any(p.exploitation_models)
+        and l.status='approved' and l.listed=true and l.published=true and l.access_tier='TVOD'
+      limit 1
+    `;
+    const title = rows[0];
+    if (!title || !title.tvod_rental_price || title.tvod_rental_price <= 0) {
+      throw new Error("This title is not currently authorized for TVOD rental.");
+    }
+    const { bridgeEnv } = await import("./env");
+    const keyId = bridgeEnv.razorpayKeyId();
+    const keySecret = bridgeEnv.razorpayKeySecret();
+    if (!keyId || !keySecret) throw new Error("Razorpay is not configured.");
+    const amountPaise = Math.round(Number(title.tvod_rental_price) * 100);
+    if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) throw new Error("Invalid TVOD price.");
+    const auth = Buffer.from(`${keyId}:${keySecret}`).toString("base64");
+    const response = await fetch("https://api.razorpay.com/v1/orders", {
+      method: "POST",
+      headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        amount: amountPaise,
+        currency: "INR",
+        receipt: `loop-${randomUUID().replace(/-/g, "").slice(0, 32)}`,
+        notes: { surface: "loop", accessType: "RENTAL" },
+      }),
+    });
+    if (!response.ok) throw new Error("Razorpay could not create the rental order.");
+    const order = await response.json() as { id: string; amount: number; currency: string };
+    if (order.amount !== amountPaise || order.currency !== "INR" || !order.id) {
+      throw new Error("Razorpay returned an unexpected order amount or currency.");
+    }
+    await sql`select public.loop_register_tvod_order(${order.id},${actor.userId}::uuid,${title.id}::uuid,${amountPaise}::bigint,'INR')`;
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "loop.tvod_order_created",
+      entityType: "loop_title",
+      entityId: title.id,
+      metadata: { orderId: order.id, amountPaise, currency: "INR", rentalHours: 48 },
+    });
+    return { orderId: order.id, amountPaise, currency: "INR", keyId };
+  });
+
 export const suspendLoopPublication = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ bridgeTitleId: z.string().min(1), reason: z.string().optional() }))
