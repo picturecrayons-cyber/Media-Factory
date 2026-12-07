@@ -59,6 +59,8 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
               <span className="rounded-full border border-line px-2 py-1 text-xs">{lic.status}</span>
             </div>
             <p className="text-sm text-muted">Digital TVOD · {lic.exclusivity.toLowerCase().replaceAll("_", " ")} · {Number(lic.revenue_share_percent)}% rights-holder share / {100 - Number(lic.revenue_share_percent)}% Loop</p>
+            <p className="text-xs text-muted">Master Agreement: {lic.agreement_reference} · v{lic.master_agreement_version}</p>
+            <p className="text-xs text-muted">Title Schedule: {lic.schedule_reference} · v{lic.schedule_version} · {lic.schedule_status}</p>
             <p className="text-xs text-muted">Territory: {lic.territories.join(", ")} · Language: {lic.languages.join(", ")}</p>
             <p className="text-xs text-muted">Term: {lic.effective_at} to {lic.expires_at}</p>
             {lic.status === "PENDING_OWNER_ACCEPTANCE" ? (
