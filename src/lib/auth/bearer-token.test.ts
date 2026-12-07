@@ -31,11 +31,13 @@ test("all Bridge server-action actor resolution passes verified AAL", () => {
     "../bridge/loop-publication.ts", "../bridge/profiles.ts",
     "../bridge/delivery-jobs.ts", "../bridge/duplicate-title-merge.ts",
     "../bridge/admin-workstations.ts", "../bridge/service-revenue.ts",
-    "../bridge/dit-agent.ts", "../bridge/duplicate-reconciliation.ts",
+    "../bridge/dit-agent.ts", "../bridge/duplicate-reconciliation.ts", "../../routes/api/buyer/poster.ts",
   ];
   for (const path of files) {
     const source = readFileSync(new URL(path, import.meta.url), "utf8");
     assert.doesNotMatch(source, /requireVerifiedActor\(context\.userId\)/, `${path} omitted context.aal`);
     assert.doesNotMatch(source, /requireVerifiedActor\(userId\)/, `${path} helper omitted AAL`);
+    assert.doesNotMatch(source, /(?:actorFor|requireDitOperator)\(context\.userId\)/, `${path} wrapper omitted context.aal`);
+    assert.doesNotMatch(source, /openUploadAsset\(context\.userId,\s*data\.assetId\)/, `${path} upload helper omitted context.aal`);
   }
 });
