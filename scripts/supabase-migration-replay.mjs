@@ -54,9 +54,9 @@ const names = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
 
-if (names.length !== EXPECTED_MIGRATIONS) {
+if (names.length < EXPECTED_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
+    `Expected at least ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
   );
 }
 if (new Set(names).size !== names.length) {
@@ -92,10 +92,22 @@ if (manifestRows.size !== EXPECTED_MIGRATIONS) {
   );
 }
 
+const latestReconciledVersion = [...manifestRows.keys()]
+  .map((name) => name.slice(0, 14))
+  .sort((a, b) => a.localeCompare(b))
+  .at(-1);
 for (const name of names) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
-  if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
+  if (!expected) {
+    // The reconciliation manifest is a fixed historical baseline. New,
+    // timestamp-forward migrations are still replayed below, but must not
+    // be mistaken for altered or missing entries in that baseline.
+    if (!latestReconciledVersion || name.slice(0, 14) <= latestReconciledVersion) {
+      throw new Error(`Historical migration missing from reconciliation manifest: ${name}`);
+    }
+    continue;
+  }
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
   if (actualBytes !== expected.bytes || actualSha256 !== expected.sha256) {
