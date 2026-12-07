@@ -378,7 +378,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       evidence: Array<{
         agreementReference?: string;
         ownershipReference?: string;
-        commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number };
+        commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number; exploitationModel?: string; agreementVersion?: string };
       }>;
     }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
     const qcFindings = canReadQc ? await sql<{
