@@ -360,3 +360,24 @@ export const reviewPartnerProspect = createServerFn({ method: "POST" })
     });
     return { ok: true, status: data.decision, licensingBuyerStatus: "PENDING" };
   });
+
+
+export const requestPartnerEvidenceDownload = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ prospectId: z.string().uuid(), evidenceId: z.string().uuid() }))
+  .handler(async ({ context, data }) => {
+    assertTestingPartnerEnvironment();
+    await partnerAdmin(context.userId, context.aal);
+    const sql = await getSql();
+    const rows = await sql<{ evidence_checklist: EvidenceItem[] }>`
+      select evidence_checklist from public.bridge_partner_prospects
+      where id = ${data.prospectId}::uuid limit 1
+    `;
+    const items = rows[0]?.evidence_checklist ?? [];
+    const evidence = items.find((item) => item.evidenceId === data.evidenceId);
+    if (!evidence?.objectKey || !evidence.objectKey.startsWith(`bridge-testing/partner-prospects/${data.prospectId}/`)) {
+      throw new Error("Evidence file not found");
+    }
+    const { signDownload } = await import("./oci-object-storage.server");
+    return await signDownload({ key: evidence.objectKey, expiresIn: 300 });
+  });
