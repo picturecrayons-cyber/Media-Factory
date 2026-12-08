@@ -169,12 +169,12 @@ function DashboardBody() {
       <section aria-labelledby="audit-title" className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <h2 id="audit-title" className="font-display text-xl font-semibold">Audit activity</h2>
-          <span className="text-xs text-muted">{overviewUnavailable ? "—" : \`\${overview?.audit.total.toLocaleString("en-IN")} records\`}</span>
+          <span className="text-xs text-muted">{overviewUnavailable ? "—" : `${overview?.audit.total.toLocaleString("en-IN")} records`}</span>
         </div>
         {overview?.audit.recent.length ? (
           <ul className="divide-y divide-line border border-line">
             {overview.audit.recent.map((entry, index) => (
-              <li key={\`\${entry.created_at}-\${index}\`} className="flex flex-wrap justify-between gap-2 px-4 py-3 text-sm">
+              <li key={`${entry.created_at}-${index}`} className="flex flex-wrap justify-between gap-2 px-4 py-3 text-sm">
                 <span className="font-medium">{entry.action} · {entry.entity_type}</span>
                 <time className="text-xs text-muted">{new Date(entry.created_at).toLocaleString("en-IN")}</time>
               </li>
