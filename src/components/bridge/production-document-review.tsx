@@ -5,10 +5,12 @@ import { requestProductionDocumentReview } from "@/lib/bridge/production-documen
 export function ProductionDocumentReview({
   titleId,
   productionAssetId,
+  creatorDocumentId,
   allowed,
 }: {
   titleId: string;
-  productionAssetId: string;
+  productionAssetId?: string;
+  creatorDocumentId?: string;
   allowed: boolean;
 }) {
   const [url, setUrl] = useState<string | null>(null);
@@ -16,7 +18,7 @@ export function ProductionDocumentReview({
   const [extractionNote, setExtractionNote] = useState<string | null>(null);
   const [extractionStatus, setExtractionStatus] = useState<string | null>(null);
   const review = useMutation({
-    mutationFn: () => requestProductionDocumentReview({ data: { titleId, productionAssetId } }),
+    mutationFn: () => requestProductionDocumentReview({ data: creatorDocumentId ? { titleId, creatorDocumentId } : { titleId, productionAssetId: productionAssetId! } }),
     onSuccess: (result) => {
       setUrl(result.url);
       setExtractedText(result.extractedText);
