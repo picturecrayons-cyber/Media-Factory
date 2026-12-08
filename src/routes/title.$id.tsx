@@ -159,7 +159,9 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
   );
   const hasPersonalLegalConflict =
-    actor.internalRole === "legal_reviewer" && title.ownerUserId === actor.userId;
+    actor.internalRole === "legal_reviewer" &&
+    (title.ownerUserId === actor.userId ||
+      (Boolean(actor.organizationId) && title.ownerOrganizationId === actor.organizationId));
 
   return (
     <div className="space-y-5">
