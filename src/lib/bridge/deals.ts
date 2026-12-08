@@ -30,13 +30,13 @@ export const listFounderDeals = createServerFn({ method: "GET" })
       buyer_name: string; buyer_email: string; status: string; territories: string[];
       media_rights: string[]; languages: string[]; window_start: string | Date | null;
       window_end: string | Date | null; is_exclusive: boolean | null;
-      license_fee: string | number; currency: string | null; deal_terms: unknown;
+      license_fee: string | number; currency: string | null;
       created_at: string | Date | null; updated_at: string | Date | null;
     }>`
       select d.id::text, d.title_id, t.name as title_name, d.buyer_id,
         p.display_name as buyer_name, p.email as buyer_email, d.status,
         d.territories, d.media_rights, d.languages, d.window_start, d.window_end,
-        d.is_exclusive, d.license_fee, d.currency, d.deal_terms, d.created_at, d.updated_at
+        d.is_exclusive, d.license_fee, d.currency, d.created_at, d.updated_at
       from bridge_deals d
       join bridge_titles t on t.id=d.title_id
       join bridge_profiles p on p.user_id=d.buyer_id
