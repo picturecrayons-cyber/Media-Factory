@@ -256,12 +256,26 @@ export const reviewPartnerEvidence = createServerFn({ method: "POST" })
 
 export const updatePartnerDueDiligence = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(z.object({
-    prospectId: z.string().uuid(),
-    field: z.enum(["legal_identity_status", "financial_capacity_status", "exhibitor_network_status"]),
-    value: z.enum(["PENDING", "NOT_VERIFIED", "UNDER_REVIEW", "VERIFIED", "REJECTED"]),
-    reason: z.string().min(8).max(1000),
-  }))
+  .validator(z.discriminatedUnion("field", [
+    z.object({
+      prospectId: z.string().uuid(),
+      field: z.literal("legal_identity_status"),
+      value: z.enum(["PENDING", "VERIFIED", "REJECTED"]),
+      reason: z.string().min(8).max(1000),
+    }),
+    z.object({
+      prospectId: z.string().uuid(),
+      field: z.literal("financial_capacity_status"),
+      value: z.enum(["NOT_VERIFIED", "UNDER_REVIEW", "VERIFIED", "REJECTED"]),
+      reason: z.string().min(8).max(1000),
+    }),
+    z.object({
+      prospectId: z.string().uuid(),
+      field: z.literal("exhibitor_network_status"),
+      value: z.enum(["NOT_VERIFIED", "UNDER_REVIEW", "VERIFIED", "REJECTED"]),
+      reason: z.string().min(8).max(1000),
+    }),
+  ]))
   .handler(async ({ context, data }) => {
     assertTestingPartnerEnvironment();
     const actor = await partnerAdmin(context.userId, context.aal);
