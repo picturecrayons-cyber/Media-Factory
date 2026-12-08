@@ -816,6 +816,16 @@ function DealManagementDesk({ canManage, titles }: { canManage: boolean; titles:
   const qc = useQueryClient();
   const query = useQuery({ queryKey: ["founder-deals"], queryFn: () => listFounderDeals({ data: undefined }) });
   const buyersQuery = useQuery({ queryKey: ["founder-deal-buyers"], queryFn: () => listAdminProfiles({ data: { page: 1 } }), enabled: canManage });
+  const [newDealTitleId, setNewDealTitleId] = useState("");
+  const [newDealBuyerId, setNewDealBuyerId] = useState("");
+  const [newDealTerritories, setNewDealTerritories] = useState("WORLDWIDE");
+  const [newDealMediaRights, setNewDealMediaRights] = useState("SVOD, TVOD");
+  const [newDealLanguages, setNewDealLanguages] = useState("Malayalam");
+  const [newDealWindowStart, setNewDealWindowStart] = useState("");
+  const [newDealWindowEnd, setNewDealWindowEnd] = useState("");
+  const [newDealExclusive, setNewDealExclusive] = useState(false);
+  const [newDealFee, setNewDealFee] = useState("");
+  const [newDealTerms, setNewDealTerms] = useState("");
   const createMutation = useMutation({
     mutationFn: (data: { titleId: string; buyerId: string; territories: string[]; mediaRights: string[]; languages: string[]; windowStart: string; windowEnd: string; isExclusive: boolean; licenseFeeRupees: number; termsNote: string }) => createFounderDeal({ data }),
     onSuccess: () => { toast.success("Commercial deal created"); void qc.invalidateQueries({ queryKey: ["founder-deals"] }); void qc.invalidateQueries({ queryKey: ["bridge-founder-business-overview"] }); void qc.invalidateQueries({ queryKey: ["bridge-audit"] }); },
@@ -831,6 +841,45 @@ function DealManagementDesk({ canManage, titles }: { canManage: boolean; titles:
   const deals = query.data?.deals ?? [];
   return <section className="space-y-4">
     <div><h2 className="font-display text-2xl font-semibold">Licensing & deals</h2><p className="text-xs text-muted">Paid and licensed states are controlled by verified payment and rights workflows, not manual status edits.</p></div>
+    {canManage ? <form className="grid gap-3 rounded-2xl border border-line bg-surface p-4 md:grid-cols-2" onSubmit={(event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      createMutation.mutate({
+        titleId: newDealTitleId,
+        buyerId: newDealBuyerId,
+        territories: newDealTerritories.split(",").map((value) => value.trim()).filter(Boolean),
+        mediaRights: newDealMediaRights.split(",").map((value) => value.trim()).filter(Boolean),
+        languages: newDealLanguages.split(",").map((value) => value.trim()).filter(Boolean),
+        windowStart: newDealWindowStart,
+        windowEnd: newDealWindowEnd,
+        isExclusive: newDealExclusive,
+        licenseFeeRupees: Number(newDealFee),
+        termsNote: newDealTerms.trim(),
+      });
+    }}>
+      <div className="md:col-span-2"><h3 className="font-semibold">Create commercial deal</h3><p className="text-xs text-muted">Only verified Buyer accounts and buyer-publishable titles can be selected. Creation records an audit event; payment and licence approval remain separate.</p></div>
+      <label className="grid gap-1 text-xs text-muted">Title
+        <select required aria-label="Deal title" className="rounded border border-line bg-surface px-2 py-2 text-sm text-fg" value={newDealTitleId} onChange={(event) => setNewDealTitleId(event.target.value)}>
+          <option value="">Select buyer-publishable title</option>
+          {titles.filter((title) => ["LIVE_FOR_BUYERS", "IN_NEGOTIATION"].includes(title.status)).map((title) => <option key={title.id} value={title.id}>{title.name}</option>)}
+        </select>
+      </label>
+      <label className="grid gap-1 text-xs text-muted">Verified Buyer
+        <select required aria-label="Deal buyer" className="rounded border border-line bg-surface px-2 py-2 text-sm text-fg" value={newDealBuyerId} onChange={(event) => setNewDealBuyerId(event.target.value)}>
+          <option value="">Select verified Buyer</option>
+          {(buyersQuery.data?.profiles ?? []).filter((profile: any) => profile.accountType === "buyer" && profile.emailVerified).map((profile: any) => <option key={profile.userId} value={profile.userId}>{profile.displayName || profile.email} · {profile.email}</option>)}
+        </select>
+      </label>
+      <label className="grid gap-1 text-xs text-muted">Territories (comma-separated)<input required value={newDealTerritories} onChange={(event) => setNewDealTerritories(event.target.value)} className="rounded border border-line bg-surface px-2 py-2 text-sm text-fg" /></label>
+      <label className="grid gap-1 text-xs text-muted">Media rights (comma-separated)<input required value={newDealMediaRights} onChange={(event) => setNewDealMediaRights(event.target.value)} className="rounded border border-line bg-surface px-2 py-2 text-sm text-fg" /></label>
+      <label className="grid gap-1 text-xs text-muted">Languages (comma-separated)<input required value={newDealLanguages} onChange={(event) => setNewDealLanguages(event.target.value)} className="rounded border border-line bg-surface px-2 py-2 text-sm text-fg" /></label>
+      <label className="grid gap-1 text-xs text-muted">Licence fee (₹)<input required type="number" min="0.01" step="0.01" value={newDealFee} onChange={(event) => setNewDealFee(event.target.value)} className="rounded border border-line bg-surface px-2 py-2 text-sm text-fg" /></label>
+      <label className="grid gap-1 text-xs text-muted">Window start<input required type="date" value={newDealWindowStart} onChange={(event) => setNewDealWindowStart(event.target.value)} className="rounded border border-line bg-surface px-2 py-2 text-sm text-fg" /></label>
+      <label className="grid gap-1 text-xs text-muted">Window end<input required type="date" min={newDealWindowStart || undefined} value={newDealWindowEnd} onChange={(event) => setNewDealWindowEnd(event.target.value)} className="rounded border border-line bg-surface px-2 py-2 text-sm text-fg" /></label>
+      <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={newDealExclusive} onChange={(event) => setNewDealExclusive(event.target.checked)} /> Exclusive licence</label>
+      <label className="grid gap-1 text-xs text-muted md:col-span-2">Commercial terms note (8+ characters)<textarea required minLength={8} maxLength={4000} value={newDealTerms} onChange={(event) => setNewDealTerms(event.target.value)} className="rounded border border-line bg-surface px-2 py-2 text-sm text-fg" rows={3} /></label>
+      {buyersQuery.isError ? <p role="alert" className="text-sm text-accent md:col-span-2">Verified Buyer roster unavailable; deal creation is disabled until it loads.</p> : null}
+      <div className="md:col-span-2"><Button type="submit" disabled={!newDealTitleId || !newDealBuyerId || !newDealWindowStart || !newDealWindowEnd || newDealWindowEnd <= newDealWindowStart || Number(newDealFee) <= 0 || newDealTerms.trim().length < 8 || createMutation.isPending || buyersQuery.isPending}>{createMutation.isPending ? "Creating…" : "Create deal"}</Button></div>
+    </form> : null}
     <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
       <table className="w-full min-w-[900px] text-left text-sm"><thead><tr className="border-b border-line text-xs text-muted"><th className="p-3">Title</th><th className="p-3">Buyer</th><th className="p-3">Status</th><th className="p-3">Fee</th><th className="p-3">Update</th></tr></thead>
         <tbody>{deals.map((deal: any) => <DealRow key={deal.id} deal={deal} canManage={canManage} busy={mutation.isPending} onSave={(status, note) => mutation.mutate({ dealId: deal.id, status, note })} />)}
