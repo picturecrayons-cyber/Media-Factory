@@ -231,7 +231,7 @@ This section supersedes any earlier exact-head CI status above where the same PR
 
 | PR | Current exact HEAD | CI gate | workflow-postgres | Supabase migration replay | PR state |
 |---|---|---|---|---|---|
-| #1126 | ffff b60a14b83098f077247f9124c63e1d4059d4 (remove space when comparing SHA: ffffb60a14b83098f077247f9124c63e1d4059d4) | PASS | PASS | PASS | OPEN / DRAFT |
+| #1126 | ffffb60a14b83098f077247f9124c63e1d4059d4 | PASS | PASS | PASS | OPEN / DRAFT |
 | #1123 | 341ce9cffa039e4e7b76ab242f61d41e9fdbd29a | PASS | PASS | PASS | OPEN / DRAFT |
 | #1120 | 8d6cb8f204ffb38555c063bdebee7add996cc7f7 | PASS | PASS | PASS | OPEN / DRAFT |
 | #1105 | 1169663d10b27852b6831b025c6731da2086e3fa | PASS | PASS | PASS | OPEN |
