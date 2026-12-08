@@ -1,14 +1,21 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
 import { requestEmailVerification } from "@/lib/bridge/profiles";
+import { getAccountPresentation } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/account")({ component: Account });
 
 function Account() {
+  const accountPresentation = useQuery({
+    queryKey: ["bridge-account-presentation"],
+    queryFn: () => getAccountPresentation(),
+    staleTime: 60_000,
+  });
+
   return (
     <RequireBridge>
       {(actor) => {
@@ -24,12 +31,22 @@ function Account() {
                     <span className="text-sm font-medium">{actor.email}</span>
                   </div>
                   <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
-                    <span className="text-sm text-muted">Account</span>
+                    <span className="text-sm text-muted">Account type</span>
                     <span className="text-sm font-medium">{actor.accountType.replaceAll("_", " ")}</span>
                   </div>
+                  {accountPresentation.data?.isGlobalSuperAdmin ? (
+                    <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
+                      <span className="text-sm text-muted">Internal role</span>
+                      <span className="text-sm font-medium">Global Super Admin</span>
+                    </div>
+                  ) : null}
                   <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
                     <span className="text-sm text-muted">Organization</span>
-                    <span className="text-sm font-medium">{actor.organizationName ?? "—"}</span>
+                    <span className="text-sm font-medium">
+                      {accountPresentation.data?.isGlobalSuperAdmin
+                        ? "Global / Not assigned"
+                        : actor.organizationName ?? "—"}
+                    </span>
                   </div>
                   <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
                     <span className="text-sm text-muted">Verification</span>
