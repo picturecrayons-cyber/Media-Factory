@@ -56,8 +56,8 @@ export const loopLicenseInput = z
       ctx.addIssue({ code: "custom", message: "Rights-holder and distributor shares must total 100%" });
     if (v.titleId === JANANAM_TITLE_ID &&
         (v.rightsOwnerSharePct !== 80 || v.distributorSharePct !== 20 ||
-         (v.agreementVersion && v.agreementVersion !== JANANAM_TVOD_AGREEMENT_VERSION)))
-      ctx.addIssue({ code: "custom", message: "Jananam's approved TVOD agreement requires its title-specific 80:20 terms" });
+         v.agreementVersion !== JANANAM_TVOD_AGREEMENT_VERSION))
+      ctx.addIssue({ code: "custom", message: "Jananam's approved TVOD agreement requires its title-specific 80:20 terms and agreement version" });
     if (new Date(v.windowEnd) <= new Date(v.windowStart))
       ctx.addIssue({ code: "custom", message: "License end must follow start" });
   });
