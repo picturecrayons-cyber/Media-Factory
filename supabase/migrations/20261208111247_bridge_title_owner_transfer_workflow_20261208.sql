@@ -20,11 +20,17 @@ create table if not exists public.bridge_title_owner_transfer_holds (
 
 -- Known unresolved chain-of-title conflict: this record cannot be transferred
 -- until a separate, evidence-backed legal reconciliation is completed.
+-- Apply the title-specific hold only when this title exists in the current database.
+-- Recovered migration replay may use a reduced title fixture; the application policy
+-- independently blocks this immutable title ID even when the hold row is absent.
 insert into public.bridge_title_owner_transfer_holds(title_id, hold_code, reason)
-values (
+select
   '858f0ec5a11bc9acd2e9c20266541a3a',
   'MALAYALAKKARA_CHAIN_OF_TITLE_UNRESOLVED',
   'Known competing/legacy ownership claim requires independent chain-of-title reconciliation before any title-record custodian transfer.'
+where exists (
+  select 1 from public.bridge_titles
+  where id = '858f0ec5a11bc9acd2e9c20266541a3a'
 )
 on conflict (title_id) do nothing;
 
