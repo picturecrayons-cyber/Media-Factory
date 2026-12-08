@@ -19,7 +19,7 @@ import {
 import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
 import { listStudioMembers, updateStudioMembership, type StudioMember } from "@/lib/bridge/studio-members";
-import { listFounderDeals, updateFounderDealStatus } from "@/lib/bridge/deals";
+import { createFounderDeal, listFounderDeals, updateFounderDealStatus } from "@/lib/bridge/deals";
 import { listFounderBuyerProspects, updateFounderBuyerProspect } from "@/lib/bridge/marketplace-admin";
 import { listPendingStoryConcepts, updateStoryConceptCuration } from "@/lib/bridge/story-concept-api";
 import { configureServiceRate, configureTaxRate, configureSettlementRule, listFinanceConfiguration } from "@/lib/bridge/commercial-admin";
@@ -99,7 +99,7 @@ function InternalBody({
       {canInvite ? <InviteForm /> : null}
       {canReadUsers ? <UserGovernanceDesk canManageRoles={canManageUsers} /> : null}
       {canManageStudios ? <StudioManagementDesk /> : null}
-      {canReadDeals ? <DealManagementDesk canManage={canManageDeals} /> : null}
+      {canReadDeals ? <DealManagementDesk canManage={canManageDeals} titles={titles} /> : null}
       {canReadMarketplace ? <MarketplaceDesk canManage={canManageMarketplace} /> : null}
       {canReadStoryConcepts ? <StoryConceptDesk canManage={canManageStoryConcepts} /> : null}
       {canReadFinance ? <FinanceDesk canManage={canManageFinance} /> : null}
@@ -812,9 +812,15 @@ function StoryConceptRow({ concept, canManage, busy, onSave }: {
   </article>;
 }
 
-function DealManagementDesk({ canManage }: { canManage: boolean }) {
+function DealManagementDesk({ canManage, titles }: { canManage: boolean; titles: Array<{ id: string; name: string; status: string }> }) {
   const qc = useQueryClient();
   const query = useQuery({ queryKey: ["founder-deals"], queryFn: () => listFounderDeals() });
+  const buyersQuery = useQuery({ queryKey: ["founder-deal-buyers"], queryFn: () => listAdminProfiles(), enabled: canManage });
+  const createMutation = useMutation({
+    mutationFn: (data: { titleId: string; buyerId: string; territories: string[]; mediaRights: string[]; languages: string[]; windowStart: string; windowEnd: string; isExclusive: boolean; licenseFeeRupees: number; termsNote: string }) => createFounderDeal({ data }),
+    onSuccess: () => { toast.success("Commercial deal created"); void qc.invalidateQueries({ queryKey: ["founder-deals"] }); void qc.invalidateQueries({ queryKey: ["bridge-founder-business-overview"] }); void qc.invalidateQueries({ queryKey: ["bridge-audit"] }); },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Deal creation failed"),
+  });
   const mutation = useMutation({
     mutationFn: (data: { dealId: string; status: "IN_REVIEW" | "NEGOTIATING" | "TERMS_AGREED" | "PAYMENT_PENDING" | "REJECTED"; note: string }) => updateFounderDealStatus({ data }),
     onSuccess: () => { toast.success("Deal status updated"); void qc.invalidateQueries({ queryKey: ["founder-deals"] }); void qc.invalidateQueries({ queryKey: ["bridge-audit"] }); },
