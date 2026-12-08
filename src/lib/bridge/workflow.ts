@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
+import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, canSubmitLegalEvidenceDecision, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
@@ -79,7 +79,7 @@ const reviewInput = z.object({
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
   assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
-  if (data.stage === "LEGAL" && actor.internalRole !== "legal_reviewer") {
+  if (data.stage === "LEGAL" && !canSubmitLegalEvidenceDecision(actor)) {
     throw new Error("Only an assigned Legal Reviewer may perform the independent legal review");
   }
   const [title] = await tx<{
