@@ -27,6 +27,7 @@ create table if not exists private.bridge_correspondence_archive_items (
   id uuid primary key default gen_random_uuid(),
   job_id uuid not null references private.bridge_correspondence_archive_jobs(id) on delete cascade,
   folder_path text not null check (length(folder_path) between 1 and 512),
+  source_uidvalidity bigint not null check (source_uidvalidity > 0),
   source_uid bigint not null check (source_uid > 0),
   source_message_id text check (source_message_id is null or length(source_message_id) <= 998),
   source_internal_date timestamptz,
@@ -40,7 +41,7 @@ create table if not exists private.bridge_correspondence_archive_items (
   last_error_code text check (last_error_code is null or length(last_error_code) <= 80),
   discovered_at timestamptz not null default now(),
   verified_at timestamptz,
-  unique (job_id, folder_path, source_uid)
+  unique (job_id, folder_path, source_uidvalidity, source_uid)
 );
 
 create index if not exists bridge_correspondence_archive_items_work_idx
