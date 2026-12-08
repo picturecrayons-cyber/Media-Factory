@@ -71,6 +71,13 @@ export const Route = createFileRoute("/api/internal/legal-evidence")({
             ownerUserId: evidence.owner_user_id,
             ownerOrganizationId: evidence.owner_organization_id,
           }, evidence.has_active_assignment)) {
+            await writeAudit({
+              actorUserId: actor.userId,
+              action: "legal_evidence.download_denied",
+              entityType: "bridge_creator_document",
+              entityId: documentId,
+              metadata: { titleId, reason: "not_found_or_scope_conflict" },
+            });
             return new Response(null, { status: 404 });
           }
 
