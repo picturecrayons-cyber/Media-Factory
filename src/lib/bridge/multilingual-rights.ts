@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canReadTitle } from "./rbac";
+import { assertPermission, canReadTitle, hasTitleConflictOfInterest } from "./rbac";
 import { loadTitle } from "./titles";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
@@ -340,12 +340,15 @@ export const approveLanguageRight = createServerFn({ method: "POST" })
     `;
     const right = rows[0];
     if (!right || right.status !== "DRAFT") throw new Error("Only a draft language right can be reviewed");
-    if (right.created_by === actor.userId && actor.internalRole !== "super_admin") {
+    if (right.created_by === actor.userId) {
       throw new Error("A language-right submission must be reviewed by a different authorized person");
     }
     const title = await loadTitle(right.title_id);
     if (!title || (!canReadTitle(actor, title) && actor.internalRole !== "super_admin")) {
       throw new Error("Not found");
+    }
+    if (hasTitleConflictOfInterest(actor, title)) {
+      throw new Error("Conflict of interest: you cannot review language rights for a title you own or are affiliated with.");
     }
     await sql.transaction(async (tx) => {
       await tx`
