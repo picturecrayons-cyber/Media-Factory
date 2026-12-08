@@ -17,14 +17,19 @@ async function assertActiveTitleLegalReviewerAssignment(tx: Sql, reviewerUserId:
   const rows = await tx.query<{ id: string }>("select id from bridge_title_legal_reviewer_assignments where title_id=$1 and reviewer_user_id=$2 and status=$3 and revoked_at is null limit 1", [titleId, reviewerUserId, "ACTIVE"]);
   if (rows.length !== 1) throw new Error("An active title-specific Legal Reviewer assignment is required");
 }
-function assertNoTitleLegalReviewerConflict(
-  actor: { userId: string; internalRole: string | null; organizationId?: string | null },
+async function assertNoTitleLegalReviewerConflict(
+  tx: Sql,
+  actor: { userId: string; internalRole: string | null },
   title: { ownerUserId: string; ownerAccountType: string; ownerOrganizationId: string | null },
 ) {
   if (actor.internalRole !== "legal_reviewer") return;
-  if (title.ownerUserId === actor.userId ||
-      (title.ownerAccountType === "studio" && Boolean(title.ownerOrganizationId) && actor.organizationId === title.ownerOrganizationId)) {
+  if (title.ownerUserId === actor.userId) {
     throw new Error("Conflict of interest: a Legal Reviewer cannot review a title they own or represent");
+  }
+  if (title.ownerAccountType === "studio" && title.ownerOrganizationId) {
+    const memberships = await tx<{ id: string }>`select id from bridge_organization_memberships
+      where organization_id=${title.ownerOrganizationId} and user_id=${actor.userId} and status='active' limit 1`;
+    if (memberships.length) throw new Error("Conflict of interest: a Legal Reviewer cannot review a title they own or represent");
   }
 }
 
@@ -99,6 +104,7 @@ async function fixture() {
       updated_at timestamptz
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
+    create table bridge_organization_memberships(id uuid primary key default gen_random_uuid(), organization_id uuid not null, user_id text not null, status text not null);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
     create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);
     create table bridge_title_legal_reviewer_assignments(id uuid primary key default gen_random_uuid(), title_id text not null, reviewer_user_id text not null, status text not null, revoked_at timestamptz);`);
@@ -491,10 +497,10 @@ test("Legal Reviewer cannot approve a Studio title they represent", async () => 
   const f = await fixture();
   try {
     const organizationId = "11111111-1111-4111-8111-111111111111";
-    const studioLegal = { ...legal, organizationId };
     await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW', owner_account_type='studio', owner_organization_id=$1", [organizationId]);
+    await f.sql.query("insert into bridge_organization_memberships(organization_id,user_id,status) values ($1,'legal','active')", [organizationId]);
     await assert.rejects(
-      f.sql.transaction((tx) => f.review(tx, studioLegal, {
+      f.sql.transaction((tx) => f.review(tx, legal, {
         titleId: "title-123",
         stage: "LEGAL",
         decision: "APPROVE",
