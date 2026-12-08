@@ -594,7 +594,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           asset.restore_state.toUpperCase() === "READY" &&
           !asset.legal_hold && !asset.commercial_hold
         );
-      if (!verifiedAsset(masterAsset) || !verifiedAsset(posterAsset)) {
+      if (!masterAsset || !posterAsset || !verifiedAsset(masterAsset) || !verifiedAsset(posterAsset)) {
         throw new Error("Loop package requires current OCI-verified Primary master and poster asset provenance.");
       }
       const existing = await sql<{ id: string }>`select id from loop_titles where bridge_title_id=${title.id} limit 1`;
