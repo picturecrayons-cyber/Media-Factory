@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import type { Sql } from "@/lib/db";
-import { encodeTitleCursor, TITLE_PAGE_SIZE, type TitleCursor } from "./title-pagination.ts";
-import { listOwnedTitleRows } from "./title-list-query.ts";
+import { encodeTitleCursor, TITLE_PAGE_SIZE, type TitleCursor } from "../src/lib/bridge/title-pagination.ts";
+import { listOwnedTitleRows } from "../src/lib/bridge/title-list-query.ts";
 
 type TestTitle = {
   id: string;
