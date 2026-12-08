@@ -196,7 +196,7 @@ export async function verifyDistributionPreflight(
 
   const licenses = rightsGrantId
     ? await sql<{ evidence: Array<{ commercialTerms?: CommercialTermsSummary }> }>`
-    select evidence from bridge_rights_grants where id=${rightsGrantId}
+    select evidence from bridge_rights_grants where id=${rightsGrantId} and title_id=${titleId}
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
