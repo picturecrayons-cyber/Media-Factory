@@ -503,6 +503,8 @@ export const updateInternalRole = createServerFn({ method: "POST" })
 
     const db = await getSql();
     return db.transaction(async (tx) => {
+      // Serialize demotions across different profile rows; row locks alone permit a race.
+      await tx`select pg_advisory_xact_lock(hashtext('bridge:last-verified-super-admin'))`;
       const [target] = await tx<{
         user_id: string;
         email: string;
