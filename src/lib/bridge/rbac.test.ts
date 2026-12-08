@@ -113,7 +113,8 @@ describe("PRD authorization matrix", () => {
     assert.equal(hasPermission(a, "title.license"), true);
   });
 
-  it("viewer, reviewer and finance roles cannot inherit creator mutation powers from account type", () => {
+  it("finance can configure commercial controls but cannot inherit creator mutation powers", () => {
+    assert.equal(hasPermission(finance, "finance.configure"), true);
     for (const role of ["viewer", "qc_reviewer", "legal_reviewer", "finance"] as const) {
       const mixed = actor(`mixed-${role}`, "independent_creator", role);
       for (const permission of ["title.create", "title.update_own", "title.advance_upload", "asset.sign_upload"] as const) {
