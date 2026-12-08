@@ -41,6 +41,7 @@ import {
   sessionStorageKey,
 } from "@/lib/bridge/multipart-upload";
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
+import { ProductionDocumentReview } from "@/components/bridge/production-document-review";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -284,6 +285,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
         />
       ) : activeTab === "Production" && !buyerView ? (
         <ProductionAssetsPanel
+          canReviewDocuments={Boolean(actor.internalRole && ["legal_reviewer", "admin", "super_admin"].includes(actor.internalRole))}
           titleId={title.id}
           masterLanguage={title.masterLanguage ?? null}
           locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)}
@@ -322,6 +324,7 @@ type ProductionAssetView = {
 };
 
 function ProductionAssetsPanel({
+  canReviewDocuments,
   titleId,
   masterLanguage,
   locked,
@@ -329,6 +332,7 @@ function ProductionAssetsPanel({
   loading,
   error,
 }: {
+  canReviewDocuments: boolean;
   titleId: string;
   masterLanguage: MasterLanguage | null;
   locked: boolean;
@@ -417,6 +421,11 @@ function ProductionAssetsPanel({
                           {asset.verifiedSource ? "Verified source" : "Reference"}
                         </span>
                       </div>
+                      <ProductionDocumentReview
+                        titleId={titleId}
+                        productionAssetId={asset.id}
+                        allowed={canReviewDocuments && asset.category === "documents" && asset.verifiedSource && Boolean(asset.contentType?.toLowerCase().includes("pdf"))}
+                      />
                     </article>
                   ))}
                 </div>
