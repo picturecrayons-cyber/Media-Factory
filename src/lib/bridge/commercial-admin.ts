@@ -24,6 +24,7 @@ export const configureServiceRate = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "finance.manage");
     assertPermission(actor, "finance.configure");
 
     const sql = await getSql();
@@ -93,6 +94,7 @@ export const configureTaxRate = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "finance.manage");
     assertPermission(actor, "finance.configure");
 
     const sql = await getSql();
@@ -136,6 +138,7 @@ export const configureSettlementRule = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "finance.manage");
     assertPermission(actor, "finance.configure");
 
     if (data.percentageBps == null && data.fixedAmountPaise == null) {
