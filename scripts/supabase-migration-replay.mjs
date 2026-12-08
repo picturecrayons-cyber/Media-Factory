@@ -455,7 +455,9 @@ try {
       throw new Error(`Migration failed: ${name}: ${error?.message || error}`);
     }
     console.log(`[migration-replay] applied ${name}`);
-    // Replay the PR's additive candidate migration only after the immutable
+  }
+
+  // Replay the PR's additive candidate migration only after the immutable
   // Production-ledger migrations have passed manifest verification. This runs
   // exclusively against the disposable local Supabase database above.
   for (const name of candidateNames) {
@@ -470,8 +472,6 @@ try {
     }
     console.log(`[migration-replay] applied candidate ${name} to local replay DB only`);
   }
-
-}
 
   // Production's current Bridge Data API security baseline is not fully
   // represented by the 69-row migration ledger. Recreate it locally after
