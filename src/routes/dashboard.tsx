@@ -173,7 +173,7 @@ function DashboardBody() {
         </div>
         {overview?.audit.recent.length ? (
           <ul className="divide-y divide-line border border-line">
-            {overview.audit.recent.map((entry, index) => (
+            {overview.audit.recent.map((entry: { action: string; entity_type: string; created_at: string }, index: number) => (
               <li key={`${entry.created_at}-${index}`} className="flex flex-wrap justify-between gap-2 px-4 py-3 text-sm">
                 <span className="font-medium">{entry.action} · {entry.entity_type}</span>
                 <time className="text-xs text-muted">{new Date(entry.created_at).toLocaleString("en-IN")}</time>
