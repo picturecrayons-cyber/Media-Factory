@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
 import { listMyStoryConcepts } from "@/lib/bridge/story-concept-api";
 import { STORY_CONCEPT_ENABLED } from "@/lib/bridge/story-concept";
 
@@ -22,11 +23,19 @@ export function MyStoryConcepts() {
     queryKey: ["my-story-concepts"],
     queryFn: () => listMyStoryConcepts(),
     enabled: STORY_CONCEPT_ENABLED,
+    retry: 1,
   });
 
   if (!STORY_CONCEPT_ENABLED) return null;
-  if (query.isLoading) return <p className="text-sm text-muted">Loading concepts…</p>;
-  if (query.isError) return null;
+  if (query.isPending) return <p className="text-sm text-muted">Loading concepts…</p>;
+  if (query.isError) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-accent">
+        <p>Could not load your story concepts.</p>
+        <Button type="button" variant="outline" onClick={() => void query.refetch()}>Retry</Button>
+      </div>
+    );
+  }
 
   const concepts = query.data?.concepts ?? [];
   if (!concepts.length) return null;

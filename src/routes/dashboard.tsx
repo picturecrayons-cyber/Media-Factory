@@ -4,18 +4,13 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listTitles } from "@/lib/bridge/titles";
 import { getDashboardSession } from "@/lib/bridge/session";
+import { getFounderBusinessOverview } from "@/lib/bridge/founder-dashboard";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
   component: Dashboard,
 });
-
-const PRODUCTION_TITLE_IDS = new Set([
-  "cb8c141dc72d727a53a4f35d8851e100",
-  "f15e0a5385aaf8365f6ad730de747da0",
-  "858f0ec5a11bc9acd2e9c20266541a3a",
-]);
 
 const ACTION_GUIDANCE: Record<string, string> = {
   QC_REVIEW: "QC review pending",
@@ -27,7 +22,7 @@ function Dashboard() {
   return (
     <RequireBridge allow="super_admin">
       {(actor) => (
-        <BridgeShell actor={actor} title="Super Admin">
+        <BridgeShell actor={actor} title="Founder Control Centre">
           <DashboardBody />
         </BridgeShell>
       )}
@@ -41,6 +36,12 @@ function DashboardBody() {
     queryFn: () => getDashboardSession(),
     retry: false,
   });
+  const overviewQ = useQuery({
+    queryKey: ["bridge-founder-business-overview"],
+    queryFn: () => getFounderBusinessOverview(),
+    enabled: dashboardQ.isSuccess,
+    retry: 1,
+  });
   const titlesQ = useQuery({
     queryKey: ["bridge-titles"],
     queryFn: () => listTitles(),
@@ -51,30 +52,18 @@ function DashboardBody() {
   if (dashboardQ.isPending) return <p className="text-sm text-muted">Checking access…</p>;
   if (dashboardQ.isError) return <p role="alert" className="text-sm text-accent">Super Admin access required.</p>;
 
-  const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
+  const titles = (titlesQ.data?.titles ?? []);
+  const overview = overviewQ.data;
   const actionItems = titles.filter((title) => title.status in ACTION_GUIDANCE);
-  const liveOrCommercial = titles.filter((title) =>
-    ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status),
-  );
-  const readyToList = titles.filter((title) => title.status === "LICENSING_READY").length;
-  const activeDeals = titles.filter((title) =>
-    title.status === "LICENSED" || title.status === "IN_NEGOTIATION",
-  ).length;
-  const licensedValuePaise = titles.reduce(
-    (sum, title) =>
-      title.status === "LICENSED" || title.status === "DELIVERED"
-        ? sum + title.licensingFeePaise
-        : sum,
-    0,
-  );
   const unavailable = titlesQ.isPending || titlesQ.isError;
-  const metric = (value: number) => unavailable ? "—" : String(value);
-  const money = unavailable ? "—" : `₹${(licensedValuePaise / 100).toLocaleString("en-IN")}`;
+  const overviewUnavailable = overviewQ.isPending || overviewQ.isError;
+  const countText = (value: number | undefined) => overviewUnavailable || value === undefined ? "—" : value.toLocaleString("en-IN");
+  const rupees = (paise: number | undefined) => overviewUnavailable || paise === undefined ? "—" : `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
   return (
     <div className="space-y-7">
       <section>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">StreamVista OPC PVT LTD · Internal control</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">CRAYONS PICTURES · Founder / Global Business Control</p>
         <p className="mt-1 text-sm text-muted">Business · Production · Access · Audit</p>
       </section>
 
@@ -102,24 +91,107 @@ function DashboardBody() {
             ))}
           </ul>
         ) : (
-          <p className="px-4 py-5 text-sm text-muted">No decision is waiting for these three production titles.</p>
+          <p className="px-4 py-5 text-sm text-muted">No decision is currently waiting in the returned catalogue.</p>
         )}
       </section>
 
       <section aria-labelledby="business-title" className="space-y-3">
-        <h2 id="business-title" className="font-display text-xl font-semibold">Business</h2>
+        <h2 id="business-title" className="font-display text-xl font-semibold">Business overview · Production data</h2>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <Stat label="Recorded licensed value*" value={money} />
-          <Stat label="Live / commercial titles" value={metric(liveOrCommercial.length)} />
-          <Stat label="Licensing decisions" value={metric(readyToList)} />
-          <Stat label="Licensed / negotiating" value={metric(activeDeals)} />
+          <Stat label="Verified payment receipts" value={rupees(overview?.finance.verifiedReceiptsPaise)} />
+          <Stat label="Settled revenue" value={rupees(overview?.finance.settlementRevenuePaise)} />
+          <Stat label="Bridge title records" value={countText(overview?.titles.total)} />
+          <Stat label="Registered users" value={countText(overview?.users.total)} />
+          <Stat label="Creator accounts" value={countText(overview?.users.byAccountType.independent_creator)} />
+          <Stat label="Studio accounts" value={countText(overview?.users.byAccountType.studio)} />
+          <Stat label="Buyer accounts" value={countText(overview?.users.byAccountType.buyer)} />
+          <Stat label="Investor accounts" value={countText(overview?.users.byAccountType.investor)} />
+          <Stat label="Internal staff" value={countText(overview?.users.internalStaff)} />
+          <Stat label="Studios / organizations" value={countText(overview?.users.organizations)} />
+          <Stat label="Buyer prospects" value={countText(overview?.marketplace.buyerProspects)} />
+          <Stat label="Commercial deals" value={countText(overview?.deals.total)} />
+          <Stat label="Loop TVOD orders" value={countText(overview?.loop.tvodOrders)} />
         </div>
-        <p className="text-xs text-muted">*Recorded title fees only; not cash received, settlements or accounting.</p>
+        {overviewQ.isError ? <p role="alert" className="text-xs text-accent">Production business aggregates unavailable. No zero values are assumed.</p> : <p className="text-xs text-muted">Source: Production payment, settlement, profile, title, marketplace and Loop ledgers. Amounts are in INR.</p>}
+      </section>
+
+
+      <section aria-labelledby="operations-title" className="space-y-3">
+        <h2 id="operations-title" className="font-display text-xl font-semibold">Business operations</h2>
+        {overviewQ.isError ? (
+          <p role="alert" className="text-sm text-accent">Production operational data unavailable.</p>
+        ) : overviewQ.isPending ? (
+          <p className="text-sm text-muted">Loading Production business ledgers…</p>
+        ) : overview ? (
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            <StatusPanel title="Rights & Legal" rows={[
+              ["Rights grants", overview.rights.grants],
+              ["Legal cases", overview.rights.legalCases],
+              ["Pending legal", overview.rights.legalByStatus.PENDING ?? 0],
+              ["Approved legal", overview.rights.legalByStatus.APPROVED ?? 0],
+              ["Evidence reviews", overview.rights.evidenceReviews],
+            ]} />
+            <StatusPanel title="QC & Delivery" rows={[
+              ["QC cases", overview.qc.cases],
+              ["QC passed", overview.qc.byStatus.PASSED ?? 0],
+              ["QC failed", overview.qc.byStatus.FAILED ?? 0],
+              ["Loop publications", overview.loop.publications],
+              ["Approved delivery jobs", overview.delivery.jobsByStatus.approved ?? 0],
+            ]} />
+            <StatusPanel title="Finance" rows={[
+              ["Bridge payment records", overview.finance.paymentRecords],
+              ["Loop payment events (amount not in event ledger)", overview.finance.loopPaymentEvents],
+              ["Processed Loop payment events", overview.finance.loopProcessedPaymentEvents],
+              ["Settlements", overview.finance.settlements],
+              ["Refunds", rupees(overview.finance.refundsPaise)],
+              ["Chargebacks", rupees(overview.finance.chargebacksPaise)],
+            ]} />
+            <StatusPanel title="Marketplace & Deals" rows={[
+              ["Buyer prospects", overview.marketplace.buyerProspects],
+              ["Buyer interests", overview.marketplace.buyerInterests],
+              ["Deals", overview.deals.total],
+              ["Title licenses", overview.deals.licenses],
+            ]} />
+            <StatusPanel title="Loop OTT" rows={[
+              ["Publications", overview.loop.publications],
+              ["TVOD orders", overview.loop.tvodOrders],
+              ["Captured TVOD", overview.loop.tvodByStatus.captured ?? 0],
+              ["Revoked publications", overview.loop.byStatus.revoked ?? 0],
+            ]} />
+            <StatusPanel title="Story & Concept Sales" rows={[
+              ["Submissions", overview.storyConcept.submissions],
+              ["Curation pending", overview.storyConcept.curation.PENDING ?? 0],
+              ["Legal pending", overview.storyConcept.legal.PENDING ?? 0],
+              ["Editorial pending", overview.storyConcept.editorial.PENDING ?? 0],
+            ]} />
+          </div>
+        ) : null}
+      </section>
+
+      <section aria-labelledby="audit-title" className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="audit-title" className="font-display text-xl font-semibold">Audit activity</h2>
+          <span className="text-xs text-muted">{overviewUnavailable ? "—" : `${overview?.audit.total.toLocaleString("en-IN")} records`}</span>
+        </div>
+        {overview?.audit.recent.length ? (
+          <ul className="divide-y divide-line border border-line">
+            {overview.audit.recent.map((entry: { action: string; entity_type: string; created_at: string }, index: number) => (
+              <li key={`${entry.created_at}-${index}`} className="flex flex-wrap justify-between gap-2 px-4 py-3 text-sm">
+                <span className="font-medium">{entry.action} · {entry.entity_type}</span>
+                <time className="text-xs text-muted">{new Date(entry.created_at).toLocaleString("en-IN")}</time>
+              </li>
+            ))}
+          </ul>
+        ) : overviewQ.isError ? (
+          <p className="text-sm text-accent">Audit activity unavailable.</p>
+        ) : (
+          <p className="text-sm text-muted">No audit activity returned.</p>
+        )}
       </section>
 
       <section aria-labelledby="portfolio-title" className="space-y-3">
         <div className="flex items-center justify-between gap-3">
-          <h2 id="portfolio-title" className="font-display text-xl font-semibold">Production portfolio</h2>
+          <h2 id="portfolio-title" className="font-display text-xl font-semibold">Business title portfolio</h2>
           <span className="text-xs text-muted">{unavailable ? "—" : `${titles.length} titles`}</span>
         </div>
         {titlesQ.isError ? (
@@ -145,6 +217,22 @@ function DashboardBody() {
           <Command to="/workspace" title="Full title workspace" />
         </div>
       </section>
+    </div>
+  );
+}
+
+
+function StatusPanel({ title, rows }: { title: string; rows: Array<[string, string | number]> }) {
+  return (
+    <div className="border border-line p-4">
+      <h3 className="font-semibold">{title}</h3>
+      <dl className="mt-3 space-y-2">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex items-center justify-between gap-3 text-sm">
+            <dt className="text-muted">{label}</dt><dd className="font-semibold tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }

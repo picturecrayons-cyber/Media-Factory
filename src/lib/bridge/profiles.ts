@@ -6,7 +6,7 @@ import { ACCOUNT_TYPES, INTERNAL_ROLES } from "./types";
 import { writeAudit } from "./audit";
 import { loadActor, requireVerifiedActor } from "./session";
 import { verificationProfileId } from "./verification-profile-id";
-import { assertPermission, canGrantInternalRole, workspaceHome } from "./rbac";
+import { assertPermission, canGrantInternalRole, isValidInternalRoleAssignment, workspaceHome } from "./rbac";
 import { createHash, randomBytes } from "node:crypto";
 import { bridgeEnv } from "./env";
 import { bridgeInvitationUrl, bridgeVerificationUrl } from "./origin";
@@ -444,9 +444,11 @@ export const confirmEmailVerification = createServerFn({ method: "POST" })
 
 export const listAdminProfiles = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }) => {
+  .validator(z.object({ page: z.number().int().min(1).max(10000).default(1) }))
+  .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "users.read");
     if (actor.internalRole !== "admin" && actor.internalRole !== "super_admin") {
       throw new Error("Admin access required");
     }
@@ -465,10 +467,12 @@ export const listAdminProfiles = createServerFn({ method: "GET" })
              internal_role, email_verified, created_at
       from bridge_profiles
       order by created_at desc
-      limit 200
+      limit 201 offset ${(data.page - 1) * 200}
     `;
     return {
-      profiles: rows.map((row) => ({
+      page: data.page,
+      hasMore: rows.length > 200,
+      profiles: rows.slice(0, 200).map((row) => ({
         userId: row.user_id,
         email: row.email,
         displayName: row.display_name,
@@ -479,6 +483,68 @@ export const listAdminProfiles = createServerFn({ method: "GET" })
         createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
       })),
     };
+  });
+
+
+const internalRoleUpdateInput = z.object({
+  userId: z.string().min(1).max(160),
+  internalRole: z.enum(INTERNAL_ROLES).nullable(),
+});
+
+/** Founder-only staff role governance. Account type and Studio membership are never modified. */
+export const updateInternalRole = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(internalRoleUpdateInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "users.manage");
+    if (actor.internalRole !== "super_admin") throw new Error("Founder Super Admin required");
+    if (data.internalRole && !canGrantInternalRole(actor, data.internalRole)) {
+      throw new Error("Internal role grant is not permitted");
+    }
+
+    const db = await getSql();
+    return db.transaction(async (tx) => {
+      // Serialize demotions across different profile rows; row locks alone permit a race.
+      await tx`select pg_advisory_xact_lock(hashtext('bridge:last-verified-super-admin'))`;
+      const [target] = await tx<{
+        user_id: string;
+        email: string;
+        account_type: string;
+        internal_role: string | null;
+        email_verified: boolean;
+      }>`select user_id,email,account_type,internal_role,email_verified
+        from bridge_profiles where user_id=${data.userId} for update`;
+      if (!target) throw new Error("User profile not found");
+      if (!target.email_verified) throw new Error("Email verification is required before assigning internal staff access");
+      if (!isValidInternalRoleAssignment(target.account_type as (typeof ACCOUNT_TYPES)[number], data.internalRole)) {
+        throw new Error("Invalid internal role assignment");
+      }
+      if (target.internal_role === "super_admin" && data.internalRole !== "super_admin") {
+        const [otherFounders] = await tx<{ count: number }>`
+          select count(*)::int as count from bridge_profiles
+          where user_id <> ${target.user_id} and internal_role='super_admin' and email_verified=true
+        `;
+        if (Number(otherFounders?.count ?? 0) < 1) {
+          throw new Error("Cannot remove the last verified Global Super Admin");
+        }
+      }
+      await tx`update bridge_profiles set internal_role=${data.internalRole}, updated_at=now() where user_id=${target.user_id}`;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "users.internal_role_updated",
+        entityType: "bridge_profile",
+        entityId: target.user_id,
+        metadata: {
+          email: target.email,
+          accountType: target.account_type,
+          fromRole: target.internal_role,
+          toRole: data.internalRole,
+        },
+      }, tx);
+      return { ok: true, accountType: target.account_type, internalRole: data.internalRole };
+    });
   });
 
 export const inviteInternalRole = createServerFn({ method: "POST" })

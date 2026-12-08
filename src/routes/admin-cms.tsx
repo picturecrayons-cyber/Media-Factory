@@ -5,6 +5,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
 import { getPublicSiteContent, updateHomepageContent } from "@/lib/bridge/site-content";
+import { hasPermission } from "@/lib/bridge/rbac";
 
 export const Route = createFileRoute("/admin-cms")({ component: BridgeCms });
 
@@ -12,7 +13,7 @@ function BridgeCms() {
   return (
     <RequireBridge allow="internal">
       {(actor) => {
-        const isAdmin = actor.internalRole === "admin" || actor.internalRole === "super_admin";
+        const isAdmin = hasPermission(actor, "settings.manage");
         return (
           <BridgeShell actor={actor} title="Website CMS">
             {isAdmin ? <CmsEditor /> : (

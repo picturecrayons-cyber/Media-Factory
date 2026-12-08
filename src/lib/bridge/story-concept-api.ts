@@ -85,8 +85,12 @@ function migrationHint(err: unknown): never {
 
 function requireCurationStaff(actor: { internalRole?: string | null }) {
   if (!actor.internalRole) throw new Error("Forbidden");
-  // Align with rights/QC operators — not read-only viewers.
-  assertPermission(actor as Parameters<typeof assertPermission>[0], "title.rights_review");
+  // Founder/Admin business operators manage curation; Legal Reviewers retain their scoped review access.
+  if (actor.internalRole === "super_admin" || actor.internalRole === "admin") {
+    assertPermission(actor as Parameters<typeof assertPermission>[0], "submissions.manage");
+  } else {
+    assertPermission(actor as Parameters<typeof assertPermission>[0], "title.rights_review");
+  }
 }
 
 const createPayloadSchema = z.object({
@@ -253,7 +257,7 @@ export const updateStoryConceptCuration = createServerFn({ method: "POST" })
     z.object({
       id: z.string().uuid(),
       status: z.enum(["PENDING", "UNDER_REVIEW", "APPROVED", "REJECTED", "INTRODUCED_TO_BUYERS"]),
-      adminNotes: z.string().max(2000).optional(),
+      adminNotes: z.string().trim().min(8).max(2000),
     }),
   )
   .handler(async ({ context, data }) => {
@@ -261,45 +265,46 @@ export const updateStoryConceptCuration = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     requireCurationStaff(actor);
 
-    const sql = await getSql();
+    const db = await getSql();
     try {
-      const existing = await sql<ConceptRow>`
-        select * from bridge_story_concept_submissions where id = ${data.id} limit 1
-      `;
-      const current = existing[0];
-      if (!current) throw new Error("Not found");
+      const concept = await db.transaction(async (tx) => {
+        const existing = await tx<ConceptRow>`
+          select * from bridge_story_concept_submissions where id = ${data.id} for update
+        `;
+        const current = existing[0];
+        if (!current) throw new Error("Not found");
 
-      const from = current.curation_status as CurationStatus;
-      const allowed = CURATION_TRANSITIONS[from] ?? [];
-      if (!allowed.includes(data.status)) {
-        throw new Error(`Invalid curation transition: ${from} → ${data.status}`);
-      }
+        const from = current.curation_status as CurationStatus;
+        const allowed = CURATION_TRANSITIONS[from] ?? [];
+        if (!allowed.includes(data.status)) {
+          throw new Error(`Invalid curation transition: ${from} → ${data.status}`);
+        }
 
-      const rows = await sql<ConceptRow>`
-        update bridge_story_concept_submissions
-        set
-          curation_status = ${data.status},
-          admin_notes = ${data.adminNotes ?? null},
-          updated_at = now(),
-          introduced_to_buyers_at = case
-            when ${data.status} = 'INTRODUCED_TO_BUYERS' then coalesce(introduced_to_buyers_at, now())
-            else introduced_to_buyers_at
-          end
-        where id = ${data.id}
-        returning *
-      `;
+        const rows = await tx<ConceptRow>`
+          update bridge_story_concept_submissions
+          set
+            curation_status = ${data.status},
+            admin_notes = ${data.adminNotes},
+            updated_at = now(),
+            introduced_to_buyers_at = case
+              when ${data.status} = 'INTRODUCED_TO_BUYERS' then coalesce(introduced_to_buyers_at, now())
+              else introduced_to_buyers_at
+            end
+          where id = ${data.id}
+          returning *
+        `;
+        const updated = rows[0];
+        if (!updated) throw new Error("Not found");
 
-      const concept = rows[0];
-      if (!concept) throw new Error("Not found");
-
-      await writeAudit({
-        actorUserId: actor.userId,
-        action: "story_concept.curation_update",
-        entityType: "bridge_story_concept_submission",
-        entityId: concept.id,
-        metadata: { from, status: data.status },
+        await writeAudit({
+          actorUserId: actor.userId,
+          action: "story_concept.curation_update",
+          entityType: "bridge_story_concept_submission",
+          entityId: updated.id,
+          metadata: { from, status: data.status, adminNotes: data.adminNotes },
+        }, tx);
+        return updated;
       });
-
       return { concept: mapConcept(concept) };
     } catch (err) {
       migrationHint(err);

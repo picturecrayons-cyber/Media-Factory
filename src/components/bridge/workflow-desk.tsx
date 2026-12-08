@@ -406,7 +406,20 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   </section>
                 );
               })}
-              {!grants.length ? <p>No license draft recorded.</p> : null}
+              {!grants.length ? (
+                <div className="space-y-2 rounded-lg border border-line p-3">
+                  <p className="text-sm">No rights draft is recorded. Legal approval remains blocked until an evidenced rights draft exists.</p>
+                  {title.status === "RIGHTS_REVIEW" && hasPermission(actor, "title.rights_review")
+                    ? button(
+                        "Reject and return for rights evidence",
+                        () => reviewTitleWorkflow({
+                          data: { titleId: title.id, stage: "LEGAL", decision: "REJECT", note },
+                        }),
+                        note.trim().length < 8,
+                      )
+                    : null}
+                </div>
+              ) : null}
             </div>
           ) : null}
           {stage === "Distribution" ? (
