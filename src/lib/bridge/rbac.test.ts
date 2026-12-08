@@ -344,6 +344,24 @@ describe("title review conflict-of-interest protection", () => {
       ownerUserId: "unrelated-owner", ownerAccountType: "independent_creator", ownerOrganizationId: null,
     }), false);
   });
+
+  it("fails closed when title ownership or Studio organization metadata is incomplete", () => {
+    const studioReviewer = {
+      ...actor("reviewer", "studio", "super_admin"),
+      organizationId: "org-a",
+    };
+    assert.equal(hasTitleConflictOfInterest(superAdmin(), {
+      ownerUserId: "", ownerAccountType: "independent_creator", ownerOrganizationId: null,
+    }), true);
+    assert.equal(hasTitleConflictOfInterest(studioReviewer, {
+      ownerUserId: "unknown-owner", ownerAccountType: "studio", ownerOrganizationId: null,
+    }), true);
+    assert.equal(hasTitleConflictOfInterest({
+      ...studioReviewer, organizationId: null,
+    }, {
+      ownerUserId: "unknown-owner", ownerAccountType: "studio", ownerOrganizationId: "org-b",
+    }), true);
+  });
 });
 
 
