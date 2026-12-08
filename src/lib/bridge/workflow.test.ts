@@ -433,3 +433,25 @@ test("Submit for QC advances PREPARING with the referenced vertical poster and w
     await f.db.close();
   }
 });
+
+test("LEGAL clearance is blocked without an active title-specific reviewer assignment", async () => {
+  const f = await fixture();
+  try {
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    await f.sql.query("update bridge_title_legal_reviewer_assignments set status='REVOKED', revoked_at=now()");
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, legal, {
+        titleId: "title-123",
+        stage: "LEGAL",
+        decision: "APPROVE",
+        note: "Attempt without an active title assignment",
+        grantId: randomUUID(),
+      })),
+      /active title-specific Legal Reviewer assignment is required/i,
+    );
+    assert.equal((await f.sql.query("select * from bridge_legal_cases")).length, 0);
+    assert.equal((await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status, "RIGHTS_REVIEW");
+  } finally {
+    await f.db.close();
+  }
+});
