@@ -10,6 +10,7 @@ import { z } from "zod";
 import * as policy from "./workflow-policy.ts";
 import * as rbac from "./rbac.ts";
 import * as assetRoles from "./asset-roles.ts";
+import { assertActiveTitleLegalReviewerAssignment } from "./legal-review-assignments.ts";
 import { submitTitleForQc } from "./title-submission.ts";
 import type { Sql } from "../db";
 
@@ -85,7 +86,8 @@ async function fixture() {
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
-    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);`);
+    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);
+    create table bridge_title_legal_reviewer_assignments(id uuid primary key default gen_random_uuid(), title_id text not null, reviewer_user_id text not null, status text not null, revoked_at timestamptz);`);
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
@@ -94,6 +96,7 @@ async function fixture() {
     );
     await db.exec(`insert into bridge_titles(id,owner_user_id,status,master_key,poster_key,updated_at)
       values('title-123','owner','QC_REVIEW','sealed/master','sealed/poster',now());
+    insert into bridge_title_legal_reviewer_assignments(title_id,reviewer_user_id,status) values ('title-123','legal','ACTIVE'), ('title-123','admin','ACTIVE');
     insert into bridge_assets values
       ('master','title-123','master','sealed/master',100),
       ('legacy-poster','title-123','poster','older/unreferenced-poster',100),
@@ -124,6 +127,7 @@ async function fixture() {
       "./session": {},
       "./rbac": rbac,
       "./asset-roles": assetRoles,
+      "./legal-review-assignments": { assertActiveTitleLegalReviewerAssignment },
       "./titles": {},
     "./env": {bridgeEnv:{}},
       "./workflow-policy": policy,
