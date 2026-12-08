@@ -96,7 +96,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
   }>`select status,master_key,poster_key,owner_user_id,owner_account_type,owner_organization_id from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
   if (data.stage === "LEGAL") {
-    assertNoTitleLegalReviewerConflict(actor, {
+    await assertNoTitleLegalReviewerConflict(tx, actor, {
       id: data.titleId,
       ownerUserId: title.owner_user_id,
       ownerAccountType: title.owner_account_type,
