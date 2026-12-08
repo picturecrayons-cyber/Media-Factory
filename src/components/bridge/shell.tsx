@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { UserButton } from "@/lib/auth/gates";
 import type { BridgeActor } from "@/lib/bridge/session";
+import { hasPermission } from "@/lib/bridge/rbac";
 import { cn } from "@/lib/cn";
 
 type NavItem = { to: string; label: string };
@@ -18,6 +19,10 @@ function navigationFor(actor: BridgeActor): NavItem[] {
         { to: "/admin", label: "Admin" },
         { to: "/admin-cms", label: "Website CMS" },
       );
+    }
+
+    if (hasPermission(actor, "finance.read")) {
+      items.push({ to: "/finance", label: "Service Revenue" });
     }
 
     if (actor.internalRole === "super_admin") {
