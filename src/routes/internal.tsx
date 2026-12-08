@@ -879,7 +879,8 @@ function BuyerProspectRow({ prospect, canManage, busy, onSave }: { prospect: any
 
 function UserGovernanceDesk({ canManageRoles }: { canManageRoles: boolean }) {
   const qc = useQueryClient();
-  const query = useQuery({ queryKey: ["founder-user-profiles"], queryFn: () => listAdminProfiles() });
+  const [page, setPage] = useState(1);
+  const query = useQuery({ queryKey: ["founder-user-profiles", page], queryFn: () => listAdminProfiles({ data: { page } }) });
   const mutation = useMutation({
     mutationFn: (data: { userId: string; internalRole: (typeof INTERNAL_ROLES)[number] | null }) => updateInternalRole({ data }),
     onSuccess: () => {
@@ -903,6 +904,13 @@ function UserGovernanceDesk({ canManageRoles }: { canManageRoles: boolean }) {
             {!profiles.length ? <tr><td className="p-4 text-muted" colSpan={6}>No user profiles returned from Production.</td></tr> : null}
           </tbody>
         </table>
+      </div>
+      <div className="flex items-center justify-between text-sm">
+        <span className="text-muted">Page {page} · 200 profiles per page</span>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" disabled={page <= 1 || query.isFetching} onClick={() => setPage((value) => Math.max(1, value - 1))}>Previous</Button>
+          <Button size="sm" variant="outline" disabled={!query.data?.hasMore || query.isFetching} onClick={() => setPage((value) => value + 1)}>Next</Button>
+        </div>
       </div>
     </section>
   );
