@@ -88,29 +88,32 @@ function LegalEvidenceBody({ actor }: { actor: BridgeActor }) {
   const titleRows = titlesQ.data?.titles ?? [];
 
   async function openEvidence(documentId: string, targetTitleId: string) {
-    const token = await getBearerToken();
-    if (!token) throw new Error("Authenticated session required");
-    const url = new URL("/api/internal/legal-evidence", window.location.origin);
-    url.searchParams.set("titleId", targetTitleId);
-    url.searchParams.set("documentId", documentId);
-    const response = await fetch(url.toString(), {
-      method: "GET",
-      headers: { Authorization: `Bearer ${token}` },
-      credentials: "same-origin",
-      redirect: "follow",
-    });
-    if (!response.ok) throw new Error(response.status === 404 ? "Evidence is unavailable or not assigned to this reviewer" : "Evidence download failed");
-    const type = response.headers.get("content-type")?.split(";")[0].toLowerCase();
-    if (type !== "application/pdf") throw new Error("The evidence response was not a PDF");
-    const blob = await response.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = "legal-evidence.pdf";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+    const preview = window.open("about:blank", "_blank");
+    if (!preview) throw new Error("Allow pop-ups to open the private PDF preview");
+    preview.opener = null;
+    try {
+      const token = await getBearerToken();
+      if (!token) throw new Error("Authenticated session required");
+      const url = new URL("/api/internal/legal-evidence", window.location.origin);
+      url.searchParams.set("titleId", targetTitleId);
+      url.searchParams.set("documentId", documentId);
+      const response = await fetch(url.toString(), {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}` },
+        credentials: "same-origin",
+        redirect: "follow",
+      });
+      if (!response.ok) throw new Error(response.status === 404 ? "Evidence is unavailable or not assigned to this reviewer" : "Evidence preview failed");
+      const type = response.headers.get("content-type")?.split(";")[0].toLowerCase();
+      if (type !== "application/pdf") throw new Error("The evidence response was not a PDF");
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      preview.location.replace(objectUrl);
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 5 * 60_000);
+    } catch (error) {
+      preview.close();
+      throw error;
+    }
   }
 
   return (
