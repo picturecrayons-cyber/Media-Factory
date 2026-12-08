@@ -34,6 +34,13 @@ export function commercialTermsAreValidForTitle(
   return terms.agreementVersion !== JANANAM_TVOD_AGREEMENT_VERSION;
 }
 
+export function commercialTermsBlockerForTitle(titleId: string, valid: boolean) {
+  if (valid) return null;
+  return titleId === JANANAM_TITLE_ID
+    ? "Jananam's approved 80:20 TVOD agreement must match this title's active rights grant."
+    : "This title's approved commercial terms must match its active rights grant and exploitation model.";
+}
+
 export const loopLicenseInput = z
   .object({
     titleId: z.string().min(8),
