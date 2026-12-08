@@ -27,6 +27,8 @@ export const getFounderBusinessOverview = createServerFn({ method: "GET" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "business.read");
+    assertPermission(actor, "reports.read");
+    assertPermission(actor, "audit.read");
 
     const sql = await getSql();
     const [
