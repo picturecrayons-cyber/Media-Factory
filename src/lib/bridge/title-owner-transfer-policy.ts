@@ -12,6 +12,7 @@ export function canRequestTitleOwnerTransfer(input: {
   currentOwnerAccountType: string;
   currentOwnerOrganizationId: string | null;
   destinationAccountType: string;
+  destinationInternalRole: string | null;
   destinationEmailVerified: boolean;
   activeHold: boolean;
 }): { allowed: boolean; reason: string | null } {
@@ -31,7 +32,7 @@ export function canRequestTitleOwnerTransfer(input: {
   if (input.currentOwnerAccountType === "independent_creator" && input.currentOwnerOrganizationId !== null) {
     return { allowed: false, reason: "INVALID_SOURCE_SCOPE" };
   }
-  if (input.destinationAccountType !== "independent_creator" || !input.destinationEmailVerified) {
+  if (input.destinationAccountType !== "independent_creator" || input.destinationInternalRole !== null || !input.destinationEmailVerified) {
     return { allowed: false, reason: "INVALID_DESTINATION_ACCOUNT" };
   }
   return { allowed: true, reason: null };
