@@ -30,12 +30,12 @@ export const getFounderBusinessOverview = createServerFn({ method: "GET" })
 
     const sql = await getSql();
     const [
-      profiles, organizations, memberships, titles, titleStatuses,
-      rights, rightsStatuses, legal, legalStatuses, qc, qcStatuses,
+      profiles, profileTypes, internalStaff, organizations, memberships, titles, titleStatuses,
+      rights, rightsStatuses, legal, legalStatuses, legalEvidenceReviews, qc, qcStatuses,
       payments, paymentStatuses, settlements, tvodOrders, tvodStatuses,
-      deals, dealStatuses, prospects, buyerInterest, publications,
+      deals, dealStatuses, outletDeals, prospects, buyerInterest, publications,
       publicationStatuses, storySubmissions, storyCuration, storyLegal,
-      storyEditorial, audit, recentAudit, licenses,
+      storyEditorial, audit, recentAudit, licenses, serviceOrders, deliveryJobs,
     ] = await Promise.all([
       sql<CountRow>`select count(*)::bigint as count from bridge_profiles`,
       sql<CountRow>`select count(*)::bigint as count from bridge_organizations`,
@@ -90,9 +90,9 @@ export const getFounderBusinessOverview = createServerFn({ method: "GET" })
     return JSON.parse(JSON.stringify({
       generatedAt: new Date().toISOString(),
       source: "production_operational_ledgers",
-      users: { total: count(profiles), organizations: count(organizations), memberships: count(memberships) },
+      users: { total: count(profiles), byAccountType: statusCounts(profileTypes), internalStaff: count(internalStaff), organizations: count(organizations), memberships: count(memberships) },
       titles: { total: count(titles), byStatus: statusCounts(titleStatuses) },
-      rights: { grants: count(rights), byStatus: statusCounts(rightsStatuses), legalCases: count(legal), legalByStatus: statusCounts(legalStatuses) },
+      rights: { grants: count(rights), byStatus: statusCounts(rightsStatuses), legalCases: count(legal), legalByStatus: statusCounts(legalStatuses), evidenceReviews: count(legalEvidenceReviews) },
       qc: { cases: count(qc), byStatus: statusCounts(qcStatuses) },
       finance: {
         paymentRecords: count(payment),
@@ -102,16 +102,16 @@ export const getFounderBusinessOverview = createServerFn({ method: "GET" })
         refundsPaise: Number(payment?.refunded ?? 0),
         chargebacksPaise: Number(payment?.chargebacks ?? 0),
         paymentByStatus: statusCounts(paymentStatuses),
-        settlements: count(settlement),
+        serviceOrders: count(serviceOrders),\n        serviceOrderValuePaise: Number(serviceOrders[0]?.amount ?? 0),\n        serviceOrderRefundsPaise: Number(serviceOrders[0]?.refunded ?? 0),\n        settlements: count(settlement),
         settlementRevenuePaise: Number(settlement?.revenue ?? 0),
         creatorPayablePaise: Number(settlement?.creator ?? 0),
         investorPayablePaise: Number(settlement?.investor ?? 0),
         bridgeSharePaise: Number(settlement?.bridge ?? 0),
       },
       deals: { total: count(deals), byStatus: statusCounts(dealStatuses), licenses: count(licenses) },
-      marketplace: { buyerProspects: count(prospects), buyerInterests: count(buyerInterest) },
+      marketplace: { buyerProspects: count(prospects), buyerInterests: count(buyerInterest), outletDeals: count(outletDeals) },
       loop: { publications: count(publications), byStatus: statusCounts(publicationStatuses), tvodOrders: count(tvodOrders), tvodByStatus: statusCounts(tvodStatuses) },
       storyConcept: { submissions: count(storySubmissions), curation: statusCounts(storyCuration), legal: statusCounts(storyLegal), editorial: statusCounts(storyEditorial) },
-      audit: { total: count(audit), recent: recentAudit },
+      delivery: { jobsByStatus: statusCounts(deliveryJobs) },\n      audit: { total: count(audit), recent: recentAudit },
     }), (_, value) => typeof value === "bigint" ? value.toString() : value);
   });
