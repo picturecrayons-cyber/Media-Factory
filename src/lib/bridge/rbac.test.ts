@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canAccessStudioWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canAccessStudioWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isFounderSuperAdminIdentity, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -311,16 +311,23 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("studio", null, false), true);
   });
 
-  it("does not give a Studio Super Admin owner capabilities without the founder binding", () => {
+  it("never grants Studio-owner dual capabilities to a Super Admin identity", () => {
     const unbound = { ...actor("studio-admin", "studio", "super_admin"), founderIdentityBound: false };
-    assert.equal(canAccessStudioWorkspace(unbound), false);
-    assert.equal(hasPermission(unbound, "title.create"), false);
-    assert.equal(hasPermission(unbound, "title.read_own"), false);
-    assert.equal(hasPermission(unbound, "title.read_catalog"), true);
-    const boundFounder = { ...unbound, founderIdentityBound: true };
-    assert.equal(canAccessStudioWorkspace(boundFounder), true);
-    assert.equal(hasPermission(boundFounder, "title.create"), true);
-    assert.equal(hasPermission(boundFounder, "title.read_own"), true);
+    const staleBound = { ...unbound, founderIdentityBound: true };
+    for (const candidate of [unbound, staleBound]) {
+      assert.equal(canAccessStudioWorkspace(candidate), false);
+      assert.equal(hasPermission(candidate, "title.create"), false);
+      assert.equal(hasPermission(candidate, "title.read_own"), false);
+      assert.equal(hasPermission(candidate, "title.read_catalog"), true);
+    }
+  });
+
+  it("hard-disables founder identity binding even if its former account ID is configured", () => {
+    assert.equal(isFounderSuperAdminIdentity({
+      userId: "studio-owner-user-id",
+      email: "abijithasokan@crayonspictures.com",
+      emailVerified: true,
+    }), false);
   });
 
 });
