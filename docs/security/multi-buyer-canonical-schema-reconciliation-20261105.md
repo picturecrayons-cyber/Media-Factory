@@ -40,6 +40,31 @@ The stacked parent PR #464 keeps Bridge license checkout and captured-payment fu
 
 The pure mandate/right-scope policy contract is tracked separately in PR #465. It is not yet persisted or wired to payment, catalog, or delivery data.
 
+## Buyer commercial-capacity taxonomy — source foundation
+
+The source branch now defines these Buyer organisation capacities in
+`src/lib/bridge/buyer-types.ts`:
+
+- `theatrical_distributor`
+- `sub_distributor`
+- `ott_streaming_platform`
+- `tv_satellite_broadcaster`
+- `sales_agent`
+- `aggregator`
+- `airline_inflight`
+- `institutional_educational`
+
+An organisation may hold multiple capacities. They are descriptive commercial
+classifications only; they do not create account types, internal roles,
+permissions, mandates, rights grants, title access, playback entitlements, or
+delivery authority. Unknown values are rejected rather than silently ignored.
+Assignment is valid only for a `buyer` account.
+
+This is a source-level domain contract and regression-test increment only.
+Persistence, onboarding UI, approval workflow, audit events, and database RLS
+remain NOT IMPLEMENTED pending verified schema reconciliation and an additive
+migration design. No Buyer record or account is created by this change.
+
 ## 3. Canonical source schema — current contract and gaps
 
 The source migration lineage establishes the following objects and shapes:
