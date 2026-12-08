@@ -88,6 +88,14 @@ export const listStudioMemberInviteOptions = createServerFn({ method: "GET" })
           and p.internal_role is null
           and p.account_type in ('independent_creator', 'studio')
           and p.organization_id is null
+          and exists (
+            select 1
+            from auth.users au
+            left join bridge_loop_identity_links l on l.auth_user_id = au.id
+            where au.email_confirmed_at is not null
+              and lower(trim(au.email)) = lower(trim(p.email))
+              and (au.id::text = p.user_id or l.bridge_user_id = p.user_id)
+          )
           and not exists (
             select 1 from bridge_organization_memberships m
             where m.user_id = p.user_id and m.status in ('active', 'suspended')
@@ -157,6 +165,18 @@ export const createStudioMemberInvitation = createServerFn({ method: "POST" })
       if (!profile || !profile.email_verified || profile.internal_role !== null ||
           !["independent_creator", "studio"].includes(profile.account_type) || profile.organization_id) {
         throw new Error("The selected account is not eligible for Studio membership");
+      }
+      const authIdentity = await tx<{ id: string }>`
+        select au.id::text as id
+        from auth.users au
+        left join bridge_loop_identity_links l on l.auth_user_id = au.id
+        where au.email_confirmed_at is not null
+          and lower(trim(au.email)) = lower(trim(${profile.email}))
+          and (au.id::text = ${profile.user_id} or l.bridge_user_id = ${profile.user_id})
+        limit 1
+      `;
+      if (!authIdentity.length) {
+        throw new Error("The existing account has no verified, explicitly linked sign-in identity");
       }
       const memberships = await tx<{ organization_id: string }>`
         select organization_id::text
