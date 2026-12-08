@@ -1,0 +1,56 @@
+name: Three-film release readiness audit
+
+on:
+  push:
+    branches: [feat/three-film-release-audit-main-20261205]
+    paths:
+      - ".github/workflows/three-film-release-audit.yml"
+      - "scripts/three-film-release-audit*.mjs"
+      - "package.json"
+      - "package-lock.json"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/three-film-release-audit.yml"
+      - "scripts/three-film-release-audit*.mjs"
+      - "package.json"
+      - "package-lock.json"
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      DATABASE_URL: ${{ secrets.BRIDGE_STAGING_DATABASE_URL }}
+      BRIDGE_RELEASE_AUDIT_TARGET: staging
+      BRIDGE_RELEASE_AUDIT_EXPECTED_PROJECT_REF: jbymleftneggcgutlcqu
+    steps:
+      - name: Skip safely when the Testing database secret is not configured
+        if: env.DATABASE_URL == ''
+        run: echo "SKIPPED: configure BRIDGE_STAGING_DATABASE_URL to enable the read-only Testing audit."
+      - uses: actions/checkout@v4
+        if: env.DATABASE_URL != ''
+      - uses: actions/setup-node@v4
+        if: env.DATABASE_URL != ''
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+        if: env.DATABASE_URL != ''
+      - name: Run read-only release audit
+        if: env.DATABASE_URL != ''
+        run: node scripts/three-film-release-audit.mjs
+      - name: Upload separate film evidence reports
+        if: always() && env.DATABASE_URL != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: three-film-release-evidence
+          path: artifacts/three-film-release-audit/*.json
+          if-no-files-found: error
+          retention-days: 30
