@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, canSubmitLegalEvidenceDecision, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -307,5 +307,26 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
+  });
+});
+
+
+describe("independent Legal Reviewer evidence decisions", () => {
+  it("allows only a verified Legal Reviewer to submit document evidence decisions", () => {
+    const roles: Array<[string, Actor, boolean]> = [
+      ["Creator", creator(), false],
+      ["Studio", studio(), false],
+      ["Buyer", buyer(), false],
+      ["Investor", investor(), false],
+      ["Internal Admin", admin(), false],
+      ["Super Admin", superAdmin(), false],
+      ["QC Reviewer", qc, false],
+      ["Legal Reviewer", legal, true],
+      ["Viewer", viewer(), false],
+      ["Unverified Legal Reviewer", actor("unverified-legal", "independent_creator", "legal_reviewer", false), false],
+    ];
+    for (const [name, value, expected] of roles) {
+      assert.equal(canSubmitLegalEvidenceDecision(value), expected, name);
+    }
   });
 });
