@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
+import { isGlobalSuperAdminAccountDisplay } from "./account-presentation.ts";
 
 const actor = (
   userId: string,
@@ -307,5 +308,18 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
+  });
+});
+
+describe("account page role presentation", () => {
+  it("labels the existing Studio/Super Admin profile without making it a valid RBAC assignment", () => {
+    assert.equal(isGlobalSuperAdminAccountDisplay("studio", "super_admin"), true);
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
+  });
+
+  it("does not label ordinary Studio accounts or unrelated internal-role combinations as global Super Admin", () => {
+    assert.equal(isGlobalSuperAdminAccountDisplay("studio", null), false);
+    assert.equal(isGlobalSuperAdminAccountDisplay("independent_creator", "super_admin"), false);
+    assert.equal(isGlobalSuperAdminAccountDisplay("buyer", "super_admin"), false);
   });
 });
