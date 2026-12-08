@@ -6,6 +6,7 @@ import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
 import { assertPermission } from "./rbac";
 import { writeAudit } from "./audit";
+import { assertBuyerPublishable } from "./buyer-visibility";
 
 const founderDealStatus = z.enum(["REQUESTED", "IN_REVIEW", "NEGOTIATING", "TERMS_AGREED", "PAYMENT_PENDING", "REJECTED"]);
 const transitions: Record<z.infer<typeof founderDealStatus>, readonly string[]> = {
@@ -44,6 +45,71 @@ export const listFounderDeals = createServerFn({ method: "GET" })
       limit 500
     `;
     return { deals: rows };
+  });
+
+
+const createDealInput = z.object({
+  titleId: z.string().min(8).max(80),
+  buyerId: z.string().min(1).max(160),
+  territories: z.array(z.string().trim().min(2).max(80)).min(1).max(100),
+  mediaRights: z.array(z.string().trim().min(2).max(80)).min(1).max(50),
+  languages: z.array(z.string().trim().min(2).max(80)).min(1).max(50),
+  windowStart: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  windowEnd: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  isExclusive: z.boolean().default(false),
+  licenseFeeRupees: z.number().positive().max(1000000000),
+  termsNote: z.string().trim().min(8).max(4000),
+}).refine((data) => data.windowEnd > data.windowStart, {
+  message: "License window end must be after start",
+  path: ["windowEnd"],
+});
+
+export const createFounderDeal = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(createDealInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "deals.manage");
+    if (actor.internalRole !== "super_admin") throw new Error("Founder Super Admin required");
+
+    await assertBuyerPublishable(data.titleId);
+    const db = await getSql();
+    return db.transaction(async (tx) => {
+      const [title] = await tx<{ id: string; status: string }>`
+        select id, status from bridge_titles where id=${data.titleId} for update
+      `;
+      if (!title || !["LIVE_FOR_BUYERS", "IN_NEGOTIATION"].includes(title.status)) {
+        throw new Error("Title must be live and buyer-publishable before a commercial deal can be created");
+      }
+      const [buyer] = await tx<{ user_id: string; account_type: string; email_verified: boolean }>`
+        select user_id, account_type, email_verified from bridge_profiles where user_id=${data.buyerId} for update
+      `;
+      if (!buyer || buyer.account_type !== "buyer" || !buyer.email_verified) {
+        throw new Error("A verified Buyer account is required");
+      }
+      const rows = await tx<{ id: string }>`
+        insert into bridge_deals (
+          title_id, buyer_id, territories, media_rights, languages,
+          window_start, window_end, is_exclusive, license_fee, currency,
+          status, deal_terms, created_at, updated_at
+        ) values (
+          ${data.titleId}, ${data.buyerId}, ${data.territories}, ${data.mediaRights}, ${data.languages},
+          ${data.windowStart}::date, ${data.windowEnd}::date, ${data.isExclusive},
+          ${data.licenseFeeRupees}, 'INR', 'REQUESTED',
+          ${JSON.stringify({ commercialTerms: data.termsNote, createdBy: actor.userId })}::jsonb,
+          now(), now()
+        ) returning id::text
+      `;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "deal.created",
+        entityType: "bridge_deal",
+        entityId: rows[0].id,
+        metadata: { titleId: data.titleId, buyerId: data.buyerId, currency: "INR", licenseFeeRupees: data.licenseFeeRupees, windowStart: data.windowStart, windowEnd: data.windowEnd, isExclusive: data.isExclusive },
+      }, tx);
+      return { ok: true, dealId: rows[0].id, status: "REQUESTED" as const };
+    });
   });
 
 export const updateFounderDealStatus = createServerFn({ method: "POST" })
