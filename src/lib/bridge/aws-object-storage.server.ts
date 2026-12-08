@@ -92,11 +92,23 @@ export async function signUpload(opts: { key: string; contentType: string; expir
   }
 }
 
-export async function signDownload(opts: { key: string; expiresIn?: number }) {
+export async function signDownload(opts: {
+  key: string;
+  expiresIn?: number;
+  responseContentType?: string;
+  responseContentDisposition?: string;
+  responseCacheControl?: string;
+}) {
   const key = assertObjectKey(opts.key);
   const { client, bucket } = config();
   try {
-    const url = await getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), {
+    const url = await getSignedUrl(client, new GetObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      ...(opts.responseContentType ? { ResponseContentType: opts.responseContentType } : {}),
+      ...(opts.responseContentDisposition ? { ResponseContentDisposition: opts.responseContentDisposition } : {}),
+      ...(opts.responseCacheControl ? { ResponseCacheControl: opts.responseCacheControl } : {}),
+    }), {
       expiresIn: expiry(opts.expiresIn, 300),
     });
     return { url, key, bucket, method: "GET" as const };
