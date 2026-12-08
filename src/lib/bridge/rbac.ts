@@ -260,3 +260,8 @@ export function workspaceHome(actor: Actor): string {
   if (actor.accountType === "investor") return "/investor";
   return "/";
 }
+
+/** Legal evidence decisions are reserved for a verified, assigned Legal Reviewer. */
+export function canSubmitLegalEvidenceDecision(actor: Actor): boolean {
+  return actor.emailVerified && actor.internalRole === "legal_reviewer";
+}
