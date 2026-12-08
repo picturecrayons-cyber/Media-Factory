@@ -78,18 +78,22 @@ export const Route = createFileRoute("/api/internal/legal-evidence")({
             return new Response(null, { status: 404 });
           }
 
-          const { signDownload } = await import("@/lib/bridge/aws-object-storage.server");
-          const signed = await signDownload({
-            key: evidence.storage_key,
-            expiresIn: 60,
-            responseContentType: "application/pdf",
-            responseContentDisposition: 'inline; filename="legal-evidence.pdf"',
-            responseCacheControl: "private, no-store, max-age=0",
-          });
+          const { fetchObjectResponse } = await import("@/lib/bridge/aws-object-storage.server");
+          const upstream = await fetchObjectResponse(evidence.storage_key);
+          const upstreamType = (upstream.contentType ?? "").split(";")[0].trim().toLowerCase();
+          if (
+            upstreamType !== "application/pdf" ||
+            upstreamType !== evidence.content_type.toLowerCase() ||
+            upstream.byteSize !== Number(evidence.byte_size)
+          ) {
+            upstream.body.cancel().catch(() => undefined);
+            upstream.dispose();
+            return new Response(null, { status: 502 });
+          }
 
           await writeAudit({
             actorUserId: actor.userId,
-            action: "legal_evidence.download_authorized",
+            action: "legal_evidence.download_stream_opened",
             entityType: "bridge_creator_document",
             entityId: evidence.document_id,
             metadata: {
@@ -98,20 +102,43 @@ export const Route = createFileRoute("/api/internal/legal-evidence")({
               documentType: evidence.document_type,
               byteSize: Number(evidence.byte_size),
               accessRole: actor.internalRole,
-              signedUrlLifetimeSeconds: 60,
+              delivery: "authenticated_server_proxy",
             },
           });
 
-          // Only a 60-second signed GET is issued. The storage key and signed URL
-          // are never returned in JSON or written to the audit log.
-          return new Response(null, {
-            status: 302,
+          const reader = upstream.body.getReader();
+          const body = new ReadableStream<Uint8Array>({
+            async pull(controller) {
+              try {
+                const chunk = await reader.read();
+                if (chunk.done) {
+                  controller.close();
+                  upstream.dispose();
+                } else {
+                  controller.enqueue(chunk.value);
+                }
+              } catch (error) {
+                controller.error(error);
+                upstream.dispose();
+              }
+            },
+            async cancel(reason) {
+              await reader.cancel(reason).catch(() => undefined);
+              upstream.dispose();
+            },
+          });
+
+          return new Response(body, {
+            status: 200,
             headers: {
-              Location: signed.url,
+              "Content-Type": "application/pdf",
+              "Content-Length": String(evidence.byte_size),
+              "Content-Disposition": 'inline; filename="legal-evidence.pdf"',
               "Cache-Control": "private, no-store, max-age=0",
               "Referrer-Policy": "no-referrer",
+              "Vary": "Authorization",
               "X-Content-Type-Options": "nosniff",
-              "Cross-Origin-Resource-Policy": "same-site",
+              "Cross-Origin-Resource-Policy": "same-origin",
             },
           });
         } catch (error) {
