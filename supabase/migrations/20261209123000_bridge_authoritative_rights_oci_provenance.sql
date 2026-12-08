@@ -1,6 +1,95 @@
 -- Bridge-authoritative rights, destination authorization and OCI provenance.
 -- Additive and fail-closed: existing grants/publications are not approved or backfilled.
 
+-- Production already has the verified creator-document vault table. The
+-- local replay runner recreates its empty schema as a pre-ledger baseline.
+-- Evidence review records are new, append-only and server-only.
+create table if not exists public.bridge_legal_evidence_reviews (
+  id uuid primary key default gen_random_uuid(),
+  title_id text not null references public.bridge_titles(id) on delete cascade,
+  source_kind text not null
+    check (source_kind in ('creator_document','production_asset')),
+  document_id text not null,
+  decision text not null
+    check (decision in ('ACCEPTED_AS_EVIDENCE','REQUEST_CHANGES','REJECTED_AS_EVIDENCE')),
+  reason text not null
+    check (length(trim(reason)) >= 8 and length(trim(reason)) <= 2000),
+  reviewer_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
+  reviewed_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+create index if not exists bridge_legal_evidence_reviews_title_document_idx
+  on public.bridge_legal_evidence_reviews(title_id,source_kind,document_id,reviewed_at desc);
+alter table public.bridge_legal_evidence_reviews enable row level security;
+revoke all on table public.bridge_legal_evidence_reviews from public,anon,authenticated;
+grant select,insert on table public.bridge_legal_evidence_reviews to service_role;
+
+create or replace function public.bridge_enforce_legal_evidence_review_independence()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  reviewer_role text;
+  document_owner text;
+  document_creator text;
+  document_uploader text;
+begin
+  select internal_role into reviewer_role
+  from public.bridge_profiles
+  where user_id = new.reviewer_user_id;
+  if reviewer_role not in ('legal_reviewer','super_admin') then
+    raise exception 'A verified Legal Reviewer or Super Admin is required for evidence acceptance';
+  end if;
+
+  if new.source_kind = 'creator_document' then
+    select owner_user_id,created_by into document_owner,document_creator
+    from public.bridge_creator_documents
+    where id = new.document_id and status = 'VERIFIED' and revoked_at is null;
+    if document_owner is null or not exists (
+      select 1 from public.bridge_title_document_links
+      where title_id = new.title_id and document_id = new.document_id
+    ) then
+      raise exception 'Verified creator document must be linked to the reviewed title';
+    end if;
+    if new.reviewer_user_id in (document_owner,document_creator) then
+      raise exception 'Evidence submitter or owner cannot independently review their own document';
+    end if;
+  elsif new.source_kind = 'production_asset' then
+    select uploaded_by::text into document_uploader
+    from public.bridge_production_assets
+    where id::text = new.document_id and title_id = new.title_id;
+    if document_uploader is null then
+      raise exception 'Production evidence asset must belong to the reviewed title';
+    end if;
+    if new.reviewer_user_id = document_uploader then
+      raise exception 'Evidence uploader cannot independently review their own asset';
+    end if;
+  end if;
+  return new;
+end;
+$function$;
+
+drop trigger if exists bridge_legal_evidence_review_independence on public.bridge_legal_evidence_reviews;
+create trigger bridge_legal_evidence_review_independence
+before insert on public.bridge_legal_evidence_reviews
+for each row execute function public.bridge_enforce_legal_evidence_review_independence();
+
+create or replace function public.bridge_legal_evidence_reviews_append_only()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $function$
+begin
+  raise exception 'Legal evidence review records are append-only';
+end;
+$function$;
+drop trigger if exists bridge_legal_evidence_reviews_immutable on public.bridge_legal_evidence_reviews;
+create trigger bridge_legal_evidence_reviews_immutable
+before update or delete on public.bridge_legal_evidence_reviews
+for each row execute function public.bridge_legal_evidence_reviews_append_only();
+
 alter table public.bridge_title_licenses
   alter column term_years drop not null,
   alter column agreement_version drop default;
