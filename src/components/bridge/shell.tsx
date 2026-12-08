@@ -19,6 +19,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
       { to: "/admin/services", label: "Services" },
       { to: "/admin/integrations", label: "Integrations" },
       { to: "/admin/workstations", label: "Titles & QC" },
+      { to: "/admin/partners", label: "Distribution Partners" },
       { to: "/cms", label: "Loop Gateway" },
       { to: "/admin-cms", label: "Website CMS" },
       { to: "/admin/audit", label: "Audit Log" },
@@ -37,6 +38,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
     if (actor.internalRole === "admin") {
       items.push(
         { to: "/admin", label: "Admin" },
+        { to: "/admin/partners", label: "Distribution Partners" },
         { to: "/admin-cms", label: "Website CMS" },
       );
     }
