@@ -309,3 +309,38 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
   });
 });
+
+
+describe("title review conflict-of-interest protection", () => {
+  it("blocks direct owners from internal review and approval", () => {
+    const owner = { ...studio(), internalRole: "super_admin" as const, founderIdentityBound: true };
+    assert.equal(hasTitleConflictOfInterest(owner, {
+      ownerUserId: owner.userId, ownerAccountType: "studio", ownerOrganizationId: "org-a",
+    }), true);
+  });
+
+  it("blocks a Studio Super Admin from reviewing titles belonging to the same Studio", () => {
+    const reviewer = {
+      ...actor("founder", "studio", "super_admin"),
+      organizationId: "org-a",
+      founderIdentityBound: true,
+    };
+    assert.equal(hasTitleConflictOfInterest(reviewer, {
+      ownerUserId: "another-studio-member", ownerAccountType: "studio", ownerOrganizationId: "org-a",
+    }), true);
+  });
+
+  it("allows conflict-free internal review across unrelated owners and organizations", () => {
+    const reviewer = {
+      ...actor("founder", "studio", "super_admin"),
+      organizationId: "org-a",
+      founderIdentityBound: true,
+    };
+    assert.equal(hasTitleConflictOfInterest(reviewer, {
+      ownerUserId: "unrelated-owner", ownerAccountType: "studio", ownerOrganizationId: "org-b",
+    }), false);
+    assert.equal(hasTitleConflictOfInterest(superAdmin(), {
+      ownerUserId: "unrelated-owner", ownerAccountType: "independent_creator", ownerOrganizationId: null,
+    }), false);
+  });
+});
