@@ -64,31 +64,34 @@ export const updateHomepageContent = createServerFn({ method: "POST" })
     if (actor.internalRole !== "admin" && actor.internalRole !== "super_admin") {
       throw new Error("Admin access required");
     }
-    const sql = await getSql();
-    const rows = await sql<SiteRow>`
-      insert into bridge_site_content (
-        content_key, hero_title, hero_body, workflow_heading, audience_heading,
-        final_cta_heading, updated_by, updated_at
-      ) values (
-        'homepage', ${data.heroTitle}, ${data.heroBody}, ${data.workflowHeading},
-        ${data.audienceHeading}, ${data.finalCtaHeading}, ${context.userId}::uuid, now()
-      )
-      on conflict (content_key) do update set
-        hero_title = excluded.hero_title,
-        hero_body = excluded.hero_body,
-        workflow_heading = excluded.workflow_heading,
-        audience_heading = excluded.audience_heading,
-        final_cta_heading = excluded.final_cta_heading,
-        updated_by = excluded.updated_by,
-        updated_at = now()
-      returning hero_title, hero_body, workflow_heading, audience_heading,
-                final_cta_heading, updated_at
-    `;
-    await writeAudit({
-      actorUserId: context.userId,
-      action: "cms.homepage_updated",
-      entityType: "bridge_site_content",
-      entityId: "homepage",
+    const db = await getSql();
+    const rows = await db.transaction(async (tx) => {
+      const updated = await tx<SiteRow>`
+        insert into bridge_site_content (
+          content_key, hero_title, hero_body, workflow_heading, audience_heading,
+          final_cta_heading, updated_by, updated_at
+        ) values (
+          'homepage', ${data.heroTitle}, ${data.heroBody}, ${data.workflowHeading},
+          ${data.audienceHeading}, ${data.finalCtaHeading}, ${context.userId}::uuid, now()
+        )
+        on conflict (content_key) do update set
+          hero_title = excluded.hero_title,
+          hero_body = excluded.hero_body,
+          workflow_heading = excluded.workflow_heading,
+          audience_heading = excluded.audience_heading,
+          final_cta_heading = excluded.final_cta_heading,
+          updated_by = excluded.updated_by,
+          updated_at = now()
+        returning hero_title, hero_body, workflow_heading, audience_heading,
+                  final_cta_heading, updated_at
+      `;
+      await writeAudit({
+        actorUserId: context.userId,
+        action: "cms.homepage_updated",
+        entityType: "bridge_site_content",
+        entityId: "homepage",
+      }, tx);
+      return updated;
     });
     return mapRow(rows[0]);
   });
