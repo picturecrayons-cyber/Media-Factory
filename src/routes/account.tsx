@@ -38,7 +38,7 @@ function AccountDetails({ actor }: { actor: BridgeActor }) {
             </div>
             <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
               <span className="text-sm text-muted">Account type</span>
-              <span className="text-sm font-medium">{actor.accountType.replaceAll("_", " ")}</span>
+              <span className="text-sm font-medium">{actor.accountType === "studio" ? "Studio" : actor.accountType.replaceAll("_", " ")}</span>
             </div>
             {isGlobalSuperAdmin ? (
               <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
@@ -49,7 +49,9 @@ function AccountDetails({ actor }: { actor: BridgeActor }) {
             <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
               <span className="text-sm text-muted">Organization</span>
               <span className="text-sm font-medium">
-                {isGlobalSuperAdmin ? "Global / Not assigned" : actor.organizationName ?? "—"}
+                {isGlobalSuperAdmin && !actor.organizationName
+                  ? "Global / Not assigned"
+                  : actor.organizationName ?? "—"}
               </span>
             </div>
             <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
