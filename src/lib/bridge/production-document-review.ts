@@ -74,7 +74,7 @@ export const listLinkedLegalDocuments = createServerFn({ method: "GET" })
         d.content_type,
         d.byte_size,
         l.evidence_type,
-        d.status,
+        d.status::text as status,
         d.verified_at,
         case
           when d.revoked_at is not null then 'REVOKED'
@@ -103,7 +103,7 @@ export const listLinkedLegalDocuments = createServerFn({ method: "GET" })
           else 'STORAGE_NOT_VERIFIED'
         end as storage_state
       from bridge_production_assets pa
-      join bridge_assets source
+      left join bridge_assets source
         on source.id = pa.tags->>'source_asset_id'
        and source.title_id = pa.title_id
       where pa.title_id = ${title.id}
@@ -125,7 +125,9 @@ export const listLinkedLegalDocuments = createServerFn({ method: "GET" })
         verifiedAt: row.verified_at,
         storageState: row.storage_state,
         reviewablePdf: Boolean(row.content_type?.toLowerCase().includes("pdf")) &&
-          row.storage_state !== "REVOKED",
+          (row.source_kind === "creator_document"
+            ? row.status === "VERIFIED" && row.storage_state === "VERIFIED"
+            : row.storage_state === "REGISTERED_STORAGE_READY"),
       })),
     };
   });
