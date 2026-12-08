@@ -58,7 +58,7 @@ export const assignTitleLegalReviewer = createServerFn({ method: "POST" })
         from bridge_titles where id = ${data.titleId} limit 1 for share
       `;
       if (titles.length !== 1) throw new Error("Title not found");
-      assertNoTitleLegalReviewerConflict(actor, {
+      await assertNoTitleLegalReviewerConflict(tx, actor, {
         id: titles[0].id,
         ownerUserId: titles[0].owner_user_id,
         ownerAccountType: titles[0].owner_account_type,
@@ -121,15 +121,26 @@ export const revokeTitleLegalReviewerAssignment = createServerFn({ method: "POST
   });
 
 /** A Legal Reviewer must not inspect or decide evidence for a title they own or represent. */
-export function assertNoTitleLegalReviewerConflict(
-  actor: { userId: string; internalRole: string | null; organizationId?: string | null },
+export async function assertNoTitleLegalReviewerConflict(
+  tx: Sql,
+  actor: { userId: string; internalRole: string | null },
   title: { id: string; ownerUserId: string; ownerAccountType: string; ownerOrganizationId: string | null },
 ) {
   if (actor.internalRole !== "legal_reviewer") return;
-  const ownsTitle = title.ownerUserId === actor.userId;
-  const representsStudio = title.ownerAccountType === "studio" &&
-    Boolean(title.ownerOrganizationId) && actor.organizationId === title.ownerOrganizationId;
-  if (ownsTitle || representsStudio) {
+  if (title.ownerUserId === actor.userId) {
     throw new Error("Conflict of interest: a Legal Reviewer cannot review a title they own or represent");
+  }
+  if (title.ownerAccountType === "studio" && title.ownerOrganizationId) {
+    const memberships = await tx<{ id: string }>`
+      select id from bridge_organization_memberships
+      where organization_id = ${title.ownerOrganizationId}
+        and user_id = ${actor.userId}
+        and status = 'active'
+      limit 1
+      for share
+    `;
+    if (memberships.length) {
+      throw new Error("Conflict of interest: a Legal Reviewer cannot review a title they own or represent");
+    }
   }
 }
