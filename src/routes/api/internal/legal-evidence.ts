@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { createHash } from "node:crypto";
 import { assertSameSiteRequest, CrossSiteRequestError } from "@/lib/auth/isolation.server";
 import { requireUser, UnauthorizedError } from "@/lib/auth/verify.server";
 import { assertNotDevUser } from "@/lib/bridge/guards";
@@ -104,9 +105,10 @@ export const Route = createFileRoute("/api/internal/legal-evidence")({
             return new Response(null, { status: 502 });
           }
 
-          await writeAudit({
-            actorUserId: actor.userId,
-            action: "legal_evidence.download_stream_opened",
+          try {
+            await writeAudit({
+              actorUserId: actor.userId,
+              action: "legal_evidence.download_stream_opened",
             entityType: "bridge_creator_document",
             entityId: evidence.document_id,
             metadata: {
@@ -117,17 +119,59 @@ export const Route = createFileRoute("/api/internal/legal-evidence")({
               accessRole: actor.internalRole,
               delivery: "authenticated_server_proxy",
             },
-          });
+            });
+          } catch (error) {
+            await upstream.body.cancel().catch(() => undefined);
+            upstream.dispose();
+            throw error;
+          }
 
           const reader = upstream.body.getReader();
+          const digest = createHash("sha256");
+          let bytesStreamed = 0;
           const body = new ReadableStream<Uint8Array>({
             async pull(controller) {
               try {
                 const chunk = await reader.read();
                 if (chunk.done) {
+                  if (bytesStreamed !== Number(evidence.byte_size)) {
+                    await writeAudit({
+                      actorUserId: actor.userId,
+                      action: "legal_evidence.download_stream_integrity_failed",
+                      entityType: "bridge_creator_document",
+                      entityId: evidence.document_id,
+                      metadata: { titleId: evidence.title_id, expectedByteSize: Number(evidence.byte_size), actualByteSize: bytesStreamed },
+                    });
+                    controller.error(new Error("Private evidence byte size mismatch"));
+                    upstream.dispose();
+                    return;
+                  }
+                  const sha256 = digest.digest("hex");
+                  await writeAudit({
+                    actorUserId: actor.userId,
+                    action: "legal_evidence.download_stream_completed",
+                    entityType: "bridge_creator_document",
+                    entityId: evidence.document_id,
+                    metadata: { titleId: evidence.title_id, byteSize: bytesStreamed, sha256 },
+                  });
                   controller.close();
                   upstream.dispose();
                 } else {
+                  bytesStreamed += chunk.value.byteLength;
+                  if (bytesStreamed > Number(evidence.byte_size)) {
+                    await reader.cancel().catch(() => undefined);
+                    await writeAudit({
+                      actorUserId: actor.userId,
+                      action: "legal_evidence.download_stream_integrity_failed",
+                      entityType: "bridge_creator_document",
+                      entityId: evidence.document_id,
+                      metadata: { titleId: evidence.title_id, expectedByteSize: Number(evidence.byte_size), actualByteSize: bytesStreamed },
+                    });
+                    controller.error(new Error("Private evidence exceeded recorded byte size"));
+                    upstream.dispose();
+                    return;
+                  }
+                  digest.update(chunk.value);
                   controller.enqueue(chunk.value);
                 }
               } catch (error) {
@@ -137,6 +181,13 @@ export const Route = createFileRoute("/api/internal/legal-evidence")({
             },
             async cancel(reason) {
               await reader.cancel(reason).catch(() => undefined);
+              await writeAudit({
+                actorUserId: actor.userId,
+                action: "legal_evidence.download_stream_cancelled",
+                entityType: "bridge_creator_document",
+                entityId: evidence.document_id,
+                metadata: { titleId: evidence.title_id, bytesStreamed },
+              }).catch(() => undefined);
               upstream.dispose();
             },
           });
