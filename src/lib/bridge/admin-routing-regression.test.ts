@@ -97,3 +97,20 @@ test("Open Titles permits authorised internal catalog readers without weakening 
   assert.match(rbac, /if \(actor\.internalRole\) return hasPermission\(actor, "title\.read_catalog"\)/);
   assert.match(rbac, /actor\.internalRole === "super_admin"/);
 });
+
+test("Studio-classified Super Admin is redirected to Founder Centre and receives Super Admin navigation", () => {
+  const gate = read("../../components/bridge/gate.tsx");
+  const rbac = read("./rbac.ts");
+  const shell = read("../../components/bridge/shell.tsx");
+
+  // Direct /studio access is rejected for any internal staff profile and
+  // returns to the server-resolved home, which is /dashboard for Super Admin.
+  assert.match(gate, /profile\.internalRole \|\| profile\.accountType !==/);
+  assert.match(gate, /Navigate to=\{sessionQ\.data\?\.home \?\? "\/"\}/);
+  assert.match(rbac, /if \(canAccessDashboard\(actor\)\) return "\/dashboard"/);
+  assert.match(rbac, /return actor\.emailVerified && actor\.internalRole === "super_admin"/);
+
+  // The shell must render the Founder Centre entry for explicit Super Admin.
+  assert.match(shell, /if \(actor\.internalRole === "super_admin"\)/);
+  assert.match(shell, /items\.unshift\(\{ to: "\/dashboard", label: "Founder Centre" \}\)/);
+});
