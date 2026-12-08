@@ -124,7 +124,7 @@ export const revokeTitleLegalReviewerAssignment = createServerFn({ method: "POST
 export async function assertNoTitleLegalReviewerConflict(
   tx: Sql,
   actor: { userId: string; internalRole: string | null },
-  title: { id: string; ownerUserId: string; ownerAccountType: string; ownerOrganizationId: string | null },
+  title: { id: string; ownerUserId: string; ownerAccountType: string; ownerOrganizationId?: string | null },
 ) {
   if (actor.internalRole !== "legal_reviewer") return;
   if (title.ownerUserId === actor.userId) {
