@@ -30,17 +30,20 @@ import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as StudioRouteImport } from './routes/studio'
+import { Route as SubmitConceptRouteImport } from './routes/submit-concept'
 import { Route as SubmitFilmRouteImport } from './routes/submit-film'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as WorkspaceRouteImport } from './routes/workspace'
 import { Route as AdminWorkstationsRouteImport } from './routes/admin/workstations'
+import { Route as ApiHostingerIncomingRouteImport } from './routes/api/hostinger-incoming'
 import { Route as AuthCallbackRouteImport } from './routes/auth/callback'
 import { Route as AuthConfirmRouteImport } from './routes/auth/confirm'
 import { Route as TitleIdRouteImport } from './routes/title.$id'
 import { Route as ApiA2aIndexRouteImport } from './routes/api/a2a/index'
 import { Route as ApiA2aAgentCardRouteImport } from './routes/api/a2a/agent-card'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiBuyerPosterRouteImport } from './routes/api/buyer/poster'
 import { Route as ApiRazorpayWebhookRouteImport } from './routes/api/razorpay/webhook'
 
 const IndexRoute = IndexRouteImport.update({
@@ -148,6 +151,11 @@ const StudioRoute = StudioRouteImport.update({
   path: '/studio',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SubmitConceptRoute = SubmitConceptRouteImport.update({
+  id: '/submit-concept',
+  path: '/submit-concept',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SubmitFilmRoute = SubmitFilmRouteImport.update({
   id: '/submit-film',
   path: '/submit-film',
@@ -172,6 +180,11 @@ const AdminWorkstationsRoute = AdminWorkstationsRouteImport.update({
   id: '/workstations',
   path: '/workstations',
   getParentRoute: () => AdminRoute,
+} as any)
+const ApiHostingerIncomingRoute = ApiHostingerIncomingRouteImport.update({
+  id: '/api/hostinger-incoming',
+  path: '/api/hostinger-incoming',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AuthCallbackRoute = AuthCallbackRouteImport.update({
   id: '/auth/callback',
@@ -203,6 +216,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiBuyerPosterRoute = ApiBuyerPosterRouteImport.update({
+  id: '/api/buyer/poster',
+  path: '/api/buyer/poster',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiRazorpayWebhookRoute = ApiRazorpayWebhookRouteImport.update({
   id: '/api/razorpay/webhook',
   path: '/api/razorpay/webhook',
@@ -231,16 +249,19 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/studio': typeof StudioRoute
+  '/submit-concept': typeof SubmitConceptRoute
   '/submit-film': typeof SubmitFilmRoute
   '/terms': typeof TermsRoute
   '/verify-email': typeof VerifyEmailRoute
   '/workspace': typeof WorkspaceRoute
   '/admin/workstations': typeof AdminWorkstationsRoute
+  '/api/hostinger-incoming': typeof ApiHostingerIncomingRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/title/$id': typeof TitleIdRoute
   '/api/a2a/agent-card': typeof ApiA2aAgentCardRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/buyer/poster': typeof ApiBuyerPosterRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
   '/api/a2a/': typeof ApiA2aIndexRoute
 }
@@ -266,16 +287,19 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/studio': typeof StudioRoute
+  '/submit-concept': typeof SubmitConceptRoute
   '/submit-film': typeof SubmitFilmRoute
   '/terms': typeof TermsRoute
   '/verify-email': typeof VerifyEmailRoute
   '/workspace': typeof WorkspaceRoute
   '/admin/workstations': typeof AdminWorkstationsRoute
+  '/api/hostinger-incoming': typeof ApiHostingerIncomingRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/title/$id': typeof TitleIdRoute
   '/api/a2a/agent-card': typeof ApiA2aAgentCardRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/buyer/poster': typeof ApiBuyerPosterRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
   '/api/a2a': typeof ApiA2aIndexRoute
 }
@@ -302,16 +326,19 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/studio': typeof StudioRoute
+  '/submit-concept': typeof SubmitConceptRoute
   '/submit-film': typeof SubmitFilmRoute
   '/terms': typeof TermsRoute
   '/verify-email': typeof VerifyEmailRoute
   '/workspace': typeof WorkspaceRoute
   '/admin/workstations': typeof AdminWorkstationsRoute
+  '/api/hostinger-incoming': typeof ApiHostingerIncomingRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/title/$id': typeof TitleIdRoute
   '/api/a2a/agent-card': typeof ApiA2aAgentCardRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/buyer/poster': typeof ApiBuyerPosterRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
   '/api/a2a/': typeof ApiA2aIndexRoute
 }
@@ -339,16 +366,19 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signup'
     | '/studio'
+    | '/submit-concept'
     | '/submit-film'
     | '/terms'
     | '/verify-email'
     | '/workspace'
     | '/admin/workstations'
+    | '/api/hostinger-incoming'
     | '/auth/callback'
     | '/auth/confirm'
     | '/title/$id'
     | '/api/a2a/agent-card'
     | '/api/auth/$'
+    | '/api/buyer/poster'
     | '/api/razorpay/webhook'
     | '/api/a2a/'
   fileRoutesByTo: FileRoutesByTo
@@ -374,16 +404,19 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signup'
     | '/studio'
+    | '/submit-concept'
     | '/submit-film'
     | '/terms'
     | '/verify-email'
     | '/workspace'
     | '/admin/workstations'
+    | '/api/hostinger-incoming'
     | '/auth/callback'
     | '/auth/confirm'
     | '/title/$id'
     | '/api/a2a/agent-card'
     | '/api/auth/$'
+    | '/api/buyer/poster'
     | '/api/razorpay/webhook'
     | '/api/a2a'
   id:
@@ -409,16 +442,19 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signup'
     | '/studio'
+    | '/submit-concept'
     | '/submit-film'
     | '/terms'
     | '/verify-email'
     | '/workspace'
     | '/admin/workstations'
+    | '/api/hostinger-incoming'
     | '/auth/callback'
     | '/auth/confirm'
     | '/title/$id'
     | '/api/a2a/agent-card'
     | '/api/auth/$'
+    | '/api/buyer/poster'
     | '/api/razorpay/webhook'
     | '/api/a2a/'
   fileRoutesById: FileRoutesById
@@ -445,15 +481,18 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
   StudioRoute: typeof StudioRoute
+  SubmitConceptRoute: typeof SubmitConceptRoute
   SubmitFilmRoute: typeof SubmitFilmRoute
   TermsRoute: typeof TermsRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
   WorkspaceRoute: typeof WorkspaceRoute
+  ApiHostingerIncomingRoute: typeof ApiHostingerIncomingRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
   AuthConfirmRoute: typeof AuthConfirmRoute
   TitleIdRoute: typeof TitleIdRoute
   ApiA2aAgentCardRoute: typeof ApiA2aAgentCardRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiBuyerPosterRoute: typeof ApiBuyerPosterRoute
   ApiRazorpayWebhookRoute: typeof ApiRazorpayWebhookRoute
   ApiA2aIndexRoute: typeof ApiA2aIndexRoute
 }
@@ -607,6 +646,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StudioRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/submit-concept': {
+      id: '/submit-concept'
+      path: '/submit-concept'
+      fullPath: '/submit-concept'
+      preLoaderRoute: typeof SubmitConceptRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/submit-film': {
       id: '/submit-film'
       path: '/submit-film'
@@ -641,6 +687,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/workstations'
       preLoaderRoute: typeof AdminWorkstationsRouteImport
       parentRoute: typeof AdminRoute
+    }
+    '/api/hostinger-incoming': {
+      id: '/api/hostinger-incoming'
+      path: '/api/hostinger-incoming'
+      fullPath: '/api/hostinger-incoming'
+      preLoaderRoute: typeof ApiHostingerIncomingRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/auth/callback': {
       id: '/auth/callback'
@@ -682,6 +735,13 @@ declare module '@tanstack/react-router' {
       path: '/api/auth/$'
       fullPath: '/api/auth/$'
       preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/buyer/poster': {
+      id: '/api/buyer/poster'
+      path: '/api/buyer/poster'
+      fullPath: '/api/buyer/poster'
+      preLoaderRoute: typeof ApiBuyerPosterRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/razorpay/webhook': {
@@ -726,15 +786,18 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,
   StudioRoute: StudioRoute,
+  SubmitConceptRoute: SubmitConceptRoute,
   SubmitFilmRoute: SubmitFilmRoute,
   TermsRoute: TermsRoute,
   VerifyEmailRoute: VerifyEmailRoute,
   WorkspaceRoute: WorkspaceRoute,
+  ApiHostingerIncomingRoute: ApiHostingerIncomingRoute,
   AuthCallbackRoute: AuthCallbackRoute,
   AuthConfirmRoute: AuthConfirmRoute,
   TitleIdRoute: TitleIdRoute,
   ApiA2aAgentCardRoute: ApiA2aAgentCardRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiBuyerPosterRoute: ApiBuyerPosterRoute,
   ApiRazorpayWebhookRoute: ApiRazorpayWebhookRoute,
   ApiA2aIndexRoute: ApiA2aIndexRoute,
 }
