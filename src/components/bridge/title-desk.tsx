@@ -6,13 +6,14 @@ import { Button } from "@/components/ui/button";
 import { AssetPosterSlot } from "@/components/bridge/asset-preview-gallery";
 import { createTitle, listTitles } from "@/lib/bridge/titles";
 import { listTitleAssets } from "@/lib/bridge/assets";
+import { withRequestTimeout } from "@/lib/bridge/request-timeout";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
 
 export function TitleList({ empty, query = "" }: { empty: string; query?: string }) {
   const titlesQ = useQuery({
     queryKey: ["bridge-titles"],
-    queryFn: () => listTitles(),
+    queryFn: () => withRequestTimeout(() => listTitles(), 12_000, "Title gallery"),
     staleTime: 30_000,
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,
@@ -21,18 +22,25 @@ export function TitleList({ empty, query = "" }: { empty: string; query?: string
   const titles = (titlesQ.data?.titles ?? []).filter((t) =>
     !query || `${t.name} ${t.language} ${t.year ?? ""}`.toLowerCase().includes(query.toLowerCase())
   );
-  if (titlesQ.isPending) return <p className="text-sm text-muted">Loading gallery…</p>;
+  if (titlesQ.isPending) return <p role="status" className="text-sm text-muted">Loading gallery… (12-second limit)</p>;
   if (titlesQ.isError) {
     return (
       <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-accent">
-        <p>Could not load the title gallery.</p>
+        <p>Could not load the title gallery. The request failed or timed out; this is not an empty catalogue.</p>
         <Button type="button" onClick={() => void titlesQ.refetch()}>Retry</Button>
       </div>
     );
   }
   if (!titles.length) return <p className="text-sm text-muted">{empty}</p>;
   return (
-    <TitlePosterGallery titles={titles} />
+    <div className="space-y-3">
+      {titles.length === 200 ? (
+        <p role="status" className="rounded-lg border border-line p-3 text-xs text-muted">
+          At least 200 records were returned. This list is capped; additional titles may exist. The full catalogue total is not verified.
+        </p>
+      ) : null}
+      <TitlePosterGallery titles={titles} />
+    </div>
   );
 }
 
