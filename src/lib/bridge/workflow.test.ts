@@ -515,3 +515,34 @@ test("Legal Reviewer cannot approve a Studio title they represent", async () => 
     await f.db.close();
   }
 });
+
+test("only an assigned independent Legal Reviewer can approve legal workflow across role boundaries", async () => {
+  const f = await fixture();
+  try {
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    const studio = { ...owner, userId: "studio-user", accountType: "studio" as const };
+    const buyer = { ...owner, userId: "buyer-user", accountType: "buyer" as const };
+    const investor = { ...owner, userId: "investor-user", accountType: "investor" as const };
+    const internalAdmin = { ...admin, userId: "internal-admin" };
+    const qcReviewer = { ...qc, userId: "qc-reviewer" };
+    const denied = [owner, studio, buyer, investor, internalAdmin, qcReviewer];
+    for (const actor of denied) {
+      await assert.rejects(
+        f.sql.transaction((tx) => f.review(tx, actor, {
+          titleId: "title-123",
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note: "Attempt role-isolation test",
+          grantId: randomUUID(),
+        })),
+        /Forbidden|Only an assigned Legal Reviewer/i,
+        actor.userId,
+      );
+    }
+    assert.equal((await f.sql.query("select * from bridge_legal_cases")).length, 0);
+    assert.equal((await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status, "RIGHTS_REVIEW");
+    assert.equal((await f.sql.query("select * from bridge_audit_logs where action like 'workflow.legal.%'")).length, 0);
+  } finally {
+    await f.db.close();
+  }
+});
