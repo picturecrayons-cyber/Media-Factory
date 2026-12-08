@@ -18,6 +18,7 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
+import { listStudioMembers, updateStudioMembership, type StudioMember } from "@/lib/bridge/studio-members";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
 
@@ -655,6 +656,61 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
         ) : null}
       </div>
     </section>
+  );
+}
+
+
+function StudioManagementDesk() {
+  const qc = useQueryClient();
+  const query = useQuery({ queryKey: ["founder-studio-members"], queryFn: () => listStudioMembers() });
+  const mutation = useMutation({
+    mutationFn: (data: { organizationId: string; userId: string; membershipRole: "owner" | "admin" | "member" | "producer" | "dit"; status: "active" | "suspended" }) =>
+      updateStudioMembership({ data }),
+    onSuccess: () => {
+      toast.success("Studio membership updated");
+      void qc.invalidateQueries({ queryKey: ["founder-studio-members"] });
+      void qc.invalidateQueries({ queryKey: ["bridge-audit"] });
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Studio membership update failed"),
+  });
+  if (query.isPending) return <section className="space-y-3"><h2 className="font-display text-2xl font-semibold">Studio governance</h2><p className="text-sm text-muted">Loading Production Studio memberships…</p></section>;
+  if (query.isError) return <section className="space-y-3"><h2 className="font-display text-2xl font-semibold">Studio governance</h2><p role="alert" className="text-sm text-accent">Studio memberships unavailable. No empty roster is assumed.</p></section>;
+  const members = query.data?.members ?? [];
+  return (
+    <section className="space-y-4">
+      <div>
+        <h2 className="font-display text-2xl font-semibold text-fg">Studio governance</h2>
+        <p className="text-xs text-muted">Founder-only organization membership administration. Last active owner protection is enforced server-side.</p>
+      </div>
+      <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
+        <table className="w-full min-w-[760px] text-left text-sm">
+          <thead><tr className="border-b border-line text-xs text-muted"><th className="p-3">Studio</th><th className="p-3">Member</th><th className="p-3">Role</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead>
+          <tbody>
+            {members.map((member) => <StudioMembershipRow key={member.userId + member.organizationId} member={member} busy={mutation.isPending} onSave={(data) => mutation.mutate(data)} />)}
+            {!members.length ? <tr><td className="p-4 text-muted" colSpan={5}>No Studio memberships returned from Production.</td></tr> : null}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function StudioMembershipRow({ member, busy, onSave }: {
+  member: StudioMember;
+  busy: boolean;
+  onSave: (data: { organizationId: string; userId: string; membershipRole: "owner" | "admin" | "member" | "producer" | "dit"; status: "active" | "suspended" }) => void;
+}) {
+  const [role, setRole] = useState(member.membershipRole as "owner" | "admin" | "member" | "producer" | "dit");
+  const [status, setStatus] = useState(member.status as "active" | "suspended");
+  const dirty = role !== member.membershipRole || status !== member.status;
+  return (
+    <tr className="border-b border-line last:border-0">
+      <td className="p-3">{member.organizationName ?? "Studio"}</td>
+      <td className="p-3"><div className="font-medium">{member.displayName}</div><div className="text-xs text-muted">{member.email}</div></td>
+      <td className="p-3"><select aria-label="Membership role" className="rounded border border-line bg-surface px-2 py-1" value={role} onChange={(event) => setRole(event.target.value as typeof role)}>{["owner","admin","member","producer","dit"].map((value) => <option key={value} value={value}>{value}</option>)}</select></td>
+      <td className="p-3"><select aria-label="Membership status" className="rounded border border-line bg-surface px-2 py-1" value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>{["active","suspended"].map((value) => <option key={value} value={value}>{value}</option>)}</select></td>
+      <td className="p-3"><Button size="sm" disabled={!dirty || busy || !member.organizationId} onClick={() => member.organizationId && onSave({ organizationId: member.organizationId, userId: member.userId, membershipRole: role, status })}>Save</Button></td>
+    </tr>
   );
 }
 
