@@ -409,7 +409,7 @@ it("keeps server-side conflict-of-interest checks in every privileged title revi
 it("guards the shared QC/Legal reviewWorkflow handler itself against title conflicts", () => {
   const source = readFileSync(new URL("./title-licensing.ts", import.meta.url), "utf8");
   const start = source.indexOf("export async function reviewWorkflow(");
-  const end = source.indexOf("\\nexport const reviewTitleWorkflow", start);
+  const end = source.indexOf("\nexport const reviewTitleWorkflow", start);
   assert.ok(start >= 0 && end > start, "reviewWorkflow handler must exist");
   const handler = source.slice(start, end);
   assert.match(handler, /owner_user_id,owner_account_type,owner_organization_id/,
