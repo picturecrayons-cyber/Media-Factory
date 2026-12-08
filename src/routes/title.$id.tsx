@@ -42,6 +42,7 @@ import {
 } from "@/lib/bridge/multipart-upload";
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
 import { ProductionDocumentReview } from "@/components/bridge/production-document-review";
+import { LinkedLegalDocumentsReview } from "@/components/bridge/linked-legal-documents-review";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -284,15 +285,21 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           onAssetsChanged={() => assetsQ.refetch()}
         />
       ) : activeTab === "Production" && !buyerView ? (
-        <ProductionAssetsPanel
-          canReviewDocuments={Boolean(actor.internalRole && ["legal_reviewer", "admin", "super_admin"].includes(actor.internalRole))}
-          titleId={title.id}
-          masterLanguage={title.masterLanguage ?? null}
-          locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)}
-          assets={productionAssets}
-          loading={productionAssetsQ.isPending}
-          error={productionAssetsQ.error instanceof Error ? productionAssetsQ.error.message : null}
-        />
+        <>
+          <ProductionAssetsPanel
+            canReviewDocuments={Boolean(actor.internalRole && ["legal_reviewer", "admin", "super_admin"].includes(actor.internalRole))}
+            titleId={title.id}
+            masterLanguage={title.masterLanguage ?? null}
+            locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)}
+            assets={productionAssets}
+            loading={productionAssetsQ.isPending}
+            error={productionAssetsQ.error instanceof Error ? productionAssetsQ.error.message : null}
+          />
+          <LinkedLegalDocumentsReview
+            titleId={title.id}
+            allowed={Boolean(actor.internalRole && ["legal_reviewer", "admin", "super_admin"].includes(actor.internalRole))}
+          />
+        </>
       ) : null}
     </div>
   );
