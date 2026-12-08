@@ -22,6 +22,7 @@ import { listStudioMembers, updateStudioMembership, type StudioMember } from "@/
 import { listFounderDeals, updateFounderDealStatus } from "@/lib/bridge/deals";
 import { listFounderBuyerProspects, updateFounderBuyerProspect } from "@/lib/bridge/marketplace-admin";
 import { listPendingStoryConcepts, updateStoryConceptCuration } from "@/lib/bridge/story-concept-api";
+import { configureServiceRate, configureTaxRate, configureSettlementRule, listFinanceConfiguration } from "@/lib/bridge/commercial-admin";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
 
@@ -46,6 +47,8 @@ function Internal() {
             canManageMarketplace={actor.internalRole === "super_admin" && hasPermission(actor, "marketplace.manage")}
             canReadStoryConcepts={hasPermission(actor, "submissions.read") || hasPermission(actor, "title.rights_review")}
             canManageStoryConcepts={hasPermission(actor, "submissions.manage") || hasPermission(actor, "title.rights_review")}
+            canReadFinance={hasPermission(actor, "finance.read")}
+            canManageFinance={actor.internalRole === "super_admin" && hasPermission(actor, "finance.manage")}
           />
         </BridgeShell>
       )}
@@ -66,6 +69,8 @@ function InternalBody({
   canManageMarketplace,
   canReadStoryConcepts,
   canManageStoryConcepts,
+  canReadFinance,
+  canManageFinance,
 }: {
   canInvite: boolean;
   canPublish: boolean;
@@ -79,6 +84,8 @@ function InternalBody({
   canManageMarketplace: boolean;
   canReadStoryConcepts: boolean;
   canManageStoryConcepts: boolean;
+  canReadFinance: boolean;
+  canManageFinance: boolean;
 }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
@@ -95,6 +102,7 @@ function InternalBody({
       {canReadDeals ? <DealManagementDesk canManage={canManageDeals} /> : null}
       {canReadMarketplace ? <MarketplaceDesk canManage={canManageMarketplace} /> : null}
       {canReadStoryConcepts ? <StoryConceptDesk canManage={canManageStoryConcepts} /> : null}
+      {canReadFinance ? <FinanceDesk canManage={canManageFinance} /> : null}
 
       {/* 3. Catalog Queue */}
       <section className="space-y-4">
@@ -695,6 +703,69 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
 
 
 
+
+
+function FinanceDesk({ canManage }: { canManage: boolean }) {
+  const qc = useQueryClient();
+  const query = useQuery({ queryKey: ["founder-finance-config"], queryFn: () => listFinanceConfiguration() });
+  const rateMutation = useMutation({
+    mutationFn: (data: { serviceCode: string; basePricePaise: number; minimumPricePaise: number; costBasisPaise: number; targetMarginPercent: number; sourceNote: string; activate: boolean }) => configureServiceRate({ data }),
+    onSuccess: () => { toast.success("Service rate version saved"); void qc.invalidateQueries({ queryKey: ["founder-finance-config"] }); void qc.invalidateQueries({ queryKey: ["bridge-audit"] }); },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Service rate update failed"),
+  });
+  const taxMutation = useMutation({
+    mutationFn: (data: { ratePercent: number; activate: boolean }) => configureTaxRate({ data }),
+    onSuccess: () => { toast.success("Tax rate version saved"); void qc.invalidateQueries({ queryKey: ["founder-finance-config"] }); void qc.invalidateQueries({ queryKey: ["bridge-audit"] }); },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Tax rate update failed"),
+  });
+  const settlementMutation = useMutation({
+    mutationFn: (data: { titleId: string | null; beneficiaryType: "CREATOR" | "RIGHTS_HOLDER" | "INVESTOR" | "DISTRIBUTOR" | "PARTNER" | "BRIDGE"; basis: "REVENUE" | "NET_AFTER_TAX" | "NET_AFTER_COSTS"; percentageBps: number | null; fixedAmountPaise: number | null; activate: boolean }) => configureSettlementRule({ data }),
+    onSuccess: () => { toast.success("Settlement rule version saved"); void qc.invalidateQueries({ queryKey: ["founder-finance-config"] }); void qc.invalidateQueries({ queryKey: ["bridge-audit"] }); },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Settlement rule update failed"),
+  });
+  const [serviceCode, setServiceCode] = useState("");
+  const [basePrice, setBasePrice] = useState("");
+  const [minimumPrice, setMinimumPrice] = useState("0");
+  const [costBasis, setCostBasis] = useState("0");
+  const [margin, setMargin] = useState("0");
+  const [sourceNote, setSourceNote] = useState("");
+  const [activateRate, setActivateRate] = useState(false);
+  const [taxRate, setTaxRate] = useState("");
+  const [activateTax, setActivateTax] = useState(false);
+  const [beneficiaryType, setBeneficiaryType] = useState<"CREATOR" | "RIGHTS_HOLDER" | "INVESTOR" | "DISTRIBUTOR" | "PARTNER" | "BRIDGE">("CREATOR");
+  const [basis, setBasis] = useState<"REVENUE" | "NET_AFTER_TAX" | "NET_AFTER_COSTS">("REVENUE");
+  const [percentage, setPercentage] = useState("");
+  const [fixedAmount, setFixedAmount] = useState("");
+  const [settlementTitleId, setSettlementTitleId] = useState("");
+  const [activateSettlement, setActivateSettlement] = useState(false);
+  if (query.isPending) return <section><h2 className="font-display text-2xl font-semibold">Finance control</h2><p className="text-sm text-muted">Loading Production finance configuration…</p></section>;
+  if (query.isError) return <section><h2 className="font-display text-2xl font-semibold">Finance control</h2><p role="alert" className="text-sm text-accent">Finance configuration unavailable.</p></section>;
+  const config = query.data;
+  return <section className="space-y-5">
+    <div><h2 className="font-display text-2xl font-semibold">Finance control</h2><p className="text-xs text-muted">Versioned service pricing, tax and settlement rules. Each change is audited; activating a version closes the previous active version.</p></div>
+    <div className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+      <h3 className="font-semibold">Service pricing</h3>
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {config.services.map((service: any) => <div key={service.code} className="rounded-lg border border-line p-3 text-sm"><div className="font-medium">{service.name}</div><div className="text-xs text-muted">{service.code} · {service.category}</div><div className="mt-1">{service.rate_active ? "Active v" + service.version + ": ₹" + (Number(service.base_price_paise ?? 0)/100).toLocaleString("en-IN") : "No active rate"}</div></div>)}
+      </div>
+      {canManage ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <select aria-label="Service code" className="rounded border border-line bg-surface px-2 py-2" value={serviceCode} onChange={(event) => setServiceCode(event.target.value)}><option value="">Select service</option>{config.services.filter((service: any) => service.active).map((service: any) => <option key={service.code} value={service.code}>{service.name}</option>)}</select>
+        <input aria-label="Base price rupees" type="number" min="0" step="0.01" value={basePrice} onChange={(event) => setBasePrice(event.target.value)} className="rounded border border-line bg-surface px-2 py-2" placeholder="Base price ₹" />
+        <input aria-label="Minimum price rupees" type="number" min="0" step="0.01" value={minimumPrice} onChange={(event) => setMinimumPrice(event.target.value)} className="rounded border border-line bg-surface px-2 py-2" placeholder="Minimum ₹" />
+        <input aria-label="Cost basis rupees" type="number" min="0" step="0.01" value={costBasis} onChange={(event) => setCostBasis(event.target.value)} className="rounded border border-line bg-surface px-2 py-2" placeholder="Cost basis ₹" />
+        <input aria-label="Target margin percent" type="number" min="0" max="100" step="0.01" value={margin} onChange={(event) => setMargin(event.target.value)} className="rounded border border-line bg-surface px-2 py-2" placeholder="Target margin %" />
+        <input aria-label="Pricing source note" value={sourceNote} onChange={(event) => setSourceNote(event.target.value)} className="rounded border border-line bg-surface px-2 py-2 sm:col-span-2" placeholder="Pricing source / rationale" />
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={activateRate} onChange={(event) => setActivateRate(event.target.checked)} /> Activate new version</label>
+        <Button size="sm" disabled={!serviceCode || !basePrice || !sourceNote.trim() || rateMutation.isPending} onClick={() => rateMutation.mutate({ serviceCode, basePricePaise: Math.round(Number(basePrice)*100), minimumPricePaise: Math.round(Number(minimumPrice)*100), costBasisPaise: Math.round(Number(costBasis)*100), targetMarginPercent: Number(margin), sourceNote, activate: activateRate })}>Save service rate</Button>
+      </div> : <p className="text-xs text-muted">Read-only finance access.</p>}
+    </div>
+    {canManage ? <div className="grid gap-3 md:grid-cols-2">
+      <div className="rounded-2xl border border-line bg-surface p-4 space-y-3"><h3 className="font-semibold">GST / tax rate</h3><input aria-label="Tax rate percent" type="number" min="0" max="100" step="0.01" value={taxRate} onChange={(event) => setTaxRate(event.target.value)} className="w-full rounded border border-line bg-surface px-2 py-2" placeholder="Tax rate %" /><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={activateTax} onChange={(event) => setActivateTax(event.target.checked)} /> Activate new tax rate</label><Button size="sm" disabled={!taxRate || taxMutation.isPending} onClick={() => taxMutation.mutate({ ratePercent: Number(taxRate), activate: activateTax })}>Save tax rate</Button><div className="text-xs text-muted">{config.taxes.map((tax: any) => tax.currency + " " + tax.rate_percent + "% · " + (tax.active ? "ACTIVE" : "INACTIVE")).join(" | ")}</div></div>
+      <div className="rounded-2xl border border-line bg-surface p-4 space-y-3"><h3 className="font-semibold">Settlement rule</h3><div className="grid grid-cols-2 gap-2"><select aria-label="Beneficiary type" className="rounded border border-line bg-surface px-2 py-2" value={beneficiaryType} onChange={(event) => setBeneficiaryType(event.target.value as typeof beneficiaryType)}>{["CREATOR","RIGHTS_HOLDER","INVESTOR","DISTRIBUTOR","PARTNER","BRIDGE"].map((v) => <option key={v}>{v}</option>)}</select><select aria-label="Settlement basis" className="rounded border border-line bg-surface px-2 py-2" value={basis} onChange={(event) => setBasis(event.target.value as typeof basis)}>{["REVENUE","NET_AFTER_TAX","NET_AFTER_COSTS"].map((v) => <option key={v}>{v}</option>)}</select></div><input aria-label="Title ID optional" value={settlementTitleId} onChange={(event) => setSettlementTitleId(event.target.value)} className="w-full rounded border border-line bg-surface px-2 py-2" placeholder="Title ID (blank = global rule)" /><div className="grid grid-cols-2 gap-2"><input aria-label="Beneficiary percentage" type="number" min="0" max="100" step="0.01" value={percentage} onChange={(event) => setPercentage(event.target.value)} className="rounded border border-line bg-surface px-2 py-2" placeholder="Share %" /><input aria-label="Fixed amount rupees" type="number" min="0" step="0.01" value={fixedAmount} onChange={(event) => setFixedAmount(event.target.value)} className="rounded border border-line bg-surface px-2 py-2" placeholder="Fixed ₹" /></div><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={activateSettlement} onChange={(event) => setActivateSettlement(event.target.checked)} /> Activate new version</label><Button size="sm" disabled={(!percentage && !fixedAmount) || settlementMutation.isPending} onClick={() => settlementMutation.mutate({ titleId: settlementTitleId.trim() || null, beneficiaryType, basis, percentageBps: percentage ? Math.round(Number(percentage)*100) : null, fixedAmountPaise: fixedAmount ? Math.round(Number(fixedAmount)*100) : null, activate: activateSettlement })}>Save settlement rule</Button></div>
+    </div> : null}
+    <div className="rounded-2xl border border-line bg-surface p-4"><h3 className="font-semibold">Active settlement rules</h3><ul className="mt-2 space-y-1 text-xs text-muted">{config.settlementRules.filter((rule: any) => rule.active).map((rule: any) => <li key={rule.id}>{rule.title_id ?? "GLOBAL"} · {rule.beneficiary_type} · {rule.basis} · {rule.percentage_bps != null ? Number(rule.percentage_bps)/100 + "%" : "₹" + (Number(rule.fixed_amount_paise)/100).toLocaleString("en-IN")}</li>)}</ul></div>
+  </section>;
+}
 
 function StoryConceptDesk({ canManage }: { canManage: boolean }) {
   const qc = useQueryClient();
