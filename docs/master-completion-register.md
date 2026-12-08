@@ -187,3 +187,35 @@ A feature is meaningful as complete only when it is deployed to the Live Crayons
 - Production release decision: HOLD / NO-GO.
 
 Do not merge all PRs together. Review and verify each PR independently, merge only after its required gates pass, then deploy and verify the intended feature in the Live App. Preserve existing Loop TVOD behaviour.
+
+
+## 11. Official Ownership Verification status — Production-only records
+
+**PRODUCTION HOLD / NO-GO.** This is the current official ownership-verification status as confirmed by the user on 2026-12-09.
+
+Important environment distinction:
+- The referenced ownership records / data exist in **Production**.
+- Those records are **not present in Testing**. Do not assume Production ownership data is replicated in Testing, and do not use Testing absence as evidence that Production records are absent.
+- Testing remains read-only for this verification; no Testing records were created or changed.
+- No Production deployment, migration, approval, or data change was performed.
+
+| Item | Official status | Notes |
+|---|---|---|
+| Empty-evidence and rejected-review handling | IMPLEMENTED | Implementation status only; does not certify any title's ownership |
+| Jananam | NOT VERIFIED | Owner-organisation mismatch; evidence missing |
+| Pranayam | NOT VERIFIED | Owner-organisation mismatch; evidence missing |
+| Malayalakkara | NOT VERIFIED | Third-party rights evidence and independent review pending |
+
+Ownership completion requires all of the following:
+1. Actual documentary evidence.
+2. Matching ownership records.
+3. Verified identity.
+4. Independent Legal approval.
+5. Audit trail.
+
+Until every requirement is proven for the relevant title:
+- No title may be marked VERIFIED.
+- Loop publication must not treat ownership as cleared.
+- Production promotion must not treat ownership as cleared.
+
+The Production-only data distinction is a user-confirmed environment fact in this register; it is not a claim that the underlying records have been freshly re-read or independently reconciled in this update.
