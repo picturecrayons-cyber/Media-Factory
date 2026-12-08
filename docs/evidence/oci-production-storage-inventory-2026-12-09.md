@@ -69,3 +69,59 @@ No OCI credentials, private keys, passwords, or authentication codes are recorde
 **Production release:** HOLD — NOT CERTIFIED.
 
 This record is an evidence note, not an approval or certification.
+
+## 6. IAM identity and policy review — user-provided Console evidence
+
+The following observations were supplied from the OCI Console during this review. They are recorded as screenshot/text evidence, not as an independent OCI API inspection.
+
+### Default identity domain
+
+- Domain: `Default`; status: Active; home region: India West (Mumbai).
+- User `abijithasokan@crayonspictures.com` is Active.
+- The `Administrators` group contains `abijithasokan@crayonspictures.com`.
+- The same user is assigned the `Identity Domain Administrator` role in the Default domain.
+- The Default domain showed two groups: `All Domain Users` and `Administrators`.
+
+### `Tenant Admin Policy` — Active
+
+Compartment: `picturecrayons (root)`
+
+Statement shown in OCI Console:
+
+```text
+ALLOW GROUP Administrators to manage all-resources IN TENANCY
+```
+
+Assessment:
+- This grants the `Administrators` group tenancy-wide `manage all-resources` permissions.
+- Since the reviewed user is shown as a member of that group, the user is included in this policy's principal scope.
+- This is broad tenancy-level authority, not a least-privilege Production storage identity.
+- Do not change or remove this policy as part of this evidence-only review; any redesign requires a separately reviewed access plan to avoid lockout or service disruption.
+
+### `bridge-storage-copy-policy` — Active
+
+Compartment: `picturecrayons (root)`
+
+Statement shown in OCI Console:
+
+```text
+Allow service objectstorage-ap-mumbai-1 to manage object-family in tenancy where any {request.permission='OBJECT_READ', request.permission='OBJECT_INSPECT', request.permission='OBJECT_CREATE', request.permission='OBJECT_OVERWRITE', request.permission='OBJECT_DELETE'}
+```
+
+Assessment:
+- Principal is the Mumbai Object Storage service principal: `service objectstorage-ap-mumbai-1`.
+- The listed permissions are object read, inspect, create, overwrite and delete.
+- Scope is `object-family` in the tenancy, constrained by the listed request permissions; no specific bucket or compartment restriction is visible in the statement.
+- This is a service-principal policy, not proof that the StreamVista/Bridge/Loop application identity can access the buckets.
+- The policy description refers to copyObject, but the displayed statement includes the broader listed object permissions. Treat its effective use and necessity as requiring independent security review.
+
+### Verification boundary and next checks
+
+- The two policy statements and Default-domain group membership are recorded from user-provided OCI Console text.
+- No direct OCI API call, policy simulation, effective-permission evaluation, object upload/HEAD/GET, or checksum test was performed by this session.
+- The reviewed material does not establish a dedicated restricted Production application identity, bucket-specific Primary/Recovery access, or successful Recovery copy.
+- The separate `crayonscreatorstudiocloud` domain is Active, but its group membership and policy assignments have not yet been reviewed.
+
+**IAM review status:** POLICY TEXT PARTIALLY VERIFIED FROM USER-PROVIDED CONSOLE EVIDENCE.  
+**Least-privilege Production identity:** NOT VERIFIED.  
+**Primary/Recovery object access and integrity tests:** NOT PERFORMED.
