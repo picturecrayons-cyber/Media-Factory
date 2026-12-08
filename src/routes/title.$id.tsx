@@ -158,10 +158,20 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const distributionReady = Boolean(
     pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
   );
+  const hasPersonalLegalConflict =
+    actor.internalRole === "legal_reviewer" && title.ownerUserId === actor.userId;
 
   return (
     <div className="space-y-5">
       <WorkflowDesk title={title} actor={actor} />
+      {hasPersonalLegalConflict ? (
+        <aside role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <p className="font-semibold">Conflict of interest — legal review prohibited</p>
+          <p className="mt-1">
+            Your account is the recorded owner of this title. You must not review, accept, reject or approve its rights evidence. An independent, title-assigned Legal Reviewer must handle this review. Super Admin approval and all existing QC, licensing and publication gates remain separate.
+          </p>
+        </aside>
+      ) : null}
       <OwnerTitleLicenseDesk actor={actor} titleId={title.id} />
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
@@ -290,7 +300,10 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             canReviewDocuments={Boolean(actor.internalRole && ["legal_reviewer", "admin", "super_admin"].includes(actor.internalRole))}
             titleId={title.id}
             masterLanguage={title.masterLanguage ?? null}
-            locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)}
+            locked={
+              !canOperateOnTitle(actor, title, "title.update_own", "title.license") ||
+              !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
+            }
             assets={productionAssets}
             loading={productionAssetsQ.isPending}
             error={productionAssetsQ.error instanceof Error ? productionAssetsQ.error.message : null}
@@ -1075,20 +1088,22 @@ function FileTypeCard({
           </p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2">
-          <label className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold ${ready ? "border border-line bg-surface" : "bg-fg text-bg"} ${busy || locked || !canUpload ? "pointer-events-none opacity-50" : ""}`}>
-            {busy ? "Uploading…" : ready ? "Replace" : "Upload"}
-            <input
-              className="sr-only"
-              type="file"
-              accept={getOttIngestAccept(kind)}
-              disabled={busy || locked || !canUpload}
-              onChange={(e) => {
-                const file = e.currentTarget.files?.[0];
-                if (file) onFile(file);
-                e.currentTarget.value = "";
-              }}
-            />
-          </label>
+          {canUpload ? (
+            <label className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold ${ready ? "border border-line bg-surface" : "bg-fg text-bg"} ${busy || locked ? "pointer-events-none opacity-50" : ""}`}>
+              {busy ? "Uploading…" : ready ? "Replace" : "Upload"}
+              <input
+                className="sr-only"
+                type="file"
+                accept={getOttIngestAccept(kind)}
+                disabled={busy || locked}
+                onChange={(e) => {
+                  const file = e.currentTarget.files?.[0];
+                  if (file) onFile(file);
+                  e.currentTarget.value = "";
+                }}
+              />
+            </label>
+          ) : null}
           {onDownload ? (
             <button type="button" onClick={onDownload} className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-semibold">
               Download
