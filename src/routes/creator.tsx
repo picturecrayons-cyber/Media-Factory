@@ -4,7 +4,6 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
 import { TitleList } from "@/components/bridge/title-desk";
-import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { listTitles } from "@/lib/bridge/titles";
 
@@ -47,7 +46,7 @@ function CreatorDashboard({
     queryFn: () => listTitles(),
     retry: 1,
   });
-  const titles = (titlesQ.data?.titles ?? []).filter((title) => title.submissionType !== "story_concept");
+  const titles = (titlesQ.data?.titles ?? []).filter((title) => title.submissionType === "finished_film");
   const inProgress = titles.filter((title) => IN_PROGRESS.has(title.status));
   const licensingReady = titles.filter((title) => title.status === "LICENSING_READY");
   const live = titles.filter((title) => LIVE.has(title.status));
@@ -172,15 +171,6 @@ function CreatorDashboard({
             not itself approve QC, ownership, licensing or publication.
           </p>
           <NewSubmissionPanel />
-        </div>
-        <div className="space-y-3 rounded-2xl border border-line bg-surface p-5">
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted">Separate submission path</p>
-          <h3 className="font-display text-xl font-semibold">Story & Concept</h3>
-          <p className="text-sm leading-relaxed text-muted">
-            Keep story concepts separate from finished-film title records. A concept submission is not a
-            finished film or a license-ready asset.
-          </p>
-          <MyStoryConcepts />
         </div>
       </section>
 
