@@ -222,7 +222,15 @@ test("commercial terms are title-scoped and never impose Jananam 80:20 on other 
   const jananam = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: JANANAM_TVOD_AGREEMENT_VERSION };
   assert.equal(commercialTermsAreValidForTitle(JANANAM_TITLE_ID, jananam, ["TVOD"]), true);
   for (const titleId of ["f15e0a5385aaf8365f6ad730de747da0", "858f0ec5a11bc9acd2e9c20266541a3a", "testing-koodal-title-id"]) {
-    assert.equal(commercialTermsAreValidForTitle(titleId, jananam, ["TVOD"]), true);
+    assert.equal(commercialTermsAreValidForTitle(titleId, jananam, ["TVOD"]), false,
+      "Jananam's exact agreement snapshot must not validate against another title");
+    assert.equal(loopLicenseInput.safeParse({
+      titleId, territories: ["WORLDWIDE"], languages: ["Malayalam"],
+      windowStart: "2026-12-08T00:00:00.000Z", windowEnd: "2027-12-08T00:00:00.000Z",
+      exclusivity: "NON_EXCLUSIVE", agreementReference: "other-title-agreement",
+      ownershipReference: "other-title-ownership", rightsOwnerSharePct: 80, distributorSharePct: 20,
+      agreementVersion: JANANAM_TVOD_AGREEMENT_VERSION,
+    }).success, false, "Jananam agreement version cannot be drafted for another title");
     assert.equal(commercialTermsAreValidForTitle(titleId, { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: "title-specific-agreement-v2" }, ["TVOD"]), true);
     assert.equal(commercialTermsAreValidForTitle(titleId, { ...jananam, agreementVersion: "" }, ["TVOD"]), false);
   }
