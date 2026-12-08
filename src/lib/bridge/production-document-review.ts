@@ -41,9 +41,9 @@ async function requireLegalReviewer(userId: string, titleId: string) {
   }
   const title = await loadTitle(titleId);
   if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
-  assertNoTitleLegalReviewerConflict(actor, title);
+  const sql = await getSql();
+  await assertNoTitleLegalReviewerConflict(sql, actor, title);
   if (actor.internalRole === "legal_reviewer") {
-    const sql = await getSql();
     await assertActiveTitleLegalReviewerAssignment(sql, actor.userId, title.id);
   }
   return { actor, title };
