@@ -102,6 +102,11 @@ function DashboardBody() {
           <Stat label="Settled revenue" value={rupees(overview?.finance.settlementRevenuePaise)} />
           <Stat label="Bridge title records" value={countText(overview?.titles.total)} />
           <Stat label="Registered users" value={countText(overview?.users.total)} />
+          <Stat label="Creator accounts" value={countText(overview?.users.byAccountType.independent_creator)} />
+          <Stat label="Studio accounts" value={countText(overview?.users.byAccountType.studio)} />
+          <Stat label="Buyer accounts" value={countText(overview?.users.byAccountType.buyer)} />
+          <Stat label="Investor accounts" value={countText(overview?.users.byAccountType.investor)} />
+          <Stat label="Internal staff" value={countText(overview?.users.internalStaff)} />
           <Stat label="Studios / organizations" value={countText(overview?.users.organizations)} />
           <Stat label="Buyer prospects" value={countText(overview?.marketplace.buyerProspects)} />
           <Stat label="Commercial deals" value={countText(overview?.deals.total)} />
@@ -123,13 +128,13 @@ function DashboardBody() {
               ["Rights grants", overview.rights.grants],
               ["Legal cases", overview.rights.legalCases],
               ["Pending legal", overview.rights.legalByStatus.PENDING ?? 0],
-              ["Approved legal", overview.rights.legalByStatus.APPROVED ?? 0],
+              ["Approved legal", overview.rights.legalByStatus.APPROVED ?? 0],\n              ["Evidence reviews", overview.rights.evidenceReviews],
             ]} />
             <StatusPanel title="QC & Delivery" rows={[
               ["QC cases", overview.qc.cases],
               ["QC passed", overview.qc.byStatus.PASSED ?? 0],
               ["QC failed", overview.qc.byStatus.FAILED ?? 0],
-              ["Loop publications", overview.loop.publications],
+              ["Loop publications", overview.loop.publications],\n              ["Approved delivery jobs", overview.delivery.jobsByStatus.approved ?? 0],
             ]} />
             <StatusPanel title="Finance" rows={[
               ["Payment records", overview.finance.paymentRecords],
