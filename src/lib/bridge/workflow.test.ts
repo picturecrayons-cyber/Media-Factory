@@ -19,11 +19,11 @@ async function assertActiveTitleLegalReviewerAssignment(tx: Sql, reviewerUserId:
 }
 function assertNoTitleLegalReviewerConflict(
   actor: { userId: string; internalRole: string | null; organizationId?: string | null },
-  title: { owner_user_id: string; owner_account_type: string; owner_organization_id: string | null },
+  title: { ownerUserId: string; ownerAccountType: string; ownerOrganizationId: string | null },
 ) {
   if (actor.internalRole !== "legal_reviewer") return;
-  if (title.owner_user_id === actor.userId ||
-      (title.owner_account_type === "studio" && Boolean(title.owner_organization_id) && actor.organizationId === title.owner_organization_id)) {
+  if (title.ownerUserId === actor.userId ||
+      (title.ownerAccountType === "studio" && Boolean(title.ownerOrganizationId) && actor.organizationId === title.ownerOrganizationId)) {
     throw new Error("Conflict of interest: a Legal Reviewer cannot review a title they own or represent");
   }
 }
