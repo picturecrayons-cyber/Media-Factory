@@ -48,3 +48,20 @@ test("preserves action-required legal review status", () => {
   assert.equal(result.status, "ACTION_REQUIRED");
   assert.equal(result.legalEvidenceStatus, "ACTION_REQUIRED");
 });
+
+test("does not treat an empty evidence array as submitted evidence even when the case says APPROVED", () => {
+  const result = classifyOwnershipVerification({
+    ...verified,
+    legalCaseStatus: "APPROVED",
+    evidenceSubmitted: false,
+    reviewed: true,
+  });
+  assert.equal(result.status, "PENDING");
+  assert.equal(result.legalEvidenceStatus, "PENDING_REVIEW");
+});
+
+test("maps a completed REJECTED legal review to ACTION_REQUIRED", () => {
+  const result = classifyOwnershipVerification({ ...verified, legalCaseStatus: "REJECTED" });
+  assert.equal(result.status, "ACTION_REQUIRED");
+  assert.equal(result.legalEvidenceStatus, "ACTION_REQUIRED");
+});

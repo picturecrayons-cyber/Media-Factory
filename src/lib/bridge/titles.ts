@@ -363,7 +363,11 @@ async function loadOwnershipSignals(
     left join lateral (
       select
         status,
-        (evidence is not null and evidence <> '{}'::jsonb) as evidence_submitted,
+        case
+          when jsonb_typeof(evidence) = 'array' then jsonb_array_length(evidence) > 0
+          when jsonb_typeof(evidence) = 'object' then exists (select 1 from jsonb_object_keys(evidence))
+          else false
+        end as evidence_submitted,
         (reviewed_by is not null and reviewed_at is not null) as reviewed
       from bridge_legal_cases
       where title_id = t.id

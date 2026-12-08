@@ -29,7 +29,7 @@ export function classifyOwnershipVerification(input: OwnershipVerificationInput)
       ? "MATCHED"
       : "NOT_VERIFIED";
   const legalEvidenceStatus =
-    input.legalCaseStatus === "ACTION_REQUIRED"
+    input.legalCaseStatus === "ACTION_REQUIRED" || input.legalCaseStatus === "REJECTED"
       ? "ACTION_REQUIRED"
       : input.legalCaseStatus === "APPROVED" && input.evidenceSubmitted && input.reviewed
         ? "APPROVED"
