@@ -221,7 +221,7 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
 test("commercial terms are title-scoped and never impose Jananam 80:20 on other films", () => {
   const jananam = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: JANANAM_TVOD_AGREEMENT_VERSION };
   assert.equal(commercialTermsAreValidForTitle(JANANAM_TITLE_ID, jananam, ["TVOD"]), true);
-  for (const titleId of ["f15e0a5385aaf8365f6ad730de747da0", "858f0ec5a11bc9acd2e9c20266541a3a", "testing-koodal-title-id"]) {
+  for (const titleId of ["f15e0a5385aaf8365f6ad730de747da0", "858f0ec5a11bc9acd2e9c20266541a3a", "legacy-film-7"]) {
     assert.equal(commercialTermsAreValidForTitle(titleId, jananam, ["TVOD"]), false,
       "Jananam's exact agreement snapshot must not validate against another title");
     assert.equal(loopLicenseInput.safeParse({
