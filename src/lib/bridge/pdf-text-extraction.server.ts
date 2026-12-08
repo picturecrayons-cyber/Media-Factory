@@ -74,7 +74,12 @@ export function extractPdfText(bytes: Uint8Array, maxCharacters = 50_000) {
   }
 
   const text = extracted.join(" ")
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, " ")
+    .split("")
+    .filter((character) => {
+      const code = character.charCodeAt(0);
+      return !((code >= 0 && code <= 8) || code === 11 || code === 12 || (code >= 14 && code <= 31));
+    })
+    .join("")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, maxCharacters);
