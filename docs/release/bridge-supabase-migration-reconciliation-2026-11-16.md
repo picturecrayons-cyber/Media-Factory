@@ -18,6 +18,7 @@
 
 | Version | Name | SQL bytes | SHA-256 |
 |---|---|---:|---|
+| 20261208092817 | bridge_studio_member_invitations | 2059 | `989e249ecf704dbb7ecfc2ae9cda1d0d30691cf13c93cc9b873f2281fa2c3a6d` |
 | 20261207170000 | bridge_title_license_control_plane | 4807 | `13452b2c01ed43fe5a218f182d05be89095b22bba430d77a0333ae4475704365` |
 | 20260925141006 | create_legacy_import_schema | 5132 | `3acbcbd468f5548961115a5330ee1dcc31fb1a86710a67f82d12a01e219ae94a` |
 | 20260925170237 | bridge_auth_schema | 1661 | `4976e9459298d9aceac9d7b0e2b32db95a6bb73f04784eb2ab27f9c1da7fb50b` |
