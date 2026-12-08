@@ -274,7 +274,7 @@ export const acceptStudioMemberInvitation = createServerFn({ method: "POST" })
     if (actor.internalRole) throw new Error("Internal staff identities cannot accept Studio membership invitations");
     const hash = createHash("sha256").update(data.token).digest("hex");
     const sql = await getSql();
-    await sql.transaction(async (tx) => {
+    const outcome = await sql.transaction(async (tx) => {
       const rows = await tx<{
         id: string; organization_id: string; invitee_user_id: string; invitee_email: string;
         invited_by: string; status: string; expires_at: string;
@@ -299,7 +299,7 @@ export const acceptStudioMemberInvitation = createServerFn({ method: "POST" })
           entityId: invite.id,
           metadata: { organizationId: invite.organization_id },
         }, tx);
-        throw new Error("Invitation has expired");
+        return "expired" as const;
       }
       if (invite.invitee_user_id !== actor.userId) {
         throw new Error("This invitation belongs to a different Bridge account");
@@ -376,6 +376,7 @@ export const acceptStudioMemberInvitation = createServerFn({ method: "POST" })
         metadata: { organizationId: invite.organization_id, userId: invite.invitee_user_id, membershipRole: "member" },
       }, tx);
     });
+    if (outcome === "expired") throw new Error("Invitation has expired");
     return { accepted: true, membershipRole: "member" as const };
   });
 
