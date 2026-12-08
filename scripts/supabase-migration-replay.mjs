@@ -17,7 +17,7 @@ const { Pool } = pg;
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
-const EXPECTED_MIGRATIONS = 70;
+const EXPECTED_MIGRATIONS = 71;
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -50,9 +50,19 @@ if (
   );
 }
 
-const names = (await readdir(MIGRATIONS_DIR))
+const CANDIDATE_MIGRATIONS = new Set([
+  "20261209123000_bridge_authoritative_rights_oci_provenance.sql",
+]);
+const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
+const candidateNames = allNames.filter((name) => CANDIDATE_MIGRATIONS.has(name));
+const names = allNames.filter((name) => !CANDIDATE_MIGRATIONS.has(name));
+if (candidateNames.length !== CANDIDATE_MIGRATIONS.size) {
+  throw new Error(
+    `Expected ${CANDIDATE_MIGRATIONS.size} candidate migrations; found ${candidateNames.length}`,
+  );
+}
 
 if (names.length !== EXPECTED_MIGRATIONS) {
   throw new Error(
@@ -445,7 +455,23 @@ try {
       throw new Error(`Migration failed: ${name}: ${error?.message || error}`);
     }
     console.log(`[migration-replay] applied ${name}`);
+    // Replay the PR's additive candidate migration only after the immutable
+  // Production-ledger migrations have passed manifest verification. This runs
+  // exclusively against the disposable local Supabase database above.
+  for (const name of candidateNames) {
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(sql);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error(`Candidate migration failed: ${name}: ${error?.message || error}`);
+    }
+    console.log(`[migration-replay] applied candidate ${name} to local replay DB only`);
   }
+
+}
 
   // Production's current Bridge Data API security baseline is not fully
   // represented by the 69-row migration ledger. Recreate it locally after
