@@ -62,7 +62,7 @@ export const listLinkedLegalDocuments = createServerFn({ method: "GET" })
       byte_size: number | string;
       evidence_type: string;
       verified_at: string;
-    }>\`
+    }>`
       select
         d.id,
         d.file_name,
@@ -73,14 +73,14 @@ export const listLinkedLegalDocuments = createServerFn({ method: "GET" })
         d.verified_at
       from bridge_title_document_links l
       join bridge_creator_documents d on d.id = l.document_id
-      where l.title_id = \${title.id}
+      where l.title_id = ${title.id}
         and d.status = 'VERIFIED'
         and d.verified_at is not null
         and d.revoked_at is null
         and d.content_type ilike '%pdf%'
         and coalesce(d.byte_size, 0) > 0
       order by d.created_at desc
-    \`;
+    `;
     return {
       documents: rows.map((row) => ({
         id: row.id,
@@ -109,7 +109,7 @@ export const requestProductionDocumentReview = createServerFn({ method: "POST" }
     let document: ReviewableDocument | undefined;
 
     if (data.productionAssetId) {
-      const rows = await sql<ReviewableDocument>\`
+      const rows = await sql<ReviewableDocument>`
         select
           pa.id as document_id,
           pa.file_name,
@@ -126,17 +126,17 @@ export const requestProductionDocumentReview = createServerFn({ method: "POST" }
         join bridge_assets source
           on source.id = pa.tags->>'source_asset_id'
          and source.title_id = pa.title_id
-        where pa.id = \${data.productionAssetId}
-          and pa.title_id = \${title.id}
+        where pa.id = ${data.productionAssetId}
+          and pa.title_id = ${title.id}
           and pa.category = 'documents'
           and pa.tags->>'link_type' = 'metadata_reference'
           and pa.tags->>'source_table' = 'bridge_assets'
           and coalesce(source.byte_size, 0) > 0
         limit 1
-      \`;
+      `;
       document = rows[0];
     } else if (data.creatorDocumentId) {
-      const rows = await sql<ReviewableDocument>\`
+      const rows = await sql<ReviewableDocument>`
         select
           d.id as document_id,
           d.file_name,
@@ -151,15 +151,15 @@ export const requestProductionDocumentReview = createServerFn({ method: "POST" }
           'creator_document'::text as source_kind
         from bridge_title_document_links l
         join bridge_creator_documents d on d.id = l.document_id
-        where l.title_id = \${title.id}
-          and d.id = \${data.creatorDocumentId}
+        where l.title_id = ${title.id}
+          and d.id = ${data.creatorDocumentId}
           and d.status = 'VERIFIED'
           and d.verified_at is not null
           and d.revoked_at is null
           and d.content_type ilike '%pdf%'
           and coalesce(d.byte_size, 0) > 0
         limit 1
-      \`;
+      `;
       document = rows[0];
     }
 
@@ -180,7 +180,7 @@ export const requestProductionDocumentReview = createServerFn({ method: "POST" }
     }
     const pdfResponse = await fetchObjectResponse(document.source_key);
     if (!pdfResponse.ok || !pdfResponse.body) {
-      throw new Error(\`Private PDF fetch failed (\${pdfResponse.status})\`);
+      throw new Error(`Private PDF fetch failed (${pdfResponse.status})`);
     }
     const pdfBytes = new Uint8Array(await pdfResponse.arrayBuffer());
     if (pdfBytes.byteLength !== object.byteSize) {
