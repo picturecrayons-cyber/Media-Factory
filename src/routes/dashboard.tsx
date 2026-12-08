@@ -139,7 +139,9 @@ function DashboardBody() {
               ["Approved delivery jobs", overview.delivery.jobsByStatus.approved ?? 0],
             ]} />
             <StatusPanel title="Finance" rows={[
-              ["Payment records", overview.finance.paymentRecords],
+              ["Bridge payment records", overview.finance.paymentRecords],
+              ["Loop payment events (amount not in event ledger)", overview.finance.loopPaymentEvents],
+              ["Processed Loop payment events", overview.finance.loopProcessedPaymentEvents],
               ["Settlements", overview.finance.settlements],
               ["Refunds", rupees(overview.finance.refundsPaise)],
               ["Chargebacks", rupees(overview.finance.chargebacksPaise)],
