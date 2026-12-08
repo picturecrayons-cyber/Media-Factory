@@ -64,6 +64,8 @@ function InternalBody({
   canManageDeals,
   canReadMarketplace,
   canManageMarketplace,
+  canReadStoryConcepts,
+  canManageStoryConcepts,
 }: {
   canInvite: boolean;
   canPublish: boolean;
@@ -75,6 +77,8 @@ function InternalBody({
   canManageDeals: boolean;
   canReadMarketplace: boolean;
   canManageMarketplace: boolean;
+  canReadStoryConcepts: boolean;
+  canManageStoryConcepts: boolean;
 }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
@@ -89,7 +93,8 @@ function InternalBody({
       {canReadUsers ? <UserGovernanceDesk canManageRoles={canManageUsers} /> : null}
       {canManageStudios ? <StudioManagementDesk /> : null}
       {canReadDeals ? <DealManagementDesk canManage={canManageDeals} /> : null}
-      {canReadMarketplace ? <MarketplaceDesk canManage={canManageMarketplace} /> : null}\n      {canReadStoryConcepts ? <StoryConceptDesk canManage={canManageStoryConcepts} /> : null}
+      {canReadMarketplace ? <MarketplaceDesk canManage={canManageMarketplace} /> : null}
+      {canReadStoryConcepts ? <StoryConceptDesk canManage={canManageStoryConcepts} /> : null}
 
       {/* 3. Catalog Queue */}
       <section className="space-y-4">
