@@ -192,6 +192,7 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
     exclusivity: "NON_EXCLUSIVE",
     agreementReference: "executed-agreement-reference",
     ownershipReference: "verified-ownership-evidence",
+    agreementVersion: JANANAM_TVOD_AGREEMENT_VERSION,
     rightsOwnerSharePct: 80,
     distributorSharePct: 20,
   };
