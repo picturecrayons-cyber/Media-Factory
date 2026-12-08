@@ -5,7 +5,7 @@ import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
 import { loadTitle } from "./titles";
-import { canReadTitle, canReadLegalReviewData } from "./rbac";
+import { canReadTitle, canReadLegalReviewData, canSubmitLegalEvidenceDecision } from "./rbac";
 import { writeAudit } from "./audit";
 import { extractPdfText } from "./pdf-text-extraction.server";
 
@@ -275,7 +275,7 @@ export const submitLegalEvidenceDecision = createServerFn({ method: "POST" })
   .validator(evidenceDecisionInput)
   .handler(async ({ context, data }) => {
     const { actor, title } = await requireLegalReviewer(context.userId, data.titleId);
-    if (actor.internalRole !== "legal_reviewer") {
+    if (!canSubmitLegalEvidenceDecision(actor)) {
       throw new Error("Only an assigned Legal Reviewer may record an evidence decision");
     }
     const sql = await getSql();
