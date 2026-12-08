@@ -49,11 +49,15 @@ function InternalBody({
   canPublish,
   canRevoke,
   canManageStudios,
+  canReadUsers,
+  canManageUsers,
 }: {
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
   canManageStudios: boolean;
+  canReadUsers: boolean;
+  canManageUsers: boolean;
 }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
@@ -68,7 +72,8 @@ function InternalBody({
 
       {/* 2. Team Invitation Module */}
       {canInvite ? <InviteForm /> : null}
-      {canReadUsers ? <UserGovernanceDesk canManageRoles={canManageUsers} /> : null}\n      {canManageStudios ? <StudioManagementDesk /> : null}
+      {canReadUsers ? <UserGovernanceDesk canManageRoles={canManageUsers} /> : null}
+      {canManageStudios ? <StudioManagementDesk /> : null}
 
       {/* 3. Catalog Queue */}
       <section className="space-y-4">
