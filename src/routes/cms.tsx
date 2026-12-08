@@ -83,7 +83,7 @@ function CmsBody({ actor }: { actor: any }) {
         <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
           <div className="min-w-0">
             {tab === "ingest" ? <IngestDesk actor={actor} titles={titles} /> : null}
-            {tab === "licensing" ? <LicensingDesk titles={titles} /> : null}
+            {tab === "licensing" ? <LicensingDesk titles={titles} publications={publications} /> : null}
             {tab === "publishing" ? <PublishingDesk publications={publications} /> : null}
           </div>
           <aside className="h-fit rounded-2xl border border-line bg-surface p-5">
@@ -123,13 +123,17 @@ function IngestDesk({ actor, titles }: { actor: any; titles: Array<any> }) {
   );
 }
 
-function LicensingDesk({ titles }: { titles: Array<any> }) {
+function LicensingDesk({ titles, publications }: { titles: Array<any>; publications: Array<any> }) {
   return (
     <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
       <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-accent">02 · Rights</p>
       <h3 className="mt-1 font-display text-2xl font-semibold">Licensing status</h3>
       <div className="mt-5 space-y-3">
-        {titles.map((title) => <article key={title.id} className="flex flex-col gap-3 rounded-xl border border-line bg-elevated/50 p-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><h4 className="font-semibold">{title.name}</h4><p className="mt-1 text-xs text-muted">{title.language} · {String(title.status).replaceAll("_", " ")}</p></div><Link to="/title/$id" params={{ id: title.id }} className="text-sm font-semibold text-accent hover:underline">Open rights record →</Link></article>)}
+        {titles.map((title) => {
+          const readiness = publications.find((item) => item.id === title.id);
+          const grantStatus = readiness?.rightsGrantStatus || "NO_GRANT";
+          return <article key={title.id} className="flex flex-col gap-3 rounded-xl border border-line bg-elevated/50 p-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><h4 className="font-semibold">{title.name}</h4><p className="mt-1 text-xs text-muted">{title.language} · {String(title.status).replaceAll("_", " ")} · Rights: {String(grantStatus).replaceAll("_", " ")}</p><p className="mt-1 text-xs text-muted">{readiness?.blockers?.length ? readiness.blockers.slice(0, 3).join(" · ") : "No recorded blockers"}</p></div><Link to="/title/$id" params={{ id: title.id }} className="text-sm font-semibold text-accent hover:underline">Open rights record →</Link></article>;
+        })}
         {!titles.length ? <p className="text-sm text-muted">No matching film records returned.</p> : null}
       </div>
       <div className="mt-4"><Link to="/internal"><Button variant="outline">Internal review desk</Button></Link></div>

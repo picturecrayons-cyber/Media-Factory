@@ -227,7 +227,7 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
   .validator(z.object({ bridgeTitleId: z.string().min(1) }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, "loop.publish");
     const sql = await getSql();
 
@@ -286,7 +286,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, "title.read_catalog");
     const sql = await getSql();
 
@@ -346,27 +346,41 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
 
     const grants = await sql<BridgeRightsGrant & { title_id: string; evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null }>`
       select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
-      from bridge_rights_grants where status = 'VALID'
+      from bridge_rights_grants
+      where title_id = any(${rows.map((row) => row.id)})
+      order by created_at desc
     `;
 
     return {
       titles: rows.map((r) => {
-        const coveringGrant = r.loop_title_id
-          ? findCoveringRightsGrant(
-              grants.filter((grant) => grant.title_id === r.id),
-              {
-                destination: "CRAYONS_LOOP",
-                territories: r.territories || [],
-                languages: r.languages || [],
-                exploitationModels: r.exploitation_models || [],
-                windowStart: iso(r.window_start),
-                windowEnd: iso(r.window_end),
-              },
-            )
-          : null;
+        const titleGrants = grants.filter((grant) => grant.title_id === r.id);
+        const activeGrant = titleGrants.find((grant) => {
+          const start = grant.window_start ? new Date(grant.window_start).getTime() : Number.NaN;
+          const end = grant.window_end ? new Date(grant.window_end).getTime() : Number.NaN;
+          const territories = Array.isArray(grant.territories) ? grant.territories : [];
+          const languages = Array.isArray(grant.languages) ? grant.languages : [];
+          const media = Array.isArray(grant.media) ? grant.media : [];
+          return grant.status === "VALID" &&
+            Number.isFinite(start) && Number.isFinite(end) &&
+            start <= Date.now() && end > Date.now() &&
+            media.includes("CRAYONS_LOOP") &&
+            territories.includes("WORLDWIDE") &&
+            languages.includes(r.language) &&
+            (grant.exclusivity === "NON_EXCLUSIVE" || grant.exclusivity === "EXCLUSIVE");
+        }) ?? null;
+        const coveringGrant = activeGrant && r.loop_title_id
+          ? findCoveringRightsGrant([activeGrant], {
+              destination: "CRAYONS_LOOP",
+              territories: r.territories || [],
+              languages: r.languages || [],
+              exploitationModels: r.exploitation_models || [],
+              windowStart: iso(r.window_start),
+              windowEnd: iso(r.window_end),
+            })
+          : activeGrant;
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
-        const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
+        const commercialTerms = titleGrants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
         const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
           commercialTerms?.distributorSharePct === 20 &&
           commercialTerms?.exploitationModel === "TVOD" &&
@@ -406,10 +420,14 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           Boolean(r.poster_key);
 
         const blockers: string[] = [];
-        if (!coveringGrant)
-          blockers.push("A matching rights grant and explicit publication dimensions are required");
-        if (!publicationWindowOpen)
+        const latestGrant = titleGrants[0] ?? null;
+        if (!latestGrant) blockers.push("No Bridge distribution-rights grant has been recorded");
+        else if (latestGrant.status !== "VALID") blockers.push(`Latest rights grant is ${latestGrant.status}; legal approval is outstanding`);
+        else if (!coveringGrant) blockers.push("No active grant covers Crayons Loop, WORLDWIDE territory and the film's language");
+        if (!publicationWindowOpen && r.loop_title_id)
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
+        if (coveringGrant && !r.loop_title_id) blockers.push("Rights grant is ready for legal review; a Bridge publication authorization has not been created");
+        if (!r.loop_title_id && !titleGrants.length) blockers.push("Add and verify ownership evidence and the executed distribution agreement before creating a rights grant");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
         if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
@@ -437,6 +455,12 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           name: r.name,
           bridgeStatus: r.status,
           language: r.language,
+          rightsGrantStatus: latestGrant?.status ?? "NO_GRANT",
+          latestGrantId: latestGrant?.id ?? null,
+          latestGrantWindowStart: iso(latestGrant?.window_start ?? null),
+          latestGrantWindowEnd: iso(latestGrant?.window_end ?? null),
+          qcApproved: Boolean(r.qc_approved),
+          legalApproved,
           hasMaster: Boolean(r.master_key),
           hasPoster: Boolean(r.poster_key),
           ready: isReady,
@@ -467,7 +491,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
   .validator(publishInput)
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, "loop.publish");
 
     if (!data.windowStart || !data.windowEnd) {
@@ -596,7 +620,7 @@ export const suspendLoopPublication = createServerFn({ method: "POST" })
   .validator(z.object({ bridgeTitleId: z.string().min(1), reason: z.string().optional() }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, "loop.revoke");
     return (await getSql()).transaction(async (sql) => {
       const pubs = await sql<{ loop_title_id: string }>`
@@ -651,7 +675,7 @@ export const revokeLoopPublication = createServerFn({ method: "POST" })
   .validator(z.object({ bridgeTitleId: z.string().min(1) }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, "loop.revoke");
     return (await getSql()).transaction(async (sql) => {
       const pubs = await sql<{ loop_title_id: string }>`
@@ -710,7 +734,7 @@ export const extendDistributionWindow = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, "loop.publish");
     return (await getSql()).transaction(async (sql) => {
       const pubs = await sql<{
@@ -776,7 +800,7 @@ export const getLoopPublication = createServerFn({ method: "GET" })
   .validator(z.object({ bridgeTitleId: z.string().min(1) }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
+    const actor = await requireVerifiedActor(context.userId, context.aal);
     assertPermission(actor, "title.read_catalog");
     const sql = await getSql();
 

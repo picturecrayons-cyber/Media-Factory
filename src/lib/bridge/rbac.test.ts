@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canAccessStudioWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isFounderSuperAdminIdentity, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -300,12 +300,34 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
-    assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
-    assert.equal(isValidInternalRoleAssignment("studio", null), true);
+
+  it("binds Super Admin role eligibility to the exact privileged identity result", () => {
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin", true), true);
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin", false), false);
+    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin", false), false);
+    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin", true), false);
+    assert.equal(isValidInternalRoleAssignment("investor", "super_admin", true), false);
+    assert.equal(isValidInternalRoleAssignment("studio", "admin", false), true);
+    assert.equal(isValidInternalRoleAssignment("studio", null, false), true);
   });
+
+  it("never grants Studio-owner dual capabilities to a Super Admin identity", () => {
+    const unbound = { ...actor("studio-admin", "studio", "super_admin"), founderIdentityBound: false };
+    const staleBound = { ...unbound, founderIdentityBound: true };
+    for (const candidate of [unbound, staleBound]) {
+      assert.equal(canAccessStudioWorkspace(candidate), false);
+      assert.equal(hasPermission(candidate, "title.create"), false);
+      assert.equal(hasPermission(candidate, "title.read_own"), false);
+      assert.equal(hasPermission(candidate, "title.read_catalog"), true);
+    }
+  });
+
+  it("hard-disables founder identity binding even if its former account ID is configured", () => {
+    assert.equal(isFounderSuperAdminIdentity({
+      userId: "studio-owner-user-id",
+      email: "abijithasokan@crayonspictures.com",
+      emailVerified: true,
+    }), false);
+  });
+
 });
