@@ -364,7 +364,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           : null;
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
-        const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
+        const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id && grant.title_id === r.id)?.evidence?.[0]?.commercialTerms;
         const commercialTermsValid = commercialTermsAreValidForTitle(r.id, commercialTerms, r.exploitation_models || []);
         const gatesReady =
           r.ott_preparation_status === "READY" &&
