@@ -170,7 +170,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
         <aside role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
           <p className="font-semibold">Conflict of interest — legal review prohibited</p>
           <p className="mt-1">
-            Your account is the recorded owner of this title. You must not review, accept, reject or approve its rights evidence. An independent, title-assigned Legal Reviewer must handle this review. Super Admin approval and all existing QC, licensing and publication gates remain separate.
+            Your account owns this title or belongs to its owning Studio organization. You must not review, accept, reject or approve its rights evidence. An independent, title-assigned Legal Reviewer must handle this review. Super Admin approval and all existing QC, licensing and publication gates remain separate.
           </p>
         </aside>
       ) : null}
