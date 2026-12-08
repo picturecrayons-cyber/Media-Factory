@@ -10,9 +10,13 @@ import { z } from "zod";
 import * as policy from "./workflow-policy.ts";
 import * as rbac from "./rbac.ts";
 import * as assetRoles from "./asset-roles.ts";
-import { assertActiveTitleLegalReviewerAssignment } from "./legal-review-assignments.ts";
 import { submitTitleForQc } from "./title-submission.ts";
 import type { Sql } from "../db";
+
+async function assertActiveTitleLegalReviewerAssignment(tx: Sql, reviewerUserId: string, titleId: string) {
+  const rows = await tx.query<{ id: string }>("select id from bridge_title_legal_reviewer_assignments where title_id=$1 and reviewer_user_id=$2 and status=$3 and revoked_at is null limit 1", [titleId, reviewerUserId, "ACTIVE"]);
+  if (rows.length !== 1) throw new Error("An active title-specific Legal Reviewer assignment is required");
+}
 
 type TestDb = {
   exec(text: string): Promise<unknown>;
