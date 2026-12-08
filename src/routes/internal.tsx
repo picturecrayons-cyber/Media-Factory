@@ -37,6 +37,10 @@ function Internal() {
             canManageStudios={hasPermission(actor, "studios.manage")}
             canReadUsers={hasPermission(actor, "users.read")}
             canManageUsers={actor.internalRole === "super_admin" && hasPermission(actor, "users.manage")}
+            canReadDeals={hasPermission(actor, "deals.read")}
+            canManageDeals={actor.internalRole === "super_admin" && hasPermission(actor, "deals.manage")}
+            canReadMarketplace={hasPermission(actor, "marketplace.read")}
+            canManageMarketplace={actor.internalRole === "super_admin" && hasPermission(actor, "marketplace.manage")}
           />
         </BridgeShell>
       )}
@@ -671,6 +675,66 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
 }
 
 
+
+
+function DealManagementDesk({ canManage }: { canManage: boolean }) {
+  const qc = useQueryClient();
+  const query = useQuery({ queryKey: ["founder-deals"], queryFn: () => listFounderDeals() });
+  const mutation = useMutation({
+    mutationFn: (data: { dealId: string; status: "IN_REVIEW" | "NEGOTIATING" | "TERMS_AGREED" | "PAYMENT_PENDING" | "REJECTED"; note: string }) => updateFounderDealStatus({ data }),
+    onSuccess: () => { toast.success("Deal status updated"); void qc.invalidateQueries({ queryKey: ["founder-deals"] }); void qc.invalidateQueries({ queryKey: ["bridge-audit"] }); },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Deal update failed"),
+  });
+  if (query.isPending) return <section><h2 className="font-display text-2xl font-semibold">Licensing & deals</h2><p className="text-sm text-muted">Loading Production deals…</p></section>;
+  if (query.isError) return <section><h2 className="font-display text-2xl font-semibold">Licensing & deals</h2><p role="alert" className="text-sm text-accent">Deal ledger unavailable.</p></section>;
+  const deals = query.data?.deals ?? [];
+  return <section className="space-y-4">
+    <div><h2 className="font-display text-2xl font-semibold">Licensing & deals</h2><p className="text-xs text-muted">Paid and licensed states are controlled by verified payment and rights workflows, not manual status edits.</p></div>
+    <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
+      <table className="w-full min-w-[900px] text-left text-sm"><thead><tr className="border-b border-line text-xs text-muted"><th className="p-3">Title</th><th className="p-3">Buyer</th><th className="p-3">Status</th><th className="p-3">Fee</th><th className="p-3">Update</th></tr></thead>
+        <tbody>{deals.map((deal: any) => <DealRow key={deal.id} deal={deal} canManage={canManage} busy={mutation.isPending} onSave={(status, note) => mutation.mutate({ dealId: deal.id, status, note })} />)}
+        {!deals.length ? <tr><td colSpan={5} className="p-4 text-muted">No deal records returned from Production.</td></tr> : null}</tbody>
+      </table>
+    </div>
+  </section>;
+}
+
+function DealRow({ deal, canManage, busy, onSave }: { deal: any; canManage: boolean; busy: boolean; onSave: (status: "IN_REVIEW" | "NEGOTIATING" | "TERMS_AGREED" | "PAYMENT_PENDING" | "REJECTED", note: string) => void }) {
+  const options: Record<string, string[]> = { REQUESTED: ["IN_REVIEW","REJECTED"], IN_REVIEW: ["NEGOTIATING","REJECTED"], NEGOTIATING: ["TERMS_AGREED","REJECTED"], TERMS_AGREED: ["NEGOTIATING","PAYMENT_PENDING","REJECTED"], PAYMENT_PENDING: ["REJECTED"] };
+  const [status, setStatus] = useState("");
+  const [note, setNote] = useState("");
+  const allowed = options[deal.status] ?? [];
+  return <tr className="border-b border-line last:border-0"><td className="p-3 font-medium">{deal.title_name}</td><td className="p-3"><div>{deal.buyer_name}</div><div className="text-xs text-muted">{deal.buyer_email}</div></td><td className="p-3">{deal.status}</td><td className="p-3 tabular-nums">{deal.currency ?? "INR"} {Number(deal.license_fee).toLocaleString("en-IN")}</td><td className="p-3">{canManage && allowed.length ? <div className="flex min-w-64 flex-col gap-2"><select aria-label="Deal status" className="rounded border border-line bg-surface px-2 py-1" value={status} onChange={(event) => setStatus(event.target.value)}><option value="">Select next status</option>{allowed.map((v) => <option key={v} value={v}>{v}</option>)}</select><input aria-label="Deal decision note" value={note} onChange={(event) => setNote(event.target.value)} minLength={8} maxLength={2000} className="rounded border border-line bg-surface px-2 py-1" placeholder="Decision note (8+ chars)" /><Button size="sm" disabled={!status || note.trim().length < 8 || busy} onClick={() => onSave(status as "IN_REVIEW" | "NEGOTIATING" | "TERMS_AGREED" | "PAYMENT_PENDING" | "REJECTED", note)}>Save</Button></div> : <span className="text-xs text-muted">No manual payment / licence override</span>}</td></tr>;
+}
+
+function MarketplaceDesk({ canManage }: { canManage: boolean }) {
+  const qc = useQueryClient();
+  const query = useQuery({ queryKey: ["founder-buyer-prospects"], queryFn: () => listFounderBuyerProspects() });
+  const mutation = useMutation({
+    mutationFn: (data: { id: string; verificationStatus: "UNVERIFIED" | "RESEARCHING" | "VERIFIED" | "REJECTED"; prospectStatus: "IMPORTED" | "RESEARCHING" | "CONTACTED" | "APPLIED" | "ACTIVE" | "INACTIVE" | "REJECTED"; notes: string }) => updateFounderBuyerProspect({ data }),
+    onSuccess: () => { toast.success("Buyer prospect updated"); void qc.invalidateQueries({ queryKey: ["founder-buyer-prospects"] }); void qc.invalidateQueries({ queryKey: ["bridge-audit"] }); },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Buyer prospect update failed"),
+  });
+  if (query.isPending) return <section><h2 className="font-display text-2xl font-semibold">Marketplace & buyers</h2><p className="text-sm text-muted">Loading Production buyer prospects…</p></section>;
+  if (query.isError) return <section><h2 className="font-display text-2xl font-semibold">Marketplace & buyers</h2><p role="alert" className="text-sm text-accent">Buyer prospect ledger unavailable.</p></section>;
+  const prospects = query.data?.prospects ?? [];
+  return <section className="space-y-4">
+    <div><h2 className="font-display text-2xl font-semibold">Marketplace & buyers</h2><p className="text-xs text-muted">Verification requires a public source/contact and a recorded decision note. ACTIVE requires VERIFIED.</p></div>
+    <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
+      <table className="w-full min-w-[1000px] text-left text-sm"><thead><tr className="border-b border-line text-xs text-muted"><th className="p-3">Buyer</th><th className="p-3">Country / type</th><th className="p-3">Public source</th><th className="p-3">Verification</th><th className="p-3">Prospect status</th><th className="p-3">Decision</th></tr></thead>
+        <tbody>{prospects.map((prospect: any) => <BuyerProspectRow key={prospect.id} prospect={prospect} canManage={canManage} busy={mutation.isPending} onSave={(verificationStatus, prospectStatus, notes) => mutation.mutate({ id: prospect.id, verificationStatus, prospectStatus, notes })} />)}
+        {!prospects.length ? <tr><td colSpan={6} className="p-4 text-muted">No buyer prospects returned from Production.</td></tr> : null}</tbody>
+      </table>
+    </div>
+  </section>;
+}
+
+function BuyerProspectRow({ prospect, canManage, busy, onSave }: { prospect: any; canManage: boolean; busy: boolean; onSave: (verificationStatus: "UNVERIFIED" | "RESEARCHING" | "VERIFIED" | "REJECTED", prospectStatus: "IMPORTED" | "RESEARCHING" | "CONTACTED" | "APPLIED" | "ACTIVE" | "INACTIVE" | "REJECTED", notes: string) => void }) {
+  const [verificationStatus, setVerificationStatus] = useState(prospect.verification_status as "UNVERIFIED" | "RESEARCHING" | "VERIFIED" | "REJECTED");
+  const [prospectStatus, setProspectStatus] = useState(prospect.prospect_status as "IMPORTED" | "RESEARCHING" | "CONTACTED" | "APPLIED" | "ACTIVE" | "INACTIVE" | "REJECTED");
+  const [notes, setNotes] = useState(prospect.verification_notes ?? "");
+  return <tr className="border-b border-line last:border-0"><td className="p-3 font-medium">{prospect.name}</td><td className="p-3">{prospect.headquarters_country ?? "—"} · {prospect.buyer_type ?? "—"}</td><td className="p-3"><div>{prospect.official_website ?? prospect.public_contact_url ?? "—"}</div><div className="text-xs text-muted">{prospect.public_contact_email ?? ""}</div></td><td className="p-3">{canManage ? <select aria-label="Buyer verification" className="rounded border border-line bg-surface px-2 py-1" value={verificationStatus} onChange={(event) => setVerificationStatus(event.target.value as typeof verificationStatus)}>{["UNVERIFIED","RESEARCHING","VERIFIED","REJECTED"].map((v) => <option key={v} value={v}>{v}</option>)}</select> : prospect.verification_status}</td><td className="p-3">{canManage ? <select aria-label="Buyer prospect status" className="rounded border border-line bg-surface px-2 py-1" value={prospectStatus} onChange={(event) => setProspectStatus(event.target.value as typeof prospectStatus)}>{["IMPORTED","RESEARCHING","CONTACTED","APPLIED","ACTIVE","INACTIVE","REJECTED"].map((v) => <option key={v} value={v}>{v}</option>)}</select> : prospect.prospect_status}</td><td className="p-3">{canManage ? <div className="flex min-w-64 flex-col gap-2"><input aria-label="Verification notes" value={notes} onChange={(event) => setNotes(event.target.value)} minLength={8} maxLength={2000} className="rounded border border-line bg-surface px-2 py-1" placeholder="Verification note (8+ chars)" /><Button size="sm" disabled={notes.trim().length < 8 || busy} onClick={() => onSave(verificationStatus, prospectStatus, notes)}>Save</Button></div> : <span className="text-xs text-muted">Read only</span>}</td></tr>;
+}
 
 function UserGovernanceDesk({ canManageRoles }: { canManageRoles: boolean }) {
   const qc = useQueryClient();
