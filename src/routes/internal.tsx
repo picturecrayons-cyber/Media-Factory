@@ -21,6 +21,7 @@ import { hasPermission } from "@/lib/bridge/rbac";
 import { listStudioMembers, updateStudioMembership, type StudioMember } from "@/lib/bridge/studio-members";
 import { listFounderDeals, updateFounderDealStatus } from "@/lib/bridge/deals";
 import { listFounderBuyerProspects, updateFounderBuyerProspect } from "@/lib/bridge/marketplace-admin";
+import { listPendingStoryConcepts, updateStoryConceptCuration } from "@/lib/bridge/story-concept-api";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
 
@@ -43,6 +44,8 @@ function Internal() {
             canManageDeals={actor.internalRole === "super_admin" && hasPermission(actor, "deals.manage")}
             canReadMarketplace={hasPermission(actor, "marketplace.read")}
             canManageMarketplace={actor.internalRole === "super_admin" && hasPermission(actor, "marketplace.manage")}
+            canReadStoryConcepts={hasPermission(actor, "submissions.read") || hasPermission(actor, "title.rights_review")}
+            canManageStoryConcepts={hasPermission(actor, "submissions.manage") || hasPermission(actor, "title.rights_review")}
           />
         </BridgeShell>
       )}
@@ -86,7 +89,7 @@ function InternalBody({
       {canReadUsers ? <UserGovernanceDesk canManageRoles={canManageUsers} /> : null}
       {canManageStudios ? <StudioManagementDesk /> : null}
       {canReadDeals ? <DealManagementDesk canManage={canManageDeals} /> : null}
-      {canReadMarketplace ? <MarketplaceDesk canManage={canManageMarketplace} /> : null}
+      {canReadMarketplace ? <MarketplaceDesk canManage={canManageMarketplace} /> : null}\n      {canReadStoryConcepts ? <StoryConceptDesk canManage={canManageStoryConcepts} /> : null}
 
       {/* 3. Catalog Queue */}
       <section className="space-y-4">
@@ -686,6 +689,52 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
 
 
 
+
+
+function StoryConceptDesk({ canManage }: { canManage: boolean }) {
+  const qc = useQueryClient();
+  const query = useQuery({ queryKey: ["founder-story-concepts"], queryFn: () => listPendingStoryConcepts() });
+  const mutation = useMutation({
+    mutationFn: (data: { id: string; status: "PENDING" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "INTRODUCED_TO_BUYERS"; adminNotes: string }) => updateStoryConceptCuration({ data }),
+    onSuccess: () => { toast.success("Story / Concept decision recorded"); void qc.invalidateQueries({ queryKey: ["founder-story-concepts"] }); void qc.invalidateQueries({ queryKey: ["bridge-audit"] }); },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Curation update failed"),
+  });
+  if (query.isPending) return <section><h2 className="font-display text-2xl font-semibold">Story & Concept Sales</h2><p className="text-sm text-muted">Loading Production submissions…</p></section>;
+  if (query.isError) return <section><h2 className="font-display text-2xl font-semibold">Story & Concept Sales</h2><p role="alert" className="text-sm text-accent">Story / Concept submissions unavailable.</p></section>;
+  const concepts = query.data?.concepts ?? [];
+  return <section className="space-y-4">
+    <div><h2 className="font-display text-2xl font-semibold">Story & Concept Sales</h2><p className="text-xs text-muted">Curation decisions require a written note and are recorded in the audit ledger.</p></div>
+    <div className="space-y-3">
+      {concepts.map((concept: any) => <StoryConceptRow key={concept.id} concept={concept} canManage={canManage} busy={mutation.isPending} onSave={(status, adminNotes) => mutation.mutate({ id: concept.id, status, adminNotes })} />)}
+      {!concepts.length ? <p className="rounded-xl border border-line p-4 text-sm text-muted">No Story / Concept submissions returned from Production.</p> : null}
+    </div>
+  </section>;
+}
+
+function StoryConceptRow({ concept, canManage, busy, onSave }: {
+  concept: any;
+  canManage: boolean;
+  busy: boolean;
+  onSave: (status: "PENDING" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "INTRODUCED_TO_BUYERS", note: string) => void;
+}) {
+  const options: Record<string, string[]> = {
+    PENDING: ["UNDER_REVIEW", "APPROVED", "REJECTED"],
+    UNDER_REVIEW: ["APPROVED", "REJECTED", "PENDING"],
+    APPROVED: ["INTRODUCED_TO_BUYERS", "UNDER_REVIEW"],
+    REJECTED: ["UNDER_REVIEW", "PENDING"],
+    INTRODUCED_TO_BUYERS: [],
+  };
+  const [status, setStatus] = useState("");
+  const [note, setNote] = useState(concept.admin_notes ?? "");
+  const allowed = options[concept.curation_status] ?? [];
+  return <article className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs text-muted">{concept.titleName} · {concept.curation_status}</p><h3 className="font-semibold">{concept.logline ?? "Untitled concept"}</h3></div><span className="text-xs text-muted">{new Date(concept.created_at).toLocaleDateString("en-IN")}</span></div>
+    {concept.synopsis ? <p className="whitespace-pre-wrap text-sm text-muted">{concept.synopsis}</p> : null}
+    <div className="flex flex-wrap gap-3 text-xs">{concept.treatment_url ? <a className="text-accent underline" href={concept.treatment_url} target="_blank" rel="noreferrer">Treatment document</a> : null}{concept.screenplay_url ? <a className="text-accent underline" href={concept.screenplay_url} target="_blank" rel="noreferrer">Screenplay</a> : null}</div>
+    {canManage && allowed.length ? <div className="grid gap-2 sm:grid-cols-[1fr_2fr_auto]"><select aria-label="Curation status" className="rounded border border-line bg-surface px-2 py-2" value={status} onChange={(event) => setStatus(event.target.value)}><option value="">Select decision</option>{allowed.map((value) => <option key={value} value={value}>{value}</option>)}</select><input aria-label="Curation decision note" value={note} onChange={(event) => setNote(event.target.value)} minLength={8} maxLength={2000} className="rounded border border-line bg-surface px-2 py-2" placeholder="Decision note (8+ chars)" /><Button size="sm" disabled={!status || note.trim().length < 8 || busy} onClick={() => onSave(status as "PENDING" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "INTRODUCED_TO_BUYERS", note)}>Save decision</Button></div> : null}
+    {!canManage ? <p className="text-xs text-muted">Read-only curation access.</p> : null}
+  </article>;
+}
 
 function DealManagementDesk({ canManage }: { canManage: boolean }) {
   const qc = useQueryClient();
