@@ -107,7 +107,14 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
  * explicitly assigned independent-creator founder dual-capability account.
  */
 export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
-  return !(internalRole === "super_admin" && accountType !== "independent_creator");
+  // The founder's verified Studio identity and explicit Super Admin grant are
+  // separate capabilities. Preserve this dual assignment for Studio accounts;
+  // never infer the internal role from account type or organization membership.
+  return !(
+    internalRole === "super_admin" &&
+    accountType !== "independent_creator" &&
+    accountType !== "studio"
+  );
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
