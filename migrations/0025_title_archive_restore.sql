@@ -18,6 +18,28 @@ create table if not exists public.bridge_title_archive_events (
   created_at timestamptz not null default now()
 );
 
+do $
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.bridge_titles'::regclass
+      and conname = 'bridge_titles_archive_state_check'
+  ) then
+    alter table public.bridge_titles
+      add constraint bridge_titles_archive_state_check check (
+        (archived_at is null and archived_by is null and archive_reason is null and previous_status is null)
+        or
+        (archived_at is not null and archived_by is not null
+          and length(btrim(archive_reason)) between 3 and 2000
+          and previous_status = 'DRAFT')
+      );
+  end if;
+end
+$;
+
+revoke all privileges on table public.bridge_title_archive_events from public, anon, authenticated;
+grant all privileges on table public.bridge_title_archive_events to service_role;
+
 create index if not exists bridge_title_archive_events_title_created_idx
   on public.bridge_title_archive_events (title_id, created_at desc);
 
