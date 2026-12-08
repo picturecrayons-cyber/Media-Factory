@@ -53,10 +53,17 @@ export const assignTitleLegalReviewer = createServerFn({ method: "POST" })
       if (reviewers.length !== 1) {
         throw new Error("Target must already be a separate, email-verified Legal Reviewer; no account or role was created");
       }
-      const titles = await tx<{ id: string }>`
-        select id from bridge_titles where id = ${data.titleId} limit 1 for share
+      const titles = await tx<{ id: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null }>`
+        select id, owner_user_id, owner_account_type, owner_organization_id
+        from bridge_titles where id = ${data.titleId} limit 1 for share
       `;
       if (titles.length !== 1) throw new Error("Title not found");
+      assertNoTitleLegalReviewerConflict(actor, {
+        id: titles[0].id,
+        ownerUserId: titles[0].owner_user_id,
+        ownerAccountType: titles[0].owner_account_type,
+        ownerOrganizationId: titles[0].owner_organization_id,
+      });
       const existing = await tx<{ id: string }>`
         select id from bridge_title_legal_reviewer_assignments
         where title_id = ${data.titleId}
@@ -112,3 +119,17 @@ export const revokeTitleLegalReviewerAssignment = createServerFn({ method: "POST
       return { revoked: true };
     });
   });
+
+/** A Legal Reviewer must not inspect or decide evidence for a title they own or represent. */
+export function assertNoTitleLegalReviewerConflict(
+  actor: { userId: string; internalRole: string | null; organizationId?: string | null },
+  title: { id: string; ownerUserId: string; ownerAccountType: string; ownerOrganizationId: string | null },
+) {
+  if (actor.internalRole !== "legal_reviewer") return;
+  const ownsTitle = title.ownerUserId === actor.userId;
+  const representsStudio = title.ownerAccountType === "studio" &&
+    Boolean(title.ownerOrganizationId) && actor.organizationId === title.ownerOrganizationId;
+  if (ownsTitle || representsStudio) {
+    throw new Error("Conflict of interest: a Legal Reviewer cannot review a title they own or represent");
+  }
+}
