@@ -79,8 +79,8 @@ export const getFounderBusinessOverview = createServerFn({ method: "GET" })
           coalesce(sum(bridge_share_paise) filter (where status='SETTLED'),0)::bigint as bridge
         from bridge_title_settlements`,
       sql<PaymentEventTotals>`select count(*)::bigint as count, count(*) filter (where status='processed')::bigint as processed, count(distinct razorpay_payment_id)::bigint as distinct_payments from loop_payment_events`,
-      sql<CountRow>`select count(*)::bigint as count from loop_tvod_orders`,
-      sql<StatusRow>`select status, count(*)::bigint as count from loop_tvod_orders group by status`,
+      sql<CountRow>`select count(*)::bigint as count from loop_user_tvod_entitlements`,
+      sql<StatusRow>`select status, count(*)::bigint as count from loop_user_tvod_entitlements group by status`,
       sql<CountRow>`select count(*)::bigint as count from bridge_deals`,
       sql<StatusRow>`select status, count(*)::bigint as count from bridge_deals group by status`,
       sql<CountRow>`select count(*)::bigint as count from bridge_outlet_deals`,
