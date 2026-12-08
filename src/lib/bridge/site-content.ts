@@ -5,7 +5,6 @@ import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertPermission } from "./rbac";
 import { writeAudit } from "./audit";
-import { assertPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
 
 export const DEFAULT_BRIDGE_SITE_CONTENT = {
