@@ -9,8 +9,10 @@ import { listAdminProfiles } from "@/lib/bridge/profiles";
 import { listTitles } from "@/lib/bridge/titles";
 import {
   assignLegalReviewerToTitle,
+  listLegalReviewerAssignments,
   listMyLegalEvidence,
   recordLegalEvidenceReview,
+  revokeLegalReviewerAssignment,
 } from "@/lib/bridge/legal-evidence";
 import { hasPermission } from "@/lib/bridge/rbac";
 import type { BridgeActor } from "@/lib/bridge/session";
@@ -38,6 +40,11 @@ function LegalEvidenceBody({ actor }: { actor: BridgeActor }) {
     queryFn: () => listMyLegalEvidence(),
     enabled: isReviewer,
   });
+  const assignmentsQ = useQuery({
+    queryKey: ["active-legal-assignments"],
+    queryFn: () => listLegalReviewerAssignments(),
+    enabled: isSuperAdmin,
+  });
   const profilesQ = useQuery({
     queryKey: ["admin-profiles-legal-review"],
     queryFn: () => listAdminProfiles(),
@@ -51,6 +58,7 @@ function LegalEvidenceBody({ actor }: { actor: BridgeActor }) {
   const [titleId, setTitleId] = useState("");
   const [reviewerUserId, setReviewerUserId] = useState("");
   const [assignmentReason, setAssignmentReason] = useState("");
+  const [revokeReasons, setRevokeReasons] = useState<Record<string, string>>({});
   const [decisions, setDecisions] = useState<Record<string, "ACCEPTED_AS_EVIDENCE" | "REQUEST_CHANGES" | "REJECTED_AS_EVIDENCE">>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
 
@@ -59,12 +67,17 @@ function LegalEvidenceBody({ actor }: { actor: BridgeActor }) {
     onSuccess: () => {
       setAssignmentReason("");
       qc.invalidateQueries({ queryKey: ["admin-profiles-legal-review"] });
+      qc.invalidateQueries({ queryKey: ["active-legal-assignments"] });
       qc.invalidateQueries({ queryKey: ["my-legal-evidence"] });
     },
   });
   const review = useMutation({
     mutationFn: recordLegalEvidenceReview,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["my-legal-evidence"] }),
+  });
+  const revoke = useMutation({
+    mutationFn: revokeLegalReviewerAssignment,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["active-legal-assignments"] }),
   });
 
   if (!isReviewer && !isSuperAdmin) {
@@ -135,7 +148,22 @@ function LegalEvidenceBody({ actor }: { actor: BridgeActor }) {
             {assign.isPending ? "Assigning…" : "Assign reviewer"}
           </Button>
           {assign.isError ? <p role="alert" className="text-sm text-red-600">{String(assign.error)}</p> : null}
-          {profilesQ.isError || titlesQ.isError ? <p role="alert" className="text-sm text-red-600">Could not load assignment data.</p> : null}
+          <div className="space-y-2 border-t border-line pt-4">
+            <h4 className="font-semibold">Active title assignments</h4>
+            {assignmentsQ.isLoading ? <p className="text-xs text-muted">Loading assignments…</p> : null}
+            {(assignmentsQ.data?.assignments ?? []).map((item: any) => (
+              <div key={item.id} className="flex flex-col gap-2 rounded-xl border border-line p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div><p className="text-sm font-medium">{item.titleName} · {item.reviewerName}</p><p className="text-xs text-muted">{item.reviewerEmail} · assigned {item.createdAt}</p></div>
+                <div className="flex flex-wrap gap-2">
+                  <input className="min-w-40 rounded-lg border border-line bg-surface p-2 text-xs" value={revokeReasons[item.id] ?? ""} onChange={e => setRevokeReasons(v => ({ ...v, [item.id]: e.target.value }))} placeholder="Revocation reason" />
+                  <Button size="sm" variant="outline" disabled={(revokeReasons[item.id] ?? "").trim().length < 8 || revoke.isPending} onClick={() => revoke.mutate({ data: { assignmentId: item.id, reason: revokeReasons[item.id] } })}>Revoke</Button>
+                </div>
+              </div>
+            ))}
+            {assignmentsQ.data?.assignments?.length === 0 ? <p className="text-xs text-muted">No active title-specific Legal Reviewer assignments.</p> : null}
+            {revoke.isError ? <p role="alert" className="text-sm text-red-600">{String(revoke.error)}</p> : null}
+          </div>
+          {profilesQ.isError || titlesQ.isError || assignmentsQ.isError ? <p role="alert" className="text-sm text-red-600">Could not load assignment data.</p> : null}
         </section>
       ) : null}
 
