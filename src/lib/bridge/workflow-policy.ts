@@ -30,7 +30,8 @@ export function commercialTermsAreValidForTitle(
       terms.exploitationModel === "TVOD" &&
       terms.agreementVersion === JANANAM_TVOD_AGREEMENT_VERSION;
   }
-  return true;
+  // Jananam's agreement identifier must never be reused as another title's evidence.
+  return terms.agreementVersion !== JANANAM_TVOD_AGREEMENT_VERSION;
 }
 
 export const loopLicenseInput = z
@@ -58,6 +59,8 @@ export const loopLicenseInput = z
         (v.rightsOwnerSharePct !== 80 || v.distributorSharePct !== 20 ||
          v.agreementVersion !== JANANAM_TVOD_AGREEMENT_VERSION))
       ctx.addIssue({ code: "custom", message: "Jananam's approved TVOD agreement requires its title-specific 80:20 terms and agreement version" });
+    if (v.titleId !== JANANAM_TITLE_ID && v.agreementVersion === JANANAM_TVOD_AGREEMENT_VERSION)
+      ctx.addIssue({ code: "custom", message: "Jananam's agreement version cannot be reused for another title" });
     if (new Date(v.windowEnd) <= new Date(v.windowStart))
       ctx.addIssue({ code: "custom", message: "License end must follow start" });
   });
