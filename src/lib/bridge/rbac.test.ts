@@ -300,12 +300,18 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
+  it("allows an explicitly assigned Super Admin role independently of account type", () => {
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
+    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), true);
+    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
+    const founderStudio = actor("founder-studio", "studio", "super_admin");
+    assert.equal(canAccessDashboard(founderStudio), true);
+    assert.equal(workspaceHome(founderStudio), "/dashboard");
+    for (const permission of ["business.read", "business.manage", "users.manage", "studios.manage", "rights.approve", "qc.approve", "finance.manage", "reports.read", "settings.manage"] as const) {
+      assert.equal(hasPermission(founderStudio, permission), true, `missing ${permission}`);
+    }
   });
 });
