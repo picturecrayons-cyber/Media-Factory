@@ -150,3 +150,40 @@ Required in the existing /internal Operations area, not a separate dashboard.
 **PRODUCTION HOLD / NO-GO.**
 
 The two new workflows are not implemented. Several open PRs are not merged. Multiple exact-head CI runs are missing, and authenticated role/security, OCI live, Razorpay Test Mode and Production smoke E2E remain unverified. No title is to be marked publishable based on this register alone.
+
+## 10. Production promotion view (simple live-app rule)
+
+A feature is meaningful as complete only when it is deployed to the Live Crayons Bridge app and verified for the intended users. GitHub CI success alone is not completion.
+
+| Promotion stage | Meaning |
+|---|---|
+| ENGINEERING PASS | Exact current PR head has required CI / database workflow checks passing |
+| TESTING VERIFIED | Real authenticated Testing / Preview role and end-to-end checks pass |
+| PRODUCTION PROMOTE READY | PR is reviewed, mergeable, merged to the approved release branch, migrations and release gates are cleared, and deployment is explicitly authorized |
+| PRODUCTION DEPLOYED & VERIFIED | Deployed to Live Production and verified in-app with the intended Super Admin / user roles |
+
+### Production promotion candidates — current GitHub check (2026-12-09)
+
+| PR | Current GitHub state | Exact-head CI / PostgreSQL | Live-app promotion decision |
+|---|---|---|---|
+| #1123 | OPEN / DRAFT; mergeable | PASS / PASS | BLOCKED — authenticated conflict-of-interest E2E and review still required |
+| #1120 | OPEN / DRAFT; mergeable | PASS / PASS | BLOCKED — real authenticated Testing E2E and independent review still required |
+| #1105 | OPEN; mergeable | PASS / PASS | BLOCKED — authenticated Preview E2E still pending |
+| #1098 | OPEN / DRAFT; mergeable | PASS / PASS | BLOCKED — authenticated AAL2 / role E2E still NOT VERIFIED |
+| #1121 | OPEN / DRAFT; mergeable | PASS / PASS | BLOCKED — account/org and authenticated role E2E still NOT VERIFIED |
+| #968 | OPEN / DRAFT; mergeable | PASS / PASS | BLOCKED — authenticated Finance E2E still NOT VERIFIED |
+| #1096 | OPEN; not mergeable | Exact-head Actions runs not returned | BLOCKED — dedicated OCI credentials and protected playback E2E missing |
+| #969 | OPEN / DRAFT; not mergeable | Exact-head Actions runs not returned | BLOCKED — exact-head CI, hosted Testing replay and authenticated role E2E missing |
+| #970 | OPEN; not mergeable; stacked on prerequisite branch | Exact-head Actions runs not returned | BLOCKED — prerequisite stack, exact-head CI, authenticated submission, mail and payment E2E |
+| #966 | OPEN / DRAFT; not mergeable | Exact-head Actions runs not returned | BLOCKED — exact-head CI, Testing migration replay, payment, Finance and authenticated E2E |
+
+**Confirmed Production Promote READY: 0 new PRs.** Six PRs have exact-head CI + PostgreSQL PASS but remain open and lack required authenticated Testing evidence. Four PRs remain blocked on exact-head CI and/or prerequisite / E2E work. No new feature is confirmed deployed to Live Production by this check.
+
+### Final simple status
+
+- Existing Live Production baseline: previously recorded; not freshly re-certified here.
+- New PRs confirmed deployed and verified in Live App: 0.
+- New PRs confirmed Production Promote READY: 0.
+- Production release decision: HOLD / NO-GO.
+
+Do not merge all PRs together. Review and verify each PR independently, merge only after its required gates pass, then deploy and verify the intended feature in the Live App. Preserve existing Loop TVOD behaviour.
