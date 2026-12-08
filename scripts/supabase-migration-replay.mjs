@@ -20,6 +20,7 @@ const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
 const EXPECTED_MIGRATIONS = 71;
 const APPROVED_EXTRA_MIGRATIONS = new Set([
   "20261207143000_bridge_title_license_agreement_terms.sql",
+  "20261207170100_bridge_title_license_terms_post_control_plane.sql",
   "20261207180000_bridge_master_agreements_and_title_schedules.sql",
   "20261207190000_bridge_master_agreement_legal_evidence_binding.sql",
   "20261207200000_bridge_title_licenses_require_agreement_schedule.sql",
