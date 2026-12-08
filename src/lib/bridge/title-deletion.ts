@@ -64,7 +64,7 @@ export const archiveDraftTitle = createServerFn({ method: "POST" })
         throw new Error("Type the exact title name to confirm archival");
       }
       const dependencyRows = await tx<{ blockers: string[] }>`
-        select public.bridge_title_archive_dependency_blockers(${title.id}) as blockers
+        select public.bridge_title_archive_dependency_blockers_for_safe_archive(${title.id}) as blockers
       `;
       const legal = await tx<{ status: string }>`
         select status from bridge_legal_cases where title_id = ${title.id}
