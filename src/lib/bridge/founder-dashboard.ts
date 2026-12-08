@@ -72,10 +72,10 @@ export const getFounderBusinessOverview = createServerFn({ method: "GET" })
         from bridge_payments`,
       sql<StatusRow>`select status, count(*)::bigint as count from bridge_payments group by status`,
       sql<SettlementTotals>`select count(*)::bigint as count,
-          coalesce(sum(revenue_received_paise),0)::bigint as revenue,
-          coalesce(sum(creator_payable_paise),0)::bigint as creator,
-          coalesce(sum(investor_payable_paise),0)::bigint as investor,
-          coalesce(sum(bridge_share_paise),0)::bigint as bridge
+          coalesce(sum(revenue_received_paise) filter (where status='SETTLED'),0)::bigint as revenue,
+          coalesce(sum(creator_payable_paise) filter (where status='SETTLED'),0)::bigint as creator,
+          coalesce(sum(investor_payable_paise) filter (where status='SETTLED'),0)::bigint as investor,
+          coalesce(sum(bridge_share_paise) filter (where status='SETTLED'),0)::bigint as bridge
         from bridge_title_settlements`,
       sql<CountRow>`select count(*)::bigint as count from loop_tvod_orders`,
       sql<StatusRow>`select status, count(*)::bigint as count from loop_tvod_orders group by status`,
