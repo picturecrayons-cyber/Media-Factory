@@ -16,6 +16,7 @@ const buyer = () => actor("buyer-a", "buyer");
 const investor = () => actor("investor-a", "investor");
 const admin = () => actor("admin-a", "independent_creator", "admin");
 const superAdmin = () => actor("super-a", "independent_creator", "super_admin");
+const studioSuperAdmin = () => actor("super-studio", "studio", "super_admin");
 const viewer = () => actor("viewer-a", "independent_creator", "viewer");
 const qc = actor("qc1", "independent_creator", "qc_reviewer");
 const legal = actor("legal1", "independent_creator", "legal_reviewer");
@@ -95,13 +96,18 @@ describe("PRD authorization matrix", () => {
   });
 
   it("Super Admin receives every registered permission while remaining email-verified", () => {
-    const privileged = superAdmin();
-    for (const permission of PERMISSIONS) {
-      assert.equal(hasPermission(privileged, permission), true, `missing ${permission}`);
+    for (const privileged of [superAdmin(), studioSuperAdmin()]) {
+      for (const permission of PERMISSIONS) {
+        assert.equal(hasPermission(privileged, permission), true, `missing ${permission}`);
+      }
     }
-    const unverified = actor("unverified-super", "independent_creator", "super_admin", false);
-    for (const permission of PERMISSIONS) {
-      assert.equal(hasPermission(unverified, permission), false, `unverified received ${permission}`);
+    for (const unverified of [
+      actor("unverified-super", "independent_creator", "super_admin", false),
+      actor("unverified-studio-super", "studio", "super_admin", false),
+    ]) {
+      for (const permission of PERMISSIONS) {
+        assert.equal(hasPermission(unverified, permission), false, `unverified received ${permission}`);
+      }
     }
   });
 
@@ -127,6 +133,7 @@ describe("PRD authorization matrix", () => {
     assert.equal(canGrantInternalRole(admin(), "admin"), true);
     assert.equal(canGrantInternalRole(admin(), "super_admin"), false);
     assert.equal(canGrantInternalRole(superAdmin(), "super_admin"), true);
+    assert.equal(canGrantInternalRole(studioSuperAdmin(), "super_admin"), true);
     assert.equal(canGrantInternalRole(qc, "viewer"), false);
     assert.equal(canGrantInternalRole(actor("unverified", "independent_creator", "admin", false), "viewer"), false);
   });
@@ -135,6 +142,7 @@ describe("PRD authorization matrix", () => {
     assert.equal(hasStaffPermission(actor("viewer-a", "independent_creator", "viewer"), "asset.sign_upload"), false);
     assert.equal(hasStaffPermission(admin(), "asset.sign_upload"), false);
     assert.equal(hasStaffPermission(superAdmin(), "asset.sign_upload"), true);
+    assert.equal(hasStaffPermission(studioSuperAdmin(), "asset.sign_upload"), true);
   });
 
   it("signed asset permissions are role scoped", () => {
@@ -159,6 +167,7 @@ describe("PRD authorization matrix", () => {
   it("restricts broad Admin Workstations payloads to verified Admin and Super Admin roles", () => {
     assert.equal(canAccessAdminWorkstations(admin()), true);
     assert.equal(canAccessAdminWorkstations(superAdmin()), true);
+    assert.equal(canAccessAdminWorkstations(studioSuperAdmin()), true);
     assert.equal(canAccessAdminWorkstations(qc), false);
     assert.equal(canAccessAdminWorkstations(legal), false);
     assert.equal(canAccessAdminWorkstations(finance), false);
@@ -169,6 +178,7 @@ describe("PRD authorization matrix", () => {
 
   it("reserves dashboard and super-admin grants for verified super admins", () => {
     assert.equal(canAccessDashboard(superAdmin()), true);
+    assert.equal(canAccessDashboard(studioSuperAdmin()), true);
     assert.equal(canAccessDashboard(admin()), false);
     assert.equal(canAccessDashboard(qc), false);
     assert.equal(canAccessDashboard(legal), false);
@@ -177,14 +187,13 @@ describe("PRD authorization matrix", () => {
     assert.equal(canGrantInternalRole(admin(), "viewer"), true);
     assert.equal(canGrantInternalRole(admin(), "super_admin"), false);
     assert.equal(canGrantInternalRole(superAdmin(), "super_admin"), true);
-    assert.equal(
-      canAccessDashboard(actor("super-u", "independent_creator", "super_admin", false)),
-      false,
-    );
-    assert.equal(
-      canGrantInternalRole(actor("admin-a", "independent_creator", "admin", false), "viewer"),
-      false,
-    );
+    assert.equal(canGrantInternalRole(studioSuperAdmin(), "super_admin"), true);
+    for (const unverified of [
+      actor("super-u", "independent_creator", "super_admin", false),
+      actor("studio-super-u", "studio", "super_admin", false),
+    ]) {
+      assert.equal(canAccessDashboard(unverified), false);
+    }
   });
 
   it("restricts the shared title workspace to creators, studios, and catalog-authorized staff", () => {
@@ -193,6 +202,7 @@ describe("PRD authorization matrix", () => {
     assert.equal(canAccessTitleWorkspace(buyer()), false);
     assert.equal(canAccessTitleWorkspace(investor()), false);
     assert.equal(canAccessTitleWorkspace(viewer()), true);
+    assert.equal(canAccessTitleWorkspace(studioSuperAdmin()), true);
     assert.equal(canAccessTitleWorkspace(actor("unverified", "studio", null, false)), false);
   });
 
@@ -233,6 +243,7 @@ describe("PRD authorization matrix", () => {
     assert.equal(workspaceHome(buyer()), "/buyer");
     assert.equal(workspaceHome(investor()), "/investor");
     assert.equal(workspaceHome(superAdmin()), "/dashboard");
+    assert.equal(workspaceHome(studioSuperAdmin()), "/dashboard");
     assert.equal(workspaceHome(admin()), "/internal");
     assert.equal(workspaceHome(qc), "/internal?desk=qc");
   });
@@ -241,6 +252,7 @@ describe("PRD authorization matrix", () => {
 // Explicit CMS ingest never inherits creator permissions from a mixed account.
 it("CMS ingest belongs only to verified super admins", () => {
   assert.equal(hasPermission(superAdmin(), "title.ingest_internal"), true);
+  assert.equal(hasPermission(studioSuperAdmin(), "title.ingest_internal"), true);
   for (const a of [creator(), studio(), buyer(), admin(), viewer(), qc, legal, finance])
     assert.equal(hasPermission(a, "title.ingest_internal"), false);
 });
@@ -286,7 +298,9 @@ describe("server-side reviewer data isolation", () => {
       assert.equal(canReadQcReviewData(actorValue), qcAccess, `${name} QC data scope`);
     }
     assert.equal(canReadLegalReviewData(superAdmin()), true);
+    assert.equal(canReadLegalReviewData(studioSuperAdmin()), true);
     assert.equal(canReadQcReviewData(superAdmin()), true);
+    assert.equal(canReadQcReviewData(studioSuperAdmin()), true);
     assert.equal(canReadLegalReviewData(viewer()), false);
     assert.equal(canReadQcReviewData(viewer()), false);
     assert.equal(hasPermission(admin(), "title.rights_review"), false);
@@ -300,11 +314,11 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
+  it("does not couple valid internal roles to account_type", () => {
+    for (const accountType of ["independent_creator", "studio", "buyer", "investor"] as const) {
+      assert.equal(isValidInternalRoleAssignment(accountType, "super_admin"), true);
+      assert.equal(isValidInternalRoleAssignment(accountType, "legal_reviewer"), true);
+    }
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
   });
