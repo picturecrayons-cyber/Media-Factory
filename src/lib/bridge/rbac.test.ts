@@ -262,9 +262,9 @@ it("reserves final approval, duplicate merge, and Loop publication to Super Admi
   assert.equal(hasPermission(privileged, "loop.certify_playback"), true);
   assert.equal(hasPermission(qc, "title.qc_review"), true);
   assert.equal(hasPermission(legal, "title.rights_review"), true);
-  assert.equal(hasPermission(admin(), "title.license"), true);
-  assert.equal(hasPermission(admin(), "title.qc_review"), false);
-  assert.equal(hasPermission(admin(), "title.rights_review"), false);
+  assert.equal(hasPermission(admin, "title.license"), true);
+  assert.equal(hasPermission(admin, "title.qc_review"), false);
+  assert.equal(hasPermission(admin, "title.rights_review"), false);
   assert.equal(hasPermission(qc, "title.rights_review"), false);
   assert.equal(hasPermission(legal, "title.qc_review"), false);
 });
@@ -289,8 +289,8 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(canReadQcReviewData(superAdmin()), true);
     assert.equal(canReadLegalReviewData(viewer()), false);
     assert.equal(canReadQcReviewData(viewer()), false);
-    assert.equal(hasPermission(admin(), "title.rights_review"), false);
-    assert.equal(hasPermission(admin(), "title.qc_review"), false);
+    assert.equal(hasPermission(admin, "title.rights_review"), false);
+    assert.equal(hasPermission(admin, "title.qc_review"), false);
   });
 
   it("does not grant restricted evidence scopes from ownership or account type", () => {
@@ -317,9 +317,9 @@ describe("server-side reviewer data isolation", () => {
   it("separates Founder business control from reviewer and finance staff scopes", () => {
     assert.equal(hasPermission(qc, "qc.approve"), true);
     assert.equal(hasPermission(legal, "rights.approve"), true);
-    assert.equal(hasPermission(admin(), "users.read"), true);
-    assert.equal(hasPermission(admin(), "users.manage"), true);
-    assert.equal(hasPermission(admin(), "submissions.manage"), true);
+    assert.equal(hasPermission(admin, "users.read"), true);
+    assert.equal(hasPermission(admin, "users.manage"), true);
+    assert.equal(hasPermission(admin, "submissions.manage"), true);
     assert.equal(hasPermission(finance, "finance.manage"), false);
     assert.equal(hasPermission(finance, "finance.read"), true);
     assert.equal(hasPermission(superAdmin(), "finance.manage"), true);
