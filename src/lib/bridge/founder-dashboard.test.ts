@@ -12,7 +12,7 @@ test("Founder business overview is authenticated and explicitly permission-gated
 
 test("Founder overview uses actual Production operational ledgers, not title asking fees", () => {
   const source = readFileSync(new URL("./founder-dashboard.ts", import.meta.url), "utf8");
-  for (const table of ["bridge_profiles", "bridge_organizations", "bridge_titles", "bridge_rights_grants", "bridge_legal_cases", "bridge_legal_evidence_reviews", "bridge_qc_cases", "bridge_payments", "bridge_title_settlements", "bridge_service_orders", "bridge_delivery_jobs", "bridge_deals", "bridge_outlet_deals", "bridge_buyer_prospects", "bridge_loop_publications", "loop_tvod_orders", "bridge_story_concept_submissions", "bridge_audit_logs"]) {
+  for (const table of ["bridge_profiles", "bridge_organizations", "bridge_titles", "bridge_rights_grants", "bridge_legal_cases", "bridge_legal_evidence_reviews", "bridge_qc_cases", "bridge_payments", "bridge_title_settlements", "loop_payment_events", "bridge_service_orders", "bridge_delivery_jobs", "bridge_deals", "bridge_outlet_deals", "bridge_buyer_prospects", "bridge_loop_publications", "loop_tvod_orders", "bridge_story_concept_submissions", "bridge_audit_logs"]) {
     assert.match(source, new RegExp(table));
   }
   assert.match(source, /sum\(amount_paise\)/);
