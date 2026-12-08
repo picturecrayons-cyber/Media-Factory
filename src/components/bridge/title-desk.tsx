@@ -19,7 +19,7 @@ export function TitleList({ empty, query = "", submissionType }: { empty: string
     retry: 1,
   });
   const titles = (titlesQ.data?.titles ?? []).filter((t) =>
-    (!submissionType || (t.submissionType ?? "finished_film") === submissionType) &&
+    (!submissionType || t.submissionType === submissionType) &&
     (!query || `${t.name} ${t.language} ${t.year ?? ""}`.toLowerCase().includes(query.toLowerCase()))
   );
   if (titlesQ.isPending) return <p className="text-sm text-muted">Loading gallery…</p>;
