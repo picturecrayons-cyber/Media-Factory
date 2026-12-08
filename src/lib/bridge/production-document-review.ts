@@ -7,6 +7,7 @@ import { requireVerifiedActor } from "./session";
 import { loadTitle } from "./titles";
 import { canReadTitle, canReadLegalReviewData } from "./rbac";
 import { writeAudit } from "./audit";
+import { extractPdfText } from "./pdf-text-extraction.server";
 
 /**
  * Returns a short-lived, server-authorized read URL for a private Production
@@ -74,12 +75,17 @@ export const requestProductionDocumentReview = createServerFn({ method: "POST" }
       throw new Error("Only PDF evidence can be opened in the legal document reviewer");
     }
 
-    const { verifyObject, signDownload } = await import("./oci-object-storage.server");
+    const { verifyObject, signDownload, fetchObjectResponse } = await import("./oci-object-storage.server");
     const object = await verifyObject(asset.source_key, asset.source_content_type);
     if (Number(asset.source_byte_size) !== object.byteSize ||
         Number(asset.file_size) !== object.byteSize) {
       throw new Error("Stored document size does not match its verified Bridge asset reference");
     }
+    const pdfResponse = await fetchObjectResponse(asset.source_key);
+    if (!pdfResponse.ok || !pdfResponse.body) throw new Error(`Private PDF fetch failed (${pdfResponse.status})`);
+    const pdfBytes = new Uint8Array(await pdfResponse.arrayBuffer());
+    if (pdfBytes.byteLength !== object.byteSize) throw new Error("PDF bytes changed during secure review fetch");
+    const extraction = extractPdfText(pdfBytes);
     const signed = await signDownload({ key: asset.source_key, expiresIn: 300 });
     await writeAudit({
       actorUserId: actor.userId,
@@ -91,6 +97,8 @@ export const requestProductionDocumentReview = createServerFn({ method: "POST" }
         sourceAssetId: asset.source_asset_id,
         byteSize: object.byteSize,
         contentType: object.contentType,
+        extractionStatus: extraction.status,
+        extractedCharacterCount: extraction.characterCount,
       },
     });
     return {
@@ -98,6 +106,11 @@ export const requestProductionDocumentReview = createServerFn({ method: "POST" }
       contentType: object.contentType || asset.content_type || "application/pdf",
       byteSize: object.byteSize,
       expiresInSeconds: 300,
+      extractionStatus: extraction.status,
+      extractedText: extraction.text,
+      extractionNote: extraction.status === "OCR_REQUIRED"
+        ? "No usable text layer was found. OCR is required; do not treat this as a completed legal review."
+        : "Text layer extracted for reviewer assistance only; legal conclusions require human verification.",
       url: signed.url,
     };
   });
