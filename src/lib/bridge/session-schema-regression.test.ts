@@ -24,6 +24,6 @@ test("Studio Super Admin identity is preserved by session resolution without a d
   const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
   assert.match(source, /isValidInternalRoleAssignment\(r\.account_type as AccountType, internalRole\)/);
   assert.match(source, /Internal role resolution is independent of account type, including Studio founders/);
-  assert.doesNotMatch(source, /internalRole = null/);
+  assert.match(source, /if \(!isValidInternalRoleAssignment\(r\.account_type as AccountType, internalRole\)\)/);\n  assert.doesNotMatch(source, /invalid Super Admin\\/account-type combination/);
   assert.doesNotMatch(source, /update bridge_profiles|delete from bridge_profiles/i);
 });
