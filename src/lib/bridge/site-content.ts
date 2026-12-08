@@ -3,6 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
+import { assertPermission } from "./rbac";
 import { writeAudit } from "./audit";
 import { assertPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
@@ -60,6 +61,7 @@ export const updateHomepageContent = createServerFn({ method: "POST" })
   .validator(contentSchema)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "settings.manage");
     if (actor.internalRole !== "admin" && actor.internalRole !== "super_admin") {
       throw new Error("Admin access required");
     }
