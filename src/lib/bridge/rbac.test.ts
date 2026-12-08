@@ -314,4 +314,17 @@ describe("server-side reviewer data isolation", () => {
       assert.equal(hasPermission(founderStudio, permission), true, `missing ${permission}`);
     }
   });
+  it("separates Founder business control from reviewer and finance staff scopes", () => {
+    assert.equal(hasPermission(qc, "qc.approve"), true);
+    assert.equal(hasPermission(legal, "rights.approve"), true);
+    assert.equal(hasPermission(admin(), "users.read"), true);
+    assert.equal(hasPermission(admin(), "users.manage"), true);
+    assert.equal(hasPermission(admin(), "submissions.manage"), true);
+    assert.equal(hasPermission(finance, "finance.manage"), false);
+    assert.equal(hasPermission(finance, "finance.read"), true);
+    assert.equal(hasPermission(superAdmin(), "finance.manage"), true);
+    assert.equal(hasPermission(superAdmin(), "studios.manage"), true);
+    assert.equal(hasPermission(superAdmin(), "loop.manage"), true);
+  });
+
 });
