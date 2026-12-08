@@ -72,7 +72,7 @@ function harness(
     if (query.includes("select id from bridge_legal_cases")) return [{ id: "legal-1" }];
     if (query.includes("from bridge_assets")) return verifiedAssets;
     if (query.includes("select coalesce(max(package_version),0)+1 as next_version")) return [{ next_version: 1 }];
-    if (query.includes("insert into bridge_destination_packages")) return [{ id: "destination-package-1" }];
+    if (query.includes("insert into bridge_destination_packages")) { writes.push({ query, values }); return [{ id: "destination-package-1" }]; }
     if (query.includes("from bridge_titles")) return [title];
     if (query.includes("select evidence from bridge_rights_grants"))
       return [
