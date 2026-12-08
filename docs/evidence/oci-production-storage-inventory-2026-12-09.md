@@ -160,3 +160,71 @@ The following details were supplied from the OCI Console during the identity aud
 **Creator Studio Cloud identity audit:** PARTIALLY VERIFIED FROM USER-PROVIDED CONSOLE EVIDENCE.  
 **Dedicated restricted Production Storage identity:** NOT VERIFIED.  
 **Primary/Recovery bucket access and object-integrity tests:** NOT PERFORMED.
+
+
+## 8. Consolidated OCI Identity / IAM API evidence — user-provided audit report
+
+This section records the additional OCI audit report supplied on 2026-12-09. It is attributed to the report's described OCI API responses and Console results; this repository update does not independently call OCI APIs or re-perform the inspection.
+
+### Tenancy and identity evidence
+
+- Tenancy: `picturecrayons`; region: `ap-mumbai-1`.
+- Identity domain `crayonscreatorstudiocloud` is reported ACTIVE, with its domain-specific endpoint resolved:
+  `https://idcs-869e7127ac4a43c792ec85256010bc30.ap-mumbai-idcs-1.identity.ap-mumbai-1.oci.oraclecloud.com:443`.
+- The classic IAM user `abijithasokan@crayonspictures.com` is reported ACTIVE, email verified and MFA activated.
+- User OCID reported: `ocid1.user.oc1..aaaaaaaaqpvmtlb6zygvsasl5t4p2jdlvcv2tkr3zlqi6asa7vmchhv3pm6q`.
+- The classic IAM `Administrators` group is reported ACTIVE, and the user's membership is reported verified against that user OCID.
+- The active root-compartment `Tenant Admin Policy` statement is reported as:
+  `ALLOW GROUP Administrators to manage all-resources IN TENANCY`.
+- The report says the user is included in this policy through the verified classic IAM group membership. This is tenancy-wide administrative privilege, not a least-privilege workload identity.
+
+### Bucket metadata — reported OCI API / Resource Search evidence
+
+Both `bucket-20260526-1544` and `crayons-bridge-recovery` are reported ACTIVE in `ap-mumbai-1`, root tenancy compartment, namespace `bma8wibnommg`, Standard tier, `NoPublicAccess`, with versioning enabled. The Primary candidate has Object Events enabled; Recovery has Object Events disabled. Both are reported as created by the classic IAM user above.
+
+This adds to, but does not replace, the earlier screenshot evidence. Private visibility does not prove a principal's effective permissions or object integrity.
+
+### IAM policy and workload identity findings
+
+The active root-compartment policy `bridge-storage-copy-policy` is reported with this statement:
+
+```text
+Allow service objectstorage-ap-mumbai-1 to manage object-family in tenancy where any {request.permission='OBJECT_READ', request.permission='OBJECT_INSPECT', request.permission='OBJECT_CREATE', request.permission='OBJECT_OVERWRITE', request.permission='OBJECT_DELETE'}
+```
+
+- Principal: Mumbai Object Storage service principal `service objectstorage-ap-mumbai-1`.
+- Scope: `object-family in tenancy`, not visibly restricted to the named Primary/Recovery buckets.
+- The statement includes READ, INSPECT, CREATE, OVERWRITE and DELETE permission filters.
+- The principal is an OCI service principal; this statement does not prove the Bridge/Loop workload identity can access the buckets.
+- The report says no active dynamic groups were returned in the root tenancy compartment.
+- A dedicated restricted Crayons Bridge Production application identity and bucket-specific effective access graph remain NOT VERIFIED.
+
+**Security disposition:** HIGH-priority least-privilege review required for the tenancy-wide service policy and the absence of evidence for a restricted Production workload identity. Do not change or remove existing policy as part of this evidence record; any policy redesign needs an authorized, independently reviewed access plan.
+
+### Creator Studio Cloud domain — unresolved role data
+
+- Domain is reported ACTIVE, Free, home region Mumbai; remote DR region Hyderabad is not enabled.
+- The report's API inspection could not verify the `Identity Domain Administrator` role assignment or full role assignments within `crayonscreatorstudiocloud`.
+- The Identity Domains API error was:
+  `IdentityDomainsClient requires a domain-specific service_endpoint that is not available in this run.`
+- This is an API connector limitation, not evidence that the role is absent.
+- The uploaded report also records the identity-domain user's `Domain_Administrators` membership and role assignment as NOT VERIFIED by the API inspection. Prior manually supplied Console evidence mentioned group membership, but this report's API section does not independently corroborate it; preserve this distinction until current Console evidence is attached.
+- Identity-domain application grants and a complete principal-level effective bucket access graph are BLOCKED / NOT VERIFIED.
+
+### Consolidated OCI status
+
+| Check | Evidence status |
+|---|---|
+| Tenancy and region | VERIFIED in supplied audit report |
+| Classic IAM user active, email verified, MFA active | VERIFIED in supplied audit report |
+| Classic IAM Administrators membership | VERIFIED in supplied audit report |
+| Tenancy-wide Administrators policy | VERIFIED in supplied audit report |
+| Both requested buckets private and active | VERIFIED in supplied audit report |
+| Root-compartment dynamic groups | None returned by supplied report |
+| Creator Studio Cloud Identity Domain Administrator assignment | NOT VERIFIED |
+| Creator Studio Cloud domain user roles / group assignments | NOT VERIFIED by API; Console evidence must be distinguished |
+| Dedicated restricted Production workload identity | NOT VERIFIED |
+| Bucket-specific effective access graph | BLOCKED / NOT VERIFIED |
+| Object upload, HEAD, GET, SHA-256 and Recovery comparison | NOT PERFORMED |
+
+**OCI Production provisioning remains INCOMPLETE. Production remains HOLD — NOT CERTIFIED.**
