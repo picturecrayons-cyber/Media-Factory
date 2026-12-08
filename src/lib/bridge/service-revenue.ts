@@ -1146,7 +1146,7 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
     };
   });
 
-export async function ingestRazorpayWebhook(rawBody: string, signature: string | null) {
+export async function ingestServiceRazorpayWebhook(rawBody: string, signature: string | null) {
   const secret = bridgeEnv.razorpayWebhookSecret();
   if (!secret) throw new Error("Razorpay webhook is not configured");
   const ok = verifyRazorpaySignature({ secret, body: rawBody, signature });
