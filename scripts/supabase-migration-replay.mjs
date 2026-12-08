@@ -22,6 +22,21 @@ const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
 const FIXTURE_EMAIL = "bridge-migration-replay@example.invalid";
+const FEATURE_MIGRATIONS = [
+  "20261116114408_secure_public_loop_catalog_production.sql",
+  "20261119203855_bridge_story_concept_author_rights_declaration_20261120.sql",
+  "20261121042907_secure_production_asset_owner_helper.sql",
+  "20261122082934_bridge_creator_document_vault_20261122.sql",
+  "20261122083819_bridge_title_owner_submissions_20261122.sql",
+  "20261122164115_grant_authenticated_watch_progress_read.sql",
+  "20261123015009_bridge_owner_submission_production_rollout.sql",
+  "20261124222927_bridge_qc_verified_asset_gate_20261125.sql",
+  "20261127032540_bridge_qc_match_sealed_asset_pointer_20261127.sql",
+  "20261130142139_bridge_asset_org_membership_read_scope_20261130.sql",
+  "20261201145613_create_private_buyer_prospect_directory.sql",
+  "20261203000100_bridge_studio_membership_invites.sql",
+  "20261203000200_bridge_concept_submission_separation.sql"
+];
 
 if (!DATABASE_URL) {
   throw new Error("SUPABASE_REPLAY_DATABASE_URL is required");
@@ -53,12 +68,6 @@ if (
 const names = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
-
-if (names.length !== EXPECTED_MIGRATIONS) {
-  throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
-  );
-}
 if (new Set(names).size !== names.length) {
   throw new Error("Duplicate migration filenames detected");
 }
@@ -88,14 +97,31 @@ for (const line of manifest.split(String.fromCharCode(10))) {
 }
 if (manifestRows.size !== EXPECTED_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} manifest rows; found ${manifestRows.size}`,
+    `Expected ${EXPECTED_MIGRATIONS} Production-ledger manifest rows; found ${manifestRows.size}`,
   );
 }
 
-for (const name of names) {
+const featureSet = new Set(FEATURE_MIGRATIONS);
+if (featureSet.size !== FEATURE_MIGRATIONS.length) {
+  throw new Error("Duplicate additive feature migrations detected");
+}
+const missingLedgerSources = [...manifestRows.keys()].filter((name) => !names.includes(name));
+const missingFeatureSources = FEATURE_MIGRATIONS.filter((name) => !names.includes(name));
+const unclassifiedSources = names.filter((name) => !manifestRows.has(name) && !featureSet.has(name));
+if (missingLedgerSources.length || missingFeatureSources.length || unclassifiedSources.length) {
+  throw new Error(JSON.stringify({
+    missingLedgerSources,
+    missingFeatureSources,
+    unclassifiedSources,
+  }));
+}
+
+// Hash/byte verification applies to the immutable historical Production ledger.
+// Additive branch migrations are explicitly allowlisted and replayed in filename order,
+// but are never counted as historical Production migrations.
+for (const name of manifestRows.keys()) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
-  if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
   if (actualBytes !== expected.bytes || actualSha256 !== expected.sha256) {

@@ -19,7 +19,8 @@ import { publicationIsActive } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
-const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
+const stages = ["Prepare", "Rights", "Distribution", "Revenue"] as const;
+const lifecycleSteps = ["Prepare", "QC", "Rights", "Distribution"] as const;
 export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
   const [stage, setStage] = useState<(typeof stages)[number]>("Prepare");
   const [settlementRef, setSettlementRef] = useState("");
@@ -39,7 +40,13 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
   });
-  const canFinance = canOperateOnTitle(actor, title, "title.read_own", "finance.read");
+  const visibleStages = stages.filter((item) =>
+    item === "Prepare" ||
+    (Boolean(actor.internalRole) && item === "Rights" && hasPermission(actor, "title.license")) ||
+    (Boolean(actor.internalRole) && item === "Distribution" && hasPermission(actor, "loop.publish")) ||
+    (Boolean(actor.internalRole) && item === "Revenue" && hasPermission(actor, "finance.read")),
+  );
+  const canFinance = Boolean(actor.internalRole && hasPermission(actor, "finance.read"));
   const revenue = useQuery({
     queryKey: ["title-revenue", title.id],
     queryFn: () => getTitleRevenue({ data: { titleId: title.id } }),
@@ -127,9 +134,26 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   if (actor.accountType === "buyer" && !actor.internalRole) return null;
   return (
     <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
-      <h2 className="font-display text-xl">Title operations</h2>
-      <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
-        {stages.map((s) => (
+      <h2 className="font-display text-xl">Film progress</h2>
+      <ol aria-label="Title lifecycle" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {lifecycleSteps.map((step, index) => {
+          const status = title.status;
+          const activeIndex = status === "DRAFT" || status === "UPLOADING" || status === "PREPARING" ? 0
+            : status === "QC_REVIEW" ? 1
+            : status === "RIGHTS_REVIEW" ? 2
+            : 3;
+          const complete = index < activeIndex;
+          const active = index === activeIndex;
+          return (
+            <li key={step} aria-current={active ? "step" : undefined} className={`rounded-lg border px-3 py-2 text-sm ${active ? "border-accent bg-elevated font-semibold text-fg" : complete ? "border-line text-fg" : "border-line text-muted"}`}>
+              <span className="mr-2 text-xs text-muted">0{index + 1}</span>{step}
+              <span className="mt-1 block text-[10px] uppercase tracking-wider text-muted">{complete ? "Complete" : active ? "Current step" : "Next"}</span>
+            </li>
+          );
+        })}
+      </ol>
+      {visibleStages.length > 1 ? <nav className="flex flex-wrap gap-2" aria-label="Internal title operations">
+        {visibleStages.map((s) => (
           <button
             type="button"
             key={s}
@@ -140,7 +164,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
             {s}
           </button>
         ))}
-      </nav>
+      </nav> : null}
       {error ? (
         <p role="alert" className="text-sm text-red-500">
           {error}
@@ -156,20 +180,20 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
         <>
           {stage === "Prepare" ? (
             <div className="space-y-3">
-              <p role="status" aria-live="polite">
+              <p role="status" aria-live="polite" className="text-sm text-muted">
                 {title.status === "QC_REVIEW" && !hasPermission(actor, "title.qc_review")
-                  ? "Submitted successfully. Your title is now in the Bridge QC queue. No further Studio action is needed unless QC requests changes."
-                  : title.status === "PREPARING" || title.status === "UPLOADING" || title.status === "DRAFT"
-                    ? "Step 1: upload the main film. Step 2: keep the posters. Step 3: submit for QC. QC is not reviewed yet."
-                    : `Lifecycle: ${title.status}. QC: ${workflow.data?.qc?.status ?? "Not reviewed"}.`}
+                  ? "Submitted for QC. Bridge review is in progress. We will show any required corrections here."
+                  : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
+                    ? "Upload the main film, add the posters and artwork, then submit for QC once the required files are verified."
+                    : `Current status: ${title.status.replaceAll("_", " ")}.`}
               </p>
               {canOperateOnTitle(actor, title, "title.advance_upload", "title.ingest_internal") &&
               ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
                 ? button(
                     title.status === "DRAFT"
-                      ? "Start ingest"
+                      ? "Continue to file upload"
                       : title.status === "UPLOADING"
-                        ? "Prepare package"
+                        ? "Continue preparation"
                         : "Submit for QC",
                     () =>
                       advanceTitle({
@@ -211,7 +235,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               ))}
             </div>
           ) : null}
-          {stage === "Business" ? (
+          {stage === "Rights" ? (
             <div className="space-y-4">
               {title.id === "cb8c141dc72d727a53a4f35d8851e100" ? (
               <details className="rounded-xl border border-line p-3">
@@ -473,7 +497,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
           {stage === "Revenue" ? (
             <div className="space-y-3">
               {!canFinance ? (
-                <p>Revenue access requires title ownership or finance permission.</p>
+                <p>Revenue access requires an authorized Finance role.</p>
               ) : revenue.isPending ? (
                 <p>Loading canonical receipts…</p>
               ) : revenue.isError ? (

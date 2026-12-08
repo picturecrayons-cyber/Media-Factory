@@ -245,8 +245,9 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "finance.read");
     const title = await loadTitle(data.titleId);
-    if (!title || !canOperateOnTitle(actor, title, "title.read_own", "finance.read"))
+    if (!title || !actor.internalRole || !canReadTitle(actor, title))
       throw new Error("Forbidden");
     const sql = await getSql();
     const rows = await sql<{

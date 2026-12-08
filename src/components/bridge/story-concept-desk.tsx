@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
@@ -52,7 +51,7 @@ export function StoryConceptDesk() {
       <div>
         <h3 className="font-display text-2xl font-semibold">Story / Concept curation</h3>
         <p className="mt-1 text-sm text-muted">
-          Review submissions before any buyer or investor introduction. Nothing auto-publishes to Loop.
+          Only payment-verified submissions enter this queue. Curation is separate from finished-film licensing and Loop publication.
         </p>
       </div>
 
@@ -81,13 +80,9 @@ export function StoryConceptDesk() {
                     <p className="mt-2 text-xs text-muted">{c.genre.join(" · ")}</p>
                   ) : null}
                 </div>
-                <Link
-                  to="/title/$id"
-                  params={{ id: c.title_id }}
-                  className="shrink-0 rounded-full border border-line px-3.5 py-1.5 text-xs text-muted hover:border-line-strong hover:text-fg"
-                >
-                  Open title
-                </Link>
+                <span className="shrink-0 rounded-full border border-line px-3.5 py-1.5 text-xs text-muted">
+                  Separate concept record
+                </span>
               </div>
 
               <div className="mt-4 flex flex-wrap gap-2">
