@@ -4,7 +4,6 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
 import { TitleList } from "@/components/bridge/title-desk";
-import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { listTitles } from "@/lib/bridge/titles";
 
@@ -22,7 +21,6 @@ const SECTIONS = [
   ["My Assets", "#assets"],
   ["Review & Corrections", "#review"],
   ["Delivery Status", "#delivery"],
-  ["Statements", "#statements"],
 ] as const;
 
 function Creator() {
@@ -163,24 +161,14 @@ function CreatorDashboard({
         </div>
       </section>
 
-      <section id="add-title" className="scroll-mt-20 grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.85fr)]">
+      <section id="add-title" className="scroll-mt-20 space-y-4">
         <div className="space-y-3">
           <p className="text-xs font-semibold uppercase tracking-widest text-accent">Start here</p>
-          <h2 className="font-display text-2xl font-semibold">Add New Title</h2>
+          <h2 className="font-display text-2xl font-semibold">Submit a Title</h2>
           <p className="max-w-2xl text-sm leading-relaxed text-muted">
-            Submit a finished film through the existing Bridge form. Submission creates a record; it does
-            not itself approve QC, ownership, licensing or publication.
+            Independent Creators and Studios use the same two submission products. Each submission remains separately owned and follows the relevant Bridge review gates.
           </p>
           <NewSubmissionPanel />
-        </div>
-        <div className="space-y-3 rounded-2xl border border-line bg-surface p-5">
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted">Separate submission path</p>
-          <h3 className="font-display text-xl font-semibold">Story & Concept</h3>
-          <p className="text-sm leading-relaxed text-muted">
-            Keep story concepts separate from finished-film title records. A concept submission is not a
-            finished film or a license-ready asset.
-          </p>
-          <MyStoryConcepts />
         </div>
       </section>
 
@@ -264,19 +252,6 @@ function CreatorDashboard({
         ) : (
           <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">No title updates yet.</p>
         )}
-      </section>
-
-      <section id="statements" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">
-        <p className="text-xs font-semibold uppercase tracking-widest text-muted">Creator finance</p>
-        <h2 className="mt-1 font-display text-2xl font-semibold">Statements</h2>
-        <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted">
-          Creator earnings, commissions, adjustments and downloadable statements are shown only when
-          verified creator-payable ledger and reconciliation data are available. Title licensing values
-          are not treated as creator earnings.
-        </p>
-        <p className="mt-4 inline-flex rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
-          NOT VERIFIED · No statement feed connected
-        </p>
       </section>
 
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5 text-xs text-muted">
