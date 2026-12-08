@@ -1,8 +1,15 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { getSql } from "@/lib/db";
+import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
+
+async function conflictScopedActor(sql: Sql, actor: Awaited<ReturnType<typeof requireVerifiedActor>>) {
+  const rows = await sql<{ organization_id: string | null }>`
+    select organization_id::text as organization_id from bridge_profiles where user_id = ${actor.userId} limit 1
+  `;
+  return { ...actor, organizationId: rows[0]?.organization_id ?? actor.organizationId ?? null };
+}
 import { assertPermission } from "./rbac";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
@@ -26,6 +33,7 @@ export const assignLegalReviewerToTitle = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "title.approve");
     const sql = await getSql();
+    const conflictActor = await conflictScopedActor(sql, actor);
     const titles = await sql<{
       id: string;
       owner_user_id: string;
@@ -50,7 +58,7 @@ export const assignLegalReviewerToTitle = createServerFn({ method: "POST" })
     if (!reviewer) throw new Error("Reviewer identity not found");
 
     if (!canAssignLegalReviewer(
-      actor,
+      conflictActor,
       { ownerUserId: title.owner_user_id, ownerOrganizationId: title.owner_organization_id },
       {
         userId: reviewer.user_id,
@@ -97,6 +105,7 @@ export const revokeLegalReviewerAssignment = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
     const sql = await getSql();
+    const conflictActor = await conflictScopedActor(sql, actor);
     const rows = await sql<{ id: string; title_id: string; owner_user_id: string; owner_organization_id: string | null }>`
       select a.id, a.title_id, t.owner_user_id, t.owner_organization_id
       from bridge_legal_title_assignments a
@@ -106,7 +115,7 @@ export const revokeLegalReviewerAssignment = createServerFn({ method: "POST" })
     `;
     const assignment = rows[0];
     if (!assignment) throw new Error("Active assignment not found");
-    if (hasLegalEvidenceConflict(actor, {
+    if (hasLegalEvidenceConflict(conflictActor, {
       ownerUserId: assignment.owner_user_id,
       ownerOrganizationId: assignment.owner_organization_id,
     })) throw new Error("Super Admin identity conflicts with this title");
@@ -135,6 +144,7 @@ export const listMyLegalEvidence = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "legal_reviewer") throw new Error("Legal Reviewer access required");
     const sql = await getSql();
+    const conflictActor = await conflictScopedActor(sql, actor);
     const rows = await sql<{
       assignment_id: string;
       title_id: string;
@@ -168,7 +178,7 @@ export const listMyLegalEvidence = createServerFn({ method: "GET" })
       order by a.created_at, l.created_at
     `;
     return {
-      evidence: rows.filter(row => canReviewLegalEvidence(actor, {
+      evidence: rows.filter(row => canReviewLegalEvidence(conflictActor, {
         ownerUserId: row.owner_user_id,
         ownerOrganizationId: row.owner_organization_id,
       }, true)).map(row => ({
@@ -201,6 +211,7 @@ export const recordLegalEvidenceReview = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "legal_reviewer") throw new Error("Legal Reviewer access required");
     const sql = await getSql();
+    const conflictActor = await conflictScopedActor(sql, actor);
     const rows = await sql<{
       assignment_id: string;
       title_id: string;
@@ -223,7 +234,7 @@ export const recordLegalEvidenceReview = createServerFn({ method: "POST" })
       limit 1
     `;
     const row = rows[0];
-    if (!row || !canReviewLegalEvidence(actor, {
+    if (!row || !canReviewLegalEvidence(conflictActor, {
       ownerUserId: row.owner_user_id,
       ownerOrganizationId: row.owner_organization_id,
     }, true)) throw new Error("Forbidden: no active conflict-free title assignment or verified linked document");
