@@ -56,40 +56,76 @@ export const listLinkedLegalDocuments = createServerFn({ method: "GET" })
     const sql = await getSql();
     const rows = await sql<{
       id: string;
+      source_kind: "creator_document" | "production_asset";
       file_name: string;
       document_type: string;
-      content_type: string;
-      byte_size: number | string;
-      evidence_type: string;
-      verified_at: string;
+      content_type: string | null;
+      byte_size: number | string | null;
+      evidence_type: string | null;
+      status: string;
+      verified_at: string | null;
+      storage_state: string;
     }>`
       select
         d.id,
+        'creator_document'::text as source_kind,
         d.file_name,
         d.document_type,
         d.content_type,
         d.byte_size,
         l.evidence_type,
-        d.verified_at
+        d.status,
+        d.verified_at,
+        case
+          when d.revoked_at is not null then 'REVOKED'
+          when d.status = 'VERIFIED' and d.verified_at is not null then 'VERIFIED'
+          else 'NOT_VERIFIED'
+        end as storage_state
       from bridge_title_document_links l
       join bridge_creator_documents d on d.id = l.document_id
       where l.title_id = ${title.id}
-        and d.status = 'VERIFIED'
-        and d.verified_at is not null
-        and d.revoked_at is null
-        and d.content_type ilike '%pdf%'
-        and coalesce(d.byte_size, 0) > 0
-      order by d.created_at desc
+
+      union all
+
+      select
+        pa.id,
+        'production_asset'::text as source_kind,
+        pa.file_name,
+        pa.category::text as document_type,
+        coalesce(pa.content_type, source.content_type) as content_type,
+        coalesce(pa.file_size, source.byte_size) as byte_size,
+        null::text as evidence_type,
+        'REGISTERED'::text as status,
+        null::timestamptz as verified_at,
+        case
+          when source.storage_business_state = 'ACTIVE' and source.restore_state = 'READY'
+            and coalesce(source.byte_size, 0) > 0 then 'REGISTERED_STORAGE_READY'
+          else 'STORAGE_NOT_VERIFIED'
+        end as storage_state
+      from bridge_production_assets pa
+      join bridge_assets source
+        on source.id = pa.tags->>'source_asset_id'
+       and source.title_id = pa.title_id
+      where pa.title_id = ${title.id}
+        and pa.category = 'documents'
+        and pa.tags->>'link_type' = 'metadata_reference'
+        and pa.tags->>'source_table' = 'bridge_assets'
+      order by file_name asc
     `;
     return {
       documents: rows.map((row) => ({
         id: row.id,
+        sourceKind: row.source_kind,
         fileName: row.file_name,
         documentType: row.document_type,
         contentType: row.content_type,
-        byteSize: Number(row.byte_size),
+        byteSize: Number(row.byte_size ?? 0),
         evidenceType: row.evidence_type,
+        status: row.status,
         verifiedAt: row.verified_at,
+        storageState: row.storage_state,
+        reviewablePdf: Boolean(row.content_type?.toLowerCase().includes("pdf")) &&
+          row.storage_state !== "REVOKED",
       })),
     };
   });
