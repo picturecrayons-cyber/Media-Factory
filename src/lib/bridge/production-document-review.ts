@@ -8,7 +8,7 @@ import { loadTitle } from "./titles";
 import { canReadTitle, canReadLegalReviewData, canSubmitLegalEvidenceDecision } from "./rbac";
 import { writeAudit } from "./audit";
 import { extractPdfText } from "./pdf-text-extraction.server";
-import { assertActiveTitleLegalReviewerAssignment } from "./legal-review-assignments";
+import { assertActiveTitleLegalReviewerAssignment, assertNoTitleLegalReviewerConflict } from "./legal-review-assignments";
 
 const reviewInput = z.object({
   titleId: z.string().min(8),
@@ -41,6 +41,7 @@ async function requireLegalReviewer(userId: string, titleId: string) {
   }
   const title = await loadTitle(titleId);
   if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+  assertNoTitleLegalReviewerConflict(actor, title);
   if (actor.internalRole === "legal_reviewer") {
     const sql = await getSql();
     await assertActiveTitleLegalReviewerAssignment(sql, actor.userId, title.id);
