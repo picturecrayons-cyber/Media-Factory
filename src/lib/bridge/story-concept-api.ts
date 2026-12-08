@@ -85,8 +85,12 @@ function migrationHint(err: unknown): never {
 
 function requireCurationStaff(actor: { internalRole?: string | null }) {
   if (!actor.internalRole) throw new Error("Forbidden");
-  // Align with rights/QC operators — not read-only viewers.
-  assertPermission(actor as Parameters<typeof assertPermission>[0], "title.rights_review");
+  // Founder/Admin business operators manage curation; Legal Reviewers retain their scoped review access.
+  if (actor.internalRole === "super_admin" || actor.internalRole === "admin") {
+    assertPermission(actor as Parameters<typeof assertPermission>[0], "submissions.manage");
+  } else {
+    assertPermission(actor as Parameters<typeof assertPermission>[0], "title.rights_review");
+  }
 }
 
 const createPayloadSchema = z.object({
