@@ -10,6 +10,8 @@ const titleId = "cb8c141dc72d727a53a4f35d8851e100";
 const baseRequest = {
   actor: { userId: "studio-owner", role: null, accountType: "studio", organizationId: "org-1" },
   titleId,
+  expectedSourceUserId: "studio-owner",
+  destinationUserId: "streamvista",
   currentOwnerUserId: "studio-owner",
   currentOwnerAccountType: "studio",
   currentOwnerOrganizationId: "org-1",
@@ -28,6 +30,10 @@ test("rejects a source account that does not match the canonical title owner", (
     ...baseRequest,
     currentOwnerUserId: "global-admin",
   }).reason, "SOURCE_OWNER_MISMATCH");
+  assert.equal(canRequestTitleOwnerTransfer({
+    ...baseRequest,
+    expectedSourceUserId: "global-admin",
+  }).reason, "SOURCE_ACCOUNT_NOT_REQUESTED_SOURCE");
 });
 
 test("rejects stale owner account type and missing Studio organization scope", () => {
@@ -47,6 +53,20 @@ test("rejects Malayalakkara while its explicit chain-of-title hold is active", (
     titleId: "858f0ec5a11bc9acd2e9c20266541a3a",
     activeHold: true,
   }).reason, "ACTIVE_OWNERSHIP_HOLD");
+  assert.equal(canRequestTitleOwnerTransfer({
+    ...baseRequest,
+    titleId: "858f0ec5a11bc9acd2e9c20266541a3a",
+    actor: { userId: "global-admin", role: "super_admin", accountType: "independent_creator" },
+    expectedSourceUserId: "global-admin",
+    currentOwnerUserId: "global-admin",
+    currentOwnerAccountType: "independent_creator",
+    currentOwnerOrganizationId: null,
+    destinationUserId: "streamvista",
+  }).allowed, true);
+  assert.equal(canRequestTitleOwnerTransfer({
+    ...baseRequest,
+    actor: { userId: "studio-owner", role: "super_admin", accountType: "studio", organizationId: "org-1" },
+  }).reason, "INTERNAL_STAFF_CANNOT_REQUEST_AS_OWNER");
 });
 
 test("rejects titles outside the three-title scope and unverified/wrong destination accounts", () => {
