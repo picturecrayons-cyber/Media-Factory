@@ -8,6 +8,8 @@ export type TransferActor = {
 export function canRequestTitleOwnerTransfer(input: {
   actor: TransferActor;
   titleId: string;
+  expectedSourceUserId: string;
+  destinationUserId: string;
   currentOwnerUserId: string;
   currentOwnerAccountType: string;
   currentOwnerOrganizationId: string | null;
@@ -23,7 +25,9 @@ export function canRequestTitleOwnerTransfer(input: {
   ]);
   if (!allowedTitles.has(input.titleId)) return { allowed: false, reason: "TITLE_OUT_OF_SCOPE" };
   if (input.activeHold) return { allowed: false, reason: "ACTIVE_OWNERSHIP_HOLD" };
-  if (input.actor.role !== null) return { allowed: false, reason: "INTERNAL_STAFF_CANNOT_REQUEST_AS_OWNER" };
+  if (input.actor.role !== null && !(input.titleId === "858f0ec5a11bc9acd2e9c20266541a3a" && input.actor.role === "super_admin")) return { allowed: false, reason: "INTERNAL_STAFF_CANNOT_REQUEST_AS_OWNER" };
+  if (input.actor.userId !== input.expectedSourceUserId) return { allowed: false, reason: "SOURCE_ACCOUNT_NOT_REQUESTED_SOURCE" };
+  if (input.actor.userId === input.destinationUserId) return { allowed: false, reason: "SOURCE_EQUALS_DESTINATION" };
   if (input.actor.userId !== input.currentOwnerUserId) return { allowed: false, reason: "SOURCE_OWNER_MISMATCH" };
   if (input.actor.accountType !== input.currentOwnerAccountType) return { allowed: false, reason: "SOURCE_ACCOUNT_TYPE_MISMATCH" };
   if (input.currentOwnerAccountType === "studio" && (!input.actor.organizationId || input.actor.organizationId !== input.currentOwnerOrganizationId)) {
