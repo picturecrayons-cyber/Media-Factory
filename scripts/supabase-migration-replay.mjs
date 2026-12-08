@@ -50,13 +50,25 @@ if (
   );
 }
 
-const names = (await readdir(MIGRATIONS_DIR))
+const ADDITIVE_FEATURE_MIGRATIONS = new Set([
+  // Super Admin vendor cost control is a new feature migration, not part of
+  // the recovered Production ledger. Keep it out of historical replay and
+  // validate it through its own Testing/Preview migration workflow.
+  "20261203010000_bridge_super_admin_vendor_cost_control.sql",
+]);
+const discoveredNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
+const names = discoveredNames.filter((name) => !ADDITIVE_FEATURE_MIGRATIONS.has(name));
 
+for (const featureMigration of ADDITIVE_FEATURE_MIGRATIONS) {
+  if (!discoveredNames.includes(featureMigration)) {
+    throw new Error(`Expected additive feature migration missing: ${featureMigration}`);
+  }
+}
 if (names.length !== EXPECTED_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
+    `Expected ${EXPECTED_MIGRATIONS} historical migrations plus ${ADDITIVE_FEATURE_MIGRATIONS.size} explicit additive feature migration(s); found ${discoveredNames.length} versioned files`,
   );
 }
 if (new Set(names).size !== names.length) {
