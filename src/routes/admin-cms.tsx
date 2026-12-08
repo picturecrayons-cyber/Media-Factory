@@ -5,6 +5,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
 import { getPublicSiteContent, updateHomepageContent } from "@/lib/bridge/site-content";
+import { hasPermission } from "@/lib/bridge/rbac";
 
 export const Route = createFileRoute("/admin-cms")({ component: BridgeCms });
 
