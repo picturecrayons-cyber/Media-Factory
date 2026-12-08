@@ -502,6 +502,32 @@ try {
     console.log("[migration-replay] restored verified empty creator-document vault baseline locally; no Production rows copied");
   }
 
+  // Production already contains the verified title-document evidence link table,
+  // but this object predates the recovered migration ledger. Restore its empty,
+  // verified schema only in the disposable replay DB; never copy Production rows.
+  const titleDocumentLinksBaseline = await client.query(
+    "select to_regclass('public.bridge_title_document_links') is not null as exists",
+  );
+  if (!titleDocumentLinksBaseline.rows[0].exists) {
+    await client.query(`
+      create table public.bridge_title_document_links (
+        id uuid primary key default gen_random_uuid(),
+        title_id text not null references public.bridge_titles(id) on delete cascade,
+        document_id text not null references public.bridge_creator_documents(id) on delete restrict,
+        evidence_type text not null,
+        linked_by text not null references public.bridge_profiles(user_id) on delete restrict,
+        created_at timestamptz not null default now(),
+        unique (title_id, document_id, evidence_type)
+      );
+      create index bridge_title_document_links_title_idx
+        on public.bridge_title_document_links(title_id, created_at desc);
+      alter table public.bridge_title_document_links enable row level security;
+      revoke all on table public.bridge_title_document_links from public, anon, authenticated;
+      grant all on table public.bridge_title_document_links to postgres, service_role;
+    `);
+    console.log("[migration-replay] restored verified empty title-document link baseline locally; no Production rows copied");
+  }
+
   // Replay the PR's additive candidate migration only after the immutable
   // Production-ledger migrations have passed manifest verification. This runs
   // exclusively against the disposable local Supabase database above.
