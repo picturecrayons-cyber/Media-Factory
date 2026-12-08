@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 import {
   listPendingStoryConcepts,
   updateStoryConceptCuration,
@@ -37,7 +38,11 @@ export function StoryConceptDesk() {
   const update = useMutation({
     mutationFn: (input: CurationUpdate) => updateStoryConceptCuration({ data: input }),
     onSuccess: () => {
+      toast.success("Curation decision saved");
       void qc.invalidateQueries({ queryKey: ["admin-story-concepts"] });
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "Curation update failed");
     },
   });
 
