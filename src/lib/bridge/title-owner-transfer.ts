@@ -28,6 +28,11 @@ const ALLOWED_TITLES = new Set([
   "858f0ec5a11bc9acd2e9c20266541a3a",
 ]);
 const RECIPIENT_EMAIL = "streamvistaltd@gmail.com";
+const SOURCE_EMAIL_BY_TITLE: Record<string, string> = {
+  "cb8c141dc72d727a53a4f35d8851e100": "abijithasokan@crayonspictures.com",
+  "f15e0a5385aaf8365f6ad730de747da0": "abijithasokan@crayonspictures.com",
+  "858f0ec5a11bc9acd2e9c20266541a3a": "picturecrayons@gmail.com",
+};
 
 type TransferRow = {
   id: string;
@@ -105,7 +110,9 @@ export async function requestTitleOwnerTransfer(
   data: z.infer<typeof transferRequestInput>,
 ) {
   if (!ALLOWED_TITLES.has(data.titleId)) throw new Error("Title is outside the approved three-title scope.");
-  if (actor.internalRole) throw new Error("Only the current Creator/Studio owner may request this transfer.");
+  if (actor.internalRole && !(data.titleId === "858f0ec5a11bc9acd2e9c20266541a3a" && actor.internalRole === "super_admin")) {
+    throw new Error("Only the requested source account may submit this title transfer.");
+  }
   const existing = await tx<TransferRow>`
     select * from bridge_title_owner_transfer_requests
     where idempotency_key=${data.idempotencyKey} limit 1
@@ -148,6 +155,8 @@ export async function requestTitleOwnerTransfer(
       organizationId: actor.organizationId,
     },
     titleId: data.titleId,
+    expectedSourceUserId: expectedSource.user_id,
+    destinationUserId: destination.user_id,
     currentOwnerUserId: title.owner_user_id,
     currentOwnerAccountType: title.owner_account_type,
     currentOwnerOrganizationId: title.owner_organization_id,
