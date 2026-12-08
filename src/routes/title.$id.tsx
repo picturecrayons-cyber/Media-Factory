@@ -298,6 +298,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           <LinkedLegalDocumentsReview
             titleId={title.id}
             allowed={Boolean(actor.internalRole && ["legal_reviewer", "admin", "super_admin"].includes(actor.internalRole))}
+            canDecide={actor.internalRole === "legal_reviewer"}
           />
         </>
       ) : null}
