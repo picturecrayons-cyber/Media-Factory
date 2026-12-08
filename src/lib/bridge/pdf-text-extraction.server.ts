@@ -9,8 +9,9 @@ export function extractPdfText(bytes: Uint8Array, maxCharacters = 50_000) {
   if (bytes.byteLength < 8 || bytes.byteLength > 20 * 1024 * 1024) {
     throw new Error("PDF size is outside the supported review limit");
   }
-  const header = Buffer.from(bytes.subarray(0, 8)).toString("latin1");
-  if (!header.startsWith("%PDF-")) throw new Error("Stored evidence is not a valid PDF");
+  if (!Buffer.from(bytes.subarray(0, 8)).toString("latin1").startsWith("%PDF-")) {
+    throw new Error("Stored evidence is not a valid PDF");
+  }
 
   const source = Buffer.from(bytes).toString("latin1");
   const extracted: string[] = [];
@@ -28,19 +29,23 @@ export function extractPdfText(bytes: Uint8Array, maxCharacters = 50_000) {
     try {
       decoded = /\/FlateDecode/.test(match[1]) ? inflateSync(raw, { maxOutputLength: 8 * 1024 * 1024 }) : raw;
     } catch {
+      streamPattern.lastIndex = end + "endstream".length;
       continue;
     }
     const content = decoded.toString("latin1");
-    if (!/\bBT\b/.test(content)) continue;
+    if (!/\bBT\b/.test(content)) {
+      streamPattern.lastIndex = end + "endstream".length;
+      continue;
+    }
 
-    const textOperators = /\(((?:\\\\.|\\\\[\s\S]|[^\\\\)])*)\)\s*Tj|<([0-9A-Fa-f\s]+)>\s*Tj|\[((?:.|\n|\r)*?)\]\s*TJ|\(((?:\\\\.|\\\\[\s\S]|[^\\\\)])*)\)\s*['"]/g;
+    const operators = /\(((?:\\.|[^\\)])*)\)\s*Tj|<([0-9A-Fa-f\s]+)>\s*Tj|\[((?:.|\n|\r)*?)\]\s*TJ|\(((?:\\.|[^\\)])*)\)\s*['"]/g;
     let token: RegExpExecArray | null;
-    while ((token = textOperators.exec(content))) {
-      if (token[1] !== undefined || token[4] !== undefined) {
-        const literal = token[1] ?? token[4] ?? "";
+    while ((token = operators.exec(content))) {
+      const literal = token[1] ?? token[4];
+      if (literal !== undefined) {
         extracted.push(literal
-          .replace(/\\\\([nrtbf()\\\\])/g, (_all, char: string) => ({ n: "\n", r: "\r", t: "\t", b: "\b", f: "\f" }[char] ?? char))
-          .replace(/\\\\([0-7]{1,3})/g, (_all, octal: string) => String.fromCharCode(parseInt(octal, 8))));
+          .replace(/\\([nrtbf()\\])/g, (_all, char: string) => ({ n: "\n", r: "\r", t: "\t", b: "\b", f: "\f" }[char] ?? char))
+          .replace(/\\([0-7]{1,3})/g, (_all, octal: string) => String.fromCharCode(parseInt(octal, 8))));
       } else if (token[2] !== undefined) {
         const hex = token[2].replace(/\s/g, "");
         const data = Buffer.from(hex.length % 2 ? hex + "0" : hex, "hex");
@@ -52,10 +57,9 @@ export function extractPdfText(bytes: Uint8Array, maxCharacters = 50_000) {
           extracted.push(data.toString("latin1"));
         }
       } else if (token[3] !== undefined) {
-        const array = token[3];
-        const parts = /\(((?:\\\\.|\\\\[\s\S]|[^\\\\)])*)\)|<([0-9A-Fa-f\s]+)>/g;
+        const parts = /\(((?:\\.|[^\\)])*)\)|<([0-9A-Fa-f\s]+)>/g;
         let part: RegExpExecArray | null;
-        while ((part = parts.exec(array))) {
+        while ((part = parts.exec(token[3]))) {
           if (part[1] !== undefined) extracted.push(part[1]);
           else if (part[2] !== undefined) extracted.push(Buffer.from(part[2].replace(/\s/g, ""), "hex").toString("latin1"));
         }
