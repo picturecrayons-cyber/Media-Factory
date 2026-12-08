@@ -131,7 +131,7 @@ export const getFounderBusinessOverview = createServerFn({ method: "GET" })
         legalByStatus: statusCounts(legalStatuses),
         evidenceReviews: count(legalEvidenceReviews[0]),
       },
-      qc: { cases: count(qc[0]), byStatus: statusCounts(qcStatuses) },
+      qc: { cases: count(qc[0]), byStatus: qcByStatus, failedReviews: qcFailedReviews },
       finance: {
         paymentRecords: count(payment),
         verifiedReceiptsPaise: Number(payment?.received ?? 0),
