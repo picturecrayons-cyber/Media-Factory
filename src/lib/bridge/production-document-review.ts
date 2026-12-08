@@ -255,3 +255,92 @@ export const requestProductionDocumentReview = createServerFn({ method: "POST" }
       url: signed.url,
     };
   });
+
+
+const evidenceDecisionInput = z.object({
+  titleId: z.string().min(8),
+  sourceKind: z.enum(["creator_document", "production_asset"]),
+  documentId: z.string().min(8),
+  decision: z.enum(["ACCEPTED_AS_EVIDENCE", "REQUEST_CHANGES", "REJECTED_AS_EVIDENCE"]),
+  reason: z.string().trim().min(8).max(2000),
+});
+
+/**
+ * Records an independent Legal Reviewer decision about one verified document.
+ * It intentionally does not approve a rights grant, close a legal case, change
+ * title lifecycle, authorize a license or publish to Loop.
+ */
+export const submitLegalEvidenceDecision = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(evidenceDecisionInput)
+  .handler(async ({ context, data }) => {
+    const { actor, title } = await requireLegalReviewer(context.userId, data.titleId);
+    if (actor.internalRole !== "legal_reviewer") {
+      throw new Error("Only an assigned Legal Reviewer may record an evidence decision");
+    }
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      let verified = false;
+      if (data.sourceKind === "creator_document") {
+        const rows = await tx<{ id: string }>`
+          select d.id
+          from bridge_title_document_links l
+          join bridge_creator_documents d on d.id = l.document_id
+          where l.title_id = ${title.id}
+            and d.id = ${data.documentId}
+            and d.status = 'VERIFIED'
+            and d.verified_at is not null
+            and d.revoked_at is null
+            and d.content_type ilike '%pdf%'
+            and coalesce(d.byte_size, 0) > 0
+          limit 1
+          for share of d
+        `;
+        verified = rows.length === 1;
+      } else {
+        const rows = await tx<{ id: string }>`
+          select pa.id
+          from bridge_production_assets pa
+          join bridge_assets source
+            on source.id = pa.tags->>'source_asset_id'
+           and source.title_id = pa.title_id
+          where pa.id = ${data.documentId}
+            and pa.title_id = ${title.id}
+            and pa.category = 'documents'
+            and pa.tags->>'link_type' = 'metadata_reference'
+            and pa.tags->>'source_table' = 'bridge_assets'
+            and coalesce(source.byte_size, 0) > 0
+            and source.storage_business_state = 'ACTIVE'
+            and source.restore_state = 'READY'
+            and coalesce(pa.content_type, source.content_type) ilike '%pdf%'
+          limit 1
+          for share of pa, source
+        `;
+        verified = rows.length === 1;
+      }
+      if (!verified) {
+        throw new Error("Evidence is not a verified, title-scoped PDF; no decision was recorded");
+      }
+      const rows = await tx<{ id: string; reviewed_at: string }>`
+        insert into bridge_legal_evidence_reviews
+          (title_id, source_kind, document_id, decision, reason, reviewer_user_id)
+        values
+          (${title.id}, ${data.sourceKind}, ${data.documentId}, ${data.decision}, ${data.reason}, ${actor.userId})
+        returning id, reviewed_at
+      `;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "legal_evidence.document_decision",
+        entityType: data.sourceKind === "creator_document" ? "bridge_creator_document" : "bridge_production_asset",
+        entityId: data.documentId,
+        metadata: {
+          titleId: title.id,
+          decisionId: rows[0].id,
+          decision: data.decision,
+          reason: data.reason,
+          workflowEffect: "NONE_TITLE_RIGHTS_LICENSE_PUBLICATION_UNCHANGED",
+        },
+      });
+      return { id: rows[0].id, decision: data.decision, reviewedAt: rows[0].reviewed_at };
+    });
+  });
