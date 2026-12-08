@@ -2,10 +2,12 @@ import { ACCOUNT_TYPES, INTERNAL_ROLES, PERMISSIONS, type AccountType, type Inte
 
 const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
   viewer: ["title.read_catalog", "audit.read"],
-  qc_reviewer: ["title.read_catalog", "title.qc_review", "asset.sign_download", "audit.read"],
+  qc_reviewer: ["title.read_catalog", "title.qc_review", "qc.read", "qc.approve", "asset.sign_download", "audit.read"],
   legal_reviewer: [
     "title.read_catalog",
     "title.rights_review",
+    "rights.read",
+    "rights.approve",
     "asset.sign_download",
     "audit.read",
   ],
@@ -33,6 +35,10 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
     "finance.read",
     "finance.record_settlement",
     "users.invite_internal",
+    "users.read",
+    "users.manage",
+    "submissions.read",
+    "submissions.manage",
     "audit.read",
   ],
   // Super Admin receives every explicitly registered permission, including future gates.
@@ -115,13 +121,13 @@ export function isValidInternalRoleAssignment(accountType: AccountType, internal
 export function canReadLegalReviewData(actor: Actor): boolean {
   // Admin/Super Admin may inspect the internal workstation; only Legal Reviewer
   // and Super Admin receive the dedicated rights-review permission/action.
-  return canAccessAdminWorkstations(actor) || hasPermission(actor, "title.rights_review");
+  return canAccessAdminWorkstations(actor) || hasPermission(actor, "rights.read") || hasPermission(actor, "title.rights_review");
 }
 
 export function canReadQcReviewData(actor: Actor): boolean {
   // Admin/Super Admin may inspect findings; only QC Reviewer and Super Admin
   // receive the dedicated QC review permission/action.
-  return canAccessAdminWorkstations(actor) || hasPermission(actor, "title.qc_review");
+  return canAccessAdminWorkstations(actor) || hasPermission(actor, "qc.read") || hasPermission(actor, "title.qc_review");
 }
 
 export function permissionsFor(actor: Actor): Set<Permission> {
