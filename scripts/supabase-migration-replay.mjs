@@ -457,6 +457,51 @@ try {
     console.log(`[migration-replay] applied ${name}`);
   }
 
+  // Production has a verified creator-document vault table that predates the
+  // recovered 71-row migration ledger. Recreate its empty schema and deny-client
+  // baseline only in this disposable local replay database; never copy document rows.
+  const creatorDocumentsBaseline = await client.query(`
+    select to_regclass('public.bridge_creator_documents') is not null as exists
+  `);
+  if (!creatorDocumentsBaseline.rows[0].exists) {
+    await client.query(`
+      create table public.bridge_creator_documents (
+        id text primary key,
+        owner_user_id text not null
+          references public.bridge_profiles(user_id) on delete restrict,
+        owner_account_type text not null
+          check (owner_account_type in ('independent_creator','studio')),
+        owner_organization_id text,
+        document_type text not null
+          check (document_type in (
+            'FINISHED_FILM_AGREEMENT','STORY_CONCEPT_AGREEMENT','DISTRIBUTION_AGREEMENT',
+            'OWNERSHIP_CHAIN_OF_TITLE','AUTHOR_ASSIGNMENT','MUSIC_RIGHTS','OTHER'
+          )),
+        file_name text not null,
+        content_type text not null,
+        byte_size bigint,
+        storage_key text not null unique,
+        status text not null default 'PENDING_UPLOAD'
+          check (status in ('PENDING_UPLOAD','VERIFIED','REVOKED')),
+        created_by text not null
+          references public.bridge_profiles(user_id) on delete restrict,
+        verified_at timestamptz,
+        revoked_at timestamptz,
+        created_at timestamptz not null default now(),
+        updated_at timestamptz not null default now(),
+        constraint bridge_creator_documents_owner_scope_check
+          check (
+            (owner_account_type='independent_creator' and owner_organization_id is null)
+            or owner_account_type='studio'
+          )
+      );
+      alter table public.bridge_creator_documents enable row level security;
+      revoke all on table public.bridge_creator_documents from public,anon,authenticated;
+      grant all on table public.bridge_creator_documents to postgres,service_role;
+    `);
+    console.log("[migration-replay] restored verified empty creator-document vault baseline locally; no Production rows copied");
+  }
+
   // Replay the PR's additive candidate migration only after the immutable
   // Production-ledger migrations have passed manifest verification. This runs
   // exclusively against the disposable local Supabase database above.
