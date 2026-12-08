@@ -17,6 +17,16 @@ async function assertActiveTitleLegalReviewerAssignment(tx: Sql, reviewerUserId:
   const rows = await tx.query<{ id: string }>("select id from bridge_title_legal_reviewer_assignments where title_id=$1 and reviewer_user_id=$2 and status=$3 and revoked_at is null limit 1", [titleId, reviewerUserId, "ACTIVE"]);
   if (rows.length !== 1) throw new Error("An active title-specific Legal Reviewer assignment is required");
 }
+function assertNoTitleLegalReviewerConflict(
+  actor: { userId: string; internalRole: string | null; organizationId?: string | null },
+  title: { owner_user_id: string; owner_account_type: string; owner_organization_id: string | null },
+) {
+  if (actor.internalRole !== "legal_reviewer") return;
+  if (title.owner_user_id === actor.userId ||
+      (title.owner_account_type === "studio" && Boolean(title.owner_organization_id) && actor.organizationId === title.owner_organization_id)) {
+    throw new Error("Conflict of interest: a Legal Reviewer cannot review a title they own or represent");
+  }
+}
 
 type TestDb = {
   exec(text: string): Promise<unknown>;
@@ -131,7 +141,7 @@ async function fixture() {
       "./session": {},
       "./rbac": rbac,
       "./asset-roles": assetRoles,
-      "./legal-review-assignments": { assertActiveTitleLegalReviewerAssignment },
+      "./legal-review-assignments": { assertActiveTitleLegalReviewerAssignment, assertNoTitleLegalReviewerConflict },
       "./titles": {},
     "./env": {bridgeEnv:{}},
       "./workflow-policy": policy,
@@ -448,6 +458,50 @@ test("LEGAL clearance is blocked without an active title-specific reviewer assig
         grantId: randomUUID(),
       })),
       /active title-specific Legal Reviewer assignment is required/i,
+    );
+    assert.equal((await f.sql.query("select * from bridge_legal_cases")).length, 0);
+    assert.equal((await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status, "RIGHTS_REVIEW");
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("Legal Reviewer cannot approve a title they personally own", async () => {
+  const f = await fixture();
+  try {
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW', owner_user_id='legal'");
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, legal, {
+        titleId: "title-123",
+        stage: "LEGAL",
+        decision: "APPROVE",
+        note: "Review title ownership",
+        grantId: randomUUID(),
+      })),
+      /Conflict of interest/i,
+    );
+    assert.equal((await f.sql.query("select * from bridge_legal_cases")).length, 0);
+    assert.equal((await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status, "RIGHTS_REVIEW");
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("Legal Reviewer cannot approve a Studio title they represent", async () => {
+  const f = await fixture();
+  try {
+    const organizationId = "11111111-1111-4111-8111-111111111111";
+    const studioLegal = { ...legal, organizationId };
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW', owner_account_type='studio', owner_organization_id=$1", [organizationId]);
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, studioLegal, {
+        titleId: "title-123",
+        stage: "LEGAL",
+        decision: "APPROVE",
+        note: "Review Studio ownership",
+        grantId: randomUUID(),
+      })),
+      /Conflict of interest/i,
     );
     assert.equal((await f.sql.query("select * from bridge_legal_cases")).length, 0);
     assert.equal((await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status, "RIGHTS_REVIEW");
