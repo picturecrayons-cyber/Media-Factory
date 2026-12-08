@@ -21,6 +21,7 @@ import { Route as CreatorRouteImport } from './routes/creator'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as DeliveriesRouteImport } from './routes/deliveries'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
+import { Route as FinanceRouteImport } from './routes/finance'
 import { Route as InternalRouteImport } from './routes/internal'
 import { Route as InvestorRouteImport } from './routes/investor'
 import { Route as LoginRouteImport } from './routes/login'
@@ -30,6 +31,7 @@ import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as StudioRouteImport } from './routes/studio'
+import { Route as ServicesRouteImport } from './routes/services'
 import { Route as SubmitFilmRouteImport } from './routes/submit-film'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
@@ -103,6 +105,11 @@ const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
   path: '/forgot-password',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FinanceRoute = FinanceRouteImport.update({
+  id: '/finance',
+  path: '/finance',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const InternalRoute = InternalRouteImport.update({
   id: '/internal',
   path: '/internal',
@@ -146,6 +153,11 @@ const SignupRoute = SignupRouteImport.update({
 const StudioRoute = StudioRouteImport.update({
   id: '/studio',
   path: '/studio',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ServicesRoute = ServicesRouteImport.update({
+  id: '/services',
+  path: '/services',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SubmitFilmRoute = SubmitFilmRouteImport.update({
@@ -222,6 +234,8 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof DashboardRoute
   '/deliveries': typeof DeliveriesRoute
   '/forgot-password': typeof ForgotPasswordRoute
+  '/finance': typeof FinanceRoute
+  '/services': typeof ServicesRoute
   '/internal': typeof InternalRoute
   '/investor': typeof InvestorRoute
   '/login': typeof LoginRoute
@@ -257,6 +271,8 @@ export interface FileRoutesByTo {
   '/dashboard': typeof DashboardRoute
   '/deliveries': typeof DeliveriesRoute
   '/forgot-password': typeof ForgotPasswordRoute
+  '/finance': typeof FinanceRoute
+  '/services': typeof ServicesRoute
   '/internal': typeof InternalRoute
   '/investor': typeof InvestorRoute
   '/login': typeof LoginRoute
@@ -293,6 +309,8 @@ export interface FileRoutesById {
   '/dashboard': typeof DashboardRoute
   '/deliveries': typeof DeliveriesRoute
   '/forgot-password': typeof ForgotPasswordRoute
+  '/finance': typeof FinanceRoute
+  '/services': typeof ServicesRoute
   '/internal': typeof InternalRoute
   '/investor': typeof InvestorRoute
   '/login': typeof LoginRoute
@@ -436,6 +454,7 @@ export interface RootRouteChildren {
   DashboardRoute: typeof DashboardRoute
   DeliveriesRoute: typeof DeliveriesRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
+  FinanceRoute: typeof FinanceRoute
   InternalRoute: typeof InternalRoute
   InvestorRoute: typeof InvestorRoute
   LoginRoute: typeof LoginRoute
@@ -445,6 +464,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
   StudioRoute: typeof StudioRoute
+  ServicesRoute: typeof ServicesRoute
   SubmitFilmRoute: typeof SubmitFilmRoute
   TermsRoute: typeof TermsRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
@@ -542,6 +562,20 @@ declare module '@tanstack/react-router' {
       path: '/forgot-password'
       fullPath: '/forgot-password'
       preLoaderRoute: typeof ForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/finance': {
+      id: '/finance'
+      path: '/finance'
+      fullPath: '/finance'
+      preLoaderRoute: typeof FinanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/services': {
+      id: '/services'
+      path: '/services'
+      fullPath: '/services'
+      preLoaderRoute: typeof ServicesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/internal': {
@@ -717,6 +751,7 @@ const rootRouteChildren: RootRouteChildren = {
   DashboardRoute: DashboardRoute,
   DeliveriesRoute: DeliveriesRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
+  FinanceRoute: FinanceRoute,
   InternalRoute: InternalRoute,
   InvestorRoute: InvestorRoute,
   LoginRoute: LoginRoute,
@@ -726,6 +761,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,
   StudioRoute: StudioRoute,
+  ServicesRoute: ServicesRoute,
   SubmitFilmRoute: SubmitFilmRoute,
   TermsRoute: TermsRoute,
   VerifyEmailRoute: VerifyEmailRoute,
