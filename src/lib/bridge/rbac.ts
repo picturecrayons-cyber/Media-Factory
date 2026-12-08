@@ -243,6 +243,8 @@ export function hasTitleConflictOfInterest(
   // until the title's owner identity has been reconciled.
   if (!title.ownerUserId) return true;
   if (title.ownerUserId === actor.userId) return true;
+  // Missing or unexpected ownership type is not proof of independence.
+  if (!title.ownerAccountType || !["independent_creator", "studio", "buyer", "investor"].includes(title.ownerAccountType)) return true;
   if (actor.accountType !== "studio" || title.ownerAccountType !== "studio") return false;
   // If either Studio organization is missing, independence cannot be established.
   if (!actor.organizationId || !title.ownerOrganizationId) return true;
