@@ -2,18 +2,10 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitleList } from "@/components/bridge/title-desk";
-import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
-import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
+import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
-
-const comingSoonModules = [
-  ["Productions", "Project-level production tracking and milestone management."],
-  ["Schedule", "Shared production and delivery calendar."],
-  ["Statements", "Studio licensing statements and settlement reporting."],
-  ["Insights", "Verified portfolio and performance analytics."],
-] as const;
 
 function Studio() {
   return (
@@ -43,16 +35,7 @@ function Studio() {
                   <h3 className="font-display text-xl font-semibold">New submission</h3>
                   <p className="mt-1 text-sm text-muted">Choose a dedicated submission workflow. Every title remains subject to Bridge QC, Legal and Rights approvals.</p>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Link to="/submit-film" className="rounded-sm border border-line p-4 hover:border-accent">
-                    <strong>New Finished Film</strong>
-                    <p className="mt-1 text-sm text-muted">Submit a completed film for rights and buyer review</p>
-                  </Link>
-                  <Link to="/submit-concept" className="rounded-sm border border-line p-4 hover:border-accent">
-                    <strong>Story / Concept</strong>
-                    <p className="mt-1 text-sm text-muted">Submit a story or concept for separate curation</p>
-                  </Link>
-                </div>
+                <NewSubmissionPanel />
               </div>
 
               <div className="border-t border-line pt-5">
@@ -60,20 +43,8 @@ function Studio() {
                 <p className="mt-1 text-sm text-muted">Only titles authorized for this studio account should appear here.</p>
               </div>
               <TitleList submissionType="finished_film" empty="No finished films are currently returned for this studio account." />
-              <MyStoryConcepts />
             </section>
 
-
-            <section id="studio-members" className="space-y-3">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-display text-xl font-semibold">Members & Roles</h3>
-                  <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Role management — Coming soon</span>
-                </div>
-                <p className="mt-1 text-sm text-muted">The verified member roster is read-only. Invitations, access changes and owner transfers are not enabled from this workspace.</p>
-              </div>
-              <StudioMemberDesk />
-            </section>
 
             <section id="studio-dit" className="space-y-3">
               <div>
@@ -83,23 +54,6 @@ function Studio() {
               <DitAgentDesk actor={actor} />
             </section>
 
-            <section id="studio-operations" className="space-y-3">
-              <div>
-                <h3 className="font-display text-xl font-semibold">Coming soon</h3>
-                <p className="mt-1 text-sm text-muted">These modules are not connected yet. They are shown for visibility only and are not presented as active services.</p>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {comingSoonModules.map(([name, description]) => (
-                  <article key={name} className="rounded-sm border border-dashed border-line p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="font-semibold">{name}</h4>
-                      <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Coming soon</span>
-                    </div>
-                    <p className="mt-2 text-sm text-muted">{description}</p>
-                  </article>
-                ))}
-              </div>
-            </section>
           </div>
         </BridgeShell>
       )}
