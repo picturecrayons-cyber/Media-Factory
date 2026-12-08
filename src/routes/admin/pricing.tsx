@@ -20,6 +20,7 @@ function AdminPricing() {
               </p>
               <div className="flex flex-wrap gap-3 text-sm">
                 <a className="text-accent underline" href="/admin/workstations">Submissions &amp; Reviews</a>
+                <a className="text-accent underline" href="/admin/finance">Finance Reporting</a>
                 <a className="text-accent underline" href="/admin">Super Admin home</a>
               </div>
             </header>
