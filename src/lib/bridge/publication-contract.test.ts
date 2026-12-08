@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
-import { commercialTermsAreValidForTitle, JANANAM_TITLE_ID, JANANAM_TVOD_AGREEMENT_VERSION, loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
+import { commercialTermsAreValidForTitle, commercialTermsBlockerForTitle, JANANAM_TITLE_ID, JANANAM_TVOD_AGREEMENT_VERSION, loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
 // No database or AWS requests are made by this harness.
@@ -236,6 +236,13 @@ test("commercial terms are title-scoped and never impose Jananam 80:20 on other 
   }
   assert.equal(commercialTermsAreValidForTitle(JANANAM_TITLE_ID, { ...jananam, rightsOwnerSharePct: 50, distributorSharePct: 50 }, ["TVOD"]), false);
   assert.equal(commercialTermsAreValidForTitle(JANANAM_TITLE_ID, { ...jananam, agreementVersion: "other-version" }, ["TVOD"]), false);
+  assert.match(commercialTermsBlockerForTitle(JANANAM_TITLE_ID, false) ?? "", /80:20/);
+  for (const titleId of ["f15e0a5385aaf8365f6ad730de747da0", "858f0ec5a11bc9acd2e9c20266541a3a", "legacy-film-7"]) {
+    const blocker = commercialTermsBlockerForTitle(titleId, false) ?? "";
+    assert.doesNotMatch(blocker, /Jananam|80:20|jananam-digital/i,
+      "non-Jananam distribution cards must not display Jananam-specific commercial requirements");
+  }
+  assert.equal(commercialTermsBlockerForTitle("legacy-film-7", true), null);
   assert.equal(commercialTermsAreValidForTitle("f15e0a5385aaf8365f6ad730de747da0", jananam, ["SVOD"]), false);
 });
 
