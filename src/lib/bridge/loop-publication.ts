@@ -9,7 +9,7 @@ import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
-import { commercialTermsAreValidForTitle, JANANAM_TITLE_ID } from "./workflow-policy";
+import { commercialTermsAreValidForTitle, commercialTermsBlockerForTitle } from "./workflow-policy";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -200,11 +200,11 @@ export async function verifyDistributionPreflight(
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  if (!commercialTermsAreValidForTitle(title.id, commercialTerms, rightsRequest?.exploitationModels ?? [])) {
-    reasons.push(title.id === JANANAM_TITLE_ID
-      ? "Jananam's approved 80:20 TVOD agreement must match this title's active rights grant."
-      : "Commercial terms from this title's active rights grant must specify a valid 100% revenue split, matching exploitation model and agreement version.");
-  }
+  const commercialTermsBlocker = commercialTermsBlockerForTitle(
+    title.id,
+    commercialTermsAreValidForTitle(title.id, commercialTerms, rightsRequest?.exploitationModels ?? []),
+  );
+  if (commercialTermsBlocker) reasons.push(commercialTermsBlocker);
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -407,9 +407,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push(r.id === JANANAM_TITLE_ID
-          ? "Jananam's approved 80:20 TVOD agreement must match its active rights grant"
-          : "This title's approved commercial terms must match its active rights grant and exploitation model");
+        const commercialTermsBlocker = commercialTermsBlockerForTitle(r.id, commercialTermsValid);
+        if (commercialTermsBlocker) blockers.push(commercialTermsBlocker);
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
