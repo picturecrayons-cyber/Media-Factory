@@ -50,7 +50,7 @@ export function mapTitle(r: TitleRow): BridgeTitle {
     id: r.id,
     slug: r.slug,
     name: r.name,
-    submissionType: r.submission_type ?? "finished_film",
+    submissionType: r.submission_type ?? undefined,
     nameMl: r.name_ml,
     ownerUserId: r.owner_user_id,
     ownerAccountType: r.owner_account_type as AccountType,
