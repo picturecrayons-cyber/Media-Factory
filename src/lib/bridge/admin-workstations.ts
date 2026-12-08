@@ -72,7 +72,17 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
       }
 
       const grants = await tx<{ id: string }>`select id from bridge_rights_grants where title_id=${data.titleId} and status='DRAFT' order by created_at desc limit 1 for update`;
-      if (!grants[0]) throw new Error("No draft rights grant is available for legal review");
+      if (!grants[0]) {
+        if (data.decision === "APPROVE") throw new Error("A draft rights grant is required before legal approval");
+        if (title.status !== "RIGHTS_REVIEW") throw new Error("Title is not awaiting legal review");
+        await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
+          values (${data.titleId},'ACTION_REQUIRED',${JSON.stringify([{ note, reason: "RIGHTS_DRAFT_MISSING" }])}::jsonb,${actor.userId},now())`;
+        await tx`update bridge_titles set status='PREPARING',updated_at=now() where id=${data.titleId}`;
+        await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
+          values (${data.titleId},${title.status},'PREPARING',${actor.userId},${note})`;
+        await writeAudit({ actorUserId: actor.userId, action: "workflow.legal.reject_missing_draft", entityType: "bridge_title", entityId: data.titleId, metadata: { reason: "RIGHTS_DRAFT_MISSING", notes: data.notes ?? null } }, tx);
+        return { ok: true, status: "PREPARING" };
+      }
       const result = await reviewWorkflow(tx, actor, {
         titleId: data.titleId,
         stage: "LEGAL",
