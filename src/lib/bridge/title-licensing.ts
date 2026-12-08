@@ -164,7 +164,7 @@ const approveLicenseInput = z.object({
 
 export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer<typeof approveLicenseInput>) {
   data = approveLicenseInput.parse(data);
-  assertPermission(actor, "title.rights_review");
+  assertPermission(actor, "rights.approve");
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
     status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string;
@@ -272,7 +272,7 @@ const reviewInput = z.object({
 
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
-  assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
+  assertPermission(actor, data.stage === "QC" ? "qc.approve" : "rights.approve");
   const [title] = await tx<{
     status: string;
     master_key: string | null;
