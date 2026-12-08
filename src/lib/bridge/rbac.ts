@@ -54,17 +54,15 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
 }
 
 /**
- * Founder privilege is bound to the exact existing Bridge profile ID and its
- * verified canonical email. The role remains a separate internal grant; this
- * predicate is never an automatic account-type promotion.
+ * The Studio-owner identity is deliberately not eligible for Global Super Admin
+ * binding. The only permitted privileged identity is the separately configured
+ * existing Super Admin profile below.
  */
-export const FOUNDER_SUPER_ADMIN_EMAIL = "abijithasokan@crayonspictures.com";
 export const EXISTING_SUPER_ADMIN_EMAIL = "picturecrayons@gmail.com";
 
-export function isFounderSuperAdminIdentity(input: { userId: string; email: string; emailVerified: boolean }): boolean {
-  const configuredId = process.env.BRIDGE_FOUNDER_SUPER_ADMIN_USER_ID?.trim();
-  return Boolean(configuredId && input.userId === configuredId && input.emailVerified &&
-    input.email.trim().toLowerCase() === FOUNDER_SUPER_ADMIN_EMAIL);
+export function isFounderSuperAdminIdentity(_input: { userId: string; email: string; emailVerified: boolean }): boolean {
+  // Hard-disabled: no environment variable may promote the Studio owner.
+  return false;
 }
 
 export function isExistingSuperAdminIdentity(input: { userId: string; email: string; emailVerified: boolean }): boolean {
@@ -85,12 +83,9 @@ export function isValidInternalRoleAssignment(
 export type FounderAwareActor = Actor & { email?: string };
 
 export function isFounderDualCapabilityActor(actor: FounderAwareActor): boolean {
-  // This predicate is also used by client-side navigation. Never read process.env
-  // here; the marker is computed server-side from the exact configured user ID,
-  // verified email and stored Super Admin grant when the Bridge session is loaded.
-  return actor.internalRole === "super_admin" &&
-    actor.accountType === "studio" &&
-    actor.founderIdentityBound === true;
+  // Founder dual-capability is disabled. Global Super Admin never inherits
+  // Studio-owner powers, even if a stale marker is present in a session object.
+  return false;
 }
 
 export function canAccessStudioWorkspace(actor: FounderAwareActor): boolean {
