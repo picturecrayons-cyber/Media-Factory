@@ -58,3 +58,7 @@ export function bridgeVerificationUrl(token: string, origin?: string): string {
 export function bridgeInvitationUrl(token: string, origin?: string): string {
   return `${resolveBridgeCanonicalOrigin(origin, BRIDGE_CANONICAL_ORIGIN)}/signup?invite=${encodeURIComponent(token)}`;
 }
+
+export function bridgeStudioInvitationUrl(token: string, origin?: string): string {
+  return `${resolveBridgeCanonicalOrigin(origin, BRIDGE_CANONICAL_ORIGIN)}/studio-invite?token=${encodeURIComponent(token)}`;
+}
