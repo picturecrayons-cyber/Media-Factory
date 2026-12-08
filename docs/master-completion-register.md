@@ -219,3 +219,119 @@ Until every requirement is proven for the relevant title:
 - Production promotion must not treat ownership as cleared.
 
 The Production-only data distinction is a user-confirmed environment fact in this register; it is not a claim that the underlying records have been freshly re-read or independently reconciled in this update.
+
+
+---
+
+## 11. Release-gate recheck — 2026-12-09 (latest connected-source verification)
+
+This section supersedes any earlier exact-head CI status above where the same PR is listed. Checks were re-fetched from GitHub and Testing Supabase on 2026-12-09. Production was not modified.
+
+### 11.1 Current exact-head GitHub status
+
+| PR | Current exact HEAD | CI gate | workflow-postgres | Supabase migration replay | PR state |
+|---|---|---|---|---|---|
+| #1126 | ffff b60a14b83098f077247f9124c63e1d4059d4 (remove space when comparing SHA: ffffb60a14b83098f077247f9124c63e1d4059d4) | PASS | PASS | PASS | OPEN / DRAFT |
+| #1123 | 341ce9cffa039e4e7b76ab242f61d41e9fdbd29a | PASS | PASS | PASS | OPEN / DRAFT |
+| #1120 | 8d6cb8f204ffb38555c063bdebee7add996cc7f7 | PASS | PASS | PASS | OPEN / DRAFT |
+| #1105 | 1169663d10b27852b6831b025c6731da2086e3fa | PASS | PASS | PASS | OPEN |
+| #1098 | 38a86dcc109ca70df0959d2e3a7ed7b11cb5d1c1 | PASS | PASS | PASS | OPEN / DRAFT |
+| #1121 | 37d82f09e298cff85ec832955d187d936f7304ae | PASS | PASS | PASS | OPEN / DRAFT |
+| #968 | ac4577469ef2589ffb1455da378d5f233ecbddc4 | PASS | PASS | PASS | OPEN / DRAFT |
+| #1096 | d3a306d93e277e1af9bb0051215992f1f6c3782c | NO RUN RETURNED | NOT VERIFIED | NOT VERIFIED | OPEN |
+| #969 | 49f46adc9fd9ce0bb0352571ffe8912f9e609170 | NO RUN RETURNED | NOT VERIFIED | NOT VERIFIED | OPEN / DRAFT |
+| #970 | 86f2159c864b5a818abdbddfc5a9e931dec64039 | NO RUN RETURNED | NOT VERIFIED | NOT VERIFIED | OPEN |
+| #966 | cada1dab5a0a4eb3af0fdf8ca80f665b31d4a697 | NO RUN RETURNED | NOT VERIFIED | NOT VERIFIED | OPEN / DRAFT |
+
+For PR #1126, the CI workflow run contains successful jobs `gate`, `workflow-postgres`, and `supabase-migration-replay`; Scope A PostgreSQL Onboarding Verification also passed. This updates the previous status where the latter two jobs were still running. The PR remains OPEN / DRAFT and is not merged or deployed.
+
+For #1123, #1120, #1105, #1098, #1121 and #968, the exact-head CI workflow job list was also inspected: `gate`, `workflow-postgres`, and `supabase-migration-replay` all completed successfully; Scope A PostgreSQL verification succeeded. This is ENGINEERING PASS only. No PR was merged.
+
+For #1096, #969, #970 and #966, the pull_request event query returned no workflow runs for the exact current head. These remain NOT VERIFIED; no older-head PASS is carried forward.
+
+### 11.2 PR #1126 authenticated cross-account E2E — BLOCKED
+
+Testing project `jbymleftneggcgutlcqu` is ACTIVE_HEALTHY (ap-south-1, PostgreSQL 17.11). Read-only table inspection and SELECT queries returned:
+
+- `bridge_profiles`: 4 profiles total — one independent Creator, one Buyer, one Studio owner, and one Super Admin; no separate Legal Reviewer or QC Reviewer profile.
+- `bridge_organizations`: 2 active Studio organizations.
+- `bridge_organization_memberships`: 1 active owner membership and 1 removed owner membership.
+- Only one active Studio owner identity is represented. The second organization’s owner membership is removed.
+- Creator / Studio two-by-two authenticated account matrix cannot be formed from the current verified Testing identities.
+- No authenticated user session credentials or bearer tokens were available through the connected read-only database/GitHub tools. No real authenticated API calls were fabricated or simulated.
+
+PR #1126 changed code includes Creator/Studio title desk pagination, query scoping, timeout handling, and ownership reconciliation/verification tests. The PostgreSQL test workflow is not a substitute for real authenticated E2E using separate sessions.
+
+Required to clear: a second verified Creator identity and a second Studio organization with an active verified owner; then exercise the actual authenticated endpoints with distinct sessions and verify cross-account isolation, active membership access, removed-membership denial, pagination boundary, timeout/retry behaviour, and no data leakage. Until then: BLOCKED / NOT TESTING VERIFIED.
+
+### 11.3 Ownership / Legal independent review — BLOCKED
+
+Read-only Testing evidence:
+
+- `bridge_legal_evidence_documents`: 0 rows.
+- `bridge_legal_review_events`: 0 rows.
+- `bridge_verified_title_owners`: 0 rows.
+- Three target title records exist, but each has `record_classification = TEST`.
+- Jananam (title ID `cb8c141dc72d727a53a4f35d8851e100`): legal case PENDING / FIRST_PARTY_OWNERSHIP_DECLARATION; no reviewer or review timestamp.
+- Pranayam 1947 (title ID `f15e0a5385aaf8365f6ad730de747da0`): legal case PENDING / FIRST_PARTY_OWNERSHIP_DECLARATION; no reviewer or review timestamp.
+- Malayalakkara Residency (title ID `858f0ec5a11bc9acd2e9c20266541a3a`): ACTION_REQUIRED / THIRD_PARTY_RIGHTS_EVIDENCE_REQUIRED; no reviewer or review timestamp.
+- The Testing profile set contains no independent Legal Reviewer identity. The Studio-owner identity is conflicted for its own Studio's titles and cannot self-review them.
+
+No evidence document was present for an independent reviewer to inspect. No Legal decision was created or inferred. Ownership remains NOT VERIFIED for all three titles. The TEST classification also blocks interpreting these Testing records as Production title evidence.
+
+### 11.4 OCI Primary / Recovery — NOT VERIFIED
+
+Testing read-only evidence:
+
+- `bridge_dit_storage_objects`: 0 rows.
+- `bridge_dit_copy_verifications`: 0 rows.
+- No Primary / Recovery object rows or copy-verification evidence were returned.
+- No connected OCI object-inspection action is available in this execution context; no claim of a live OCI HEAD/GET, byte-size, content-type or SHA-256 verification is made.
+
+Required: actual authenticated OCI object verification for every expected Primary and Recovery object, with namespace, bucket, object key, size, content type and SHA-256 where expected digest exists, recorded separately. No mocked response may substitute.
+
+### 11.5 Payment / Finance — BLOCKED / NOT VERIFIED
+
+Testing read-only evidence:
+
+- `bridge_payments`: 0 rows.
+- PR #968 exact-head CI, PostgreSQL workflow and migration replay PASS, but no authenticated Finance role E2E evidence was supplied by the Testing records.
+- No Razorpay Test Mode order → payment → signature/webhook → entitlement / non-entitlement verification was performed in this pass. No live charge or refund was attempted.
+
+Required: dedicated Razorpay Test Mode E2E using non-production test credentials; verify server-derived amount/currency, signature, webhook idempotency, payment purpose, entitlement separation, Finance-only reads, and audit records.
+
+### 11.6 Hostinger mail / notification — BLOCKED
+
+Connected Hostinger account inspection found four configured inbound webhooks; all four are PAUSED. The main StreamVista CRM Incoming Mail webhook points to the Production website but is paused. The dedicated PR #966 Preview webhook is also paused. This is not a successful delivery test.
+
+Testing `bridge_notification_outbox`: 0 rows.
+
+No test email was sent in this pass. Required: isolated Testing/Preview recipient and webhook; prove outbox enqueue, dispatch, provider acceptance, inbound event authentication, persistence, retry/idempotency, and failure handling. Do not unpause Production webhooks as a substitute for Preview E2E.
+
+### 11.7 QC / Delivery / Finance statements — NOT VERIFIED
+
+Testing read-only counts:
+
+- `bridge_qc_cases`: 0 rows.
+- `bridge_delivery_jobs`: 0 rows.
+- `bridge_channel_statements`: 0 rows.
+
+No live QC review, delivery receipt/sign-off, or Finance statement import/reconciliation can be certified from empty Testing records. Historical Jananam QC PASS does not establish current Testing or Production QC evidence.
+
+### 11.8 Current release decision
+
+| Gate | State | Evidence / blocker |
+|---|---|---|
+| Exact-head CI / PostgreSQL / migration replay | PASS for #1126, #1123, #1120, #1105, #1098, #1121, #968 | All three CI jobs and Scope A PostgreSQL passed at listed heads |
+| Exact-head CI for #1096, #969, #970, #966 | NOT VERIFIED | No pull_request workflow run returned for current exact head |
+| PR #1126 authenticated cross-account E2E | BLOCKED | Only one active Studio owner; second verified Creator / Studio identities and real sessions unavailable |
+| Independent Legal ownership review | BLOCKED | 0 legal evidence docs, 0 review events, 0 verified owners; no independent Legal Reviewer |
+| OCI Primary / Recovery live object checks | NOT VERIFIED | 0 Testing DIT object/copy records; no OCI inspection action |
+| Razorpay Test Mode E2E | NOT VERIFIED | 0 Testing payment records; no test order/webhook evidence |
+| Hostinger mail E2E | BLOCKED | All four inbound webhooks paused; Testing outbox 0 |
+| QC / Delivery / Statements | NOT VERIFIED | Testing counts all 0 |
+| Production smoke tests for new changes | NOT RUN | No new PR merged/deployed |
+| New PRs Production Promote READY | 0 | Required Testing and operational gates remain open |
+| New PRs Production deployed & verified | 0 | No merge/deployment performed |
+
+**Production remains HOLD / NO-GO.** No PR was merged and no Production deployment, database write, migration, role change, payment, email send, webhook activation, or OCI mutation was performed. Existing deployment authorization is retained; the release is waiting on verifiable gates, not another approval prompt.
