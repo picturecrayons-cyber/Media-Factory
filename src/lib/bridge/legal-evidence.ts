@@ -62,28 +62,29 @@ export const assignLegalReviewerToTitle = createServerFn({ method: "POST" })
       throw new Error("Forbidden: a conflict-free Super Admin must assign a verified, independent Legal Reviewer");
     }
 
-    const active = await sql<{ id: string }>`
-      select id from bridge_legal_title_assignments
-      where title_id = ${title.id} and status = 'ACTIVE' limit 1
-    `;
-    if (active[0]) throw new Error("An active Legal Reviewer is already assigned; revoke it before reassignment");
-
-    const inserted = await sql<{ id: string }>`
-      insert into bridge_legal_title_assignments
-        (title_id, reviewer_user_id, assigned_by, status, assignment_reason)
-      values
-        (${title.id}, ${reviewer.user_id}, ${actor.userId}, 'ACTIVE', ${data.reason})
-      returning id
-    `;
-    const assignmentId = inserted[0]?.id;
-    if (!assignmentId) throw new Error("Legal Reviewer assignment was not persisted");
-
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "legal_reviewer.title_assigned",
-      entityType: "bridge_legal_title_assignment",
-      entityId: assignmentId,
-      metadata: { titleId: title.id, reviewerUserId: reviewer.user_id, reason: data.reason },
+    const assignmentId = await sql.transaction(async tx => {
+      const active = await tx<{ id: string }>`
+        select id from bridge_legal_title_assignments
+        where title_id = ${title.id} and status = 'ACTIVE' limit 1
+      `;
+      if (active[0]) throw new Error("An active Legal Reviewer is already assigned; revoke it before reassignment");
+      const inserted = await tx<{ id: string }>`
+        insert into bridge_legal_title_assignments
+          (title_id, reviewer_user_id, assigned_by, status, assignment_reason)
+        values
+          (${title.id}, ${reviewer.user_id}, ${actor.userId}, 'ACTIVE', ${data.reason})
+        returning id
+      `;
+      const id = inserted[0]?.id;
+      if (!id) throw new Error("Legal Reviewer assignment was not persisted");
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "legal_reviewer.title_assigned",
+        entityType: "bridge_legal_title_assignment",
+        entityId: id,
+        metadata: { titleId: title.id, reviewerUserId: reviewer.user_id, reason: data.reason },
+      }, tx);
+      return id;
     });
     return { assignmentId, titleId: title.id, reviewerUserId: reviewer.user_id, status: "ACTIVE" as const };
   });
@@ -110,17 +111,19 @@ export const revokeLegalReviewerAssignment = createServerFn({ method: "POST" })
       ownerOrganizationId: assignment.owner_organization_id,
     })) throw new Error("Super Admin identity conflicts with this title");
 
-    await sql`
-      update bridge_legal_title_assignments
-      set status = 'REVOKED', revoked_at = now(), revoked_by = ${actor.userId}
-      where id = ${assignment.id} and status = 'ACTIVE'
-    `;
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "legal_reviewer.title_assignment_revoked",
-      entityType: "bridge_legal_title_assignment",
-      entityId: assignment.id,
-      metadata: { titleId: assignment.title_id, reason: data.reason },
+    await sql.transaction(async tx => {
+      await tx`
+        update bridge_legal_title_assignments
+        set status = 'REVOKED', revoked_at = now(), revoked_by = ${actor.userId}
+        where id = ${assignment.id} and status = 'ACTIVE'
+      `;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "legal_reviewer.title_assignment_revoked",
+        entityType: "bridge_legal_title_assignment",
+        entityId: assignment.id,
+        metadata: { titleId: assignment.title_id, reason: data.reason },
+      }, tx);
     });
     return { assignmentId: assignment.id, status: "REVOKED" as const };
   });
@@ -225,22 +228,25 @@ export const recordLegalEvidenceReview = createServerFn({ method: "POST" })
       ownerOrganizationId: row.owner_organization_id,
     }, true)) throw new Error("Forbidden: no active conflict-free title assignment or verified linked document");
 
-    const inserted = await sql<{ id: string }>`
-      insert into bridge_legal_evidence_reviews
-        (title_id, source_kind, document_id, decision, reason, reviewer_user_id, assignment_id)
-      values
-        (${row.title_id}, 'creator_document', ${row.document_id}, ${data.decision},
-         ${data.reason}, ${actor.userId}, ${row.assignment_id})
-      returning id
-    `;
-    const reviewId = inserted[0]?.id;
-    if (!reviewId) throw new Error("Legal evidence review was not persisted");
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "legal_evidence.review_recorded",
-      entityType: "bridge_legal_evidence_review",
-      entityId: reviewId,
-      metadata: { titleId: row.title_id, documentId: row.document_id, decision: data.decision, assignmentId: row.assignment_id },
+    const reviewId = await sql.transaction(async tx => {
+      const inserted = await tx<{ id: string }>`
+        insert into bridge_legal_evidence_reviews
+          (title_id, source_kind, document_id, decision, reason, reviewer_user_id, assignment_id)
+        values
+          (${row.title_id}, 'creator_document', ${row.document_id}, ${data.decision},
+           ${data.reason}, ${actor.userId}, ${row.assignment_id})
+        returning id
+      `;
+      const id = inserted[0]?.id;
+      if (!id) throw new Error("Legal evidence review was not persisted");
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "legal_evidence.review_recorded",
+        entityType: "bridge_legal_evidence_review",
+        entityId: id,
+        metadata: { titleId: row.title_id, documentId: row.document_id, decision: data.decision, assignmentId: row.assignment_id },
+      }, tx);
+      return id;
     });
     // This records an evidence decision only. It deliberately does not approve
     // bridge_legal_cases, rights grants, title status, or Loop publication.
