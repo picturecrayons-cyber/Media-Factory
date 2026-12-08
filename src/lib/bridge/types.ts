@@ -63,6 +63,14 @@ export type BridgeTitle = {
   credits: Array<{ role: string; name: string }>;
   createdAt: string;
   updatedAt: string;
+  /** Safe status only; private legal evidence contents are never returned to Creator/Studio. */
+  ownershipVerification?: {
+    status: "VERIFIED" | "PENDING" | "ACTION_REQUIRED" | "NOT_VERIFIED";
+    mappingStatus: "MATCHED" | "MISMATCH" | "NOT_VERIFIED";
+    legalEvidenceStatus: "APPROVED" | "PENDING_REVIEW" | "ACTION_REQUIRED" | "NOT_SUBMITTED";
+    evidenceSubmitted: boolean;
+    reviewed: boolean;
+  };
 };
 
 export const ASSET_KINDS = [

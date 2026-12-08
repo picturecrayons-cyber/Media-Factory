@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
@@ -43,12 +43,19 @@ function CreatorDashboard({
 }: {
   actor: { userId: string; organizationId?: string | null };
 }) {
-  const titlesQ = useQuery({
-    queryKey: ["bridge-titles", actor.userId, actor.organizationId],
-    queryFn: () => withRequestTimeout(() => listTitles(), 12_000, "Creator title overview"),
-    retry: 1,
+  const titlesQ = useInfiniteQuery({
+    queryKey: ["bridge-titles", actor.userId, actor.organizationId ?? null],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      withRequestTimeout(
+        () => listTitles({ data: { cursor: pageParam } }),
+        12_000,
+        "Creator title overview",
+      ),
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    retry: false,
   });
-  const titles = titlesQ.data?.titles ?? [];
+  const titles = titlesQ.data?.pages.flatMap((page) => page.titles) ?? [];
   const inProgress = titles.filter((title) => IN_PROGRESS.has(title.status));
   const licensingReady = titles.filter((title) => title.status === "LICENSING_READY");
   const live = titles.filter((title) => LIVE.has(title.status));
@@ -144,9 +151,9 @@ function CreatorDashboard({
             <Metric label="Live / licensed" value={live.length} note="Buyer-facing or licensed lifecycle records" />
           </div>
         ) : null}
-        {titlesQ.data?.titles.length === 200 ? (
+        {titlesQ.hasNextPage ? (
           <p role="status" className="rounded-lg border border-line p-3 text-xs text-muted">
-            At least 200 records were returned. This overview is capped; additional titles may exist, so the returned count is not a complete catalogue total.
+            Showing metrics for {titles.length} loaded records. Additional title pages are available; use My Titles to load the complete catalogue.
           </p>
         ) : null}
       </section>
@@ -165,7 +172,7 @@ function CreatorDashboard({
           </a>
         </div>
         <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-          <TitleList empty="No titles are available for this account yet. Start a submission to add your first title." />
+          <TitleList empty="No titles are available for this account yet. Start a submission to add your first title." actor={actor} />
         </div>
       </section>
 
