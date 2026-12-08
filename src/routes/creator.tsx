@@ -7,6 +7,7 @@ import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { listTitles } from "@/lib/bridge/titles";
+import { withRequestTimeout } from "@/lib/bridge/request-timeout";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
@@ -44,7 +45,7 @@ function CreatorDashboard({
 }) {
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", actor.userId, actor.organizationId],
-    queryFn: () => listTitles(),
+    queryFn: () => withRequestTimeout(() => listTitles(), 12_000, "Creator title overview"),
     retry: 1,
   });
   const titles = titlesQ.data?.titles ?? [];
@@ -122,7 +123,7 @@ function CreatorDashboard({
           <span className="text-xs text-muted">Authenticated account scope · up to 200 returned records</span>
         </div>
         {titlesQ.isPending ? (
-          <p className="text-sm text-muted">Loading your title records…</p>
+          <p role="status" className="text-sm text-muted">Loading your title records… (12-second limit)</p>
         ) : null}
         {titlesQ.isError ? (
           <div role="alert" className="rounded-xl border border-line bg-surface p-4 text-sm">
@@ -142,6 +143,11 @@ function CreatorDashboard({
             <Metric label="Licensing ready" value={licensingReady.length} note="Titles in the licensing-ready stage" />
             <Metric label="Live / licensed" value={live.length} note="Buyer-facing or licensed lifecycle records" />
           </div>
+        ) : null}
+        {titlesQ.data?.titles.length === 200 ? (
+          <p role="status" className="rounded-lg border border-line p-3 text-xs text-muted">
+            At least 200 records were returned. This overview is capped; additional titles may exist, so the returned count is not a complete catalogue total.
+          </p>
         ) : null}
       </section>
 
@@ -208,12 +214,12 @@ function CreatorDashboard({
             <p className="text-xs font-semibold uppercase tracking-widest text-accent">Secure media</p>
             <h2 className="mt-1 font-display text-2xl font-semibold">My Assets & Uploads</h2>
           </div>
-          <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">Title-scoped access</span>
+          <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">NOT VERIFIED · live asset feed</span>
         </div>
         <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted">
           Uploads, verified file details, processing progress and asset versions remain inside each title's
-          secure workspace. This dashboard does not invent file sizes, resolutions, upload percentages or
-          completion states when no verified asset feed is available.
+          secure workspace. A consolidated Creator asset feed is NOT VERIFIED here; this dashboard does not
+          invent file sizes, resolutions, upload percentages or completion states.
         </p>
         <a href="#my-titles" className="mt-4 inline-flex text-sm font-semibold text-accent hover:underline">
           Open a title's asset workspace →
@@ -224,7 +230,7 @@ function CreatorDashboard({
         <InfoPanel
           eyebrow="QC & feedback"
           title="Review & Corrections"
-          description="Track the title's current review stage and open its record for available feedback. Creator accounts cannot approve QC or Legal decisions."
+          description="NOT VERIFIED · A consolidated Creator QC/correction feed is not connected here. Open the individual title workspace for any available, authorized review feedback. Creator accounts cannot approve QC or Legal decisions."
           action="View title status"
           href="#my-titles"
         />
@@ -232,7 +238,7 @@ function CreatorDashboard({
           id="delivery"
           eyebrow="Release control"
           title="Delivery Status"
-          description="Delivery is visible only after the required Bridge authorization. Submission or upload alone does not publish a title to Loop or buyers."
+          description="NOT VERIFIED · A consolidated Creator delivery feed is not connected here. Open the individual title workspace for any available, authorized delivery status. Submission or upload alone does not publish a title to Loop or buyers."
           action="View authorized title records"
           href="#my-titles"
         />
@@ -244,9 +250,12 @@ function CreatorDashboard({
           <h2 className="mt-1 font-display text-2xl font-semibold">Recent Title Updates</h2>
         </div>
         {titlesQ.isPending ? (
-          <p className="text-sm text-muted">Loading recent title updates…</p>
+          <p role="status" className="text-sm text-muted">Loading recent title updates… (12-second limit)</p>
         ) : titlesQ.isError ? (
-          <p className="rounded-xl border border-line p-4 text-sm text-muted">Updates unavailable while title records cannot be loaded.</p>
+          <div role="alert" className="rounded-xl border border-line p-4 text-sm text-muted">
+            <p>Updates unavailable because the title request failed or timed out. This is not an empty catalogue.</p>
+            <button type="button" onClick={() => void titlesQ.refetch()} className="mt-3 font-semibold text-accent underline">Retry</button>
+          </div>
         ) : recent.length ? (
           <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
             {recent.map((title) => (
