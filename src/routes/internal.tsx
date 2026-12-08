@@ -19,6 +19,8 @@ import {
 import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
 import { listStudioMembers, updateStudioMembership, type StudioMember } from "@/lib/bridge/studio-members";
+import { listFounderDeals, updateFounderDealStatus } from "@/lib/bridge/deals";
+import { listFounderBuyerProspects, updateFounderBuyerProspect } from "@/lib/bridge/marketplace-admin";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
 
@@ -55,6 +57,10 @@ function InternalBody({
   canManageStudios,
   canReadUsers,
   canManageUsers,
+  canReadDeals,
+  canManageDeals,
+  canReadMarketplace,
+  canManageMarketplace,
 }: {
   canInvite: boolean;
   canPublish: boolean;
@@ -62,6 +68,10 @@ function InternalBody({
   canManageStudios: boolean;
   canReadUsers: boolean;
   canManageUsers: boolean;
+  canReadDeals: boolean;
+  canManageDeals: boolean;
+  canReadMarketplace: boolean;
+  canManageMarketplace: boolean;
 }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
@@ -78,6 +88,8 @@ function InternalBody({
       {canInvite ? <InviteForm /> : null}
       {canReadUsers ? <UserGovernanceDesk canManageRoles={canManageUsers} /> : null}
       {canManageStudios ? <StudioManagementDesk /> : null}
+      {canReadDeals ? <DealManagementDesk canManage={canManageDeals} /> : null}
+      {canReadMarketplace ? <MarketplaceDesk canManage={canManageMarketplace} /> : null}
 
       {/* 3. Catalog Queue */}
       <section className="space-y-4">
