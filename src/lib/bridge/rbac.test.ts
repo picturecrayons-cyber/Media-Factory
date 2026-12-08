@@ -414,7 +414,7 @@ it("guards the shared QC/Legal reviewWorkflow handler itself against title confl
   const handler = source.slice(start, end);
   assert.match(handler, /owner_user_id,owner_account_type,owner_organization_id/,
     "reviewWorkflow must load canonical title ownership from the locked title row");
-  assert.match(handler, /hasTitleConflictOfInterest\\(actor/,
+  assert.match(handler, /hasTitleConflictOfInterest\(actor/,
     "reviewWorkflow must reject owner and same-Studio reviewer conflicts");
   assert.ok(handler.indexOf("hasTitleConflictOfInterest(actor") < handler.indexOf('const expected ='),
     "conflict check must run before QC or Legal decision branches");
