@@ -106,7 +106,10 @@ export const getFounderBusinessOverview = createServerFn({ method: "GET" })
     const settlement = settlements[0];
     const serviceOrder = serviceOrders[0];
     const qcByStatus = statusCounts(qcStatuses);
+    // ACTION_REQUIRED is the canonical persisted outcome for a rejected QC review.
+    // Expose it in the legacy FAILED bucket as well as its explicit raw status.
     const qcFailedReviews = Number(qcByStatus.FAILED ?? 0) + Number(qcByStatus.ACTION_REQUIRED ?? 0);
+    qcByStatus.FAILED = qcFailedReviews;
     const recent = recentAudit.map((row) => ({
       action: row.action,
       entity_type: row.entity_type,
