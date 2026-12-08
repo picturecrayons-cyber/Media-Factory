@@ -50,6 +50,11 @@ function AdminPricing() {
             </div>
 
             <section className="rounded-2xl border border-line bg-surface p-5">
+              <h2 className="text-sm font-semibold">Related Finance reports</h2>
+              <p className="mt-2 text-sm text-muted">The Finance report reads existing Bridge financial-ledger entries only. It does not create offers, invoices or payouts.</p>
+              <a className="mt-2 inline-block text-sm text-accent underline" href="/admin/finance">Open Bridge Finance report</a>
+            </section>
+            <section className="rounded-2xl border border-line bg-surface p-5">
               <h2 className="text-sm font-semibold">Activation controls</h2>
               <p className="mt-2 text-sm text-muted">
                 This page is intentionally read-only. Existing Finance server controls can configure versioned service rates,
