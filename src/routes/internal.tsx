@@ -76,9 +76,6 @@ function InternalBody({
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
   const titles = titlesQ.data?.titles ?? [];
-  if (titlesQ.isError || logsQ.isError)
-    return <p role="alert">Operations data could not be loaded. Refresh to retry.</p>;
-
   return (
     <div className="grid gap-12">
       {/* 1. Master Distribution Desk */}
@@ -103,7 +100,7 @@ function InternalBody({
           </span>
         </div>
 
-        <TitlePosterGallery titles={titles} />
+        {titlesQ.isError ? <p role="alert" className="text-sm text-accent">Production catalog unavailable.</p> : titlesQ.isPending ? <p className="text-sm text-muted">Loading Production titles…</p> : <TitlePosterGallery titles={titles} />}
       </section>
 
       {/* 4. Immutable Audit Trail */}
@@ -128,6 +125,7 @@ function InternalBody({
               </li>
             ))}
           </ul>
+          {logsQ.isError ? <p role="alert" className="mt-3 text-sm text-accent">Audit ledger unavailable.</p> : null}
         </div>
       </section>
     </div>
