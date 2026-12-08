@@ -228,6 +228,7 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "loop.manage");
     assertPermission(actor, "loop.publish");
     const sql = await getSql();
 
@@ -468,6 +469,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "loop.manage");
     assertPermission(actor, "loop.publish");
 
     if (!data.windowStart || !data.windowEnd) {
@@ -597,6 +599,7 @@ export const suspendLoopPublication = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "loop.manage");
     assertPermission(actor, "loop.revoke");
     return (await getSql()).transaction(async (sql) => {
       const pubs = await sql<{ loop_title_id: string }>`
@@ -652,6 +655,7 @@ export const revokeLoopPublication = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "loop.manage");
     assertPermission(actor, "loop.revoke");
     return (await getSql()).transaction(async (sql) => {
       const pubs = await sql<{ loop_title_id: string }>`
@@ -711,6 +715,7 @@ export const extendDistributionWindow = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "loop.manage");
     assertPermission(actor, "loop.publish");
     return (await getSql()).transaction(async (sql) => {
       const pubs = await sql<{
