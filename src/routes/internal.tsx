@@ -6,7 +6,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { Button } from "@/components/ui/button";
-import { inviteInternalRole } from "@/lib/bridge/profiles";
+import { inviteInternalRole, listAdminProfiles, updateInternalRole } from "@/lib/bridge/profiles";
 import { listAuditLogs, listTitles } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
@@ -35,6 +35,8 @@ function Internal() {
             canPublish={hasPermission(actor, "loop.publish")}
             canRevoke={hasPermission(actor, "loop.revoke")}
             canManageStudios={hasPermission(actor, "studios.manage")}
+            canReadUsers={hasPermission(actor, "users.read")}
+            canManageUsers={actor.internalRole === "super_admin" && hasPermission(actor, "users.manage")}
           />
         </BridgeShell>
       )}
@@ -66,7 +68,7 @@ function InternalBody({
 
       {/* 2. Team Invitation Module */}
       {canInvite ? <InviteForm /> : null}
-      {canManageStudios ? <StudioManagementDesk /> : null}
+      {canReadUsers ? <UserGovernanceDesk canManageRoles={canManageUsers} /> : null}\n      {canManageStudios ? <StudioManagementDesk /> : null}
 
       {/* 3. Catalog Queue */}
       <section className="space-y-4">
@@ -663,6 +665,58 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
   );
 }
 
+
+
+function UserGovernanceDesk({ canManageRoles }: { canManageRoles: boolean }) {
+  const qc = useQueryClient();
+  const query = useQuery({ queryKey: ["founder-user-profiles"], queryFn: () => listAdminProfiles() });
+  const mutation = useMutation({
+    mutationFn: (data: { userId: string; internalRole: (typeof INTERNAL_ROLES)[number] | null }) => updateInternalRole({ data }),
+    onSuccess: () => {
+      toast.success("Internal role updated");
+      void qc.invalidateQueries({ queryKey: ["founder-user-profiles"] });
+      void qc.invalidateQueries({ queryKey: ["bridge-audit"] });
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Role update failed"),
+  });
+  if (query.isPending) return <section className="space-y-3"><h2 className="font-display text-2xl font-semibold">User governance</h2><p className="text-sm text-muted">Loading Production user profiles…</p></section>;
+  if (query.isError) return <section className="space-y-3"><h2 className="font-display text-2xl font-semibold">User governance</h2><p role="alert" className="text-sm text-accent">User profiles unavailable. No empty roster is assumed.</p></section>;
+  const profiles = query.data?.profiles ?? [];
+  return (
+    <section className="space-y-4">
+      <div><h2 className="font-display text-2xl font-semibold text-fg">User governance</h2><p className="text-xs text-muted">Production account identities and staff roles. Changing an internal role never changes account type or Studio membership.</p></div>
+      <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
+        <table className="w-full min-w-[800px] text-left text-sm">
+          <thead><tr className="border-b border-line text-xs text-muted"><th className="p-3">User</th><th className="p-3">Account type</th><th className="p-3">Organization</th><th className="p-3">Verified</th><th className="p-3">Internal role</th><th className="p-3">Action</th></tr></thead>
+          <tbody>
+            {profiles.map((profile: any) => <UserRoleRow key={profile.userId} profile={profile} canEdit={canManageRoles} busy={mutation.isPending} onSave={(internalRole) => mutation.mutate({ userId: profile.userId, internalRole })} />)}
+            {!profiles.length ? <tr><td className="p-4 text-muted" colSpan={6}>No user profiles returned from Production.</td></tr> : null}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function UserRoleRow({ profile, canEdit, busy, onSave }: {
+  profile: any;
+  canEdit: boolean;
+  busy: boolean;
+  onSave: (role: (typeof INTERNAL_ROLES)[number] | null) => void;
+}) {
+  const [role, setRole] = useState(profile.internalRole ?? "");
+  const dirty = role !== (profile.internalRole ?? "");
+  return (
+    <tr className="border-b border-line last:border-0">
+      <td className="p-3"><div className="font-medium">{profile.displayName}</div><div className="text-xs text-muted">{profile.email}</div></td>
+      <td className="p-3">{profile.accountType}</td>
+      <td className="p-3">{profile.organizationName ?? "—"}</td>
+      <td className="p-3">{profile.emailVerified ? "Verified" : "Unverified"}</td>
+      <td className="p-3"><select aria-label="Internal role" disabled={!canEdit} className="rounded border border-line bg-surface px-2 py-1" value={role} onChange={(event) => setRole(event.target.value)}><option value="">No internal role</option>{INTERNAL_ROLES.map((value) => <option key={value} value={value}>{value}</option>)}</select></td>
+      <td className="p-3">{canEdit ? <Button size="sm" disabled={!dirty || busy} onClick={() => onSave(role ? role as (typeof INTERNAL_ROLES)[number] : null)}>Save</Button> : <span className="text-xs text-muted">Read only</span>}</td>
+    </tr>
+  );
+}
 
 function StudioManagementDesk() {
   const qc = useQueryClient();
