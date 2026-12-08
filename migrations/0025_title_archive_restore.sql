@@ -18,24 +18,16 @@ create table if not exists public.bridge_title_archive_events (
   created_at timestamptz not null default now()
 );
 
-do $
-begin
-  if not exists (
-    select 1 from pg_constraint
-    where conrelid = 'public.bridge_titles'::regclass
-      and conname = 'bridge_titles_archive_state_check'
-  ) then
-    alter table public.bridge_titles
-      add constraint bridge_titles_archive_state_check check (
-        (archived_at is null and archived_by is null and archive_reason is null and previous_status is null)
-        or
-        (archived_at is not null and archived_by is not null
-          and length(btrim(archive_reason)) between 3 and 2000
-          and previous_status = 'DRAFT')
-      );
-  end if;
-end
-$;
+alter table public.bridge_titles
+  add constraint bridge_titles_archive_state_check check (
+    (archived_at is null and archived_by is null and archive_reason is null and previous_status is null)
+    or
+    (archived_at is not null and archived_by is not null
+      and length(btrim(archive_reason)) between 3 and 2000
+      and previous_status = 'DRAFT')
+  );
+
+
 
 revoke all privileges on table public.bridge_title_archive_events from public, anon, authenticated;
 grant all privileges on table public.bridge_title_archive_events to service_role;
@@ -55,20 +47,11 @@ begin
 end
 $function$;
 
-do $$
-begin
-  if not exists (
-    select 1 from pg_trigger
-    where tgrelid = 'public.bridge_title_archive_events'::regclass
-      and tgname = 'bridge_title_archive_events_immutable'
-      and not tgisinternal
-  ) then
-    create trigger bridge_title_archive_events_immutable
-      before update or delete on public.bridge_title_archive_events
-      for each row execute function public.bridge_reject_title_archive_event_mutation();
-  end if;
-end
-$$;
+create trigger bridge_title_archive_events_immutable
+  before update or delete on public.bridge_title_archive_events
+  for each row execute function public.bridge_reject_title_archive_event_mutation();
+
+
 
 create or replace function public.bridge_title_archive_dependency_blockers_for_safe_archive(p_title_id text)
 returns text[]
