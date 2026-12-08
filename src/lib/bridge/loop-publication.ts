@@ -103,8 +103,9 @@ export async function verifyDistributionPreflight(
     year: number | null;
     runtime_minutes: number | null;
     content_type: string | null;
+    owner_user_id: string; owner_organization_id: string | null;
   }>`
-    select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type
+    select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type, owner_user_id, owner_organization_id
     from bridge_titles
     where id = ${titleId}
     limit 1
@@ -199,14 +200,70 @@ export async function verifyDistributionPreflight(
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  if (
-    !commercialTerms ||
-    commercialTerms.rightsOwnerSharePct !== 80 ||
-    commercialTerms.distributorSharePct !== 20 ||
-    commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
-  )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+  const acceptedLicenses = rightsGrantId ? await sql<{
+    revenue_share_percent: number; agreement_version: string; owner_user_id: string;
+    master_status: string; schedule_status: string; schedule_owner_user_id: string; master_owner_user_id: string;
+    schedule_owner_organization_id: string | null; master_owner_organization_id: string | null;
+    schedule_rights_holder_share_percent: number; schedule_loop_share_percent: number;
+    schedule_effective_at: string | Date; schedule_expires_at: string | Date;
+    effective_at: string | Date; expires_at: string | Date;
+    master_doc_verified: boolean; schedule_doc_verified: boolean; ownership_doc_verified: boolean;
+  }>`select l.revenue_share_percent,l.agreement_version,l.owner_user_id,l.effective_at,l.expires_at,
+      m.status as master_status,s.status as schedule_status,s.owner_user_id as schedule_owner_user_id,
+      m.owner_user_id as master_owner_user_id,s.owner_organization_id as schedule_owner_organization_id,
+      m.owner_organization_id as master_owner_organization_id,s.rights_holder_share_percent as schedule_rights_holder_share_percent,
+      s.loop_share_percent as schedule_loop_share_percent,s.effective_at as schedule_effective_at,s.expires_at as schedule_expires_at,
+      exists (select 1 from bridge_creator_documents md where md.id=m.executed_document_id
+        and md.owner_user_id=m.owner_user_id and md.owner_organization_id is not distinct from m.owner_organization_id
+        and md.status='VERIFIED' and md.verified_at is not null and md.revoked_at is null) as master_doc_verified,
+      exists (select 1 from bridge_legal_evidence_documents sd where sd.id::text=s.executed_document_id
+        and sd.title_id=s.title_id and sd.document_type='DISTRIBUTION_AGREEMENT'
+        and sd.status='UPLOAD_VERIFIED' and sd.verified_at is not null) as schedule_doc_verified,
+      exists (select 1 from bridge_legal_evidence_documents od where od.id::text=s.ownership_evidence_document_id
+        and od.title_id=s.title_id and od.document_type in ('OWNERSHIP_AGREEMENT','CHAIN_OF_TITLE','AUTHORIZATION_LETTER')
+        and od.status='UPLOAD_VERIFIED' and od.verified_at is not null) as ownership_doc_verified
+    from bridge_title_licenses l
+    join bridge_master_agreement_schedules s on s.id=l.agreement_schedule_id
+    join bridge_master_agreements m on m.id=l.master_agreement_id
+    join bridge_titles t on t.id=l.title_id
+    where l.title_id=${titleId} and l.rights_grant_id=${rightsGrantId}
+      and l.status in ('APPROVED','AUTHORIZED') and l.owner_accepted_at is not null
+      and l.effective_at <= now() and l.expires_at > now()
+      and m.status='EXECUTED' and s.status='LEGAL_APPROVED'
+      and l.owner_user_id=t.owner_user_id and s.owner_user_id=t.owner_user_id and m.owner_user_id=t.owner_user_id
+      and s.owner_organization_id is not distinct from t.owner_organization_id
+      and m.owner_organization_id is not distinct from t.owner_organization_id
+      and l.effective_at=s.effective_at and l.expires_at=s.expires_at
+      and l.revenue_share_percent=s.rights_holder_share_percent
+      and s.loop_share_percent=100-l.revenue_share_percent
+    order by l.approved_at desc limit 1` : [];
+  const acceptedLicense = acceptedLicenses[0];
+  const validCommercialTerms = Boolean(
+    acceptedLicense &&
+    commercialTerms &&
+    Number.isInteger(commercialTerms.rightsOwnerSharePct) &&
+    Number.isInteger(commercialTerms.distributorSharePct) &&
+    commercialTerms.rightsOwnerSharePct! >= 1 && commercialTerms.rightsOwnerSharePct! <= 99 &&
+    commercialTerms.distributorSharePct! >= 1 && commercialTerms.distributorSharePct! <= 99 &&
+    commercialTerms.rightsOwnerSharePct! + commercialTerms.distributorSharePct! === 100 &&
+    commercialTerms.exploitationModel === "TVOD" &&
+    typeof commercialTerms.agreementVersion === "string" &&
+    commercialTerms.agreementVersion.trim().length >= 8 &&
+    commercialTerms.agreementVersion === acceptedLicense.agreement_version &&
+    commercialTerms.rightsOwnerSharePct === Number(acceptedLicense.revenue_share_percent) &&
+    acceptedLicense.master_status === "EXECUTED" && acceptedLicense.schedule_status === "LEGAL_APPROVED" &&
+    acceptedLicense.owner_user_id === title.owner_user_id &&
+    acceptedLicense.schedule_owner_user_id === title.owner_user_id && acceptedLicense.master_owner_user_id === title.owner_user_id &&
+    acceptedLicense.schedule_owner_organization_id === title.owner_organization_id &&
+    acceptedLicense.master_owner_organization_id === title.owner_organization_id &&
+    Number(acceptedLicense.schedule_rights_holder_share_percent) === Number(acceptedLicense.revenue_share_percent) &&
+    Number(acceptedLicense.schedule_loop_share_percent) === Number(commercialTerms.distributorSharePct) &&
+    new Date(String(acceptedLicense.schedule_effective_at)).getTime() === new Date(String(acceptedLicense.effective_at)).getTime() &&
+    new Date(String(acceptedLicense.schedule_expires_at)).getTime() === new Date(String(acceptedLicense.expires_at)).getTime() &&
+    acceptedLicense.master_doc_verified && acceptedLicense.schedule_doc_verified && acceptedLicense.ownership_doc_verified
+  );
+  if (!validCommercialTerms)
+    reasons.push("Approved TVOD commercial terms must match the title's immutable owner-accepted agreement.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -348,6 +405,13 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
       from bridge_rights_grants where status = 'VALID'
     `;
+    const activeLicenses = await sql<{
+      title_id: string; rights_grant_id: string; status: string;
+      revenue_share_percent: number; agreement_version: string;
+      effective_at: string | Date; expires_at: string | Date; owner_accepted_at: string | Date | null;
+    }>`select title_id,rights_grant_id,status,revenue_share_percent,agreement_version,
+        effective_at,expires_at,owner_accepted_at
+      from bridge_title_licenses where status in ('APPROVED','AUTHORIZED')`;
 
     return {
       titles: rows.map((r) => {
@@ -367,10 +431,27 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
-          commercialTerms?.distributorSharePct === 20 &&
-          commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+        const acceptedLicense = activeLicenses.find((license) =>
+          license.title_id === r.id &&
+          license.rights_grant_id === coveringGrant?.id &&
+          license.owner_accepted_at !== null &&
+          new Date(license.effective_at).getTime() <= Date.now() &&
+          new Date(license.expires_at).getTime() > Date.now()
+        );
+        const commercialTermsValid = Boolean(
+          acceptedLicense &&
+          commercialTerms &&
+          Number.isInteger(commercialTerms.rightsOwnerSharePct) &&
+          Number.isInteger(commercialTerms.distributorSharePct) &&
+          commercialTerms.rightsOwnerSharePct! >= 1 && commercialTerms.rightsOwnerSharePct! <= 99 &&
+          commercialTerms.distributorSharePct! >= 1 && commercialTerms.distributorSharePct! <= 99 &&
+          commercialTerms.rightsOwnerSharePct! + commercialTerms.distributorSharePct! === 100 &&
+          commercialTerms.exploitationModel === "TVOD" &&
+          typeof commercialTerms.agreementVersion === "string" &&
+          commercialTerms.agreementVersion.trim().length >= 8 &&
+          commercialTerms.agreementVersion === acceptedLicense.agreement_version &&
+          commercialTerms.rightsOwnerSharePct === Number(acceptedLicense.revenue_share_percent)
+        );
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -412,7 +493,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (!commercialTermsValid) blockers.push("Approved TVOD commercial terms must match the title-specific owner-accepted agreement");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
@@ -483,13 +564,56 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       await sql`select id from bridge_titles where id=${data.bridgeTitleId} for update`;
       const [activeLicense] = await sql<{
         id: string; rights_grant_id: string; status: string; effective_at: string | Date;
-        expires_at: string | Date; owner_user_id: string;
-      }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id
-        from bridge_title_licenses
-        where title_id=${data.bridgeTitleId} and status in ('APPROVED','AUTHORIZED')
-          and effective_at <= now() and expires_at > now()
-        order by approved_at desc limit 1 for update`;
+        expires_at: string | Date; owner_user_id: string; revenue_share_percent: number; agreement_version: string;
+        schedule_status: string; master_status: string; schedule_owner_user_id: string; master_owner_user_id: string;
+        current_title_owner_user_id: string; schedule_owner_organization_id: string | null;
+        master_owner_organization_id: string | null; current_title_owner_organization_id: string | null;
+        schedule_rights_holder_share_percent: number; schedule_loop_share_percent: number;
+        schedule_effective_at: string | Date; schedule_expires_at: string | Date;
+        master_doc_verified: boolean; schedule_doc_verified: boolean; ownership_doc_verified: boolean;
+      }>`select l.id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.owner_user_id,l.revenue_share_percent,l.agreement_version,
+          s.status as schedule_status,m.status as master_status,s.owner_user_id as schedule_owner_user_id,
+          m.owner_user_id as master_owner_user_id,t.owner_user_id as current_title_owner_user_id,
+          s.owner_organization_id as schedule_owner_organization_id,m.owner_organization_id as master_owner_organization_id,
+          t.owner_organization_id as current_title_owner_organization_id,
+          s.rights_holder_share_percent as schedule_rights_holder_share_percent,s.loop_share_percent as schedule_loop_share_percent,
+          s.effective_at as schedule_effective_at,s.expires_at as schedule_expires_at,
+          exists (select 1 from bridge_creator_documents md where md.id=m.executed_document_id
+            and md.owner_user_id=m.owner_user_id and md.owner_organization_id is not distinct from m.owner_organization_id
+            and md.status='VERIFIED' and md.verified_at is not null and md.revoked_at is null) as master_doc_verified,
+          exists (select 1 from bridge_legal_evidence_documents sd where sd.id::text=s.executed_document_id
+            and sd.title_id=s.title_id and sd.document_type='DISTRIBUTION_AGREEMENT'
+            and sd.status='UPLOAD_VERIFIED' and sd.verified_at is not null) as schedule_doc_verified,
+          exists (select 1 from bridge_legal_evidence_documents od where od.id::text=s.ownership_evidence_document_id
+            and od.title_id=s.title_id and od.document_type in ('OWNERSHIP_AGREEMENT','CHAIN_OF_TITLE','AUTHORIZATION_LETTER')
+            and od.status='UPLOAD_VERIFIED' and od.verified_at is not null) as ownership_doc_verified
+        from bridge_title_licenses l
+        join bridge_titles t on t.id=l.title_id
+        join bridge_master_agreement_schedules s on s.id=l.agreement_schedule_id
+        join bridge_master_agreements m on m.id=l.master_agreement_id
+        where l.title_id=${data.bridgeTitleId} and l.status in ('APPROVED','AUTHORIZED')
+          and l.effective_at <= now() and l.expires_at > now()
+          and m.status='EXECUTED' and s.status='LEGAL_APPROVED'
+          and l.owner_user_id=t.owner_user_id and s.owner_user_id=t.owner_user_id and m.owner_user_id=t.owner_user_id
+          and s.owner_organization_id is not distinct from t.owner_organization_id
+          and m.owner_organization_id is not distinct from t.owner_organization_id
+          and l.effective_at=s.effective_at and l.expires_at=s.expires_at
+          and l.revenue_share_percent=s.rights_holder_share_percent
+          and s.loop_share_percent=100-l.revenue_share_percent
+        order by l.approved_at desc limit 1 for update of l,t,s,m`;
       if (!activeLicense) throw new Error("No Bridge-approved owner-consented title licence is active.");
+      if (activeLicense.schedule_status !== "LEGAL_APPROVED" || activeLicense.master_status !== "EXECUTED" ||
+          activeLicense.owner_user_id !== activeLicense.current_title_owner_user_id ||
+          activeLicense.schedule_owner_user_id !== activeLicense.current_title_owner_user_id ||
+          activeLicense.master_owner_user_id !== activeLicense.current_title_owner_user_id ||
+          activeLicense.schedule_owner_organization_id !== activeLicense.current_title_owner_organization_id ||
+          activeLicense.master_owner_organization_id !== activeLicense.current_title_owner_organization_id ||
+          Number(activeLicense.schedule_rights_holder_share_percent) !== Number(activeLicense.revenue_share_percent) ||
+          Number(activeLicense.schedule_loop_share_percent) !== 100 - Number(activeLicense.revenue_share_percent) ||
+          new Date(String(activeLicense.schedule_effective_at)).getTime() !== new Date(String(activeLicense.effective_at)).getTime() ||
+          new Date(String(activeLicense.schedule_expires_at)).getTime() !== new Date(String(activeLicense.expires_at)).getTime() ||
+          !activeLicense.master_doc_verified || !activeLicense.schedule_doc_verified || !activeLicense.ownership_doc_verified)
+        throw new Error("Publication is blocked: the executed Master Agreement, title Schedule, current owner or verified evidence no longer matches.");
       if (!data.windowStart || !data.windowEnd ||
           new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
           new Date(activeLicense.expires_at).toISOString() !== new Date(data.windowEnd).toISOString()) {
@@ -508,6 +632,13 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       }
       if (preflight.rightsGrantId !== activeLicense.rights_grant_id) {
         throw new Error("Publication rights grant does not match the approved title licence.");
+      }
+      const acceptedTerms = preflight.commercialTerms;
+      if (!acceptedTerms ||
+          acceptedTerms.agreementVersion !== activeLicense.agreement_version ||
+          acceptedTerms.rightsOwnerSharePct !== Number(activeLicense.revenue_share_percent) ||
+          Number(acceptedTerms.rightsOwnerSharePct) + Number(acceptedTerms.distributorSharePct) !== 100) {
+        throw new Error("Publication commercial terms do not match the exact owner-accepted title licence.");
       }
       const title = preflight.title;
       const existing = await sql<{ id: string }>`select id from loop_titles where bridge_title_id=${title.id} limit 1`;
@@ -577,7 +708,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) values (
         ${`title-license:${activeLicense.id}:destination:CRAYONS_LOOP:authorized:v1`},${owner.owner_user_id},'LICENSING',
         ${`Your title is licensed to Crayons Loop: ${title.name}`},
-        ${`Bridge authorized Crayons Loop. Digital TVOD, non-exclusive, 80% rights-holder share / 20% Loop commission, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
+        ${`Bridge authorized Crayons Loop. Digital TVOD, non-exclusive, ${preflight.commercialTerms?.rightsOwnerSharePct}% rights-holder share / ${preflight.commercialTerms?.distributorSharePct}% Loop commission, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
         ${`/title/${title.id}?tab=licensing`},'bridge_title',${title.id}
       ) on conflict(event_key) do nothing`;
       await writeAudit({

@@ -158,49 +158,36 @@ const qc = { ...owner, userId: "qc", internalRole: "qc_reviewer" as const };
 const legal = { ...owner, userId: "legal", internalRole: "legal_reviewer" as const };
 const license = {
   titleId: "title-123",
+  agreementScheduleId: "00000000-0000-4000-8000-000000000001",
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
   windowStart: "2026-01-01T00:00:00.000Z",
   windowEnd: "2031-01-01T00:00:00.000Z",
   exclusivity: "NON_EXCLUSIVE",
   agreementReference: "agreement-123",
-  ownershipReference: "ownership-123",
   rightsOwnerSharePct: 80,
   distributorSharePct: 20,
 };
 
-test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
+test("legacy grant-only licensing cannot create a rights grant without a title schedule", async () => {
   const f = await fixture();
   try {
-    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
-      grantId: string;
-    };
-    await f.sql.transaction((tx) =>
-      f.review(tx, qc, {
-        titleId: "title-123",
-        stage: "QC",
-        decision: "APPROVE",
-        note: "Playback and codec checked",
-      }),
+    await assert.rejects(
+      f.sql.transaction((tx) => f.save(tx, admin, license)),
+      /Legacy licence drafting is disabled/,
     );
-    await f.sql.transaction((tx) =>
-      f.review(tx, legal, {
+    assert.equal((await f.sql.query("select * from bridge_rights_grants")).length, 0);
+    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 0);
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, legal, {
         titleId: "title-123",
         stage: "LEGAL",
         decision: "APPROVE",
-        note: "Ownership and agreement verified",
-        grantId: saved.grantId,
-      }),
+        note: "Legacy path must not approve a grant",
+        grantId: "00000000-0000-4000-8000-000000000001",
+      })),
+      /Legacy grant-only Legal approval is disabled/,
     );
-    assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
-      "LICENSING_READY",
-    );
-    assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "VALID",
-    );
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
   } finally {
     await f.db.close();
   }
@@ -304,55 +291,24 @@ test("concurrent reviewer calls cannot approve the same lifecycle twice", async 
   }
 });
 
-test("verified Super Admin can approve their own license draft as the single Bridge approval authority", async () => {
+test("legacy grant-only licence drafting is blocked even for Super Admin", async () => {
   const f = await fixture();
   try {
     const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
-    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
-      grantId: string;
-    };
-    await f.sql.transaction((tx) =>
-      f.review(tx, superAdmin, {
-        titleId: "title-123",
-        stage: "QC",
-        decision: "APPROVE",
-        note: "Super Admin verified current master and artwork",
-      }),
+    await assert.rejects(
+      f.sql.transaction((tx) => f.save(tx, superAdmin, license)),
+      /Legacy licence drafting is disabled/,
     );
-    await f.sql.transaction((tx) =>
-      f.review(tx, superAdmin, {
-        titleId: "title-123",
-        stage: "LEGAL",
-        decision: "APPROVE",
-        note: "Super Admin reviewed the recorded rights agreement evidence",
-        grantId: saved.grantId,
-      }),
-    );
-    assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
-      "LICENSING_READY",
-    );
-    assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "VALID",
-    );
-    assert.equal((await f.sql.query("select * from bridge_qc_cases where status='PASSED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
+    assert.equal((await f.sql.query("select * from bridge_rights_grants")).length, 0);
   } finally {
     await f.db.close();
   }
 });
 
-test("license author cannot approve their own agreement", async () => {
+test("legacy grant-only Legal approval is blocked in favour of independent Master Agreement review", async () => {
   const f = await fixture();
   try {
-    const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
-    const legalReviewer = { ...admin, internalRole: "legal_reviewer" as const };
-    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
-      grantId: string;
-    };
-    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    const legalReviewer = { ...owner, userId: "legal-reviewer", internalRole: "legal_reviewer" as const };
     await assert.rejects(
       f.sql.transaction((tx) =>
         f.review(tx, legalReviewer, {
@@ -360,20 +316,16 @@ test("license author cannot approve their own agreement", async () => {
           stage: "LEGAL",
           decision: "APPROVE",
           note: "Agreement checked",
-          grantId: saved.grantId,
+          grantId: "00000000-0000-4000-8000-000000000001",
         }),
       ),
-      /Only the verified Super Admin may approve their own license draft/,
+      /Legacy grant-only Legal approval is disabled/,
     );
-    assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "DRAFT",
-    );
+    assert.equal((await f.sql.query("select * from bridge_legal_cases")).length, 0);
   } finally {
     await f.db.close();
   }
 });
-
 
 test("Submit for QC advances PREPARING with the referenced vertical poster and writes lifecycle plus audit only", async () => {
   const f = await fixture();

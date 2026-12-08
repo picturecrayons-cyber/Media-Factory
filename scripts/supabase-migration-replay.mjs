@@ -18,6 +18,13 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
 const EXPECTED_MIGRATIONS = 71;
+const APPROVED_EXTRA_MIGRATIONS = new Set([
+  "20261207143000_bridge_title_license_agreement_terms.sql",
+  "20261207170100_bridge_title_license_terms_post_control_plane.sql",
+  "20261207180000_bridge_master_agreements_and_title_schedules.sql",
+  "20261207190000_bridge_master_agreement_legal_evidence_binding.sql",
+  "20261207200000_bridge_title_licenses_require_agreement_schedule.sql",
+]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -54,10 +61,14 @@ const names = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
 
-if (names.length !== EXPECTED_MIGRATIONS) {
+const historicalNames = names.filter((name) => !APPROVED_EXTRA_MIGRATIONS.has(name));
+if (historicalNames.length !== EXPECTED_MIGRATIONS || names.length !== EXPECTED_MIGRATIONS + APPROVED_EXTRA_MIGRATIONS.size) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
+    `Expected ${EXPECTED_MIGRATIONS} historical migrations plus ${APPROVED_EXTRA_MIGRATIONS.size} explicitly approved additive migrations; found ${names.length}`,
   );
+}
+for (const approved of APPROVED_EXTRA_MIGRATIONS) {
+  if (!names.includes(approved)) throw new Error(`Approved additive migration is missing: ${approved}`);
 }
 if (new Set(names).size !== names.length) {
   throw new Error("Duplicate migration filenames detected");
@@ -92,7 +103,7 @@ if (manifestRows.size !== EXPECTED_MIGRATIONS) {
   );
 }
 
-for (const name of names) {
+for (const name of historicalNames) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
   if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
