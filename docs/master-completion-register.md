@@ -1,0 +1,152 @@
+# Crayons Bridge Master Completion Register
+
+Last verified: 2026-12-09 (UTC)
+Repository: picturecrayons-cyber/Media-Factory
+
+This register distinguishes existing Production baseline, code merged to a branch, exact-head CI, authenticated Testing E2E, and Production deployment. An open PR is not a Production feature. No record in this document grants rights, legal, QC, delivery, payment, or publication approval.
+
+## Release rules
+
+- Preserve the existing Crayons Loop runtime and TVOD behaviour; no Loop changes unless explicitly required and separately verified.
+- Bridge authorizes; Loop delivers.
+- Fail closed. Use PASS / FAIL / BLOCKED / NOT VERIFIED / NOT IMPLEMENTED.
+- Never infer ownership, rights, approval, payment, entitlement, or publication from missing data.
+- Production remains HOLD until exact-head CI, migration replay, authenticated role/security E2E, OCI live verification, payment Test Mode E2E, and Production smoke checks pass.
+- No Production DB writes, migrations, grants, role changes, live charges, domain cutover, or deployment as part of this register update.
+
+## 1. Existing Production baseline (historical deployment records)
+
+| Workstream | Recorded state | Evidence / notes |
+|---|---|---|
+| Crayons Bridge Production | READY (historical) | Commit e845826c41f8f68fc2290a0a364ced5f579895f0 |
+| Crayons Loop Production | READY (historical) | Commit af13b44d4dab20a7d4fc957cdcc1aee1b127f2b0 |
+| Production Supabase | ACTIVE_HEALTHY (historical) | mlmgugivsyoxzdgwkbpu; ap-southeast-1; PG 17.6.1 |
+| Testing Supabase | ACTIVE_HEALTHY (historical) | jbymleftneggcgutlcqu; ap-south-1; PG 17.11 |
+| Bridge / Loop separation | Existing | No new release implied |
+| Bridge → Loop publication architecture | Existing | Authorization must remain gated |
+| Razorpay infrastructure | Existing | Existing title-license / service payment paths; Investor Access not yet verified |
+| OCI signing / object verification | Existing code | Live per-object verification still NOT VERIFIED |
+| Internal Operations /internal | Existing | New Film Verification Report NOT IMPLEMENTED |
+| Investor portfolio read-only route | Existing | Investor Access request/payment/approval workflow NOT IMPLEMENTED |
+
+Historical Production baseline does not establish that the new workstreams or open PRs are deployed.
+
+## 2. Current open PRs and exact-head Actions status
+
+All PRs below were fetched on 2026-12-09 and were OPEN / not merged.
+
+| PR | Scope | Exact head | Actions observed for exact head | Status |
+|---|---|---|---|---|
+| #1123 | Owner / same-Studio self-review conflict guard | 341ce9cffa039e4e7b76ab242f61d41e9fdbd29a | CI PASS; Scope A PostgreSQL PASS | Code + CI PASS; OPEN / DRAFT; not deployed |
+| #1120 | Commercial terms scoped to each title's approved grant | 8d6cb8f204ffb38555c063bdebee7add996cc7f7 | CI PASS; Scope A PostgreSQL PASS | Code + CI PASS; OPEN / DRAFT; not deployed |
+| #1105 | Generalize Loop licensing and publication gates | 1169663d10b27852b6831b025c6731da2086e3fa | CI PASS; Scope A PostgreSQL PASS | Code + CI PASS; OPEN; not deployed |
+| #1098 | Global Super Admin identity / AAL2 | 38a86dcc109ca70df0959d2e3a7ed7b11cb5d1c1 | CI PASS; Scope A PostgreSQL PASS | Code + CI PASS; OPEN / DRAFT; authenticated AAL2 E2E NOT VERIFIED |
+| #1096 | Bridge HMAC media proxy for Loop | d3a306d93e277e1af9bb0051215992f1f6c3782c | No workflow runs returned for exact head | NOT VERIFIED; OCI protected-object E2E previously blocked |
+| #1121 | Service revenue workflows / Studio admin identity | 37d82f09e298cff85ec832955d187d936f7304ae | CI PASS; Scope A PostgreSQL PASS | Code + CI PASS; OPEN / DRAFT; account/org repair and authenticated E2E NOT VERIFIED |
+| #969 | Title Workspace / RBAC reviewer payload fixes | 49f46adc9fd9ce0bb0352571ffe8912f9e609170 | No workflow runs returned for exact head | Exact-head CI NOT VERIFIED; authenticated role scope tests NOT VERIFIED |
+| #968 | Explicit Finance permission for revenue reads | ac4577469ef2589ffb1455da378d5f233ecbddc4 | CI PASS; Scope A PostgreSQL PASS | Code + CI PASS; OPEN / DRAFT; authenticated Finance E2E NOT VERIFIED |
+| #970 | Creator / Studio submission intake | 86f2159c864b5a818abdbddfc5a9e931dec64039 | No workflow runs returned for exact head | Exact-head CI NOT VERIFIED; authenticated submission, mail and Razorpay Test Mode E2E NOT VERIFIED |
+| #966 | Story & Concept Sales backend lifecycle | cada1dab5a0a4eb3af0fdf8ca80f665b31d4a697 | No workflow runs returned for exact head | Exact-head CI NOT VERIFIED; payment/auth/Finance E2E NOT VERIFIED |
+
+Do not carry a PASS from an older commit to a newer head. Re-run CI against the current exact head before merge.
+
+## 3. Existing workflow foundations (existence is not certification)
+
+- Creator / Studio / Buyer account flows.
+- Super Admin / Internal Operations access structure.
+- Title workspace, title records and metadata.
+- Assets, asset versions, posters and masters.
+- Creator documents, Studio files and title-document links.
+- QC cases, legal cases, rights grants.
+- Destination packages and Loop publication records.
+- Audit logs.
+- DIT Agent ingest foundations.
+- OCI Primary / Recovery verification functions.
+- Razorpay order / payment verification infrastructure.
+- Investor portfolio read-only route.
+- Existing /internal Operations area and Admin Workstations loader.
+
+## 4. Film inventory — historical Production read-only counts
+
+| Title | Bridge assets | Production files | Linked title documents |
+|---|---:|---:|---:|
+| Jananam | 28 | 6 | 1 |
+| Pranayam 1947 | 14 | 3 | 0 |
+| Malayalakkara Residency | 11 | 10 | 0 |
+
+A zero linked-document count is not evidence that documents do not exist elsewhere. Full Accounts / Files / OCI reconciliation remains NOT VERIFIED.
+
+### Title-level evidence status
+
+- Jananam: QC PASSED and 7/7 storage checks were historically reported; legal ownership declaration remains pending; rights grant draft / no active window; title is not authorized for Loop publication.
+- Pranayam 1947: Crayons / Abijith association recorded; Telugu dub rights NOT VERIFIED; title is not authorized for Loop publication.
+- Malayalakkara Residency: K. M. Mathew / New Darsan ownership claim requires evidence; title is not authorized for Loop publication.
+
+Do not create or infer missing ownership, rights, signatory, legal, QC, delivery, or commercial records.
+
+## 5. Security and authenticated Testing gates
+
+| Gate | State |
+|---|---|
+| Global Super Admin identity = picturecrayons@gmail.com | Implementation PR #1098 OPEN; authenticated AAL2 E2E NOT VERIFIED |
+| abijithasokan@crayonspictures.com remains separate Studio owner / Legal Reviewer identity | Must not be promoted to Super Admin; conflict-of-interest restrictions required |
+| Owner / same-Studio self-review denial | PR #1123 exact-head CI + PostgreSQL PASS; authenticated Testing E2E NOT VERIFIED |
+| Legal Reviewer title-scope tests | NOT VERIFIED |
+| QC Reviewer title-scope tests | NOT VERIFIED |
+| Internal Admin read-only vs reviewer action separation | NOT VERIFIED |
+| Finance-only revenue reads | PR #968 exact-head CI + PostgreSQL PASS; authenticated Testing E2E NOT VERIFIED |
+| Creator / Studio / Buyer / Investor access separation | NOT VERIFIED |
+| Legal evidence hidden from Creator / Studio / Buyer / Investor | NOT VERIFIED |
+| Preview explicitly targets Testing / staging, never Production | Must be verified before preview deployment |
+| Production RLS exposure concerns in legal / rights / QC records | Security blocker; NOT VERIFIED as fixed |
+
+## 6. New required workstreams
+
+### A. Film Internal Verification Report — NOT IMPLEMENTED
+
+Required in the existing /internal Operations area, not a separate dashboard.
+
+- Reconcile every title's complete assets, asset versions, files, posters, masters, metadata, linked documents, legal evidence references, and OCI object keys.
+- Use complete per-title queries / pagination; do not treat the current globally capped Admin Workstations loader as complete.
+- Perform OCI object existence, byte-size, content-type and SHA-256 checks where an expected digest exists; separately verify Primary and Recovery copies.
+- Report evidence references, timestamps, reasons and coverage.
+- Each check must return PASS / FAIL / BLOCKED / NOT VERIFIED.
+- A report is diagnostic only. It must not create or approve Legal, QC, Rights, Delivery, packaging, curation, license or publication decisions.
+- Missing evidence and uninspected objects remain NOT VERIFIED.
+
+### B. Investor Access request / checkout / approval — NOT IMPLEMENTED
+
+- Approved one-time processing fee: ₹999 + 18% GST = ₹1,178.82.
+- Card / UPI-GPay only where Razorpay supports the chosen method.
+- Server derives and verifies the exact amount, currency, order, payment signature and webhook; never trust client amount.
+- Successful payment must not assign Investor role.
+- Super Admin approval is a separate, audited action; invitation / provisioning occurs only after approval.
+- No public Investor self-signup.
+- Refund policy remains UNCONFIRMED. Do not launch real charges or publish final payment terms until the policy is explicitly decided.
+- Razorpay Test Mode payment E2E remains NOT VERIFIED.
+
+## 7. Story & Concept Sales (separate commercial workflow)
+
+- Approved introductory fee recorded historically: ₹1,499 + GST; no subscription.
+- 24/7 submissions; admin hours Mon–Fri 10:00–18:00 IST.
+- Written curation outcome up to 10 working days after verified payment and complete submission.
+- Refund only before review starts (previously stated policy).
+- PR #966 OPEN / DRAFT; Testing records/payment/GST/webhook/auth/Finance E2E require fresh verification.
+- Keep this workflow distinct from Investor Access pricing and policy.
+
+## 8. Other outstanding operational requirements
+
+- Authenticated role/security E2E for Super Admin, Internal Admin, Legal Reviewer, QC Reviewer, Finance, Creator, Studio, Buyer and Investor.
+- OCI live verification for actual Primary and Recovery objects; no mocked OCI result substitutes.
+- Razorpay Test Mode E2E for each applicable payment workflow.
+- Hostinger mail E2E for applicable notifications.
+- Exact-head CI for every proposed merge.
+- Testing migration replay and database-target isolation.
+- Production smoke verification after an explicitly approved release.
+- Master Completion Register must be updated with PR, commit, CI, Testing E2E, Production deployment commit, Production verification, blockers and final status.
+
+## 9. Release decision
+
+**PRODUCTION HOLD / NO-GO.**
+
+The two new workflows are not implemented. Several open PRs are not merged. Multiple exact-head CI runs are missing, and authenticated role/security, OCI live, Razorpay Test Mode and Production smoke E2E remain unverified. No title is to be marked publishable based on this register alone.
