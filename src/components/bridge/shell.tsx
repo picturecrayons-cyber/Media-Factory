@@ -24,6 +24,9 @@ function navigationFor(actor: BridgeActor): NavItem[] {
     if (hasPermission(actor, "finance.read")) {
       items.push({ to: "/finance", label: "Service Revenue" });
     }
+    if (actor.accountType === "studio" || actor.accountType === "independent_creator") {
+      items.push({ to: "/services", label: "Production Services" });
+    }
 
     if (actor.internalRole === "super_admin") {
       items.unshift({ to: "/dashboard", label: "Founder Centre" });
@@ -38,11 +41,13 @@ function navigationFor(actor: BridgeActor): NavItem[] {
       { to: "/creator", label: "Creator Home" },
       { to: "/workspace", label: "My Titles" },
       { to: "/deliveries", label: "Updates & Deliveries" },
+      { to: "/services", label: "Production Services" },
     ],
     studio: [
       { to: "/studio", label: "Studio Home" },
       { to: "/workspace", label: "Titles" },
       { to: "/deliveries", label: "Deliveries" },
+      { to: "/services", label: "Production Services" },
     ],
     buyer: [{ to: "/buyer", label: "Buyer Desk" }],
     investor: [{ to: "/investor", label: "Portfolio" }],
