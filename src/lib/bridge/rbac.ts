@@ -102,12 +102,13 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
 }
 
 /**
- * Super Admin is an internal grant, not an account-type default. Block the
- * known invalid Studio/Buyer/Investor combinations while preserving the
- * explicitly assigned independent-creator founder dual-capability account.
+ * Account type and internal role are independent dimensions. A Studio, Buyer,
+ * Investor, or Creator account may also hold an explicitly assigned internal
+ * role. The internal role is resolved from the trusted Bridge profile, never
+ * from client metadata or signup intent.
  */
-export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
-  return !(internalRole === "super_admin" && accountType !== "independent_creator");
+export function isValidInternalRoleAssignment(_accountType: AccountType, _internalRole: InternalRole | null): boolean {
+  return true;
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
