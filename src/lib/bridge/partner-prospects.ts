@@ -6,6 +6,7 @@ import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
+import { bridgeEnv, integrationStatus } from "./env";
 
 const EVIDENCE_ITEMS = [
   "Legal business name, registration proof and GSTIN",
@@ -35,11 +36,21 @@ type EvidenceItem = {
 function assertTestingPartnerEnvironment() {
   if (
     process.env.VERCEL_ENV !== "preview" ||
-    process.env.BRIDGE_STORAGE_ENVIRONMENT !== "testing" ||
-    process.env.BRIDGE_DATABASE_ENVIRONMENT !== "testing" ||
+    process.env.BRIDGE_DATABASE_TARGET !== "staging" ||
     process.env.BRIDGE_PARTNER_PROSPECTS_TESTING_ENABLED !== "true"
   ) {
     throw new Error("Partner prospect operations are disabled outside the explicitly configured Testing Preview.");
+  }
+}
+
+function assertTestingOciEvidenceStorage() {
+  assertTestingPartnerEnvironment();
+  if (
+    process.env.BRIDGE_STORAGE_ENVIRONMENT !== "testing" ||
+    !bridgeEnv.ociTestingScopeConfirmed() ||
+    !integrationStatus().oci
+  ) {
+    throw new Error("Evidence storage is disabled until a dedicated Testing OCI identity and prefix restriction are verified.");
   }
 }
 
@@ -80,7 +91,7 @@ export const listPartnerProspects = createServerFn({ method: "GET" })
       order by created_at desc
       limit 300
     `;
-    return JSON.parse(JSON.stringify({ prospects: rows, events }, (_, value) =>
+    return JSON.parse(JSON.stringify({ prospects: rows, events, storageReady: process.env.BRIDGE_STORAGE_ENVIRONMENT === "testing" && bridgeEnv.ociTestingScopeConfirmed() && integrationStatus().oci }, (_, value) =>
       typeof value === "bigint" ? value.toString() : value
     ));
   });
@@ -95,7 +106,7 @@ export const requestPartnerEvidenceUpload = createServerFn({ method: "POST" })
     byteSize: z.number().int().positive().max(25 * 1024 * 1024),
   }))
   .handler(async ({ context, data }) => {
-    assertTestingPartnerEnvironment();
+    assertTestingOciEvidenceStorage();
     const actor = await partnerAdmin(context.userId, context.aal);
     const sql = await getSql();
     const found = await sql<{ id: string; status: string }>`
@@ -131,7 +142,7 @@ export const confirmPartnerEvidenceUpload = createServerFn({ method: "POST" })
     byteSize: z.number().int().positive().max(25 * 1024 * 1024),
   }))
   .handler(async ({ context, data }) => {
-    assertTestingPartnerEnvironment();
+    assertTestingOciEvidenceStorage();
     const actor = await partnerAdmin(context.userId, context.aal);
     const expectedPrefix = `bridge-testing/partner-prospects/${data.prospectId}/`;
     if (!data.objectKey.startsWith(expectedPrefix) || data.objectKey.includes("..")) {
@@ -203,7 +214,7 @@ export const reviewPartnerEvidence = createServerFn({ method: "POST" })
     reason: z.string().min(8).max(1000),
   }))
   .handler(async ({ context, data }) => {
-    assertTestingPartnerEnvironment();
+    assertTestingOciEvidenceStorage();
     const actor = await partnerAdmin(context.userId, context.aal);
     const sql = await getSql();
     await sql.transaction(async (tx) => {
@@ -380,7 +391,7 @@ export const requestPartnerEvidenceDownload = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ prospectId: z.string().uuid(), evidenceId: z.string().uuid() }))
   .handler(async ({ context, data }) => {
-    assertTestingPartnerEnvironment();
+    assertTestingOciEvidenceStorage();
     await partnerAdmin(context.userId, context.aal);
     const sql = await getSql();
     const rows = await sql<{ evidence_checklist: EvidenceItem[] }>`
