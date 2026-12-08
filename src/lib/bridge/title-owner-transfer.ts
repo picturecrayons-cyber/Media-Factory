@@ -132,9 +132,10 @@ export async function requestTitleOwnerTransfer(
   const [destination] = await tx<{
     user_id: string;
     account_type: string;
+    internal_role: string | null;
     email_verified: boolean;
   }>`
-    select user_id,account_type,email_verified from bridge_profiles
+    select user_id,account_type,internal_role,email_verified from bridge_profiles
     where lower(email)=lower(${RECIPIENT_EMAIL}) limit 1
   `;
   if (!destination) throw new Error("The designated recipient profile does not exist.");
@@ -151,6 +152,7 @@ export async function requestTitleOwnerTransfer(
     currentOwnerAccountType: title.owner_account_type,
     currentOwnerOrganizationId: title.owner_organization_id,
     destinationAccountType: destination.account_type,
+    destinationInternalRole: destination.internal_role,
     destinationEmailVerified: destination.email_verified,
     activeHold: Boolean(hold),
   });
@@ -305,12 +307,12 @@ export async function executeTitleOwnerTransfer(
       new Date(title.updated_at).getTime() !== new Date(request.source_title_updated_at).getTime()) {
     throw new Error("Source title snapshot changed; execution is blocked to preserve atomicity.");
   }
-  const [destination] = await tx<{ user_id: string; account_type: string; email_verified: boolean }>`
-    select user_id,account_type,email_verified from bridge_profiles
+  const [destination] = await tx<{ user_id: string; account_type: string; internal_role: string | null; email_verified: boolean }>`
+    select user_id,account_type,internal_role,email_verified from bridge_profiles
     where user_id=${request.destination_user_id} and lower(email)=lower(${RECIPIENT_EMAIL})
     for update
   `;
-  if (!destination || destination.account_type !== "independent_creator" || !destination.email_verified) {
+  if (!destination || destination.account_type !== "independent_creator" || destination.internal_role !== null || !destination.email_verified) {
     throw new Error("Recipient identity or account type is no longer valid.");
   }
   await loadVerifiedEvidence(tx, request.title_id, request.evidence_document_ids);
