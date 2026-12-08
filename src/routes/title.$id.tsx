@@ -303,7 +303,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             titleId={title.id}
             masterLanguage={title.masterLanguage ?? null}
             locked={
-              !canOperateOnTitle(actor, title, "title.update_own", "title.license") ||
+              !canOperateOnTitle(actor, title, "title.update_own", null) ||
               !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
             }
             assets={productionAssets}
