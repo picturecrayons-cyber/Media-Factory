@@ -444,7 +444,8 @@ export const confirmEmailVerification = createServerFn({ method: "POST" })
 
 export const listAdminProfiles = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }) => {
+  .validator(z.object({ page: z.number().int().min(1).max(10000).default(1) }))
+  .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "users.read");
@@ -466,10 +467,12 @@ export const listAdminProfiles = createServerFn({ method: "GET" })
              internal_role, email_verified, created_at
       from bridge_profiles
       order by created_at desc
-      limit 200
+      limit 201 offset ${(data.page - 1) * 200}
     `;
     return {
-      profiles: rows.map((row) => ({
+      page: data.page,
+      hasMore: rows.length > 200,
+      profiles: rows.slice(0, 200).map((row) => ({
         userId: row.user_id,
         email: row.email,
         displayName: row.display_name,
