@@ -4,15 +4,15 @@ import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { AssetPosterSlot } from "@/components/bridge/asset-preview-gallery";
-import { createTitle, listTitles } from "@/lib/bridge/titles";
+import { createTitle, listTitles, listStudioFinishedFilms } from "@/lib/bridge/titles";
 import { listTitleAssets } from "@/lib/bridge/assets";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
 
-export function TitleList({ empty, query = "" }: { empty: string; query?: string }) {
+export function TitleList({ empty, query = "", scope = "all" }: { empty: string; query?: string; scope?: "all" | "studio-finished-films" }) {
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles"],
-    queryFn: () => listTitles(),
+    queryKey: ["bridge-titles", scope],
+    queryFn: () => scope === "studio-finished-films" ? listStudioFinishedFilms() : listTitles(),
     staleTime: 30_000,
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,

@@ -22,6 +22,7 @@ type TitleRow = {
   owner_user_id: string;
   owner_account_type: string;
   owner_organization_id?: string | null;
+  submission_type?: string | null;
   status: string;
   synopsis: string;
   language: string;
@@ -371,6 +372,61 @@ export const listTitles = createServerFn({ method: "GET" })
         return [];
       }
     }) };
+  });
+
+/** Studio-only finished-film list. Story / Concept submissions are queried separately. */
+export const listStudioFinishedFilms = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "studio" || actor.internalRole) {
+      throw new Error("Studio account required");
+    }
+    assertPermission(actor, "title.read_own");
+    if (!actor.organizationId) {
+      return { titles: [] };
+    }
+    const sql = await getSql();
+    const rows = await sql<TitleRow>`
+      select t.*
+      from bridge_titles t
+      where t.owner_account_type = 'studio'
+        and t.submission_type = 'finished_film'
+        and t.merged_into_title_id is null
+        and (
+          t.owner_organization_id = ${actor.organizationId}
+          or (
+            t.owner_organization_id is null
+            and exists (
+              select 1
+              from bridge_profiles owner_profile
+              where owner_profile.user_id = t.owner_user_id
+                and owner_profile.account_type = 'studio'
+                and owner_profile.organization_id = ${actor.organizationId}
+            )
+          )
+        )
+        and exists (
+          select 1
+          from bridge_organization_memberships membership
+          where membership.organization_id = ${actor.organizationId}
+            and membership.user_id = ${actor.userId}
+            and membership.status = 'active'
+        )
+      order by t.updated_at desc
+      limit 200
+    `;
+    return {
+      titles: rows.flatMap((row) => {
+        try {
+          return [mapTitle(row)];
+        } catch (error) {
+          console.error("[bridge] skipped unreadable studio title", row?.id, error);
+          return [];
+        }
+      }),
+    };
   });
 
 export const getTitle = createServerFn({ method: "GET" })

@@ -55,3 +55,29 @@ describe("master download denial", () => {
     }).allow, false);
   });
 });
+
+describe("title artwork visibility", () => {
+  for (const kind of ["poster", "poster_vertical", "poster_horizontal", "thumbnail"]) {
+    it(`allows a title-authorized Studio member to preview ${kind}`, () => {
+      const decision = downloadDecision({
+        kind,
+        actorIsOwner: false,
+        actorIsInternal: false,
+        accountType: "studio",
+        hasLicenseEntitlement: false,
+      });
+      assert.equal(decision.allow, true);
+    });
+  }
+
+  it("does not extend artwork access to unentitled screeners", () => {
+    const decision = downloadDecision({
+      kind: "screener",
+      actorIsOwner: false,
+      actorIsInternal: false,
+      accountType: "studio",
+      hasLicenseEntitlement: false,
+    });
+    assert.equal(decision.allow, false);
+  });
+});
