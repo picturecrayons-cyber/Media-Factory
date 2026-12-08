@@ -104,6 +104,7 @@ export const revokeLegalReviewerAssignment = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
+    assertPermission(actor, "title.approve");
     const sql = await getSql();
     const conflictActor = await conflictScopedActor(sql, actor);
     const rows = await sql<{ id: string; title_id: string; owner_user_id: string; owner_organization_id: string | null }>`
