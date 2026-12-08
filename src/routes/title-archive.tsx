@@ -124,7 +124,7 @@ function TitleArchiveBody() {
             ) : (
               <Button
                 type="button"
-                variant="destructive"
+                variant="outline"
                 disabled={busy || confirmation.trim() !== title.name || reason.trim().length < 3}
                 onClick={() => archive.mutate({ id: title.id, confirmation, reason })}
               >
