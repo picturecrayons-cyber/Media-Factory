@@ -41,6 +41,8 @@ import {
   sessionStorageKey,
 } from "@/lib/bridge/multipart-upload";
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
+import { ProductionDocumentReview } from "@/components/bridge/production-document-review";
+import { LinkedLegalDocumentsReview } from "@/components/bridge/linked-legal-documents-review";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -156,10 +158,22 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const distributionReady = Boolean(
     pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
   );
+  const hasPersonalLegalConflict =
+    actor.internalRole === "legal_reviewer" &&
+    (title.ownerUserId === actor.userId ||
+      (Boolean(actor.organizationId) && title.ownerOrganizationId === actor.organizationId));
 
   return (
     <div className="space-y-5">
       <WorkflowDesk title={title} actor={actor} />
+      {hasPersonalLegalConflict ? (
+        <aside role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <p className="font-semibold">Conflict of interest — legal review prohibited</p>
+          <p className="mt-1">
+            Your account owns this title or belongs to its owning Studio organization. You must not review, accept, reject or approve its rights evidence. An independent, title-assigned Legal Reviewer must handle this review. Super Admin approval and all existing QC, licensing and publication gates remain separate.
+          </p>
+        </aside>
+      ) : null}
       <OwnerTitleLicenseDesk actor={actor} titleId={title.id} />
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
@@ -283,14 +297,25 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           onAssetsChanged={() => assetsQ.refetch()}
         />
       ) : activeTab === "Production" && !buyerView ? (
-        <ProductionAssetsPanel
-          titleId={title.id}
-          masterLanguage={title.masterLanguage ?? null}
-          locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)}
-          assets={productionAssets}
-          loading={productionAssetsQ.isPending}
-          error={productionAssetsQ.error instanceof Error ? productionAssetsQ.error.message : null}
-        />
+        <>
+          <ProductionAssetsPanel
+            canReviewDocuments={Boolean(actor.internalRole && ["legal_reviewer", "admin", "super_admin"].includes(actor.internalRole))}
+            titleId={title.id}
+            masterLanguage={title.masterLanguage ?? null}
+            locked={
+              !canOperateOnTitle(actor, title, "title.update_own", null) ||
+              !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
+            }
+            assets={productionAssets}
+            loading={productionAssetsQ.isPending}
+            error={productionAssetsQ.error instanceof Error ? productionAssetsQ.error.message : null}
+          />
+          <LinkedLegalDocumentsReview
+            titleId={title.id}
+            allowed={Boolean(actor.internalRole && ["legal_reviewer", "admin", "super_admin"].includes(actor.internalRole))}
+            canDecide={actor.internalRole === "legal_reviewer"}
+          />
+        </>
       ) : null}
     </div>
   );
@@ -322,6 +347,7 @@ type ProductionAssetView = {
 };
 
 function ProductionAssetsPanel({
+  canReviewDocuments,
   titleId,
   masterLanguage,
   locked,
@@ -329,6 +355,7 @@ function ProductionAssetsPanel({
   loading,
   error,
 }: {
+  canReviewDocuments: boolean;
   titleId: string;
   masterLanguage: MasterLanguage | null;
   locked: boolean;
@@ -417,6 +444,11 @@ function ProductionAssetsPanel({
                           {asset.verifiedSource ? "Verified source" : "Reference"}
                         </span>
                       </div>
+                      <ProductionDocumentReview
+                        titleId={titleId}
+                        productionAssetId={asset.id}
+                        allowed={canReviewDocuments && asset.category === "documents" && asset.verifiedSource && Boolean(asset.contentType?.toLowerCase().includes("pdf"))}
+                      />
                     </article>
                   ))}
                 </div>
@@ -1058,20 +1090,22 @@ function FileTypeCard({
           </p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2">
-          <label className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold ${ready ? "border border-line bg-surface" : "bg-fg text-bg"} ${busy || locked || !canUpload ? "pointer-events-none opacity-50" : ""}`}>
-            {busy ? "Uploading…" : ready ? "Replace" : "Upload"}
-            <input
-              className="sr-only"
-              type="file"
-              accept={getOttIngestAccept(kind)}
-              disabled={busy || locked || !canUpload}
-              onChange={(e) => {
-                const file = e.currentTarget.files?.[0];
-                if (file) onFile(file);
-                e.currentTarget.value = "";
-              }}
-            />
-          </label>
+          {canUpload ? (
+            <label className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold ${ready ? "border border-line bg-surface" : "bg-fg text-bg"} ${busy || locked ? "pointer-events-none opacity-50" : ""}`}>
+              {busy ? "Uploading…" : ready ? "Replace" : "Upload"}
+              <input
+                className="sr-only"
+                type="file"
+                accept={getOttIngestAccept(kind)}
+                disabled={busy || locked}
+                onChange={(e) => {
+                  const file = e.currentTarget.files?.[0];
+                  if (file) onFile(file);
+                  e.currentTarget.value = "";
+                }}
+              />
+            </label>
+          ) : null}
           {onDownload ? (
             <button type="button" onClick={onDownload} className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-semibold">
               Download

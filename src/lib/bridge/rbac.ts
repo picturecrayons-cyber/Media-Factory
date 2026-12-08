@@ -102,12 +102,13 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
 }
 
 /**
- * Super Admin is an internal grant, not an account-type default. Block the
- * known invalid Studio/Buyer/Investor combinations while preserving the
- * explicitly assigned independent-creator founder dual-capability account.
+ * Internal roles are independent of creator/studio/buyer account classification.
+ * A verified Super Admin may retain a Studio or Creator account_type without
+ * inheriting that account's organization scope. The explicit internal role is
+ * the authorization source; email verification remains mandatory.
  */
-export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
-  return !(internalRole === "super_admin" && accountType !== "independent_creator");
+export function isValidInternalRoleAssignment(_accountType: AccountType, _internalRole: InternalRole | null): boolean {
+  return true;
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
@@ -259,4 +260,9 @@ export function workspaceHome(actor: Actor): string {
   if (actor.accountType === "buyer") return "/buyer";
   if (actor.accountType === "investor") return "/investor";
   return "/";
+}
+
+/** Legal evidence decisions are reserved for a verified, assigned Legal Reviewer. */
+export function canSubmitLegalEvidenceDecision(actor: Actor): boolean {
+  return actor.emailVerified && actor.internalRole === "legal_reviewer";
 }
