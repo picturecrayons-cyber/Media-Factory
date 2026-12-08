@@ -320,6 +320,31 @@ describe("title review conflict-of-interest protection", () => {
     }), true);
   });
 
+  it("fails closed when owner account type is missing or unknown", () => {
+    const reviewer = {
+      ...actor("founder", "studio", "super_admin"),
+      organizationId: "org-a",
+      founderIdentityBound: true,
+    };
+    assert.equal(hasTitleConflictOfInterest(reviewer, {
+      ownerUserId: "another-owner", ownerAccountType: undefined, ownerOrganizationId: "org-b",
+    }), true);
+    assert.equal(hasTitleConflictOfInterest(reviewer, {
+      ownerUserId: "another-owner", ownerAccountType: "unexpected" as never, ownerOrganizationId: "org-b",
+    }), true);
+  });
+
+  it("fails closed when Studio owner organization metadata is missing", () => {
+    const reviewer = {
+      ...actor("founder", "studio", "super_admin"),
+      organizationId: "org-a",
+      founderIdentityBound: true,
+    };
+    assert.equal(hasTitleConflictOfInterest(reviewer, {
+      ownerUserId: "another-owner", ownerAccountType: "studio", ownerOrganizationId: null,
+    }), true);
+  });
+
   it("blocks a Studio Super Admin from reviewing titles belonging to the same Studio", () => {
     const reviewer = {
       ...actor("founder", "studio", "super_admin"),
