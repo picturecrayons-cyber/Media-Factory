@@ -58,6 +58,10 @@ test("rejects titles outside the three-title scope and unverified/wrong destinat
     ...baseRequest,
     destinationEmailVerified: false,
   }).reason, "INVALID_DESTINATION_ACCOUNT");
+  assert.equal(canRequestTitleOwnerTransfer({
+    ...baseRequest,
+    destinationInternalRole: "super_admin",
+  }).reason, "INVALID_DESTINATION_ACCOUNT");
 });
 
 test("only an assigned, independent Legal Reviewer without any party conflict may approve", () => {
