@@ -18,6 +18,10 @@ function AdminPricing() {
                 Commercial planning references only. No offer on this page can create an order, invoice, subscription or entitlement.
                 Proposed prices remain inactive until Finance approval and a separate release decision.
               </p>
+              <div className="flex flex-wrap gap-3 text-sm">
+                <a className="text-accent underline" href="/admin/workstations">Submissions &amp; Reviews</a>
+                <a className="text-accent underline" href="/admin">Super Admin home</a>
+              </div>
             </header>
 
             <section className="grid gap-3 sm:grid-cols-3">
