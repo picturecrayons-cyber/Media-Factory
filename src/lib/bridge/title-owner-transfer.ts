@@ -136,6 +136,11 @@ export async function requestTitleOwnerTransfer(
     from bridge_titles where id=${data.titleId} for update
   `;
   if (!title) throw new Error("Title not found.");
+  const [expectedSource] = await tx<{ user_id: string }>`
+    select user_id from bridge_profiles
+    where lower(email)=lower(${SOURCE_EMAIL_BY_TITLE[data.titleId]}) limit 1
+  `;
+  if (!expectedSource) throw new Error("The requested source account profile does not exist.");
   const [destination] = await tx<{
     user_id: string;
     account_type: string;
