@@ -165,6 +165,11 @@ function ReviewQueue({ title, description, titles, canAct, actions, mutation }: 
 function SimpleTable({ title, description, rows, fields, titleName }: { title: string; description: string; rows: any[]; fields: string[]; titleName?: Map<any, any> }) {
   return <section className="space-y-3"><SectionHeader title={title} description={description} /><RecordTable rows={rows} fields={fields} titleName={titleName ?? new Map()} /></section>;
 }
-function BuyerRelease({ titles, canApprove, onGate }: { titles: any[]; canApprove: boolean; onGate: (titleId: string, gateName: string) => void }) {
-  return <section className="space-y-3"><SectionHeader title="Buyer release" description="Pass a gate only after the required check." />{titles.map((t) => <div key={t.id} className="flex items-center justify-between rounded-2xl border border-line p-4"><span>{t.name}</span>{canApprove ? <ActionButton label="Pass gate" onClick={() => onGate(t.id, "buyer")} /> : <span className="text-xs text-muted">Approval reserved to Super Admin</span>}</div>)}</section>;
+function BuyerRelease({ titles, canApprove, onGate }: { titles: any[]; canApprove: boolean; onGate: (titleId: string, gateName: string, notes: string) => void }) {
+  const [notes, setNotes] = useState("");
+  return <section className="space-y-3">
+    <SectionHeader title="Buyer release" description="Pass the OTT gate only after QC, Legal and current rights licence checks have passed." />
+    {canApprove ? <label className="block space-y-1 text-sm"><span className="text-muted">Evidence / approval note (required)</span><input value={notes} onChange={(event) => setNotes(event.target.value)} minLength={8} maxLength={4000} className="w-full rounded-xl border border-line bg-surface px-3 py-2" placeholder="Record the evidence reviewed and decision basis" /></label> : null}
+    {titles.map((t) => <div key={t.id} className="flex items-center justify-between gap-3 rounded-2xl border border-line p-4"><span>{t.name}</span>{canApprove ? <ActionButton label="Pass OTT gate" onClick={() => onGate(t.id, "OTT", notes)} disabled={notes.trim().length < 8} /> : <span className="text-xs text-muted">Approval reserved to Super Admin</span>}</div>)}
+  </section>;
 }
