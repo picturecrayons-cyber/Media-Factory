@@ -75,7 +75,7 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
       if (!grants[0]) throw new Error("No draft rights grant is available for legal review");
       const result = await reviewWorkflow(tx, actor, {
         titleId: data.titleId,
-        stage: "RIGHTS",
+        stage: "LEGAL",
         decision: data.decision === "APPROVE" ? "APPROVE" : "REJECT",
         note,
         grantId: grants[0].id,
