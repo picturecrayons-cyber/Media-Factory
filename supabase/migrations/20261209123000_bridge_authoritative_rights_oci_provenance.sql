@@ -39,7 +39,7 @@ begin
   select internal_role into reviewer_role
   from public.bridge_profiles
   where user_id = new.reviewer_user_id;
-  if reviewer_role not in ('legal_reviewer','super_admin') then
+  if reviewer_role is null or reviewer_role not in ('legal_reviewer','super_admin') then
     raise exception 'A verified Legal Reviewer or Super Admin is required for evidence acceptance';
   end if;
 
@@ -89,6 +89,11 @@ drop trigger if exists bridge_legal_evidence_reviews_immutable on public.bridge_
 create trigger bridge_legal_evidence_reviews_immutable
 before update or delete on public.bridge_legal_evidence_reviews
 for each row execute function public.bridge_legal_evidence_reviews_append_only();
+
+revoke all on function public.bridge_enforce_legal_evidence_review_independence() from public,anon,authenticated;
+grant execute on function public.bridge_enforce_legal_evidence_review_independence() to service_role;
+revoke all on function public.bridge_legal_evidence_reviews_append_only() from public,anon,authenticated;
+grant execute on function public.bridge_legal_evidence_reviews_append_only() to service_role;
 
 alter table public.bridge_title_licenses
   alter column term_years drop not null,
