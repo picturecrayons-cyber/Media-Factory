@@ -15,3 +15,14 @@ test("Founder role management is authenticated, permission-gated and preserves a
   assert.match(action, /Cannot remove the last verified Global Super Admin/);
   assert.match(action, /await writeAudit\([\s\S]*?\}, tx\)/);
 });
+
+
+test("Legal rejection without a rights draft still requires legal-review permission", () => {
+  const source = readFileSync(new URL("./admin-workstations.ts", import.meta.url), "utf8");
+  const start = source.indexOf("if (!grants[0])");
+  const end = source.indexOf("const result = await reviewWorkflow", start);
+  const branch = source.slice(start, end);
+  assert.ok(start >= 0 && end > start, "missing-draft legal branch must exist");
+  assert.match(branch, /assertPermission\(actor, "title\\.rights_review"\)/);
+  assert.match(branch, /if \(data\.decision === "APPROVE"\).*draft rights grant is required/s);
+});
