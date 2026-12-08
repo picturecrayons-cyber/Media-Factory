@@ -167,8 +167,7 @@ export const createStudioMemberInvitation = createServerFn({ method: "POST" })
       if (memberships.length) throw new Error("This account already has an active or suspended Studio membership");
       const pending = await tx<{ id: string }>`
         select id from bridge_studio_member_invites
-        where organization_id = ${org.id}::uuid
-          and invitee_user_id = ${profile.user_id}
+        where invitee_user_id = ${profile.user_id}
           and status = 'pending' and expires_at > now()
         limit 1
       `;
@@ -390,15 +389,29 @@ export const rejectStudioMemberInvitation = createServerFn({ method: "POST" })
     if (actor.internalRole) throw new Error("Internal staff identities cannot decline Studio membership invitations");
     const hash = createHash("sha256").update(data.token).digest("hex");
     const sql = await getSql();
-    await sql.transaction(async (tx) => {
-      const rows = await tx<{ id: string; invitee_user_id: string; invitee_email: string; status: string }>`
-        select id, invitee_user_id, invitee_email, status
+    const outcome = await sql.transaction(async (tx) => {
+      const rows = await tx<{ id: string; invitee_user_id: string; invitee_email: string; status: string; expires_at: string }>`
+        select id, invitee_user_id, invitee_email, status, expires_at::text
         from bridge_studio_member_invites where token_hash = ${hash} for update
       `;
       const invite = rows[0];
       if (!invite || invite.status !== "pending") throw new Error("Invitation is invalid, already used, or revoked");
       if (invite.invitee_user_id !== actor.userId) throw new Error("This invitation belongs to a different Bridge account");
       await assertInviteeIdentity(tx, invite.invitee_user_id, context.userId, invite.invitee_email);
+      if (new Date(invite.expires_at).getTime() <= Date.now()) {
+        await tx`
+          update bridge_studio_member_invites
+          set status = 'revoked', revoked_at = now(), updated_at = now()
+          where id = ${invite.id} and status = 'pending'
+        `;
+        await writeAudit({
+          actorUserId: actor.userId,
+          action: "studio.member_invitation.expired",
+          entityType: "studio_member_invitation",
+          entityId: invite.id,
+        }, tx);
+        return "expired" as const;
+      }
       await tx`
         update bridge_studio_member_invites
         set status = 'rejected', rejected_at = now(), updated_at = now()
@@ -411,6 +424,7 @@ export const rejectStudioMemberInvitation = createServerFn({ method: "POST" })
         entityId: invite.id,
       }, tx);
     });
+    if (outcome === "expired") throw new Error("Invitation has expired");
     return { rejected: true };
   });
 
