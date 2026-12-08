@@ -72,6 +72,7 @@ function PartnerProspectsDesk({ actor }: { actor: BridgeActor }) {
   const events = (query.data?.events ?? []).filter((event: any) => event.prospect_id === selected?.id);
   const checklist: EvidenceItem[] = Array.isArray(selected?.evidence_checklist) ? selected.evidence_checklist : [];
   const isAdmin = actor.internalRole === "admin" || actor.internalRole === "super_admin";
+  const storageReady = query.data?.storageReady === true;
 
   async function refresh() {
     await qc.invalidateQueries({ queryKey: ["bridge-partner-prospects"] });
@@ -245,6 +246,7 @@ function PartnerProspectsDesk({ actor }: { actor: BridgeActor }) {
             <section className="rounded-2xl border border-line bg-surface p-5">
               <h3 className="font-semibold">Evidence checklist</h3>
               <p className="mt-1 text-xs text-muted">Upload PDFs or images to the Testing OCI prefix. A different Admin/Super Admin must verify each submission.</p>
+              {!storageReady ? <p className="mt-2 rounded-lg border border-line p-3 text-xs text-muted">Evidence upload and file verification are disabled until a dedicated Testing OCI identity and restricted prefix are confirmed.</p> : null}
               <div className="mt-4 space-y-4">
                 {checklist.map((item) => (
                   <div key={item.item} className="border-t border-line pt-3">
@@ -262,7 +264,7 @@ function PartnerProspectsDesk({ actor }: { actor: BridgeActor }) {
                         <label className="cursor-pointer rounded-full border border-line px-3 py-1.5 text-xs">
                           {busy === item.item ? "Uploading…" : "Upload evidence"}
                           <input className="sr-only" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                            disabled={busy !== null || item.status === "VERIFIED"}
+                            disabled={busy !== null || item.status === "VERIFIED" || !storageReady}
                             onChange={(event) => {
                               const file = event.currentTarget.files?.[0];
                               if (file) void uploadEvidence(item.item as typeof EVIDENCE_ITEMS[number], file);
