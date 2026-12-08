@@ -175,6 +175,15 @@ test("real SQL services persist QC, independently approved license, lifecycle an
     const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
       grantId: string;
     };
+    const savedEvidence = (await f.sql.query<{ evidence: Array<{ commercialTerms: { rightsOwnerSharePct: number; distributorSharePct: number; exploitationModel: string; agreementVersion: string } }> }>(
+      "select evidence from bridge_rights_grants where id=$1", [saved.grantId],
+    ))[0]?.evidence?.[0]?.commercialTerms;
+    assert.deepEqual(savedEvidence, {
+      rightsOwnerSharePct: 80,
+      distributorSharePct: 20,
+      exploitationModel: "TVOD",
+      agreementVersion: license.agreementReference,
+    }, "grant evidence must persist its own title-specific commercial snapshot");
     await f.sql.transaction((tx) =>
       f.review(tx, qc, {
         titleId: "title-123",
