@@ -14,6 +14,7 @@ const baseRequest = {
   currentOwnerAccountType: "studio",
   currentOwnerOrganizationId: "org-1",
   destinationAccountType: "independent_creator",
+  destinationInternalRole: null,
   destinationEmailVerified: true,
   activeHold: false,
 };
