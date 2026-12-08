@@ -125,3 +125,38 @@ Assessment:
 **IAM review status:** POLICY TEXT PARTIALLY VERIFIED FROM USER-PROVIDED CONSOLE EVIDENCE.  
 **Least-privilege Production identity:** NOT VERIFIED.  
 **Primary/Recovery object access and integrity tests:** NOT PERFORMED.
+
+
+## 7. Creator Studio Cloud identity domain — user-provided Console evidence
+
+The following details were supplied from the OCI Console during the identity audit. They are recorded as user-provided Console evidence, not as an independent OCI API inspection.
+
+### Domain details
+
+- Domain: `crayonscreatorstudiocloud`
+- Status: Active
+- Type: Free
+- Home region: India West (Mumbai)
+- Created: May 29, 2026, 07:42:30 UTC
+- Remote disaster recovery region: India South (Hyderabad)
+- Remote region disaster recovery status: Not Enabled
+
+### Users and groups
+
+- Users shown: 1
+- Active user: `abijithasokan@crayonspictures.com`
+- Groups shown: 2
+  - `All Domain Users`
+  - `Domain_Administrators`
+
+### Verification boundary
+
+- The domain, user listing, and group names/count are confirmed only from the user-provided Console text.
+- Membership of `Domain_Administrators` has not yet been inspected.
+- Assignment of the Identity Domain Administrator role in this domain has not yet been inspected.
+- IAM policy assignments and effective OCI Object Storage permissions for this domain/user have not been verified.
+- The domain's remote-region disaster recovery is not enabled; this is an identity-domain resilience observation and does not establish Object Storage recovery status.
+
+**Creator Studio Cloud identity audit:** PARTIALLY VERIFIED FROM USER-PROVIDED CONSOLE EVIDENCE.  
+**Dedicated restricted Production Storage identity:** NOT VERIFIED.  
+**Primary/Recovery bucket access and object-integrity tests:** NOT PERFORMED.
