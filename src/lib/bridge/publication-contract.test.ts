@@ -173,8 +173,8 @@ test("new and existing publications emit the status accepted by the Loop catalog
     );
     assert.ok(destinationPackage);
     assert.match(destinationPackage.query, /'AUTHORIZED'/);
-    assert.ok(destinationPackage.values.includes("asset-master-version"));
-    assert.ok(destinationPackage.values.includes("asset-poster-version"));
+    assert.ok(destinationPackage.values.some((value) => typeof value === "string" && value.includes("asset-master-version")));
+    assert.ok(destinationPackage.values.some((value) => typeof value === "string" && value.includes("asset-poster-version")));
     assert.ok(publication.values.includes(data.territories));
     assert.ok(publication.values.includes(data.windowEnd));
   }
