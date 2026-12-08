@@ -29,6 +29,11 @@ function Internal() {
           <p className="mb-6 text-xs text-muted">
             {actor.internalRole?.replaceAll("_", " ")} · {actor.email}
           </p>
+          {actor.internalRole === "legal_reviewer" || actor.internalRole === "super_admin" ? (
+            <Link to="/internal/legal-evidence" className="mb-6 inline-flex rounded-full border border-line px-4 py-2 text-sm hover:border-line-strong">
+              Open Legal Evidence Desk
+            </Link>
+          ) : null}
           <InternalBody
             canInvite={hasPermission(actor, "users.invite_internal")}
             canPublish={hasPermission(actor, "loop.publish")}
