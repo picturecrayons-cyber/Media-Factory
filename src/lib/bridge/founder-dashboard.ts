@@ -102,7 +102,10 @@ export const getFounderBusinessOverview = createServerFn({ method: "GET" })
         refundsPaise: Number(payment?.refunded ?? 0),
         chargebacksPaise: Number(payment?.chargebacks ?? 0),
         paymentByStatus: statusCounts(paymentStatuses),
-        serviceOrders: count(serviceOrders),\n        serviceOrderValuePaise: Number(serviceOrders[0]?.amount ?? 0),\n        serviceOrderRefundsPaise: Number(serviceOrders[0]?.refunded ?? 0),\n        settlements: count(settlement),
+        serviceOrders: count(serviceOrders),
+        serviceOrderValuePaise: Number(serviceOrders[0]?.amount ?? 0),
+        serviceOrderRefundsPaise: Number(serviceOrders[0]?.refunded ?? 0),
+        settlements: count(settlement),
         settlementRevenuePaise: Number(settlement?.revenue ?? 0),
         creatorPayablePaise: Number(settlement?.creator ?? 0),
         investorPayablePaise: Number(settlement?.investor ?? 0),
@@ -112,6 +115,7 @@ export const getFounderBusinessOverview = createServerFn({ method: "GET" })
       marketplace: { buyerProspects: count(prospects), buyerInterests: count(buyerInterest), outletDeals: count(outletDeals) },
       loop: { publications: count(publications), byStatus: statusCounts(publicationStatuses), tvodOrders: count(tvodOrders), tvodByStatus: statusCounts(tvodStatuses) },
       storyConcept: { submissions: count(storySubmissions), curation: statusCounts(storyCuration), legal: statusCounts(storyLegal), editorial: statusCounts(storyEditorial) },
-      delivery: { jobsByStatus: statusCounts(deliveryJobs) },\n      audit: { total: count(audit), recent: recentAudit },
+      delivery: { jobsByStatus: statusCounts(deliveryJobs) },
+      audit: { total: count(audit), recent: recentAudit },
     }), (_, value) => typeof value === "bigint" ? value.toString() : value);
   });
