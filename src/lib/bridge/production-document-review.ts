@@ -9,101 +9,204 @@ import { canReadTitle, canReadLegalReviewData } from "./rbac";
 import { writeAudit } from "./audit";
 import { extractPdfText } from "./pdf-text-extraction.server";
 
+const reviewInput = z.object({
+  titleId: z.string().min(8),
+  productionAssetId: z.string().uuid().optional(),
+  creatorDocumentId: z.string().min(8).optional(),
+}).refine(
+  (value) => Boolean(value.productionAssetId) !== Boolean(value.creatorDocumentId),
+  "Provide exactly one linked document reference",
+);
+
+type ReviewableDocument = {
+  document_id: string;
+  file_name: string;
+  file_size: number | string;
+  content_type: string | null;
+  source_key: string;
+  source_byte_size: number | string | null;
+  source_content_type: string | null;
+  storage_business_state: string | null;
+  restore_state: string | null;
+  evidence_type: string | null;
+  source_kind: "production_asset" | "creator_document";
+};
+
+async function requireLegalReviewer(userId: string, titleId: string) {
+  assertNotDevUser(userId);
+  const actor = await requireVerifiedActor(userId);
+  if (!canReadLegalReviewData(actor)) {
+    throw new Error("Legal evidence access is restricted to authorized internal reviewers");
+  }
+  const title = await loadTitle(titleId);
+  if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+  return { actor, title };
+}
+
 /**
- * Returns a short-lived, server-authorized read URL for a private Production
- * document that is linked to a canonical Bridge asset. The browser never
- * receives an OCI object key or credentials. This is a document-access action,
- * not a legal approval or rights-state transition.
+ * Lists existing verified title-linked creator documents for authorized Legal
+ * reviewers. It exposes metadata only; object keys and storage credentials stay
+ * server-side.
+ */
+export const listLinkedLegalDocuments = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    const { title } = await requireLegalReviewer(context.userId, data.titleId);
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string;
+      file_name: string;
+      document_type: string;
+      content_type: string;
+      byte_size: number | string;
+      evidence_type: string;
+      verified_at: string;
+    }>\`
+      select
+        d.id,
+        d.file_name,
+        d.document_type,
+        d.content_type,
+        d.byte_size,
+        l.evidence_type,
+        d.verified_at
+      from bridge_title_document_links l
+      join bridge_creator_documents d on d.id = l.document_id
+      where l.title_id = \${title.id}
+        and d.status = 'VERIFIED'
+        and d.verified_at is not null
+        and d.revoked_at is null
+        and d.content_type ilike '%pdf%'
+        and coalesce(d.byte_size, 0) > 0
+      order by d.created_at desc
+    \`;
+    return {
+      documents: rows.map((row) => ({
+        id: row.id,
+        fileName: row.file_name,
+        documentType: row.document_type,
+        contentType: row.content_type,
+        byteSize: Number(row.byte_size),
+        evidenceType: row.evidence_type,
+        verifiedAt: row.verified_at,
+      })),
+    };
+  });
+
+/**
+ * Returns a short-lived, server-authorized read URL for a private PDF linked
+ * either through the Production asset register or the canonical title-document
+ * evidence link. The browser never receives an OCI object key or credentials.
+ * This is a document-access action, not a legal approval or rights transition.
  */
 export const requestProductionDocumentReview = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(z.object({
-    titleId: z.string().min(8),
-    productionAssetId: z.string().uuid(),
-  }))
+  .validator(reviewInput)
   .handler(async ({ context, data }) => {
-    assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
-    if (!canReadLegalReviewData(actor)) throw new Error("Legal evidence access is restricted to authorized internal reviewers");
-    const title = await loadTitle(data.titleId);
-    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
-
+    const { actor, title } = await requireLegalReviewer(context.userId, data.titleId);
     const sql = await getSql();
-    const rows = await sql<{
-      production_asset_id: string;
-      file_name: string;
-      file_size: number | string;
-      content_type: string | null;
-      source_asset_id: string;
-      source_key: string;
-      source_byte_size: number | string | null;
-      source_content_type: string | null;
-      storage_business_state: string | null;
-      restore_state: string | null;
-    }>`
-      select
-        pa.id as production_asset_id,
-        pa.file_name,
-        pa.file_size,
-        pa.content_type,
-        source.id as source_asset_id,
-        source.s3_key as source_key,
-        source.byte_size as source_byte_size,
-        source.content_type as source_content_type,
-        source.storage_business_state,
-        source.restore_state
-      from bridge_production_assets pa
-      join bridge_assets source
-        on source.id = pa.tags->>'source_asset_id'
-       and source.title_id = pa.title_id
-      where pa.id = ${data.productionAssetId}
-        and pa.title_id = ${title.id}
-        and pa.category = 'documents'
-        and pa.tags->>'link_type' = 'metadata_reference'
-        and pa.tags->>'source_table' = 'bridge_assets'
-        and coalesce(source.byte_size, 0) > 0
-      limit 1
-    `;
-    const asset = rows[0];
-    if (!asset) throw new Error("Verified linked document not found");
+    let document: ReviewableDocument | undefined;
 
-    if (asset.storage_business_state !== "ACTIVE" || asset.restore_state !== "READY") {
+    if (data.productionAssetId) {
+      const rows = await sql<ReviewableDocument>\`
+        select
+          pa.id as document_id,
+          pa.file_name,
+          pa.file_size,
+          pa.content_type,
+          source.s3_key as source_key,
+          source.byte_size as source_byte_size,
+          source.content_type as source_content_type,
+          source.storage_business_state,
+          source.restore_state,
+          null::text as evidence_type,
+          'production_asset'::text as source_kind
+        from bridge_production_assets pa
+        join bridge_assets source
+          on source.id = pa.tags->>'source_asset_id'
+         and source.title_id = pa.title_id
+        where pa.id = \${data.productionAssetId}
+          and pa.title_id = \${title.id}
+          and pa.category = 'documents'
+          and pa.tags->>'link_type' = 'metadata_reference'
+          and pa.tags->>'source_table' = 'bridge_assets'
+          and coalesce(source.byte_size, 0) > 0
+        limit 1
+      \`;
+      document = rows[0];
+    } else if (data.creatorDocumentId) {
+      const rows = await sql<ReviewableDocument>\`
+        select
+          d.id as document_id,
+          d.file_name,
+          d.byte_size as file_size,
+          d.content_type,
+          d.storage_key as source_key,
+          d.byte_size as source_byte_size,
+          d.content_type as source_content_type,
+          'ACTIVE'::text as storage_business_state,
+          'READY'::text as restore_state,
+          l.evidence_type,
+          'creator_document'::text as source_kind
+        from bridge_title_document_links l
+        join bridge_creator_documents d on d.id = l.document_id
+        where l.title_id = \${title.id}
+          and d.id = \${data.creatorDocumentId}
+          and d.status = 'VERIFIED'
+          and d.verified_at is not null
+          and d.revoked_at is null
+          and d.content_type ilike '%pdf%'
+          and coalesce(d.byte_size, 0) > 0
+        limit 1
+      \`;
+      document = rows[0];
+    }
+
+    if (!document) throw new Error("Verified linked PDF document not found");
+    if (document.storage_business_state !== "ACTIVE" || document.restore_state !== "READY") {
       throw new Error("Document storage is not currently readable; no review URL was issued");
     }
-    if (!asset.content_type?.toLowerCase().includes("pdf") &&
-        !asset.source_content_type?.toLowerCase().includes("pdf")) {
+    if (!document.content_type?.toLowerCase().includes("pdf") &&
+        !document.source_content_type?.toLowerCase().includes("pdf")) {
       throw new Error("Only PDF evidence can be opened in the legal document reviewer");
     }
 
     const { verifyObject, signDownload, fetchObjectResponse } = await import("./oci-object-storage.server");
-    const object = await verifyObject(asset.source_key, asset.source_content_type);
-    if (Number(asset.source_byte_size) !== object.byteSize ||
-        Number(asset.file_size) !== object.byteSize) {
-      throw new Error("Stored document size does not match its verified Bridge asset reference");
+    const object = await verifyObject(document.source_key, document.source_content_type);
+    if (Number(document.source_byte_size) !== object.byteSize ||
+        Number(document.file_size) !== object.byteSize) {
+      throw new Error("Stored document size does not match its verified Bridge document reference");
     }
-    const pdfResponse = await fetchObjectResponse(asset.source_key);
-    if (!pdfResponse.ok || !pdfResponse.body) throw new Error(`Private PDF fetch failed (${pdfResponse.status})`);
+    const pdfResponse = await fetchObjectResponse(document.source_key);
+    if (!pdfResponse.ok || !pdfResponse.body) {
+      throw new Error(\`Private PDF fetch failed (\${pdfResponse.status})\`);
+    }
     const pdfBytes = new Uint8Array(await pdfResponse.arrayBuffer());
-    if (pdfBytes.byteLength !== object.byteSize) throw new Error("PDF bytes changed during secure review fetch");
+    if (pdfBytes.byteLength !== object.byteSize) {
+      throw new Error("PDF bytes changed during secure review fetch");
+    }
     const extraction = extractPdfText(pdfBytes);
-    const signed = await signDownload({ key: asset.source_key, expiresIn: 300 });
+    const signed = await signDownload({ key: document.source_key, expiresIn: 300 });
+
     await writeAudit({
       actorUserId: actor.userId,
       action: "legal_evidence.document_opened",
-      entityType: "bridge_production_asset",
-      entityId: asset.production_asset_id,
+      entityType: document.source_kind === "creator_document" ? "bridge_creator_document" : "bridge_production_asset",
+      entityId: document.document_id,
       metadata: {
         titleId: title.id,
-        sourceAssetId: asset.source_asset_id,
+        evidenceType: document.evidence_type,
         byteSize: object.byteSize,
         contentType: object.contentType,
         extractionStatus: extraction.status,
         extractedCharacterCount: extraction.characterCount,
       },
     });
+
     return {
-      fileName: asset.file_name,
-      contentType: object.contentType || asset.content_type || "application/pdf",
+      fileName: document.file_name,
+      contentType: object.contentType || document.content_type || "application/pdf",
       byteSize: object.byteSize,
       expiresInSeconds: 300,
       extractionStatus: extraction.status,
