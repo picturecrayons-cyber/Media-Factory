@@ -815,7 +815,7 @@ function StoryConceptRow({ concept, canManage, busy, onSave }: {
 function DealManagementDesk({ canManage, titles }: { canManage: boolean; titles: Array<{ id: string; name: string; status: string }> }) {
   const qc = useQueryClient();
   const query = useQuery({ queryKey: ["founder-deals"], queryFn: () => listFounderDeals() });
-  const buyersQuery = useQuery({ queryKey: ["founder-deal-buyers"], queryFn: () => listAdminProfiles(), enabled: canManage });
+  const buyersQuery = useQuery({ queryKey: ["founder-deal-buyers"], queryFn: () => listAdminProfiles({ data: { page: 1 } }), enabled: canManage });
   const createMutation = useMutation({
     mutationFn: (data: { titleId: string; buyerId: string; territories: string[]; mediaRights: string[]; languages: string[]; windowStart: string; windowEnd: string; isExclusive: boolean; licenseFeeRupees: number; termsNote: string }) => createFounderDeal({ data }),
     onSuccess: () => { toast.success("Commercial deal created"); void qc.invalidateQueries({ queryKey: ["founder-deals"] }); void qc.invalidateQueries({ queryKey: ["bridge-founder-business-overview"] }); void qc.invalidateQueries({ queryKey: ["bridge-audit"] }); },
