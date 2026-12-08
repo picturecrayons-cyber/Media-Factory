@@ -73,6 +73,8 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
 
       const grants = await tx<{ id: string }>`select id from bridge_rights_grants where title_id=${data.titleId} and status='DRAFT' order by created_at desc limit 1 for update`;
       if (!grants[0]) {
+        // A correction/rejection without a draft is still a legal workflow decision.
+        assertPermission(actor, "title.rights_review");
         if (data.decision === "APPROVE") throw new Error("A draft rights grant is required before legal approval");
         if (title.status !== "RIGHTS_REVIEW") throw new Error("Title is not awaiting legal review");
         await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
