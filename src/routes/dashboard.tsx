@@ -128,13 +128,15 @@ function DashboardBody() {
               ["Rights grants", overview.rights.grants],
               ["Legal cases", overview.rights.legalCases],
               ["Pending legal", overview.rights.legalByStatus.PENDING ?? 0],
-              ["Approved legal", overview.rights.legalByStatus.APPROVED ?? 0],\n              ["Evidence reviews", overview.rights.evidenceReviews],
+              ["Approved legal", overview.rights.legalByStatus.APPROVED ?? 0],
+              ["Evidence reviews", overview.rights.evidenceReviews],
             ]} />
             <StatusPanel title="QC & Delivery" rows={[
               ["QC cases", overview.qc.cases],
               ["QC passed", overview.qc.byStatus.PASSED ?? 0],
               ["QC failed", overview.qc.byStatus.FAILED ?? 0],
-              ["Loop publications", overview.loop.publications],\n              ["Approved delivery jobs", overview.delivery.jobsByStatus.approved ?? 0],
+              ["Loop publications", overview.loop.publications],
+              ["Approved delivery jobs", overview.delivery.jobsByStatus.approved ?? 0],
             ]} />
             <StatusPanel title="Finance" rows={[
               ["Payment records", overview.finance.paymentRecords],
