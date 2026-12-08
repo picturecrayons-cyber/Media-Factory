@@ -252,3 +252,44 @@ export const recordLegalEvidenceReview = createServerFn({ method: "POST" })
     // bridge_legal_cases, rights grants, title status, or Loop publication.
     return { reviewId, decision: data.decision, titleId: row.title_id };
   });
+
+
+export const listLegalReviewerAssignments = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "title.approve");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string;
+      title_id: string;
+      title_name: string;
+      reviewer_user_id: string;
+      reviewer_email: string;
+      reviewer_name: string;
+      created_at: string | Date;
+      assignment_reason: string;
+    }>`
+      select a.id, a.title_id, t.name as title_name, a.reviewer_user_id,
+        p.email as reviewer_email, p.display_name as reviewer_name,
+        a.created_at, a.assignment_reason
+      from bridge_legal_title_assignments a
+      join bridge_titles t on t.id = a.title_id
+      join bridge_profiles p on p.user_id = a.reviewer_user_id
+      where a.status = 'ACTIVE'
+      order by a.created_at desc
+    `;
+    return {
+      assignments: rows.map(row => ({
+        id: row.id,
+        titleId: row.title_id,
+        titleName: row.title_name,
+        reviewerUserId: row.reviewer_user_id,
+        reviewerEmail: row.reviewer_email,
+        reviewerName: row.reviewer_name,
+        createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+        reason: row.assignment_reason,
+      })),
+    };
+  });
