@@ -7,6 +7,54 @@ import { assertPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 
+
+export const listFinanceConfiguration = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "finance.read");
+    const sql = await getSql();
+    const [services, taxes, settlementRules] = await Promise.all([
+      sql<{
+        code: string; name: string; category: string; active: boolean;
+        version: number | null; currency: string | null; base_price_paise: number | null;
+        minimum_price_paise: number | null; cost_basis_paise: number | null;
+        target_margin_percent: number | null; rate_active: boolean | null; source_note: string | null;
+      }>`
+        select c.code, c.name, c.category, c.active,
+          r.version, r.currency, r.base_price_paise, r.minimum_price_paise,
+          r.cost_basis_paise, r.target_margin_percent, r.active as rate_active, r.source_note
+        from bridge_service_catalog c
+        left join lateral (
+          select * from bridge_service_rates
+          where service_code=c.code and active=true
+          order by version desc limit 1
+        ) r on true
+        order by c.category, c.name
+      `,
+      sql<{ id: string; currency: string; rate_percent: number; active: boolean; created_at: string | Date }>`
+        select id::text, currency, rate_percent, active, created_at
+        from bridge_tax_rates order by created_at desc limit 50
+      `,
+      sql<{
+        id: string; title_id: string | null; beneficiary_type: string;
+        basis: string; percentage_bps: number | null; fixed_amount_paise: number | null;
+        active: boolean; version: number; created_at: string | Date;
+      }>`
+        select id::text, title_id, beneficiary_type, basis, percentage_bps,
+          fixed_amount_paise, active, version, created_at
+        from bridge_service_settlement_rules
+        order by active desc, created_at desc limit 200
+      `,
+    ]);
+    return {
+      services,
+      taxes: taxes.map((row) => ({ ...row, created_at: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at) })),
+      settlementRules: settlementRules.map((row) => ({ ...row, created_at: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at) })),
+    };
+  });
+
 const rateInput = z.object({
   serviceCode: z.string().min(2).max(80),
   basePricePaise: z.number().int().nonnegative(),
