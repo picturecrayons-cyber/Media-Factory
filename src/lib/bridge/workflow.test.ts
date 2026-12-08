@@ -20,7 +20,7 @@ async function assertActiveTitleLegalReviewerAssignment(tx: Sql, reviewerUserId:
 async function assertNoTitleLegalReviewerConflict(
   tx: Sql,
   actor: { userId: string; internalRole: string | null },
-  title: { ownerUserId: string; ownerAccountType: string; ownerOrganizationId: string | null },
+  title: { ownerUserId: string; ownerAccountType: string; ownerOrganizationId?: string | null },
 ) {
   if (actor.internalRole !== "legal_reviewer") return;
   if (title.ownerUserId === actor.userId) {
