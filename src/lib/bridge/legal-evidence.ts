@@ -3,6 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
+import { assertPermission } from "./rbac";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import {
@@ -23,6 +24,7 @@ export const assignLegalReviewerToTitle = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "title.approve");
     const sql = await getSql();
     const titles = await sql<{
       id: string;
@@ -176,9 +178,9 @@ export const listMyLegalEvidence = createServerFn({ method: "GET" })
         documentStatus: row.document_status,
         contentType: row.content_type,
         byteSize: row.byte_size === null ? null : Number(row.byte_size),
-        verifiedAt: row.verified_at ? new Date(row.verified_at).toISOString() : null,
+        verifiedAt: row.verified_at ? (row.verified_at instanceof Date ? row.verified_at.toISOString() : new Date(row.verified_at).toISOString()) : null,
         evidenceType: row.evidence_type,
-        linkedAt: new Date(row.linked_at).toISOString(),
+        linkedAt: row.linked_at instanceof Date ? row.linked_at.toISOString() : new Date(row.linked_at).toISOString(),
       })),
     };
   });
