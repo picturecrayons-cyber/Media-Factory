@@ -4,7 +4,7 @@
 **Repository:** `picturecrayons-cyber/Media-Factory`  
 **Scope:** Read-only evidence capture. No OCI resources, IAM policies, application configuration, database records, deployments, or release gates were changed.
 
-## Screenshot-confirmed observations
+## 1. Bucket inventory — screenshot-confirmed
 
 The user-provided OCI Console screenshots show the tenancy `picturecrayons`, with the Console region displayed as **India West (Mumbai)**. The Object Storage bucket list under compartment `picturecrayons (root)` showed:
 
@@ -14,29 +14,58 @@ The user-provided OCI Console screenshots show the tenancy `picturecrayons`, wit
 | `crayons-bridge-recovery` | Standard | Private | Nov 15, 2026, 08:21 UTC |
 | `fsdr-auto-6ce8febc-objectstorage-bom` | Standard | Private | Jun 6, 2026, 19:56 UTC |
 
-These observations establish only that the three named buckets appeared in the supplied listing and were displayed as Private. The earlier Console home screenshot displayed India West (Mumbai), but the bucket details view has not yet independently established each bucket's region.
+## 2. Recovery bucket details — screenshot-confirmed
 
-## Not yet verified
+Bucket: `crayons-bridge-recovery`
 
-- Bucket-level region, namespace, lifecycle, versioning, retention, encryption and object contents.
-- Whether `crayons-bridge-recovery` is suitable as the Production recovery target.
-- Dedicated Production-only OCI identity and group membership.
-- Effective IAM permissions and restriction to intended buckets/prefixes.
-- A separate Production Primary bucket and its suitability.
-- Actual object upload, HEAD/metadata, GET and SHA-256 verification.
-- Recovery-copy operation and checksum comparison.
+| Field | Observed value |
+|---|---|
+| Namespace | `bma8wibnommg` |
+| Compartment | `picturecrayons (root)` |
+| Created | Nov 15, 2026, 08:21 UTC |
+| Bucket OCID | `ocid1.bucket.oc1.ap-mumbai-1.aaaaaaaa3tuc2jzctisk7kkjuo6l6h5zm56arebdxmcdhk4hl42dycan457a` |
+| Storage tier | Standard |
+| Visibility | Private |
+| Encryption key | Oracle-managed key |
+| Auto-tiering | Disabled |
+| Emit object events | Disabled |
+| Object versioning | Enabled |
+| Approximate object count | 0 versioned objects |
+| Approximate size | 0 bytes |
+| Uncommitted multipart uploads | 0 (approximate) |
 
-## Important scope notes
+**Region finding:** The bucket OCID contains the region identifier `ap-mumbai-1`, confirming this bucket is in Mumbai. The Console home also displayed India West (Mumbai).
 
-- Do not treat the existing Preview bucket `bucket-20260526-1544` as Production-approved.
-- Do not repurpose or delete any existing bucket based only on this inventory.
-- Do not create a duplicate Recovery bucket until the existing `crayons-bridge-recovery` bucket has been inspected.
-- No OCI credentials, private keys, passwords, or authentication codes are recorded here.
-- OCI account-side verification could not be performed through the available connector in this session.
+**Contents caveat:** OCI labels object count and size as approximate statistics that update periodically. The screen reports zero versioned objects and zero bytes; this is not a live object-by-object listing or proof of a successful empty-bucket audit.
 
-## Release status
+**Permissions caveat:** This Bucket Details screen does not show IAM policies or effective permissions. Private visibility is confirmed, but the Production identity's access scope is not.
 
-**OCI Production provisioning: INCOMPLETE.**  
-**Production release: HOLD — NOT CERTIFIED.**
+## 3. Assessment
+
+- The existing `crayons-bridge-recovery` bucket is in Mumbai, private, Standard tier, and has versioning enabled.
+- The displayed inventory indicates no stored objects at the time represented by the Console statistics.
+- It may be a candidate Recovery bucket, but it is **not yet approved for Production use**. IAM scope, ownership/operational purpose, retention/recovery requirements and object-level tests remain unverified.
+- The Primary bucket has not been identified or verified as Production-ready.
+- Do not create a duplicate Recovery bucket until IAM and intended use of this existing bucket are checked.
+- Do not repurpose or delete any existing bucket based only on these screenshots.
+- Do not treat `bucket-20260526-1544` as Production-approved.
+
+## 4. Remaining verification
+
+1. Identify the dedicated Production-only OCI identity and its group membership.
+2. Inspect IAM policies and verify least-privilege access to only the approved Production bucket(s)/prefix(es).
+3. Identify and verify the Production Primary bucket.
+4. Confirm whether the existing Recovery bucket is approved for the Production recovery role.
+5. Perform an authorized test upload; verify object metadata/HEAD, GET and SHA-256.
+6. Copy the test object to Recovery and compare the retrieved content/checksum.
+7. Record the operator/reviewer, UTC timestamp, object key (non-sensitive), expected and actual checksum, and test result.
+
+No OCI credentials, private keys, passwords, or authentication codes are recorded here. OCI account-side actions and object tests were not performed by this session.
+
+## 5. Release status
+
+**Recovery bucket metadata:** PARTIALLY VERIFIED FROM USER-PROVIDED CONSOLE SCREENSHOT.  
+**OCI Production provisioning:** INCOMPLETE.  
+**Production release:** HOLD — NOT CERTIFIED.
 
 This record is an evidence note, not an approval or certification.
