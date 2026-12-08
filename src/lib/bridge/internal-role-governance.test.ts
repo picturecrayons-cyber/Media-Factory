@@ -12,6 +12,7 @@ test("Founder role management is authenticated, permission-gated and preserves a
   assert.match(action, /actor\.internalRole !== "super_admin"/);
   assert.match(action, /set internal_role=\$\{data\.internalRole\}, updated_at=now\(\)/);
   assert.doesNotMatch(action, /set account_type|organization_id\s*=/);
+  assert.match(action, /pg_advisory_xact_lock/);
   assert.match(action, /Cannot remove the last verified Global Super Admin/);
   assert.match(action, /await writeAudit\([\s\S]*?\}, tx\)/);
 });
