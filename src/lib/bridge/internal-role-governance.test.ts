@@ -24,6 +24,6 @@ test("Legal rejection without a rights draft still requires legal-review permiss
   const end = source.indexOf("const result = await reviewWorkflow", start);
   const branch = source.slice(start, end);
   assert.ok(start >= 0 && end > start, "missing-draft legal branch must exist");
-  assert.match(branch, /assertPermission\(actor, "title\\.rights_review"\)/);
+  assert.match(branch, /assertPermission\(actor, "title\.rights_review"\)/);
   assert.match(branch, /if \(data\.decision === "APPROVE"\).*draft rights grant is required/s);
 });
