@@ -88,7 +88,8 @@
 | 20261115164711 | bridge_production_owner_rls_helper | 1690 | `c304e0569da1b2909b1373f0b6920bbae1fc8c9a45da54be0d01e008e62ffa0a` |
 | 20261115165233 | bridge_production_owner_helper_revoke_anon | 155 | `d4a980b33b895324231304f17fbaf912043d5659c6cf43e78421a00ed568a71e` |
 | 20261116090923 | bridge_title_owner_helper_search_path_hardening_20261116 | 824 | `486eba102805b78a28a4509466eecab3f2557cb4093dac20d619f51c6a946fba` |
-| 20261118123335 | bridge_master_language | 459 | `3a22cd57e41d7b0cbf0a40489c9b448981a9540bec672b0be34768213fc6b53c` |\n| 20261208170000 | bridge_title_owner_transfer_workflow | 5523 | `9661be8909e01c8396c0baf822517c17522a58a1a0612aaeafa81fbd51ad96e9` |
+| 20261118123335 | bridge_master_language | 459 | `3a22cd57e41d7b0cbf0a40489c9b448981a9540bec672b0be34768213fc6b53c` |
+| 20261208170000 | bridge_title_owner_transfer_workflow | 5523 | `9661be8909e01c8396c0baf822517c17522a58a1a0612aaeafa81fbd51ad96e9` |
 
 ## Previously committed files
 
