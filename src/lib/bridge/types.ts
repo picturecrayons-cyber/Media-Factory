@@ -43,6 +43,8 @@ export type BridgeTitle = {
   id: string;
   slug: string;
   name: string;
+  /** Distinguishes concept submissions from finished-film title records. */
+  submissionType?: "finished_film" | "story_concept";
   nameMl: string | null;
   ownerUserId: string;
   ownerAccountType: AccountType;
