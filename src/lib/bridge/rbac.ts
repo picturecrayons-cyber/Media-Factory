@@ -1,4 +1,4 @@
-import { PERMISSIONS, type AccountType, type InternalRole, type Permission, type TitleStatus } from "./types.ts";
+import { ACCOUNT_TYPES, INTERNAL_ROLES, PERMISSIONS, type AccountType, type InternalRole, type Permission, type TitleStatus } from "./types.ts";
 
 const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
   viewer: ["title.read_catalog", "audit.read"],
@@ -107,8 +107,8 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
  * role. The internal role is resolved from the trusted Bridge profile, never
  * from client metadata or signup intent.
  */
-export function isValidInternalRoleAssignment(_accountType: AccountType, _internalRole: InternalRole | null): boolean {
-  return true;
+export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
+  return ACCOUNT_TYPES.includes(accountType) && (internalRole === null || INTERNAL_ROLES.includes(internalRole));
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
