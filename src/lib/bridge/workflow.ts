@@ -8,6 +8,7 @@ import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+import { assertActiveTitleLegalReviewerAssignment } from "./legal-review-assignments";
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
@@ -79,8 +80,11 @@ const reviewInput = z.object({
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
   assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
-  if (data.stage === "LEGAL" && !canSubmitLegalEvidenceDecision(actor)) {
-    throw new Error("Only an assigned Legal Reviewer may perform the independent legal review");
+  if (data.stage === "LEGAL") {
+    if (!canSubmitLegalEvidenceDecision(actor)) {
+      throw new Error("Only an assigned Legal Reviewer may perform the independent legal review");
+    }
+    await assertActiveTitleLegalReviewerAssignment(tx, actor.userId, data.titleId);
   }
   const [title] = await tx<{
     status: string;
