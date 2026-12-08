@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
@@ -343,4 +344,20 @@ describe("title review conflict-of-interest protection", () => {
       ownerUserId: "unrelated-owner", ownerAccountType: "independent_creator", ownerOrganizationId: null,
     }), false);
   });
+});
+
+
+it("keeps server-side conflict-of-interest checks in every privileged title review path", () => {
+  const guardedPaths = [
+    "./admin-workstations.ts",
+    "./workflow.ts",
+    "./multilingual-rights.ts",
+    "./title-licensing.ts",
+    "./duplicate-reconciliation.ts",
+    "./duplicate-title-merge.ts",
+  ];
+  for (const path of guardedPaths) {
+    const source = readFileSync(new URL(path, import.meta.url), "utf8");
+    assert.match(source, /hasTitleConflictOfInterest\(actor/, `${path} must enforce title conflict-of-interest checks`);
+  }
 });
