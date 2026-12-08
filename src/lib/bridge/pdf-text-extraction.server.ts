@@ -15,7 +15,7 @@ export function extractPdfText(bytes: Uint8Array, maxCharacters = 50_000) {
 
   const source = Buffer.from(bytes).toString("latin1");
   const extracted: string[] = [];
-  const streamPattern = /<<(.*?)>>\s*stream\r?\n/g;
+  const streamPattern = /<<([\s\S]*?)>>\s*stream\r?\n/g;
   let match: RegExpExecArray | null;
   let scannedStreams = 0;
   let decodedBytes = 0;
