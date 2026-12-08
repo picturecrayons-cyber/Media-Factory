@@ -18,8 +18,9 @@ export function extractPdfText(bytes: Uint8Array, maxCharacters = 50_000) {
   const streamPattern = /<<(.*?)>>\s*stream\r?\n/g;
   let match: RegExpExecArray | null;
   let scannedStreams = 0;
+  let decodedBytes = 0;
 
-  while ((match = streamPattern.exec(source)) && scannedStreams < 500) {
+  while ((match = streamPattern.exec(source)) && scannedStreams < 200) {
     scannedStreams += 1;
     const start = streamPattern.lastIndex;
     const end = source.indexOf("endstream", start);
@@ -32,6 +33,8 @@ export function extractPdfText(bytes: Uint8Array, maxCharacters = 50_000) {
       streamPattern.lastIndex = end + "endstream".length;
       continue;
     }
+    decodedBytes += decoded.byteLength;
+    if (decodedBytes > 24 * 1024 * 1024) break;
     const content = decoded.toString("latin1");
     if (!/\bBT\b/.test(content)) {
       streamPattern.lastIndex = end + "endstream".length;
