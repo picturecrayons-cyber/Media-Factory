@@ -11,12 +11,6 @@ export const Route = createFileRoute("/dashboard")({
   component: Dashboard,
 });
 
-const PRODUCTION_TITLE_IDS = new Set([
-  "cb8c141dc72d727a53a4f35d8851e100",
-  "f15e0a5385aaf8365f6ad730de747da0",
-  "858f0ec5a11bc9acd2e9c20266541a3a",
-]);
-
 const ACTION_GUIDANCE: Record<string, string> = {
   QC_REVIEW: "QC review pending",
   RIGHTS_REVIEW: "Rights review pending",
@@ -27,7 +21,7 @@ function Dashboard() {
   return (
     <RequireBridge allow="super_admin">
       {(actor) => (
-        <BridgeShell actor={actor} title="Super Admin">
+        <BridgeShell actor={actor} title="Founder Control Centre">
           <DashboardBody />
         </BridgeShell>
       )}
@@ -51,7 +45,7 @@ function DashboardBody() {
   if (dashboardQ.isPending) return <p className="text-sm text-muted">Checking access…</p>;
   if (dashboardQ.isError) return <p role="alert" className="text-sm text-accent">Super Admin access required.</p>;
 
-  const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
+  const titles = (titlesQ.data?.titles ?? []);
   const actionItems = titles.filter((title) => title.status in ACTION_GUIDANCE);
   const liveOrCommercial = titles.filter((title) =>
     ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status),
@@ -74,7 +68,7 @@ function DashboardBody() {
   return (
     <div className="space-y-7">
       <section>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">StreamVista OPC PVT LTD · Internal control</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">CRAYONS PICTURES · Founder / Global Business Control</p>
         <p className="mt-1 text-sm text-muted">Business · Production · Access · Audit</p>
       </section>
 
@@ -102,7 +96,7 @@ function DashboardBody() {
             ))}
           </ul>
         ) : (
-          <p className="px-4 py-5 text-sm text-muted">No decision is waiting for these three production titles.</p>
+          <p className="px-4 py-5 text-sm text-muted">No decision is currently waiting in the returned catalogue.</p>
         )}
       </section>
 
@@ -119,7 +113,7 @@ function DashboardBody() {
 
       <section aria-labelledby="portfolio-title" className="space-y-3">
         <div className="flex items-center justify-between gap-3">
-          <h2 id="portfolio-title" className="font-display text-xl font-semibold">Production portfolio</h2>
+          <h2 id="portfolio-title" className="font-display text-xl font-semibold">Business title portfolio</h2>
           <span className="text-xs text-muted">{unavailable ? "—" : `${titles.length} titles`}</span>
         </div>
         {titlesQ.isError ? (
