@@ -34,6 +34,7 @@ function Internal() {
             canInvite={hasPermission(actor, "users.invite_internal")}
             canPublish={hasPermission(actor, "loop.publish")}
             canRevoke={hasPermission(actor, "loop.revoke")}
+            canManageStudios={hasPermission(actor, "studios.manage")}
           />
         </BridgeShell>
       )}
@@ -45,10 +46,12 @@ function InternalBody({
   canInvite,
   canPublish,
   canRevoke,
+  canManageStudios,
 }: {
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
+  canManageStudios: boolean;
 }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
@@ -63,6 +66,7 @@ function InternalBody({
 
       {/* 2. Team Invitation Module */}
       {canInvite ? <InviteForm /> : null}
+      {canManageStudios ? <StudioManagementDesk /> : null}
 
       {/* 3. Catalog Queue */}
       <section className="space-y-4">
