@@ -29,6 +29,8 @@ export type CommercialTermsSummary = {
   distributorSharePct?: number;
   feePaise?: number;
   notes?: string;
+  exploitationModel?: string;
+  agreementVersion?: string;
 };
 
 export type PublicationRow = {
@@ -200,9 +202,11 @@ export async function verifyDistributionPreflight(
   if (
     !commercialTerms ||
     commercialTerms.rightsOwnerSharePct !== 80 ||
-    commercialTerms.distributorSharePct !== 20
+    commercialTerms.distributorSharePct !== 20 ||
+    commercialTerms.exploitationModel !== "TVOD" ||
+    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
   )
-    reasons.push("Approved TVOD revenue share must match the agreed 80% rightsholder / 20% Loop commission.");
+    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -364,7 +368,9 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
         const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
-          commercialTerms?.distributorSharePct === 20;
+          commercialTerms?.distributorSharePct === 20 &&
+          commercialTerms?.exploitationModel === "TVOD" &&
+          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -406,7 +412,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Approved TVOD revenue share must match 80% rightsholder / 20% Loop commission");
+        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
@@ -464,19 +470,59 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "loop.publish");
 
-    if (
-      data.windowStart &&
-      data.windowEnd &&
-      new Date(data.windowEnd) <= new Date(data.windowStart)
-    ) {
+    if (!data.windowStart || !data.windowEnd) {
+      throw new Error("An explicit, owner-approved distribution term is mandatory.");
+    }
+    if (new Date(data.windowEnd) <= new Date(data.windowStart)) {
       throw new Error("Distribution window end date must be strictly after window start date.");
     }
-
-    if (!data.exploitationModels.includes(data.accessTier)) {
+    if (data.accessTier !== "TVOD" || data.exploitationModels.length !== 1 || data.exploitationModels[0] !== "TVOD") {
       throw new Error("Consumer access tier must be covered by the requested exploitation models.");
     }
     return (await getSql()).transaction(async (sql) => {
       await sql`select id from bridge_titles where id=${data.bridgeTitleId} for update`;
+      const [activeLicense] = await sql<{
+        id: string; rights_grant_id: string; status: string; effective_at: string | Date;
+        expires_at: string | Date; owner_user_id: string; exclusivity: string;
+        rights_owner_share_percent: number | string | null;
+        distributor_share_percent: number | string | null;
+        approved_rights_model: string; approved_term_type: string;
+        approved_third_party_distribution_policy: string; agreement_document_id: string;
+      }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id,exclusivity,
+          rights_owner_share_percent,distributor_share_percent,approved_rights_model,
+          approved_term_type,approved_third_party_distribution_policy,agreement_document_id
+        from bridge_title_licenses
+        where title_id=${data.bridgeTitleId} and status in ('APPROVED','AUTHORIZED')
+          and owner_accepted_at is not null and approved_at is not null and approved_by is not null
+          and agreement_document_id is not null
+          and approved_rights_model='DIGITAL_NON_EXCLUSIVE'
+          and approved_term_type='FIXED_TERM'
+          and approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED'
+          and exclusivity='NON_EXCLUSIVE'
+          and effective_at <= now() and expires_at > now()
+          and exists (
+            select 1 from bridge_legal_evidence_reviews r
+            where r.title_id=bridge_title_licenses.title_id
+              and r.source_kind='creator_document'
+              and r.document_id=bridge_title_licenses.agreement_document_id
+              and r.decision='ACCEPTED_AS_EVIDENCE'
+          )
+          and exists (
+            select 1 from bridge_title_document_links dl
+            join bridge_legal_evidence_reviews r
+              on r.title_id=dl.title_id and r.document_id=dl.document_id
+            where dl.title_id=bridge_title_licenses.title_id
+              and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+              and r.source_kind='creator_document'
+              and r.decision='ACCEPTED_AS_EVIDENCE'
+          )
+        order by approved_at desc limit 1 for update`;
+      if (!activeLicense) throw new Error("No Bridge-approved owner-consented title licence is active.");
+      if (!data.windowStart || !data.windowEnd ||
+          new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
+          new Date(activeLicense.expires_at).toISOString() !== new Date(data.windowEnd).toISOString()) {
+        throw new Error("Destination window must exactly match the owner-accepted Bridge licence term.");
+      }
       const preflight = await verifyDistributionPreflight(sql, data.bridgeTitleId, {
         destination: data.destination,
         territories: data.territories,
@@ -488,89 +534,171 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       if (!preflight.eligible || !preflight.title) {
         throw new Error(`Distribution Authorization Blocked: ${preflight.reasons.join(" · ")}`);
       }
-
+      if (preflight.rightsGrantId !== activeLicense.rights_grant_id) {
+        throw new Error("Publication rights grant does not match the approved title licence.");
+      }
+      if (
+        !data.windowStart || !data.windowEnd ||
+        new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
+        new Date(activeLicense.expires_at).toISOString() !== new Date(data.windowEnd).toISOString()
+      ) {
+        throw new Error("Loop destination window must exactly match the owner-accepted Bridge licence term.");
+      }
+      if (
+        Number(activeLicense.rights_owner_share_percent) !== 80 ||
+        Number(activeLicense.distributor_share_percent) !== 20 ||
+        Number(preflight.commercialTerms?.rightsOwnerSharePct) !== 80 ||
+        Number(preflight.commercialTerms?.distributorSharePct) !== 20
+      ) {
+        throw new Error("Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms.");
+      }
       const title = preflight.title;
-      const existing = await sql<{
-        id: string;
-      }>`select id from loop_titles where bridge_title_id = ${title.id} limit 1`;
+      const [qcCase] = await sql<{ id: string }>`select id from bridge_qc_cases
+        where title_id=${title.id} and status='PASSED'
+          and reviewer_findings->0->>'masterKey'=${title.master_key}
+          and reviewer_findings->0->>'posterKey'=${title.poster_key}
+        order by reviewed_at desc limit 1`;
+      const [legalCase] = await sql<{ id: string }>`select id from bridge_legal_cases
+        where title_id=${title.id} and status='APPROVED'
+          and evidence->0->>'grantId'=${preflight.rightsGrantId}
+        order by reviewed_at desc limit 1`;
+      if (!qcCase || !legalCase) {
+        throw new Error("Current asset QC and grant-specific Legal approval are required for the Loop destination package.");
+      }
+      const assetRows = await sql<{
+        asset_version_id: string | null; kind: string; verified_object_key: string | null;
+        storage_provider: string | null; storage_bucket: string | null;
+        storage_verified_at: string | Date | null; checksum_sha256: string | null;
+        byte_size: number | string | null; storage_business_state: string;
+        restore_state: string; legal_hold: boolean; commercial_hold: boolean;
+      }>`select asset_version_id,kind,verified_object_key,storage_provider,storage_bucket,
+          storage_verified_at,checksum_sha256,byte_size,storage_business_state,restore_state,
+          legal_hold,commercial_hold
+        from bridge_assets
+        where title_id=${title.id}
+          and (
+            (kind='master' and (s3_key=${title.master_key} or verified_object_key=${title.master_key}))
+            or
+            (kind in ('poster','poster_vertical') and (s3_key=${title.poster_key} or verified_object_key=${title.poster_key}))
+          )
+        order by created_at desc`;
+      const masterAsset = assetRows.find((asset) => asset.kind === "master");
+      const posterAsset = assetRows.find((asset) => asset.kind === "poster" || asset.kind === "poster_vertical");
+      const verifiedAsset = (asset: typeof assetRows[number] | undefined) =>
+        Boolean(
+          asset?.asset_version_id && asset.verified_object_key &&
+          asset.storage_provider === "OCI" && asset.storage_bucket &&
+          asset.storage_verified_at && /^[a-f0-9]{64}$/i.test(asset.checksum_sha256 || "") &&
+          Number.isSafeInteger(Number(asset.byte_size)) && Number(asset.byte_size) > 0 &&
+          asset.storage_business_state.toUpperCase() === "ACTIVE" &&
+          asset.restore_state.toUpperCase() === "READY" &&
+          !asset.legal_hold && !asset.commercial_hold
+        );
+      if (!verifiedAsset(masterAsset) || !verifiedAsset(posterAsset)) {
+        throw new Error("Loop package requires current OCI-verified Primary master and poster asset provenance.");
+      }
+      const existing = await sql<{ id: string }>`select id from loop_titles where bridge_title_id=${title.id} limit 1`;
       const loopTitleId = existing[0]?.id ?? randomUUID();
 
-      // 1. Synchronize master publication record in Crayons Loop
       await sql`
-      insert into loop_titles (
-        id, bridge_title_id, slug, title, synopsis, content_type, language, year,
-        duration_minutes, poster_path, playback_path, metadata, status, listed,
-        published, featured, access_tier, updated_at
-      ) values (
-        ${loopTitleId}, ${title.id}, ${title.slug}, ${title.name}, ${title.synopsis}, ${loopStageType(title.content_type)},
-        ${title.language}, ${title.year}, ${title.runtime_minutes}, ${title.poster_key}, ${title.master_key},
-        ${JSON.stringify({
-          source: "crayons-bridge-master-distribution",
-          lane: loopStageType(title.content_type),
-          rightsGrantId: preflight.rightsGrantId,
-          authorizedBy: actor.userId,
-          commercialTerms: preflight.commercialTerms || null,
-        })}::jsonb,
-        ${"approved"}, true, true, false,
-        ${data.accessTier}, now()
-      )
-      on conflict (bridge_title_id) do update set
-        slug = excluded.slug, title = excluded.title, synopsis = excluded.synopsis,
-        content_type = excluded.content_type,
-        language = excluded.language, year = excluded.year, duration_minutes = excluded.duration_minutes,
-        poster_path = excluded.poster_path, playback_path = excluded.playback_path,
-        status = 'approved', listed = true, published = true, access_tier = excluded.access_tier,
-        metadata = excluded.metadata, updated_at = now()
-    `;
-
-      // 2. Authorize distribution record in Bridge control plane
-      await sql`
-      insert into bridge_loop_publications (
-        id, bridge_title_id, loop_title_id, authorization_status, territories, languages,
-        exploitation_models, window_start, window_end, approved_by, approved_at, metadata, updated_at
-      ) values (
-        ${randomUUID()}, ${title.id}, ${loopTitleId}, ${"authorized"}, ${data.territories}, ${data.languages},
-        ${data.exploitationModels}, ${data.windowStart ?? null}, ${data.windowEnd ?? null},
-        ${actor.userId}, now(),
-        ${JSON.stringify({
-          destination: "CRAYONS_LOOP",
-          commercialTerms: preflight.commercialTerms || null,
-          authorizedOperator: actor.userId,
-          rightsGrantId: preflight.rightsGrantId,
-        })}::jsonb,
-        now()
-      )
-      on conflict (bridge_title_id) do update set
-        loop_title_id = excluded.loop_title_id, authorization_status = 'authorized',
-        territories = excluded.territories, languages = excluded.languages,
-        exploitation_models = excluded.exploitation_models, window_start = excluded.window_start,
-        window_end = excluded.window_end, approved_by = excluded.approved_by, approved_at = now(),
-        revoked_at = null, metadata = excluded.metadata, updated_at = now()
-    `;
-
-      // 3. Write immutable audit log
-      await writeAudit(
-        {
-          actorUserId: actor.userId,
-          action: "distribution.authorize_loop",
-          entityType: "bridge_title",
-          entityId: title.id,
-          metadata: {
-            destination: "CRAYONS_LOOP",
-            loopTitleId,
+        insert into loop_titles (
+          id, bridge_title_id, slug, title, synopsis, content_type, language, year,
+          duration_minutes, poster_path, playback_path, metadata, status, listed,
+          published, featured, access_tier, updated_at
+        ) values (
+          ${loopTitleId}, ${title.id}, ${title.slug}, ${title.name}, ${title.synopsis}, ${loopStageType(title.content_type)},
+          ${title.language}, ${title.year}, ${title.runtime_minutes}, ${title.poster_key}, ${title.master_key},
+          ${JSON.stringify({
+            source: "crayons-bridge-master-distribution",
+            lane: loopStageType(title.content_type),
             rightsGrantId: preflight.rightsGrantId,
-            territories: data.territories,
-            languages: data.languages,
-            exploitationModels: data.exploitationModels,
-            windowStart: data.windowStart,
-            windowEnd: data.windowEnd,
-            commercialTerms: preflight.commercialTerms,
-          },
-        },
-        sql,
-      );
-
-      return { ok: true, loopTitleId, status: "AUTHORIZED" as const };
+            titleLicenseId: activeLicense.id,
+            authorizationVersion: 1,
+            authorizedBy: actor.userId,
+            commercialTerms: preflight.commercialTerms || null,
+          })}::jsonb,
+          'approved', true, true, false, ${data.accessTier}, now()
+        )
+        on conflict (bridge_title_id) do update set
+          slug=excluded.slug,title=excluded.title,synopsis=excluded.synopsis,
+          content_type=excluded.content_type,language=excluded.language,year=excluded.year,
+          duration_minutes=excluded.duration_minutes,poster_path=excluded.poster_path,
+          playback_path=excluded.playback_path,status='approved',listed=true,published=true,
+          access_tier=excluded.access_tier,metadata=excluded.metadata,updated_at=now()
+      `;
+      await sql`
+        insert into bridge_loop_publications (
+          id, bridge_title_id, loop_title_id, authorization_status, territories, languages,
+          exploitation_models, window_start, window_end, approved_by, approved_at, metadata,
+          updated_at, rights_grant_id, title_license_id
+        ) values (
+          ${randomUUID()}, ${title.id}, ${loopTitleId}, 'authorized', ${data.territories}, ${data.languages},
+          ${data.exploitationModels}, ${data.windowStart}, ${data.windowEnd},
+          ${actor.userId}, now(),
+          ${JSON.stringify({
+            destination: "CRAYONS_LOOP", commercialTerms: preflight.commercialTerms || null,
+            authorizedOperator: actor.userId, rightsGrantId: preflight.rightsGrantId,
+            titleLicenseId: activeLicense.id, authorizationVersion: 1,
+          })}::jsonb,
+          now(), ${preflight.rightsGrantId}, ${activeLicense.id}
+        )
+        on conflict (bridge_title_id) do update set
+          loop_title_id=excluded.loop_title_id,authorization_status='authorized',
+          territories=excluded.territories,languages=excluded.languages,
+          exploitation_models=excluded.exploitation_models,window_start=excluded.window_start,
+          window_end=excluded.window_end,approved_by=excluded.approved_by,approved_at=now(),
+          revoked_at=null,metadata=excluded.metadata,rights_grant_id=excluded.rights_grant_id,
+          title_license_id=excluded.title_license_id,updated_at=now()
+      `;
+      await sql`insert into bridge_title_license_destinations(
+        license_id,title_id,destination,status,authorized_by,authorized_at,metadata
+      ) values (
+        ${activeLicense.id},${title.id},'CRAYONS_LOOP','AUTHORIZED',${actor.userId},now(),
+        ${JSON.stringify({loopTitleId,rightsGrantId:preflight.rightsGrantId,authorizationVersion:1})}::jsonb
+      ) on conflict (license_id,destination) do update set
+        status='AUTHORIZED',authorization_version=bridge_title_license_destinations.authorization_version+1,
+        authorized_by=excluded.authorized_by,authorized_at=now(),revoked_at=null,metadata=excluded.metadata,updated_at=now()`;
+      // Create an authorized, title-scoped package only after the approved licence
+      // and explicit destination authorization exist. The DB trigger rechecks Legal,
+      // QC, ownership evidence and grant coverage atomically.
+      const [packageVersion] = await sql<{ next_version: number }>`select coalesce(max(package_version),0)+1 as next_version
+        from bridge_destination_packages
+        where title_id=${title.id} and destination='CRAYONS_LOOP'`;
+      const [destinationPackage] = await sql<{ id: string }>`insert into bridge_destination_packages (
+          id,title_id,destination,package_version,rights_grant_id,qc_case_id,legal_case_id,
+          asset_version_ids,consumer_metadata,monetization,readiness_state,authorized_by,
+          authorized_at,commercial_model,distributor_exclusivity,revenue_share_percent
+        ) values (
+          ${randomUUID()},${title.id},'CRAYONS_LOOP',${packageVersion?.next_version ?? 1},
+          ${preflight.rightsGrantId},${qcCase.id},${legalCase.id},
+          ${JSON.stringify([masterAsset?.asset_version_id,posterAsset?.asset_version_id])}::jsonb,
+          ${JSON.stringify({titleId:title.id,loopTitleId,slug:title.slug,title:title.name,language:title.language})}::jsonb,
+          ${JSON.stringify({accessTier:data.accessTier,commercialTerms:preflight.commercialTerms || null})}::jsonb,
+          'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE',${activeLicense.exclusivity},
+          ${preflight.commercialTerms?.distributorSharePct ?? 20}
+        ) returning id`;
+      if (!destinationPackage?.id) throw new Error("Authorized Loop destination package was not created.");
+      await sql`update loop_titles
+        set status='approved',listed=true,published=true,updated_at=now()
+        where id=${loopTitleId}`;
+      // Title licence approval remains distinct from each destination authorization.
+      const [owner] = await sql<{ owner_user_id: string }>`select owner_user_id from bridge_titles where id=${title.id}`;
+      await sql`insert into bridge_notifications(
+        event_key,recipient_user_id,category,title,message,target_path,source_type,source_id
+      ) values (
+        ${`title-license:${activeLicense.id}:destination:CRAYONS_LOOP:authorized:v1`},${owner.owner_user_id},'LICENSING',
+        ${`Your title is licensed to Crayons Loop: ${title.name}`},
+        ${`Bridge authorized Crayons Loop. Digital TVOD, non-exclusive, 80% rights-holder share / 20% Loop commission, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
+        ${`/title/${title.id}?tab=licensing`},'bridge_title',${title.id}
+      ) on conflict(event_key) do nothing`;
+      await writeAudit({
+        actorUserId: actor.userId, action: "distribution.authorize_loop",
+        entityType: "bridge_title", entityId: title.id,
+        metadata: { destination:"CRAYONS_LOOP",loopTitleId,rightsGrantId:preflight.rightsGrantId,
+          titleLicenseId:activeLicense.id,territories:data.territories,languages:data.languages,
+          exploitationModels:data.exploitationModels,windowStart:data.windowStart,windowEnd:data.windowEnd },
+      },sql);
+      return {ok:true,loopTitleId,titleLicenseId:activeLicense.id,destinationPackageId:destinationPackage.id,status:"AUTHORIZED" as const};
     });
   });
 
@@ -598,6 +726,21 @@ export const suspendLoopPublication = createServerFn({ method: "POST" })
       set status = 'suspended', listed = false, published = false, updated_at = now()
       where id = ${pubs[0].loop_title_id}
     `;
+      await sql`
+        update bridge_title_license_destinations
+        set status='SUSPENDED', authorization_version=authorization_version+1, updated_at=now()
+        where title_id=${data.bridgeTitleId} and destination='CRAYONS_LOOP' and status='AUTHORIZED'
+      `;
+      const [owner] = await sql<{owner_user_id:string}> `select owner_user_id from bridge_titles where id=${data.bridgeTitleId}`;
+      if (owner?.owner_user_id) await sql`
+        insert into bridge_notifications(event_key,recipient_user_id,category,title,message,target_path,source_type,source_id)
+        values (
+          ${'loop:' + data.bridgeTitleId + ':suspended:' + new Date().toISOString()},
+          ${owner.owner_user_id},'LICENSING','Crayons Loop publication suspended',
+          ${'Bridge suspended the Crayons Loop destination. Reason: ' + (data.reason || 'Operational suspension')},
+          ${'/title/' + data.bridgeTitleId + '?tab=licensing'},'bridge_title',${data.bridgeTitleId}
+        ) on conflict(event_key) do nothing
+      `;
 
       await writeAudit(
         {
@@ -638,6 +781,21 @@ export const revokeLoopPublication = createServerFn({ method: "POST" })
       set status = 'revoked', listed = false, published = false, updated_at = now()
       where id = ${pubs[0].loop_title_id}
     `;
+      await sql`
+        update bridge_title_license_destinations
+        set status='REVOKED', revoked_at=now(), authorization_version=authorization_version+1, updated_at=now()
+        where title_id=${data.bridgeTitleId} and destination='CRAYONS_LOOP' and status in ('AUTHORIZED','SUSPENDED')
+      `;
+      const [owner] = await sql<{owner_user_id:string}> `select owner_user_id from bridge_titles where id=${data.bridgeTitleId}`;
+      if (owner?.owner_user_id) await sql`
+        insert into bridge_notifications(event_key,recipient_user_id,category,title,message,target_path,source_type,source_id)
+        values (
+          ${'loop:' + data.bridgeTitleId + ':revoked:' + new Date().toISOString()},
+          ${owner.owner_user_id},'LICENSING','Crayons Loop publication revoked',
+          'Bridge revoked the Crayons Loop destination authorization. The title is no longer listed or playable through this destination.',
+          ${'/title/' + data.bridgeTitleId + '?tab=licensing'},'bridge_title',${data.bridgeTitleId}
+        ) on conflict(event_key) do nothing
+      `;
 
       await writeAudit(
         {
