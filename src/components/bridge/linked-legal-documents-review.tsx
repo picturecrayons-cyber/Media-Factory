@@ -1,13 +1,90 @@
-import { useQuery } from "@tanstack/react-query";
-import { listLinkedLegalDocuments } from "@/lib/bridge/production-document-review";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import {
+  listLinkedLegalDocuments,
+  submitLegalEvidenceDecision,
+} from "@/lib/bridge/production-document-review";
 import { ProductionDocumentReview } from "@/components/bridge/production-document-review";
+
+function EvidenceDecision({
+  titleId,
+  sourceKind,
+  documentId,
+  enabled,
+}: {
+  titleId: string;
+  sourceKind: "creator_document" | "production_asset";
+  documentId: string;
+  enabled: boolean;
+}) {
+  const [decision, setDecision] = useState<"ACCEPTED_AS_EVIDENCE" | "REQUEST_CHANGES" | "REJECTED_AS_EVIDENCE">("ACCEPTED_AS_EVIDENCE");
+  const [reason, setReason] = useState("");
+  const client = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: () => submitLegalEvidenceDecision({
+      data: { titleId, sourceKind, documentId, decision, reason },
+    }),
+    onSuccess: () => {
+      setReason("");
+      void client.invalidateQueries({ queryKey: ["legal-evidence-decisions", titleId] });
+    },
+  });
+  if (!enabled) return null;
+  return (
+    <form
+      className="mt-3 grid gap-2 rounded-lg border border-line bg-surface p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        mutation.mutate();
+      }}
+    >
+      <p className="text-xs font-semibold">Independent Legal Reviewer decision</p>
+      <p className="text-xs text-muted">
+        This records a decision about this document only. It does not approve title rights, a grant, a license or Loop publication.
+      </p>
+      <select
+        aria-label="Evidence decision"
+        value={decision}
+        onChange={(event) => setDecision(event.target.value as typeof decision)}
+        className="h-10 rounded-lg border border-line-strong bg-elevated px-3 text-sm"
+      >
+        <option value="ACCEPTED_AS_EVIDENCE">Accept as supporting evidence</option>
+        <option value="REQUEST_CHANGES">Request corrected / additional evidence</option>
+        <option value="REJECTED_AS_EVIDENCE">Reject as supporting evidence</option>
+      </select>
+      <textarea
+        aria-label="Reviewer reason"
+        required
+        minLength={8}
+        maxLength={2000}
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+        placeholder="Record the evidence assessment and reason (8–2000 characters)"
+        className="min-h-20 rounded-lg border border-line-strong bg-elevated p-3 text-sm"
+      />
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="submit"
+          disabled={mutation.isPending || reason.trim().length < 8}
+          className="rounded-full bg-fg px-4 py-2 text-xs font-semibold text-bg disabled:opacity-50"
+        >
+          {mutation.isPending ? "Recording decision…" : "Record evidence decision"}
+        </button>
+        {mutation.isSuccess ? <span className="text-xs text-muted">Decision recorded; title and rights status unchanged.</span> : null}
+        {mutation.isError ? <span role="alert" className="text-xs text-red-600">{mutation.error instanceof Error ? mutation.error.message : "Decision could not be recorded"}</span> : null}
+      </div>
+    </form>
+  );
+}
 
 export function LinkedLegalDocumentsReview({
   titleId,
   allowed,
+  canDecide,
 }: {
   titleId: string;
   allowed: boolean;
+  canDecide: boolean;
 }) {
   const query = useQuery({
     queryKey: ["linked-legal-documents", titleId],
@@ -52,12 +129,20 @@ export function LinkedLegalDocumentsReview({
             </div>
           </div>
           {document.reviewablePdf ? (
-            <ProductionDocumentReview
-              titleId={titleId}
-              creatorDocumentId={document.sourceKind === "creator_document" ? document.id : undefined}
-              productionAssetId={document.sourceKind === "production_asset" ? document.id : undefined}
-              allowed={allowed}
-            />
+            <>
+              <ProductionDocumentReview
+                titleId={titleId}
+                creatorDocumentId={document.sourceKind === "creator_document" ? document.id : undefined}
+                productionAssetId={document.sourceKind === "production_asset" ? document.id : undefined}
+                allowed={allowed}
+              />
+              <EvidenceDecision
+                titleId={titleId}
+                sourceKind={document.sourceKind}
+                documentId={document.id}
+                enabled={canDecide}
+              />
+            </>
           ) : (
             <p className="mt-2 text-xs text-muted">Not available for PDF review. Preserve as inventory evidence; do not infer legal clearance.</p>
           )}
