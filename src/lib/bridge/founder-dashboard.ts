@@ -16,6 +16,7 @@ type SettlementTotals = {
   investor: number | string; bridge: number | string;
 };
 type ServiceOrderTotals = { count: number | string; amount: number | string; refunded: number | string };
+type PaymentEventTotals = { count: number | string; processed: number | string; distinct_payments: number | string };
 type AuditRow = { action: string; entity_type: string; created_at: string | Date };
 
 function count(row: CountRow | undefined): number {
@@ -44,7 +45,7 @@ export const getFounderBusinessOverview = createServerFn({ method: "GET" })
     const [
       profiles, profileTypes, internalStaff, organizations, memberships, titles, titleStatuses,
       rights, rightsStatuses, legal, legalStatuses, legalEvidenceReviews, qc, qcStatuses,
-      payments, paymentStatuses, settlements, tvodOrders, tvodStatuses,
+      payments, paymentStatuses, settlements, loopPaymentEvents, tvodOrders, tvodStatuses,
       deals, dealStatuses, outletDeals, prospects, buyerInterest, publications,
       publicationStatuses, storySubmissions, storyCuration, storyLegal,
       storyEditorial, audit, recentAudit, licenses, serviceOrders, deliveryJobs,
@@ -76,7 +77,8 @@ export const getFounderBusinessOverview = createServerFn({ method: "GET" })
           coalesce(sum(creator_payable_paise) filter (where status='SETTLED'),0)::bigint as creator,
           coalesce(sum(investor_payable_paise) filter (where status='SETTLED'),0)::bigint as investor,
           coalesce(sum(bridge_share_paise) filter (where status='SETTLED'),0)::bigint as bridge
-        from bridge_title_settlements where status='SETTLED'`,
+        from bridge_title_settlements`,
+      sql<PaymentEventTotals>`select count(*)::bigint as count, count(*) filter (where status='processed')::bigint as processed, count(distinct razorpay_payment_id)::bigint as distinct_payments from loop_payment_events`,
       sql<CountRow>`select count(*)::bigint as count from loop_tvod_orders`,
       sql<StatusRow>`select status, count(*)::bigint as count from loop_tvod_orders group by status`,
       sql<CountRow>`select count(*)::bigint as count from bridge_deals`,
@@ -136,6 +138,9 @@ export const getFounderBusinessOverview = createServerFn({ method: "GET" })
         refundsPaise: Number(payment?.refunded ?? 0),
         chargebacksPaise: Number(payment?.chargebacks ?? 0),
         paymentByStatus: statusCounts(paymentStatuses),
+        loopPaymentEvents: count(loopPaymentEvents[0]),
+        loopProcessedPaymentEvents: Number(loopPaymentEvents[0]?.processed ?? 0),
+        loopDistinctPaymentIds: Number(loopPaymentEvents[0]?.distinct_payments ?? 0),
         serviceOrders: count(serviceOrder),
         serviceOrderValuePaise: Number(serviceOrder?.amount ?? 0),
         serviceOrderRefundsPaise: Number(serviceOrder?.refunded ?? 0),
