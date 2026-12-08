@@ -404,3 +404,18 @@ it("keeps server-side conflict-of-interest checks in every privileged title revi
     assert.match(source, /hasTitleConflictOfInterest\(actor/, `${path} must enforce title conflict-of-interest checks`);
   }
 });
+
+
+it("guards the shared QC/Legal reviewWorkflow handler itself against title conflicts", () => {
+  const source = readFileSync(new URL("./title-licensing.ts", import.meta.url), "utf8");
+  const start = source.indexOf("export async function reviewWorkflow(");
+  const end = source.indexOf("\\nexport const reviewTitleWorkflow", start);
+  assert.ok(start >= 0 && end > start, "reviewWorkflow handler must exist");
+  const handler = source.slice(start, end);
+  assert.match(handler, /owner_user_id,owner_account_type,owner_organization_id/,
+    "reviewWorkflow must load canonical title ownership from the locked title row");
+  assert.match(handler, /hasTitleConflictOfInterest\\(actor/,
+    "reviewWorkflow must reject owner and same-Studio reviewer conflicts");
+  assert.ok(handler.indexOf("hasTitleConflictOfInterest(actor") < handler.indexOf('const expected ='),
+    "conflict check must run before QC or Legal decision branches");
+});
