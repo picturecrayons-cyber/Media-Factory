@@ -55,26 +55,10 @@ function DashboardBody() {
   const titles = (titlesQ.data?.titles ?? []);
   const overview = overviewQ.data;
   const actionItems = titles.filter((title) => title.status in ACTION_GUIDANCE);
-  const liveOrCommercial = titles.filter((title) =>
-    ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status),
-  );
-  const readyToList = titles.filter((title) => title.status === "LICENSING_READY").length;
-  const activeDeals = titles.filter((title) =>
-    title.status === "LICENSED" || title.status === "IN_NEGOTIATION",
-  ).length;
-  const licensedValuePaise = titles.reduce(
-    (sum, title) =>
-      title.status === "LICENSED" || title.status === "DELIVERED"
-        ? sum + title.licensingFeePaise
-        : sum,
-    0,
-  );
   const unavailable = titlesQ.isPending || titlesQ.isError;
   const overviewUnavailable = overviewQ.isPending || overviewQ.isError;
   const countText = (value: number | undefined) => overviewUnavailable || value === undefined ? "—" : value.toLocaleString("en-IN");
   const rupees = (paise: number | undefined) => overviewUnavailable || paise === undefined ? "—" : `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-  const metric = (value: number) => unavailable ? "—" : String(value);
-  const money = unavailable ? "—" : `₹${(licensedValuePaise / 100).toLocaleString("en-IN")}`;
 
   return (
     <div className="space-y-7">
