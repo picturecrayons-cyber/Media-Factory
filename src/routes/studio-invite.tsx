@@ -21,12 +21,12 @@ function StudioInvite() {
   const { token } = Route.useSearch();
   return (
     <RequireBridge>
-      {(actor) => <StudioInviteBody token={token} email={actor.email} />}
+      {(actor) => <StudioInviteBody token={token} actor={actor} />}
     </RequireBridge>
   );
 }
 
-function StudioInviteBody({ token, email }: { token?: string; email: string }) {
+function StudioInviteBody({ token, actor }: { token?: string; actor: import("@/lib/bridge/session").BridgeActor }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [complete, setComplete] = useState<"accepted" | "rejected" | null>(null);
@@ -49,7 +49,7 @@ function StudioInviteBody({ token, email }: { token?: string; email: string }) {
   });
 
   return (
-    <BridgeShell title="Studio Membership Invitation">
+    <BridgeShell actor={actor} title="Studio Membership Invitation">
       <div className="mx-auto max-w-xl rounded-2xl border border-line bg-surface p-6 space-y-4">
         {complete ? (
           <>
@@ -60,7 +60,7 @@ function StudioInviteBody({ token, email }: { token?: string; email: string }) {
         ) : (
           <>
             <h2 className="font-display text-xl font-semibold">You have a Studio invitation</h2>
-            <p className="text-sm text-muted">Signed in as <strong>{email}</strong>. The invitation can only be accepted by the exact existing account it was sent to.</p>
+            <p className="text-sm text-muted">Signed in as <strong>{actor.email}</strong>. The invitation can only be accepted by the exact existing account it was sent to.</p>
             <p className="text-xs text-muted">Accepting changes this account's workspace type to Studio and adds the Member role to the existing organization. It does not transfer any title ownership or grant internal privileges.</p>
             {!token ? <p role="alert" className="text-sm text-accent">Invitation token is missing. Open the complete link from the invitation email.</p> : null}
             <div className="flex flex-wrap gap-3">
