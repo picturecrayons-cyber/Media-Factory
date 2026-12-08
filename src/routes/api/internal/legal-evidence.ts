@@ -40,11 +40,13 @@ export const Route = createFileRoute("/api/internal/legal-evidence")({
             storage_key: string;
             evidence_type: string;
             has_active_assignment: boolean;
+            actor_organization_id: string | null;
           }>`
             select
               t.id as title_id, t.owner_user_id, t.owner_organization_id,
               d.id as document_id, d.file_name, d.document_type, d.content_type,
               d.byte_size, d.storage_key, l.evidence_type,
+              (select bp.organization_id::text from bridge_profiles bp where bp.user_id = ${actor.userId} limit 1) as actor_organization_id,
               exists (
                 select 1 from bridge_legal_title_assignments a
                 where a.title_id = t.id
@@ -61,7 +63,11 @@ export const Route = createFileRoute("/api/internal/legal-evidence")({
             limit 1
           `;
           const evidence = rows[0];
-          if (!evidence || !canRetrieveLegalEvidence(actor, {
+          const conflictActor = evidence ? {
+            ...actor,
+            organizationId: evidence.actor_organization_id ?? actor.organizationId ?? null,
+          } : actor;
+          if (!evidence || !canRetrieveLegalEvidence(conflictActor, {
             ownerUserId: evidence.owner_user_id,
             ownerOrganizationId: evidence.owner_organization_id,
           }, evidence.has_active_assignment)) {
