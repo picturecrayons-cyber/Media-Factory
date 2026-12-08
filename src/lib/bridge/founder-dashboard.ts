@@ -105,6 +105,8 @@ export const getFounderBusinessOverview = createServerFn({ method: "GET" })
     const payment = payments[0];
     const settlement = settlements[0];
     const serviceOrder = serviceOrders[0];
+    const qcByStatus = statusCounts(qcStatuses);
+    const qcFailedReviews = Number(qcByStatus.FAILED ?? 0) + Number(qcByStatus.ACTION_REQUIRED ?? 0);
     const recent = recentAudit.map((row) => ({
       action: row.action,
       entity_type: row.entity_type,
