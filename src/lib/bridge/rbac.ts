@@ -234,6 +234,18 @@ export function canMutateTitle(
   );
 }
 
+/** Block reviewer actions whenever the actor owns the title or belongs to its owning Studio. */
+export function hasTitleConflictOfInterest(
+  actor: Actor,
+  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
+): boolean {
+  if (title.ownerUserId === actor.userId) return true;
+  return actor.accountType === "studio" &&
+    title.ownerAccountType === "studio" &&
+    Boolean(actor.organizationId && title.ownerOrganizationId &&
+      actor.organizationId === title.ownerOrganizationId);
+}
+
 export function canOperateOnTitle(
   actor: Actor,
   title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
