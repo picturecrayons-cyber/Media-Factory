@@ -340,7 +340,7 @@ export const submitLegalEvidenceDecision = createServerFn({ method: "POST" })
           reason: data.reason,
           workflowEffect: "NONE_TITLE_RIGHTS_LICENSE_PUBLICATION_UNCHANGED",
         },
-      });
+      }, tx);
       return { id: rows[0].id, decision: data.decision, reviewedAt: rows[0].reviewed_at };
     });
   });
