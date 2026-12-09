@@ -169,6 +169,19 @@ function sharesStudioOrganization(
   );
 }
 
+function ownsIndependentCreatorTitle(
+  actor: Actor,
+  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
+): boolean {
+  return Boolean(
+    !actor.internalRole &&
+    actor.accountType === "independent_creator" &&
+    title.ownerUserId === actor.userId &&
+    title.ownerAccountType === "independent_creator" &&
+    !title.ownerOrganizationId
+  );
+}
+
 const ROLE_GRANTS: Record<InternalRole, readonly InternalRole[]> = {
   viewer: [],
   qc_reviewer: [],
@@ -216,8 +229,8 @@ export function canReadTitle(
     // never expose an unassociated or differently-owned title to a Studio workspace.
     return sharesStudioOrganization(actor, title) && hasPermission(actor, "title.read_own");
   }
-  if (title.ownerUserId === actor.userId && !actor.internalRole) {
-    return hasPermission(actor, "title.read_own");
+  if (!actor.internalRole && actor.accountType === "independent_creator") {
+    return ownsIndependentCreatorTitle(actor, title) && hasPermission(actor, "title.read_own");
   }
   if (actor.internalRole) return hasPermission(actor, "title.read_catalog");
   if (actor.accountType === "buyer") return ["LIVE_FOR_BUYERS","IN_NEGOTIATION","LICENSED","DELIVERED"].includes(title.status) && hasPermission(actor, "title.read_catalog");
@@ -234,7 +247,7 @@ export function canMutateTitle(
   if (actor.internalRole) return hasPermission(actor, staffPermission);
   const ownsWithinScope = actor.accountType === "studio"
     ? sharesStudioOrganization(actor, title)
-    : title.ownerUserId === actor.userId;
+    : ownsIndependentCreatorTitle(actor, title);
   return ownsWithinScope && hasPermission(actor, ownerPermission);
 }
 
