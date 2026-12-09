@@ -365,8 +365,10 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
             )
           : null;
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
-        const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
-        const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
+        const titleGrants = grants.filter((grant) => grant.title_id === r.id);
+        const evidenceGrant = coveringGrant ?? titleGrants[0] ?? null;
+        const legalApproved = Boolean(evidenceGrant && legalGrantIds.includes(evidenceGrant.id));
+        const commercialTerms = grants.find((grant) => grant.id === evidenceGrant?.id)?.evidence?.[0]?.commercialTerms;
         const hasRevenueShare =
           typeof commercialTerms?.rightsOwnerSharePct === "number" &&
           typeof commercialTerms?.distributorSharePct === "number" &&
@@ -432,6 +434,22 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           hasPoster: Boolean(r.poster_key),
           ready: isReady,
           blockers,
+          evidence: {
+            rights: {
+              status: evidenceGrant ? evidenceGrant.status : "MISSING",
+              grantId: evidenceGrant?.id ?? null,
+              coversLoopRequest: Boolean(coveringGrant),
+              territories: Array.isArray(evidenceGrant?.territories) ? evidenceGrant.territories : [],
+              languages: Array.isArray(evidenceGrant?.languages) ? evidenceGrant.languages : [],
+              media: Array.isArray(evidenceGrant?.media) ? evidenceGrant.media : [],
+              windowStart: iso(evidenceGrant?.window_start ?? null),
+              windowEnd: iso(evidenceGrant?.window_end ?? null),
+            },
+            legal: { status: legalApproved ? "APPROVED" : "PENDING", grantId: evidenceGrant?.id ?? null },
+            qc: { status: r.qc_approved ? "PASSED" : "PENDING" },
+            packaging: { status: r.packaging_status ?? "NOT_RECORDED" },
+            delivery: { status: r.delivery_status ?? "NOT_RECORDED" },
+          },
           publication: r.loop_title_id
             ? {
                 destination: "CRAYONS_LOOP" as const,
@@ -471,7 +489,17 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       throw new Error("Consumer access tier must be covered by the requested exploitation models.");
     }
     return (await getSql()).transaction(async (sql) => {
-      await sql`select id from bridge_titles where id=${data.bridgeTitleId} for update`;
+      const [lockedTitle] = await sql<{ id: string; status: string }>`select id,status from bridge_titles where id=${data.bridgeTitleId} for update`;
+      if (!lockedTitle) throw new Error("Title record does not exist in Crayons Bridge.");
+      if (lockedTitle.status === "DRAFT") throw new Error("Draft titles cannot be authorized for Loop.");
+      const [existingPublication] = await sql<{ authorization_status: string; revoked_at: string | Date | null }>`
+        select authorization_status,revoked_at from bridge_loop_publications
+        where bridge_title_id=${data.bridgeTitleId} limit 1 for update
+      `;
+      if (existingPublication &&
+          (existingPublication.revoked_at || existingPublication.authorization_status.toLowerCase() === "revoked")) {
+        throw new Error("Revoked publication authorization is immutable; a separate approved reauthorization workflow is required.");
+      }
       const [activeLicense] = await sql<{
         id: string; rights_grant_id: string; status: string; effective_at: string | Date;
         expires_at: string | Date; owner_user_id: string;
@@ -590,10 +618,14 @@ export const suspendLoopPublication = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "loop.revoke");
     return (await getSql()).transaction(async (sql) => {
-      const pubs = await sql<{ loop_title_id: string }>`
-      select loop_title_id from bridge_loop_publications where bridge_title_id = ${data.bridgeTitleId} limit 1
+      const pubs = await sql<{ loop_title_id: string; authorization_status: string; revoked_at: string | Date | null }>`
+      select loop_title_id, authorization_status, revoked_at from bridge_loop_publications
+      where bridge_title_id = ${data.bridgeTitleId} limit 1 for update
     `;
       if (!pubs[0]) throw new Error("Distribution record not found");
+      if (pubs[0].revoked_at || pubs[0].authorization_status.toLowerCase() === "revoked") {
+        throw new Error("A revoked publication must remain revoked.");
+      }
 
       await sql`
       update bridge_loop_publications
