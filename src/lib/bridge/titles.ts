@@ -389,10 +389,13 @@ export const getTitle = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.id);
     if (!title) throw new Error("Not found");
-    if ((title.isInternalTest || title.archivedAt) && !(actor.internalRole && hasPermission(actor, "title.internal_test.manage"))) throw new Error("Not found");
+    const restrictedRecord = Boolean(title.isInternalTest || title.archivedAt);
+    if (restrictedRecord && !(actor.internalRole && hasPermission(actor, "title.internal_test.manage"))) throw new Error("Not found");
     const sql = await getSql();
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
-    if (buyerView) {
+    if (restrictedRecord) {
+      // Internal test and archived records are readable only through the restricted admin desk.
+    } else if (buyerView) {
       // A published status alone is not enough: re-check every publication gate
       // on direct listing access, not only when the catalogue is queried.
       await assertBuyerPublishable(title.id);
