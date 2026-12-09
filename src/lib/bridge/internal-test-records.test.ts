@@ -37,11 +37,11 @@ async function harness() {
   const studio = { userId:"studio-test-owner", emailVerified:true, accountType:"studio", internalRole:null, organizationId:null };
   let failAudit = false;
   const adapter = (query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }>): SqlAdapter => {
-    const sql = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    const sql: SqlAdapter = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
       let text = strings[0];
       values.forEach((_, i) => { text += "$" + (i + 1) + strings[i + 1]; });
       return (await query(text, values)).rows;
-    });
+    }) as SqlAdapter;
     sql.query = async (text, params = []) => (await query(text, params)).rows;
     return sql;
   };
@@ -145,7 +145,7 @@ test("dependency SHARE locks block concurrent inserts until archive transaction 
   const second = await h.pool.connect();
   try {
     await first.query("begin");
-    await lockInternalTestRecordDependencies({ query: (text, params) => first.query(text, params) });
+    await lockInternalTestRecordDependencies({ query: async (text, params) => (await first.query(text, params)).rows });
     await second.query("begin");
     await second.query("set local lock_timeout = '200ms'");
     await assert.rejects(
