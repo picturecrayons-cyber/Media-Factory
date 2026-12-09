@@ -496,9 +496,6 @@ export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" }
         }
         const existingRow = existing[0];
         const tags = existingRow?.tags ?? {};
-        const complete = tags.verification_method === "OCI_HEAD_AND_SHA256_READBACK"
-          && typeof tags.sha256 === "string" && /^[a-f0-9]{64}$/.test(tags.sha256);
-        if (complete) { alreadyMapped += 1; continue; }
 
         const head = await verifyObject(asset.s3_key, asset.content_type);
         if (!head.etag) throw new Error(`OCI ETag is required for resumable verification of asset ${asset.id}`);
@@ -509,13 +506,21 @@ export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" }
           throw new Error(`OCI content type does not match the Bridge record for asset ${asset.id}`);
         }
 
+        const complete = tags.verification_method === "OCI_HEAD_AND_SHA256_READBACK"
+          && typeof tags.sha256 === "string" && /^[a-f0-9]{64}$/.test(tags.sha256)
+          && tags.object_etag === head.etag;
+        if (complete) { alreadyMapped += 1; continue; }
+
         let checkpoint = tags.sha256_checkpoint as ResumableSha256State | undefined;
         let offset = Number(tags.verification_progress_bytes ?? 0);
-        const checkpointEtag = typeof tags.verification_etag === "string" ? tags.verification_etag : null;
+        let checkpointEtag = typeof tags.verification_etag === "string" ? tags.verification_etag : null;
         if (!checkpoint || !Number.isSafeInteger(offset) || offset < 0 ||
             checkpoint.bytes !== offset || (checkpointEtag && head.etag !== checkpointEtag)) {
+          // The source object changed or the checkpoint is malformed. Start a
+          // fresh whole-object hash against the current stable ETag.
           checkpoint = createResumableSha256();
           offset = 0;
+          checkpointEtag = head.etag;
         }
         if (offset >= byteSize) {
           throw new Error(`Invalid resumable SHA-256 offset for asset ${asset.id}`);
@@ -570,6 +575,7 @@ export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" }
         const verifiedTags = {
           ...baseTags,
           sha256,
+          object_etag: head.etag,
           verified_at: new Date().toISOString(),
           verification_method: "OCI_HEAD_AND_SHA256_READBACK",
         };
