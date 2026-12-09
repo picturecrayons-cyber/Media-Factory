@@ -5,6 +5,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
+import { DistributionDiscoveryDesk } from "@/components/bridge/distribution-discovery-desk";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { listTitles } from "@/lib/bridge/titles";
 
@@ -265,6 +266,8 @@ function CreatorDashboard({
           <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">No title updates yet.</p>
         )}
       </section>
+
+      <DistributionDiscoveryDesk userId={actor.userId} />
 
       <section id="statements" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <p className="text-xs font-semibold uppercase tracking-widest text-muted">Creator finance</p>
