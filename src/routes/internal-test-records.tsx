@@ -77,7 +77,7 @@ function RecordsDesk() {
       {archiveTarget ? (
         <section className="space-y-3 rounded-xl border border-line bg-surface p-4" aria-label="Confirm soft archive">
           <h3 className="font-semibold">Confirm reversible soft-archive</h3>
-          <p className="text-sm text-muted">The server will re-check every dependency inside a transaction. Any asset, rights, legal, QC, payment, delivery, publication, submission or linked record will block this operation.</p>
+          <p className="text-sm text-muted">The server will re-check every known dependency inside a transaction, including assets, rights, legal, QC, payments, deliveries, submissions, production links and Loop references. Any asset, rights, legal, QC, payment, delivery, publication, submission or linked record will block this operation.</p>
           <label className="block text-sm">Reason
             <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} className="mt-1 w-full rounded-lg border border-line-strong bg-elevated p-3" placeholder="Explain why this record is safe to archive (minimum 8 characters)." />
           </label>
@@ -91,7 +91,7 @@ function RecordsDesk() {
       <div className="overflow-x-auto rounded-xl border border-line bg-surface">
         <table className="w-full min-w-[850px] text-left text-sm">
           <thead className="bg-elevated text-xs uppercase tracking-wide text-muted">
-            <tr><th className="p-3">Record</th><th className="p-3">Status</th><th className="p-3">Assets</th><th className="p-3">Rights / Legal / QC</th><th className="p-3">Dependencies</th><th className="p-3">Action</th></tr>
+            <tr><th className="p-3">Record</th><th className="p-3">Status</th><th className="p-3">Assets</th><th className="p-3">Rights / Legal / QC</th><th className="p-3">Primary linked rows</th><th className="p-3">Action</th></tr>
           </thead>
           <tbody>
             {records.map((record) => {
@@ -103,7 +103,7 @@ function RecordsDesk() {
                   <td className="p-3">{record.status}</td>
                   <td className="p-3 tabular-nums">{record.assets}</td>
                   <td className="p-3 text-xs">Rights: {record.rightsGrants}<br />Legal: {record.legalCases}<br />QC: {record.qcCases}</td>
-                  <td className="p-3"><span className={dependencyCount ? "font-semibold text-amber-600" : "text-emerald-600"}>{dependencyCount} linked rows</span><details className="mt-1 text-xs text-muted"><summary className="cursor-pointer">View checks</summary><div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">{Object.entries(record.dependencies).filter(([, count]) => count > 0).map(([key, count]) => <span key={key}>{key}: {count}</span>)}</div></details></td>
+                  <td className="p-3"><span className={dependencyCount ? "font-semibold text-amber-600" : "text-emerald-600"}>{dependencyCount} primary rows</span><details className="mt-1 text-xs text-muted"><summary className="cursor-pointer">View checks</summary><div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">{Object.entries(record.dependencies).filter(([, count]) => count > 0).map(([key, count]) => <span key={key}>{key}: {count}</span>)}</div></details></td>
                   <td className="p-3">{record.archivedAt ? <Button size="sm" variant="outline" disabled={restoreMut.isPending} onClick={() => restoreMut.mutate(record.id)}>Restore</Button> : <Button size="sm" variant="outline" disabled={!canArchive || archiveMut.isPending} onClick={() => { setArchiveTarget(record.id); setReason(""); }} title={!canArchive ? "Archive is blocked until the record is DRAFT and all dependencies are zero." : "Prepare reversible soft-archive"}>Prepare archive</Button>}</td>
                 </tr>
               );
@@ -112,7 +112,7 @@ function RecordsDesk() {
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-muted">Soft-archive changes only title visibility metadata and records an administrative event. It never deletes assets, grants, legal cases, QC evidence or history. Restore returns the previous title status.</p>
+      <p className="text-xs text-muted">The displayed dependency summary is not the complete archive test; the server performs the full dependency scan before allowing an archive. Soft-archive changes only title visibility metadata and records an administrative event. It never deletes assets, grants, legal cases, QC evidence or history. Restore returns the previous title status.</p>
     </div>
   );
 }
