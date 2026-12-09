@@ -64,6 +64,7 @@ async function harness() {
     "@/lib/auth/middleware": { authMiddleware: {} },
     "@/lib/db": { getSql: async () => poolSql },
     "@/lib/bridge/rbac": rbac,
+    "@/lib/bridge/internal-test-records-policy": { INTERNAL_TEST_RECORD_DEPENDENCY_TABLES, lockInternalTestRecordDependencies },
     "@/lib/bridge/session": { requireVerifiedActor: async (userId: string) => userId === admin.userId ? admin : studio },
     "@/lib/bridge/guards": { assertNotDevUser: () => undefined },
     "@/lib/bridge/audit": { writeAudit: async (event: any, tx: SqlAdapter) => { if (failAudit) throw new Error("synthetic audit failure"); await tx.query("insert into public.bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata) values($1,$2,$3,$4,$5::jsonb)", [event.actorUserId,event.action,event.entityType,event.entityId,JSON.stringify(event.metadata ?? {})]); } },
