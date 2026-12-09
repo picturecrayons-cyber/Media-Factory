@@ -84,12 +84,12 @@ export function BuyerNetworkDesk() {
           <input value={search} onChange={event => {setSearch(event.target.value);setPage(0);}} placeholder="Company name or description" className="w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm" />
         </label>
         <label><span className="mb-1 block text-xs text-muted">Verification</span>
-          <select value={verification} onChange={event=>{setVerification(event.target.value);setPage(0);}} className="w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm">
+          <select value={verification} onChange={event=>{setVerification(event.target.value as typeof verification);setPage(0);}} className="w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm">
             <option value="ALL">All verification states</option>{VERIFICATION.map(value=><option key={value}>{value}</option>)}
           </select>
         </label>
         <label><span className="mb-1 block text-xs text-muted">Pipeline</span>
-          <select value={pipeline} onChange={event=>{setPipeline(event.target.value);setPage(0);}} className="w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm">
+          <select value={pipeline} onChange={event=>{setPipeline(event.target.value as typeof pipeline);setPage(0);}} className="w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm">
             <option value="ALL">All pipeline states</option>{PIPELINE.map(value=><option key={value}>{value}</option>)}
           </select>
         </label>
