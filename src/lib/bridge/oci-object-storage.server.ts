@@ -135,6 +135,7 @@ async function signedFetch(opts: {
   path: string;
   body?: unknown;
   timeoutMs?: number;
+  extraHeaders?: Record<string, string>;
 }) {
   const url = new URL(opts.path, endpoint(opts.cfg.region));
   const body = opts.body === undefined ? undefined : JSON.stringify(opts.body);
@@ -146,7 +147,7 @@ async function signedFetch(opts: {
     contentType: body === undefined ? undefined : "application/json",
   });
   const safeHeaders = Object.fromEntries(
-    Object.entries(headers).map(([key, value]) => [toLatin1(key), toLatin1(value)]),
+    Object.entries({ ...headers, ...(opts.extraHeaders ?? {}) }).map(([key, value]) => [toLatin1(key), toLatin1(value)]),
   );
   // Fail closed when OCI signing/namespace/PAR requests stall. The caller receives
   // a bounded error instead of leaving the browser upload UI in "Preparing…" forever.
@@ -441,4 +442,111 @@ export async function fetchObjectResponse(key: string, bucket?: string) {
   // for a large poster to finish instead of aborting the body at the default
   // 15-second control-plane deadline.
   return signedFetch({ cfg, method: "GET", path, timeoutMs: 120_000 });
+}
+
+
+/** Read an existing OCI object and calculate a SHA-256 fingerprint without copying or modifying it. */
+export async function readObjectSha256(key: string, expectedByteSize: number, bucket?: string) {
+  if (!Number.isSafeInteger(expectedByteSize) || expectedByteSize <= 0) {
+    throw new Error("Expected byte size must be a positive safe integer");
+  }
+  const head = await verifyObject(key, undefined, bucket);
+  if (head.byteSize !== expectedByteSize) {
+    throw new Error(`OCI object size mismatch: expected ${expectedByteSize}, received ${head.byteSize}`);
+  }
+  const cfg = config();
+  const targetBucket = bucket?.trim() || cfg.bucket;
+  const namespace = await resolveNamespace(cfg);
+  const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}/o/${encodedObjectName(key)}`;
+  const res = await signedFetch({ cfg, method: "GET", path, timeoutMs: 30 * 60 * 1000 });
+  if (!res.ok || !res.body) throw new Error(`OCI SHA-256 read-back failed (${res.status})`);
+  const declaredSize = Number(res.headers.get("content-length") || 0);
+  if (declaredSize !== expectedByteSize) {
+    await res.body.cancel();
+    throw new Error(`OCI read-back size mismatch: expected ${expectedByteSize}, received ${declaredSize}`);
+  }
+  const hash = createHash("sha256");
+  const reader = res.body.getReader();
+  let byteSize = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      byteSize += value.byteLength;
+      if (byteSize > expectedByteSize) {
+        await reader.cancel();
+        throw new Error("OCI read-back exceeded the expected byte size");
+      }
+      hash.update(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (byteSize !== expectedByteSize) {
+    throw new Error(`OCI read-back size mismatch: expected ${expectedByteSize}, received ${byteSize}`);
+  }
+  return { key, bucket: targetBucket, byteSize, sha256: hash.digest("hex"), etag: head.etag, verified: true as const };
+}
+
+
+/**
+ * Read one bounded byte range from an existing OCI object. Each call is short
+ * enough for a serverless request; the caller persists the serializable SHA-256
+ * state and resumes with the next range. No object mutation is performed.
+ */
+export async function readObjectSha256Chunk(
+  key: string,
+  offset: number,
+  expectedByteSize: number,
+  expectedEtag: string | null,
+  chunkBytes = 8 * 1024 * 1024,
+  bucket?: string,
+) {
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset >= expectedByteSize) {
+    throw new Error("OCI verification offset is outside the object");
+  }
+  if (!Number.isSafeInteger(expectedByteSize) || expectedByteSize <= 0 ||
+      !Number.isSafeInteger(chunkBytes) || chunkBytes <= 0 || chunkBytes > 32 * 1024 * 1024) {
+    throw new Error("OCI verification chunk bounds are invalid");
+  }
+  const head = await verifyObject(key, undefined, bucket);
+  if (head.byteSize !== expectedByteSize || (expectedEtag && head.etag !== expectedEtag)) {
+    throw new Error("OCI object changed during resumable verification");
+  }
+  const end = Math.min(expectedByteSize - 1, offset + chunkBytes - 1);
+  const cfg = config();
+  const targetBucket = bucket?.trim() || cfg.bucket;
+  const namespace = await resolveNamespace(cfg);
+  const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}/o/${encodedObjectName(key)}`;
+  const res = await signedFetch({
+    cfg,
+    method: "GET",
+    path,
+    timeoutMs: 60_000,
+    extraHeaders: { range: `bytes=${offset}-${end}` },
+  });
+  if (res.status !== 206 || !res.body) {
+    if (res.body) await res.body.cancel();
+    throw new Error(`OCI ranged SHA-256 read-back failed (${res.status})`);
+  }
+  const contentRange = res.headers.get("content-range");
+  const expectedRange = `bytes ${offset}-${end}/${expectedByteSize}`;
+  if (contentRange !== expectedRange) {
+    await res.body.cancel();
+    throw new Error(`OCI ranged read-back returned an unexpected range: ${contentRange || "missing"}`);
+  }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.byteLength !== end - offset + 1) {
+    throw new Error("OCI ranged read-back byte count mismatch");
+  }
+  return {
+    key,
+    bucket: targetBucket,
+    offset,
+    nextOffset: end + 1,
+    byteSize: bytes.byteLength,
+    totalByteSize: expectedByteSize,
+    etag: head.etag,
+    bytesBase64: Buffer.from(bytes).toString("base64"),
+  };
 }

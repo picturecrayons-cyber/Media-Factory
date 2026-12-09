@@ -8,6 +8,12 @@ import { assertPermission, canOperateOnTitle, canReadTitle, hasStaffPermission }
 import { requireVerifiedActor } from "./session";
 import { loadTitle } from "./titles";
 import { writeAudit } from "./audit";
+import {
+  createResumableSha256,
+  finishResumableSha256,
+  updateResumableSha256,
+  type ResumableSha256State,
+} from "./resumable-sha256.ts";
 import { assertNotDevUser } from "./guards";
 import { persistVerifiedAsset } from "./asset-confirmation";
 import { downloadDecision } from "./delivery-policy";
@@ -367,6 +373,7 @@ export const listProductionAssets = createServerFn({ method: "GET" })
       file_size: number | string;
       content_type: string | null;
       source_kind: string | null;
+      mapping_status: string | null;
       verified_source: boolean;
     }>`
       select
@@ -376,12 +383,16 @@ export const listProductionAssets = createServerFn({ method: "GET" })
         production_asset.file_size,
         production_asset.content_type,
         production_asset.tags->>'source_kind' as source_kind,
+        production_asset.tags->>'mapping_status' as mapping_status,
         case
           when nullif(production_asset.tags->>'source_asset_id', '') is null then false
           else coalesce(
             source_asset.byte_size > 0
             and source_asset.storage_business_state = 'ACTIVE'
-            and source_asset.restore_state = 'READY',
+            and source_asset.restore_state = 'READY'
+            and production_asset.tags->>'verification_method' = 'OCI_HEAD_AND_SHA256_READBACK'
+            and production_asset.tags->>'sha256' ~ '^[a-f0-9]{64}$'
+            and nullif(production_asset.tags->>'verified_at', '') is not null,
             false
           )
         end as verified_source
@@ -401,7 +412,224 @@ export const listProductionAssets = createServerFn({ method: "GET" })
         fileSize: Number(row.file_size ?? 0),
         contentType: row.content_type,
         sourceKind: row.source_kind,
+        mappingStatus: row.mapping_status,
         verifiedSource: row.verified_source,
       })),
     };
+  });
+
+
+const AUTO_MAP_TITLE_IDS = new Set([
+  "858f0ec5a11bc9acd2e9c20266541a3a",
+  "f15e0a5385aaf8365f6ad730de747da0",
+  "cb8c141dc72d727a53a4f35d8851e100",
+]);
+
+function productionCategoryForAssetKind(kind: string): string | null {
+  if (kind === "master" || kind === "screener") return "raw_video";
+  if (["poster", "poster_vertical", "poster_horizontal", "thumbnail"].includes(kind)) return "stills";
+  if (["subtitle", "technical", "censor_certificate"].includes(kind)) return "documents";
+  return null;
+}
+
+/**
+ * Create Production register references to already stored OCI assets.
+ * This workflow performs HEAD + streamed SHA-256 read-back only: it never
+ * uploads, copies, moves, overwrites, deletes, or changes an OCI object.
+ */
+export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") throw new Error("Forbidden");
+    assertPermission(actor, "title.ingest_internal");
+    if (!AUTO_MAP_TITLE_IDS.has(data.titleId)) throw new Error("Automatic mapping is restricted to the approved three-title scope");
+
+    const title = await loadTitle(data.titleId);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    const sql = await getSql();
+    const { readObjectSha256Chunk, verifyObject } = await import("./oci-object-storage.server");
+    const CHUNK_BYTES = 32 * 1024 * 1024;
+
+    // One bounded range is read per request. The checkpoint is stored on the
+    // provisional register reference, so a browser refresh or serverless timeout
+    // resumes at the next byte without trusting a partial digest as verification.
+    return await sql.transaction(async (tx) => {
+      await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [title.id]);
+      const candidates = await tx<{
+        id: string;
+        kind: string;
+        s3_key: string;
+        content_type: string | null;
+        byte_size: number | string;
+        storage_business_state: string;
+        restore_state: string;
+      }>`
+        select id, kind, s3_key, content_type, byte_size, storage_business_state, restore_state
+        from bridge_assets
+        where title_id = ${title.id}
+          and byte_size > 0
+          and storage_business_state = 'ACTIVE'
+          and restore_state = 'READY'
+          and nullif(s3_key, '') is not null
+        order by created_at asc, id asc
+      `;
+
+      let unsupported = 0;
+      let alreadyMapped = 0;
+      for (const asset of candidates) {
+        const category = productionCategoryForAssetKind(asset.kind);
+        if (!category) { unsupported += 1; continue; }
+        const byteSize = Number(asset.byte_size);
+        if (!Number.isSafeInteger(byteSize) || byteSize <= 0) {
+          throw new Error(`Bridge asset ${asset.id} has an invalid byte size`);
+        }
+        const existing = await tx<{ id: string; file_path: string; tags: Record<string, unknown> | null }>`
+          select id, file_path, tags from bridge_production_assets
+          where title_id = ${title.id} and tags->>'source_asset_id' = ${asset.id}
+          order by created_at desc limit 1
+        `;
+        if (existing.length && existing[0].file_path !== asset.s3_key) {
+          throw new Error(`Existing Production mapping points to a different OCI object for asset ${asset.id}`);
+        }
+        const existingRow = existing[0];
+        const tags = existingRow?.tags ?? {};
+
+        const head = await verifyObject(asset.s3_key, asset.content_type);
+        if (!head.etag) throw new Error(`OCI ETag is required for resumable verification of asset ${asset.id}`);
+        if (head.byteSize !== byteSize) {
+          throw new Error(`OCI HEAD size does not match the Bridge record for asset ${asset.id}`);
+        }
+        if (asset.content_type && head.contentType !== asset.content_type) {
+          throw new Error(`OCI content type does not match the Bridge record for asset ${asset.id}`);
+        }
+
+        const complete = tags.verification_method === "OCI_HEAD_AND_SHA256_READBACK"
+          && typeof tags.sha256 === "string" && /^[a-f0-9]{64}$/.test(tags.sha256)
+          && tags.object_etag === head.etag;
+        if (complete) { alreadyMapped += 1; continue; }
+
+        let checkpoint = tags.sha256_checkpoint as ResumableSha256State | undefined;
+        let offset = Number(tags.verification_progress_bytes ?? 0);
+        let checkpointEtag = typeof tags.verification_etag === "string" ? tags.verification_etag : null;
+        if (!checkpoint || !Number.isSafeInteger(offset) || offset < 0 ||
+            checkpoint.bytes !== offset || (checkpointEtag && head.etag !== checkpointEtag)) {
+          // The source object changed or the checkpoint is malformed. Start a
+          // fresh whole-object hash against the current stable ETag.
+          checkpoint = createResumableSha256();
+          offset = 0;
+          checkpointEtag = head.etag;
+        }
+        if (offset >= byteSize) {
+          throw new Error(`Invalid resumable SHA-256 offset for asset ${asset.id}`);
+        }
+
+        const chunk = await readObjectSha256Chunk(
+          asset.s3_key, offset, byteSize, checkpointEtag ?? head.etag, CHUNK_BYTES,
+        );
+        const nextState = updateResumableSha256(checkpoint, Buffer.from(chunk.bytesBase64, "base64"));
+        if (nextState.bytes !== chunk.nextOffset || nextState.bytes > byteSize) {
+          throw new Error(`Resumable SHA-256 byte offset mismatch for asset ${asset.id}`);
+        }
+
+        const sourceFileKey = asset.s3_key.replace(/\.verified\/[a-f0-9]{32}$/i, "");
+        const fileName = sourceFileKey.split("/").filter(Boolean).at(-1) || `asset-${asset.id}`;
+        const baseTags = {
+          source_asset_id: asset.id,
+          source_kind: asset.kind,
+          mapping_method: "EXISTING_OBJECT_REFERENCE_NO_COPY",
+        };
+
+        if (nextState.bytes < byteSize) {
+          const progressTags = {
+            ...baseTags,
+            mapping_status: "VERIFYING",
+            verification_progress_bytes: nextState.bytes,
+            verification_etag: head.etag,
+            sha256_checkpoint: nextState,
+          };
+          if (existingRow) {
+            await tx`
+              update bridge_production_assets
+              set tags = coalesce(tags, '{}'::jsonb) || ${JSON.stringify(progressTags)}::jsonb,
+                  updated_at = now()
+              where id = ${existingRow.id} and title_id = ${title.id} and file_path = ${asset.s3_key}
+            `;
+          } else {
+            await tx`
+              insert into bridge_production_assets
+                (title_id, category, file_name, file_path, file_size, content_type, tags)
+              values (${title.id}, ${category}, ${fileName}, ${asset.s3_key}, ${byteSize}, ${asset.content_type}, ${JSON.stringify(progressTags)}::jsonb)
+            `;
+          }
+          return {
+            titleId: title.id, inProgress: true, assetId: asset.id,
+            verifiedBytes: nextState.bytes, totalBytes: byteSize,
+            mapped: 0, alreadyMapped, unsupported,
+          };
+        }
+
+        const sha256 = finishResumableSha256(nextState);
+        const verifiedTags = {
+          ...baseTags,
+          sha256,
+          object_etag: head.etag,
+          verified_at: new Date().toISOString(),
+          verification_method: "OCI_HEAD_AND_SHA256_READBACK",
+        };
+        if (existingRow) {
+          await tx`
+            update bridge_production_assets
+            set tags = (coalesce(tags, '{}'::jsonb) - 'sha256_checkpoint' - 'mapping_status' - 'verification_progress_bytes' - 'verification_etag')
+                || ${JSON.stringify(verifiedTags)}::jsonb,
+                updated_at = now()
+            where id = ${existingRow.id} and title_id = ${title.id} and file_path = ${asset.s3_key}
+          `;
+        } else {
+          await tx`
+            insert into bridge_production_assets
+              (title_id, category, file_name, file_path, file_size, content_type, tags)
+            values (${title.id}, ${category}, ${fileName}, ${asset.s3_key}, ${byteSize}, ${asset.content_type}, ${JSON.stringify(verifiedTags)}::jsonb)
+          `;
+        }
+
+        const posterKey = ["poster", "poster_vertical"].includes(asset.kind) ? asset.s3_key : null;
+        const masterKey = asset.kind === "master" ? asset.s3_key : null;
+        if (posterKey || masterKey) {
+          await tx`
+            update bridge_titles
+            set poster_key = coalesce(poster_key, ${posterKey}),
+                master_key = coalesce(master_key, ${masterKey}),
+                updated_at = now()
+            where id = ${title.id}
+          `;
+        }
+        await writeAudit({
+          actorUserId: actor.userId,
+          action: "asset.production_no_copy_auto_map",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: {
+            assetId: asset.id,
+            sha256,
+            verification: "OCI_HEAD_AND_SHA256_READBACK",
+            objectMutation: "NONE",
+            resumable: true,
+            byteSize,
+          },
+        }, tx);
+        return {
+          titleId: title.id, inProgress: true, assetId: asset.id,
+          verifiedBytes: byteSize, totalBytes: byteSize,
+          mapped: existingRow ? 0 : 1, alreadyMapped, unsupported,
+        };
+      }
+
+      return {
+        titleId: title.id, inProgress: false, mapped: 0,
+        alreadyMapped, unsupported, verifiedAssetCount: candidates.length - unsupported,
+      };
+    });
   });

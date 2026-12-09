@@ -17,6 +17,7 @@ import {
   confirmAssetUpload,
   listTitleAssets,
   listProductionAssets,
+  autoMapVerifiedProductionAssets,
   requestAssetDownload,
   requestAssetUpload,
 } from "@/lib/bridge/assets";
@@ -290,6 +291,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           assets={productionAssets}
           loading={productionAssetsQ.isPending}
           error={productionAssetsQ.error instanceof Error ? productionAssetsQ.error.message : null}
+          canAutoMap={actor.internalRole === "super_admin"}
         />
       ) : null}
     </div>
@@ -319,6 +321,7 @@ type ProductionAssetView = {
   contentType: string | null;
   sourceKind: string | null;
   verifiedSource: boolean;
+  mappingStatus?: string | null;
 };
 
 function ProductionAssetsPanel({
@@ -328,6 +331,7 @@ function ProductionAssetsPanel({
   assets,
   loading,
   error,
+  canAutoMap,
 }: {
   titleId: string;
   masterLanguage: MasterLanguage | null;
@@ -335,6 +339,7 @@ function ProductionAssetsPanel({
   assets: ProductionAssetView[];
   loading: boolean;
   error: string | null;
+  canAutoMap: boolean;
 }) {
   const qc = useQueryClient();
   const saveLanguage = useMutation({
@@ -342,6 +347,32 @@ function ProductionAssetsPanel({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["bridge-title", titleId] });
     },
+  });
+  const [verificationProgress, setVerificationProgress] = useState<string | null>(null);
+  const autoMap = useMutation({
+    mutationFn: async () => {
+      let result = await autoMapVerifiedProductionAssets({ data: { titleId } });
+      let mapped = 0;
+      let alreadyMapped = 0;
+      let unsupported = 0;
+      while (result.inProgress) {
+        mapped += result.mapped;
+        alreadyMapped = Math.max(alreadyMapped, result.alreadyMapped);
+        unsupported = Math.max(unsupported, result.unsupported);
+        setVerificationProgress(
+          "Asset " + result.assetId + ": " + formatProductionBytes(result.verifiedBytes ?? 0) + " / " + formatProductionBytes(result.totalBytes ?? 0) + " SHA-256 verified",
+        );
+        result = await autoMapVerifiedProductionAssets({ data: { titleId } });
+      }
+      setVerificationProgress(null);
+      return { ...result, mapped: mapped + result.mapped, alreadyMapped: Math.max(alreadyMapped, result.alreadyMapped), unsupported: Math.max(unsupported, result.unsupported) };
+    },
+    onSuccess: async () => {
+      setVerificationProgress(null);
+      await qc.invalidateQueries({ queryKey: ["bridge-production-assets", titleId] });
+      await qc.invalidateQueries({ queryKey: ["bridge-title", titleId] });
+    },
+    onError: () => setVerificationProgress(null),
   });
   const videos = assets.filter((asset) => asset.category === "raw_video");
   const artwork = assets.filter((asset) => asset.category === "stills");
@@ -358,6 +389,16 @@ function ProductionAssetsPanel({
         <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">
           {assets.length} linked
         </span>
+        {canAutoMap ? (
+          <button
+            type="button"
+            disabled={autoMap.isPending}
+            onClick={() => autoMap.mutate()}
+            className="rounded-full bg-fg px-4 py-2 text-xs font-semibold text-bg disabled:opacity-50"
+          >
+            {autoMap.isPending ? "Verifying existing OCI assets…" : "Auto-map verified OCI assets"}
+          </button>
+        ) : null}
       </div>
       <div className="mt-5 max-w-md rounded-xl border border-line bg-elevated/30 p-4">
         <label className="block text-sm font-semibold" htmlFor="bridge-master-language">Master language</label>
@@ -380,6 +421,10 @@ function ProductionAssetsPanel({
         </p>
       </div>
       {error ? <p role="alert" className="mt-4 text-sm text-red-600">Production assets unavailable: {error}</p> : null}
+      {autoMap.isError ? <p role="alert" className="mt-3 text-sm text-red-600">Asset mapping blocked: {autoMap.error instanceof Error ? autoMap.error.message : "Verification failed."}</p> : null}
+      {verificationProgress ? <p className="mt-3 text-sm text-muted">{verificationProgress}. Safe to resume if interrupted.</p> : null}
+      {autoMap.data ? <p className="mt-3 text-sm text-muted">Mapping complete: {autoMap.data.mapped} linked · {autoMap.data.alreadyMapped} already linked · {autoMap.data.unsupported} unsupported.</p> : null}
+      {canAutoMap ? <p className="mt-2 text-xs text-muted">Super Admin only. Existing OCI objects are HEAD-checked and SHA-256 read back. No upload, copy, move, overwrite or deletion is performed. Existing title pointers are preserved.</p> : null}
       {loading ? <p className="mt-4 text-sm text-muted">Loading Production register…</p> : null}
       {!loading && !error && assets.length === 0 ? (
         <div className="mt-4 rounded-xl border border-dashed border-line p-5 text-sm text-muted">
@@ -414,7 +459,7 @@ function ProductionAssetsPanel({
                           </p>
                         </div>
                         <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold">
-                          {asset.verifiedSource ? "Verified source" : "Reference"}
+                          {asset.mappingStatus === "VERIFYING" ? "Verification in progress" : asset.verifiedSource ? "Verified source" : "Reference"}
                         </span>
                       </div>
                     </article>
