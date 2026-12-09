@@ -99,7 +99,7 @@ function RecordsDesk() {
               const canArchive = !record.archivedAt && record.status === "DRAFT" && dependencyCount === 0;
               return (
                 <tr key={record.id} className="border-t border-line align-top">
-                  <td className="p-3"><div className="font-semibold">{record.name}</div><div className="mt-1 max-w-56 break-all font-mono text-[10px] text-muted">{record.id}</div>{record.archivedAt ? <div className="mt-1 text-xs text-muted">Archived: {new Date(record.archivedAt).toLocaleString()}</div> : null}</td>
+                  <td className="p-3"><Link to="/title/$id" params={{ id: record.id }} className="font-semibold underline-offset-2 hover:underline">{record.name}</Link><div className="mt-1 max-w-56 break-all font-mono text-[10px] text-muted">{record.id}</div>{record.archivedAt ? <div className="mt-1 text-xs text-muted">Archived: {new Date(record.archivedAt).toLocaleString()}</div> : null}</td>
                   <td className="p-3">{record.status}</td>
                   <td className="p-3 tabular-nums">{record.assets}</td>
                   <td className="p-3 text-xs">Rights: {record.rightsGrants}<br />Legal: {record.legalCases}<br />QC: {record.qcCases}</td>
