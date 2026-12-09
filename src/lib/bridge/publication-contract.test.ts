@@ -20,14 +20,16 @@ function harness(
     delivery_status: "READY",
   },
   licenseAvailable = true,
-  commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+  commercialTerms = { rightsOwnerSharePct: 65, distributorSharePct: 35, exploitationModel: "TVOD", agreementVersion: "title-specific-agreement-v2" },
+  titleStatus = "LICENSED",
+  existingPublication: { authorization_status: string; revoked_at: string | null } | null = null,
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
     id: "title-1",
     slug: "film",
     name: "Film",
-    status: "LICENSED",
+    status: titleStatus,
     language: "Malayalam",
     master_key: "sealed/master",
     poster_key: "sealed/poster",
@@ -44,6 +46,9 @@ function harness(
     const query = strings.join("?");
     if (query.includes("from bridge_title_licenses"))
       return licenseAvailable ? [license] : [];
+    if (query.includes("select id,status from bridge_titles")) return [title];
+    if (query.includes("from bridge_loop_publications"))
+      return existingPublication ? [existingPublication] : [];
     if (query.includes("from bridge_titles")) return [title];
     if (query.includes("select evidence from bridge_rights_grants"))
       return [
@@ -202,16 +207,43 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
   assert.equal(producerSharePaise(10000, 20), 2000);
 });
 
-test("Loop publication rejects a wrong revenue split, exploitation model or agreement version", async () => {
+test("Loop publication accepts title-specific TVOD terms without a universal revenue split", async () => {
+  for (const commercialTerms of [
+    { rightsOwnerSharePct: 65, distributorSharePct: 35, exploitationModel: "TVOD", agreementVersion: "agreement-a" },
+    { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: "agreement-b" },
+    { feePaise: 250000, exploitationModel: "TVOD", agreementVersion: "agreement-c" },
+  ]) {
+    const h = harness([grant], true, false, undefined, true, commercialTerms);
+    const result = await h.authorize({ context, data });
+    assert.equal((result as { status: string }).status, "AUTHORIZED");
+  }
+});
+
+test("Loop publication rejects malformed title-specific commercial terms", async () => {
   const invalidSnapshots = [
-    { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "FREE", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "wrong-version" },
+    { rightsOwnerSharePct: 65, distributorSharePct: 30, exploitationModel: "TVOD", agreementVersion: "agreement-a" },
+    { rightsOwnerSharePct: 65, exploitationModel: "TVOD", agreementVersion: "agreement-a" },
+    { rightsOwnerSharePct: 65, distributorSharePct: 35, exploitationModel: "FREE", agreementVersion: "agreement-a" },
+    { rightsOwnerSharePct: 65, distributorSharePct: 35, exploitationModel: "TVOD", agreementVersion: " " },
   ];
   for (const commercialTerms of invalidSnapshots) {
     const h = harness([grant], true, false, undefined, true, commercialTerms);
     await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
     assert.equal(h.writes.length, 0);
   }
+});
+
+test("DRAFT titles cannot pass Loop publication authorization", async () => {
+  const h = harness([grant], true, false, undefined, true, undefined, "DRAFT");
+  await assert.rejects(h.authorize({ context, data }), /Draft titles cannot be authorized for Loop/);
+  assert.equal(h.writes.length, 0);
+});
+
+test("revoked publication authorization cannot be silently restored", async () => {
+  const h = harness(
+    [grant], true, false, undefined, true, undefined, "LICENSED",
+    { authorization_status: "revoked", revoked_at: "2026-12-01T00:00:00.000Z" },
+  );
+  await assert.rejects(h.authorize({ context, data }), /Revoked publication authorization is immutable/);
+  assert.equal(h.writes.length, 0);
 });
