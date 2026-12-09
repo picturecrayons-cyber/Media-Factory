@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listTitles } from "@/lib/bridge/titles";
-import { getDashboardSession } from "@/lib/bridge/session";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 
 export const Route = createFileRoute("/dashboard")({
@@ -36,20 +35,11 @@ function Dashboard() {
 }
 
 function DashboardBody() {
-  const dashboardQ = useQuery({
-    queryKey: ["bridge-dashboard-session"],
-    queryFn: () => getDashboardSession(),
-    retry: false,
-  });
   const titlesQ = useQuery({
     queryKey: ["bridge-titles"],
     queryFn: () => listTitles(),
-    enabled: dashboardQ.isSuccess,
     retry: 1,
   });
-
-  if (dashboardQ.isPending) return <p className="text-sm text-muted">Checking access…</p>;
-  if (dashboardQ.isError) return <p role="alert" className="text-sm text-accent">Super Admin access required.</p>;
 
   const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
   const actionItems = titles.filter((title) => title.status in ACTION_GUIDANCE);

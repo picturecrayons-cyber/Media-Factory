@@ -178,9 +178,16 @@ export const getDashboardSession = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
-    if (!canAccessDashboard(actor)) throw new Error("Super admin access required");
-    return { profile: actor };
+    const actor = await requireActor(context.userId);
+    const superAdmin = actor.emailVerified &&
+      actor.internalRole === "super_admin" &&
+      canAccessDashboard(actor);
+    return {
+      userId: context.userId,
+      profile: actor,
+      home: workspaceHome(actor),
+      access: { superAdmin },
+    };
   });
 
 export const getBridgePublicStatus = createServerFn({ method: "GET" }).handler(async () => {
