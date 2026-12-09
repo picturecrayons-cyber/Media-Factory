@@ -140,13 +140,16 @@ async function harness() {
       "@/lib/auth/middleware": { authMiddleware: {} },
       "@/lib/db": { getSql: async () => poolSql },
       "@/lib/bridge/rbac": rbac,
-      "@/lib/bridge/internal-test-records-policy": { INTERNAL_TEST_RECORD_DEPENDENCY_TABLES, lockInternalTestRecordDependencies },
+      "@/lib/bridge/internal-test-records-policy": {
+        INTERNAL_TEST_RECORD_DEPENDENCY_TABLES,
+        lockInternalTestRecordDependencies: (sql: SqlAdapter) => lockInternalTestRecordDependencies(sql, schema),
+      },
       "@/lib/bridge/session": { requireVerifiedActor: async (userId: string) => userId === admin.userId ? admin : studio },
       "@/lib/bridge/guards": { assertNotDevUser: () => undefined },
       "@/lib/bridge/audit": { writeAudit: async (event: any, tx: SqlAdapter) => {
         if (failAudit) throw new Error("synthetic audit failure");
         await tx.query(
-          "insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata) values($1,$2,$3,$4,$5)",
+          `insert into ${schema}.bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata) values($1,$2,$3,$4,$5)`,
           [event.actorUserId,event.action,event.entityType,event.entityId,JSON.stringify(event.metadata ?? {})],
         );
       } },
@@ -261,7 +264,7 @@ test("dependency SHARE locks block concurrent inserts until archive transaction 
     await second.query("rollback");
     await first.query("commit");
     await second.query("begin");
-    await second.query("insert into bridge_assets(id,title_id) values('concurrent-asset','qa-title-0001')");
+    await second.query("insert into bridge_assets(id,title_id,kind,s3_key,created_by) values('concurrent-asset','qa-title-0001','screener','qa/concurrent-asset','admin-test-user')");
     await second.query("commit");
     assert.equal((await h.pool.query("select count(*)::int as count from bridge_assets where id='concurrent-asset'")).rows[0].count, 1);
   } catch (error) {
