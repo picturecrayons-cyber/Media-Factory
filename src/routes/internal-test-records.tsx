@@ -56,6 +56,7 @@ function RecordsDesk() {
   if (recordsQ.isPending) return <p>Loading internal test records…</p>;
   if (recordsQ.isError) return <p role="alert">Internal test records could not be loaded. Refresh to retry.</p>;
   const records = recordsQ.data?.records ?? [];
+  const archiveReady = recordsQ.data?.archiveReady === true;
 
   return (
     <div className="space-y-6">
@@ -67,6 +68,8 @@ function RecordsDesk() {
         </div>
         <Link to="/internal" className="text-sm font-semibold underline">Back to Operations Desk</Link>
       </div>
+
+      {!archiveReady ? <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm">Soft-archive is disabled because this database is missing required dependency tables. Restore remains available for previously archived records. Complete the Testing schema verification before enabling archive.</p> : null}
 
       <div className="grid gap-3 sm:grid-cols-3">
         <Summary label="Classified records" value={records.length} />
@@ -96,7 +99,7 @@ function RecordsDesk() {
           <tbody>
             {records.map((record) => {
               const dependencyCount = Object.values(record.dependencies).reduce((sum, count) => sum + count, 0);
-              const canArchive = !record.archivedAt && record.status === "DRAFT" && dependencyCount === 0;
+              const canArchive = archiveReady && !record.archivedAt && record.status === "DRAFT" && dependencyCount === 0;
               return (
                 <tr key={record.id} className="border-t border-line align-top">
                   <td className="p-3"><Link to="/title/$id" params={{ id: record.id }} className="font-semibold underline-offset-2 hover:underline">{record.name}</Link><div className="mt-1 max-w-56 break-all font-mono text-[10px] text-muted">{record.id}</div>{record.archivedAt ? <div className="mt-1 text-xs text-muted">Archived: {new Date(record.archivedAt).toLocaleString()}</div> : null}</td>
@@ -104,7 +107,7 @@ function RecordsDesk() {
                   <td className="p-3 tabular-nums">{record.assets}</td>
                   <td className="p-3 text-xs">Rights: {record.rightsGrants}<br />Legal: {record.legalCases}<br />QC: {record.qcCases}</td>
                   <td className="p-3"><span className={dependencyCount ? "font-semibold text-amber-600" : "text-emerald-600"}>{dependencyCount} primary rows</span><details className="mt-1 text-xs text-muted"><summary className="cursor-pointer">View checks</summary><div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">{Object.entries(record.dependencies).filter(([, count]) => count > 0).map(([key, count]) => <span key={key}>{key}: {count}</span>)}</div></details></td>
-                  <td className="p-3">{record.archivedAt ? <Button size="sm" variant="outline" disabled={restoreMut.isPending} onClick={() => restoreMut.mutate(record.id)}>Restore</Button> : <Button size="sm" variant="outline" disabled={!canArchive || archiveMut.isPending} onClick={() => { setArchiveTarget(record.id); setReason(""); }} title={!canArchive ? "Archive is blocked until the record is DRAFT and all dependencies are zero." : "Prepare reversible soft-archive"}>Prepare archive</Button>}</td>
+                  <td className="p-3">{record.archivedAt ? <Button size="sm" variant="outline" disabled={restoreMut.isPending} onClick={() => restoreMut.mutate(record.id)}>Restore</Button> : <Button size="sm" variant="outline" disabled={!canArchive || archiveMut.isPending} onClick={() => { setArchiveTarget(record.id); setReason(""); }} title={!canArchive ? (!archiveReady ? "Archive is disabled until all dependency tables exist in this environment." : "Archive is blocked until the record is DRAFT and all dependencies are zero.") : "Prepare reversible soft-archive"}>Prepare archive</Button>}</td>
                 </tr>
               );
             })}

@@ -7,7 +7,7 @@ import { assertPermission } from "@/lib/bridge/rbac";
 import { requireVerifiedActor } from "@/lib/bridge/session";
 import { assertNotDevUser } from "@/lib/bridge/guards";
 import { writeAudit } from "@/lib/bridge/audit";
-import { lockInternalTestRecordDependencies } from "@/lib/bridge/internal-test-records-policy";
+import { INTERNAL_TEST_RECORD_DEPENDENCY_TABLES, lockInternalTestRecordDependencies } from "@/lib/bridge/internal-test-records-policy";
 
 async function requireTestRecordsAdmin(userId: string) {
   assertNotDevUser(userId);
@@ -124,6 +124,11 @@ export const listInternalTestRecords = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     await requireTestRecordsAdmin(context.userId);
     const sql = await getSql();
+    const missingDependencyTables = await sql.query<{ table_name: string }>(
+      "select table_name from unnest($1::text[]) as required(table_name) where to_regclass('public.' || table_name) is null",
+      [[...INTERNAL_TEST_RECORD_DEPENDENCY_TABLES]],
+    );
+    const archiveReady = missingDependencyTables.length === 0;
     const titles = await sql<{
       id: string; name: string; status: string; owner_account_type: string;
       updated_at: string | Date; created_at: string | Date; archived_at: string | Date | null;
@@ -150,8 +155,9 @@ export const listInternalTestRecords = createServerFn({ method: "GET" })
       assets: Number(title.assets), rightsGrants: Number(title.rights_grants),
       legalCases: Number(title.legal_cases), qcCases: Number(title.qc_cases),
       dependencies: { assets: Number(title.assets), rightsGrants: Number(title.rights_grants), legalCases: Number(title.legal_cases), qcCases: Number(title.qc_cases) },
+      archiveReady,
     })));
-    return { records };
+    return { records, archiveReady, missingDependencyTableCount: missingDependencyTables.length };
   });
 
 const archiveInput = z.object({ titleId: z.string().min(8), reason: z.string().trim().min(8).max(500) });
