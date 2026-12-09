@@ -6,6 +6,7 @@ import { assertPermission, canAccessAdminWorkstations } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
+import { isBuyerMarketplaceEligible } from "./buyer-visibility";
 
 async function actorFor(userId: string) {
   assertNotDevUser(userId);
@@ -141,6 +142,6 @@ export const setBuyerPublicationGate = createServerFn({ method: "POST" })
         where title_id=${data.titleId}`;
     }
     await writeAudit({actorUserId:actor.userId,action:`buyer_gate.${data.gate.toLowerCase()}.${data.decision.toLowerCase()}`,entityType:"bridge_title",entityId:data.titleId,metadata:{gate:data.gate,decision:data.decision,notes:data.notes??null}});
-    const result=await sql<{ok:boolean}>`select public.bridge_title_buyer_visibility(${data.titleId}) as ok`;
-    return {ok:true,gate:data.gate,decision:data.decision,publishable:result[0]?.ok===true};
+    const publishable = await isBuyerMarketplaceEligible(data.titleId);
+    return {ok:true,gate:data.gate,decision:data.decision,publishable};
   });
