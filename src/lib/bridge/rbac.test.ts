@@ -11,7 +11,7 @@ const actor = (
   emailVerified = true,
 ): Actor => ({ userId, emailVerified, accountType, internalRole });
 const creator = (verified = true) => actor("creator-a", "independent_creator", null, verified);
-const studio = () => actor("studio-a", "studio");
+const studio = (): Actor => ({ ...actor("studio-a", "studio"), organizationId: "studio-org-a" });
 const buyer = () => actor("buyer-a", "buyer");
 const investor = () => actor("investor-a", "investor");
 const admin = () => actor("admin-a", "independent_creator", "admin");
@@ -31,7 +31,9 @@ describe("PRD authorization matrix", () => {
     for (const owner of [creator(), studio()]) {
       assert.equal(hasPermission(owner, "title.create"), true);
       assert.equal(hasPermission(owner, "asset.sign_upload"), true);
-      assert.equal(canReadTitle(owner, { ownerUserId: owner.userId, status: "DRAFT" }), true);
+      assert.equal(canReadTitle(owner, owner.accountType === "studio"
+        ? { ownerUserId: owner.userId, ownerAccountType: "studio", ownerOrganizationId: owner.organizationId, status: "DRAFT" }
+        : { ownerUserId: owner.userId, ownerAccountType: "independent_creator", status: "DRAFT" }), true);
       assert.equal(canReadTitle(owner, { ownerUserId: "other-org-user", status: "DRAFT" }), false);
       assert.equal(
         canReadTitle(owner, { ownerUserId: "other-org-user", status: "LIVE_FOR_BUYERS" }),
