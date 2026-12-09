@@ -48,8 +48,10 @@ function buildWorkflowHandler() {
     });
     queries.push(query);
     if (/from bridge_rights_grants/i.test(query)) return [grant as T];
-    if (/from bridge_qc_cases/i.test(query) && /reviewer_findings/i.test(query)) return [qcCase as T];
-    if (/from bridge_qc_cases/i.test(query)) return [{ status: qcCase.status } as T];
+    if (/from bridge_qc_cases/i.test(query) && /reviewed_at\s*,\s*reviewer_findings/i.test(query))
+      return [{ ...qcCase, master_matches: true, poster_matches: true } as T];
+    if (/from bridge_qc_cases/i.test(query))
+      return [{ status: qcCase.status, master_matches: true, poster_matches: true } as T];
     if (/from bridge_legal_cases/i.test(query)) return [legalCase as T];
     return [];
   }) as unknown as Sql;
@@ -159,7 +161,13 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
       data: { titleId: role.titleId },
     }) as {
       grants: Array<{ evidence: Array<{ agreementReference?: string }> }>;
-      qc: { status: string; reviewer_findings: Array<{ note: string }>; reviewed_at?: string } | null;
+      qc: {
+        status: string;
+        master_matches?: boolean;
+        poster_matches?: boolean;
+        reviewer_findings: Array<{ note: string }>;
+        reviewed_at?: string;
+      } | null;
       legal: { status: string } | null;
     };
     const statements = f.queries.slice(start);
@@ -172,7 +180,7 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
       `${role.name} legal evidence query scope`,
     );
     assert.equal(
-      statements.some((query) => /reviewer_findings/i.test(query)),
+      statements.some((query) => /(?:^|,)\\s*(?:q\\.)?reviewer_findings\\s*(?:,|from)\\b/i.test(query)),
       role.qc,
       `${role.name} QC findings query scope`,
     );
@@ -184,6 +192,9 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
     if (!role.qc) {
       assert.equal((result.qc?.reviewer_findings ?? []).length, 0);
       assert.equal(result.qc?.reviewed_at, undefined);
+      assert.equal(result.qc?.status, "PASSED");
+      assert.equal(result.qc?.master_matches, true);
+      assert.equal(result.qc?.poster_matches, true);
     }
   }
 
