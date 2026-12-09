@@ -11,7 +11,8 @@ import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
-import { assertBuyerPublishable, filterEligibleBuyerTitles, getBuyerGateStatus, listBuyerMarketplaceEligible } from "./buyer-visibility";
+import { assertBuyerPublishable, getBuyerGateStatus, listBuyerMarketplaceEligible } from "./buyer-visibility";
+import { filterEligibleBuyerTitles } from "./rights-coverage";
 import { submitTitleForQc } from "./title-submission";
 
 type TitleRow = {
