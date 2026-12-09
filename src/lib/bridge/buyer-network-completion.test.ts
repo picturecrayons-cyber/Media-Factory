@@ -16,7 +16,7 @@ test("buyer content mapping is separate from buyer title access, deals and publi
  assert.doesNotMatch(source,/insert into bridge_loop_publications/i);
  assert.doesNotMatch(source,/sendTransactionalEmail|bridge_notification_outbox/);
  assert.match(source,/listBuyerContentTargets/);
- assert.match(source,/record_classification===\"TEST\"/);
+ assert.match(source,/record_classification==="TEST"/);
  assert.match(source,/Internal test, archived or merged title records cannot be mapped/);
  assert.match(source,/Internal test, archived or merged concept records cannot be mapped/);
  const consoleSource=await readFile(new URL("../../components/bridge/buyer-network-console.tsx",import.meta.url),"utf8");
