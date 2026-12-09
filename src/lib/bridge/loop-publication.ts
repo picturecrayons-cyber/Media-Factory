@@ -423,8 +423,15 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
     return {
       titles: rows.map((r) => {
         const titleGrants = grants.filter((grant) => grant.title_id === r.id);
+        // Prefer the grant explicitly attached to the active title licence when
+        // more than one VALID grant covers the same publication request.
+        const prioritizedTitleGrants = [...titleGrants].sort(
+          (left, right) =>
+            Number(right.id === r.active_title_license_grant_id) -
+            Number(left.id === r.active_title_license_grant_id),
+        );
         const coveringGrant = r.loop_title_id
-          ? findCoveringRightsGrant(titleGrants, {
+          ? findCoveringRightsGrant(prioritizedTitleGrants, {
               destination: "CRAYONS_LOOP",
               territories: r.territories || [],
               languages: r.languages || [],
@@ -432,7 +439,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
               windowStart: iso(r.window_start),
               windowEnd: iso(r.window_end),
             })
-          : titleGrants.find((grant) =>
+          : prioritizedTitleGrants.find((grant) =>
               Boolean(grant.window_start && grant.window_end) &&
               Boolean(findCoveringRightsGrant([grant], {
                 destination: "CRAYONS_LOOP",
@@ -444,7 +451,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
               })),
             ) ?? null;
         const legalCases = Array.isArray(r.legal_cases) ? r.legal_cases : [];
-        const evidenceGrant = coveringGrant ?? titleGrants[0] ?? null;
+        // Never attach legal/commercial evidence from an unrelated fallback grant.
+        const evidenceGrant = coveringGrant;
         const legalCase = evidenceGrant
           ? legalCases.find((legal) => legal.grantId === evidenceGrant.id) ?? null
           : null;
