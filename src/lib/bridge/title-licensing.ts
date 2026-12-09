@@ -176,6 +176,13 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     throw new Error("This approved 80:20 TVOD licence flow is scoped to Jananam");
   if (lic.title_status !== "RIGHTS_REVIEW")
     throw new Error("Jananam must remain in RIGHTS_REVIEW until this independent legal approval");
+  const [submission] = await tx<{ submission_status: string; receipt_reference: string | null }>`
+    select submission_status, receipt_reference
+    from bridge_title_submission_intake where title_id = ${lic.title_id} for update
+  `;
+  if (submission?.submission_status !== "SUBMITTED" || !submission.receipt_reference) {
+    throw new Error("A genuine owner Finished Film receipt is required before legal licence approval");
+  }
   if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
   const evidence = await tx<{ required: number; verified: number }>`
