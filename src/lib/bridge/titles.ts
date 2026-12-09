@@ -11,7 +11,7 @@ import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
-import { assertBuyerPublishable, getBuyerGateStatus, listBuyerMarketplaceEligible } from "./buyer-visibility";
+import { assertBuyerPublishable, filterEligibleBuyerTitles, getBuyerGateStatus, listBuyerMarketplaceEligible } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
 
 type TitleRow = {
@@ -349,18 +349,19 @@ export const listTitles = createServerFn({ method: "GET" })
           where t.merged_into_title_id is null
             and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
             and public.bridge_title_buyer_visibility(t.id)
-          order by t.updated_at desc limit 200
+          order by t.updated_at desc
         `;
       } else {
         rows = await sql<TitleRow>`
           select t.* from bridge_titles t
           where t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
             and public.bridge_title_buyer_visibility(t.id)
-          order by t.updated_at desc limit 200
+          order by t.updated_at desc
         `;
       }
       const eligibleIds = await listBuyerMarketplaceEligible(rows.map((row) => row.id));
-      rows = rows.filter((row) => eligibleIds.has(row.id));
+      // Apply the page limit only after the full candidate set has been eligibility-checked.
+      rows = filterEligibleBuyerTitles(rows, eligibleIds, 200);
     } else {
       assertPermission(actor, "title.read_own");
       rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
