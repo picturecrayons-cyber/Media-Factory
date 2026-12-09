@@ -234,13 +234,22 @@ export const assignTitleEvidenceReviewer = createServerFn({ method: "POST" })
     const title = await loadTitle(data.titleId);
     if (!title) throw new Error("Title not found");
     await sql.transaction(async (tx) => {
-      await tx`
+      const revoked = await tx<{ reviewer_user_id: string; reviewer_role: string }>`
         update bridge_title_legal_reviewer_assignments
         set status = 'REVOKED', revoked_at = now(), revoked_by = ${actor.userId},
           revoke_reason = 'Replaced by a new active assignment'
         where title_id = ${title.id} and reviewer_user_id = ${data.reviewerUserId}
           and reviewer_role = ${data.reviewerRole} and status = 'ACTIVE'
+        returning reviewer_user_id, reviewer_role
       `;
+      for (const previous of revoked) {
+        await tx`
+          insert into bridge_title_evidence_events
+            (title_id, actor_user_id, event_type, event_data)
+          values (${title.id}, ${actor.userId}, 'REVIEWER_REVOKED',
+            jsonb_build_object('reviewerUserId', ${previous.reviewer_user_id}, 'reviewerRole', ${previous.reviewer_role}, 'reason', 'Replaced by a new active assignment'))
+        `;
+      }
       await tx`
         insert into bridge_title_legal_reviewer_assignments
           (title_id, reviewer_user_id, assigned_by, reason, status, assigned_at, reviewer_role)
