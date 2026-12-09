@@ -1,4 +1,4 @@
-import { PERMISSIONS, type AccountType, type InternalRole, type Permission, type TitleStatus } from "./types.ts";
+import { INTERNAL_ROLES, PERMISSIONS, type AccountType, type InternalRole, type Permission, type TitleStatus } from "./types.ts";
 
 const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
   viewer: ["title.read_catalog", "audit.read"],
@@ -102,12 +102,21 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
 }
 
 /**
- * Super Admin is an internal grant, not an account-type default. Block the
- * known invalid Studio/Buyer/Investor combinations while preserving the
- * explicitly assigned independent-creator founder dual-capability account.
+ * Internal roles are global staff grants, independent of the user's business
+ * account type. The explicit internal role is authoritative; permissionsFor()
+ * gives it precedence and never unions it with account permissions.
  */
-export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
-  return !(internalRole === "super_admin" && accountType !== "independent_creator");
+export function isValidInternalRoleAssignment(_accountType: AccountType, internalRole: InternalRole | null): boolean {
+  return internalRole === null || INTERNAL_ROLES.includes(internalRole);
+}
+
+/**
+ * Organization membership is a Studio-account capability, never a source of
+ * global staff authority. Internal actors must not acquire Studio org scope,
+ * even if a stale membership row still exists.
+ */
+export function shouldResolveStudioOrganizationScope(actor: Actor): boolean {
+  return actor.emailVerified && actor.accountType === "studio" && actor.internalRole === null;
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
