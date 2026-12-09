@@ -85,6 +85,13 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     poster_key: string | null;
   }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
+  const [submission] = await tx<{ submission_status: string; receipt_reference: string | null }>`
+    select submission_status, receipt_reference
+    from bridge_title_submission_intake where title_id = ${data.titleId} for update
+  `;
+  if (submission?.submission_status !== "SUBMITTED" || !submission.receipt_reference) {
+    throw new Error("A genuine owner Finished Film receipt is required before independent QC or Rights review");
+  }
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
   if (data.stage === "QC") {
