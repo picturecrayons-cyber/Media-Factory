@@ -193,6 +193,20 @@ export async function verifyDistributionPreflight(
   if (gates?.delivery_status !== "READY")
     reasons.push("Final delivery must be certified READY.");
 
+  const evidenceCounts = await sql<{ total: number; verified: number }>`
+    select count(*)::int as total,
+      count(*) filter (where status = 'VERIFIED')::int as verified
+    from bridge_title_evidence_requirements
+    where title_id = ${titleId}
+  `;
+  const totalEvidenceRequirements = Number(evidenceCounts[0]?.total ?? 0);
+  const verifiedEvidenceRequirements = Number(evidenceCounts[0]?.verified ?? 0);
+  if (totalEvidenceRequirements === 0) {
+    reasons.push("Title-specific owner evidence checklist has not been initialized.");
+  } else if (verifiedEvidenceRequirements !== totalEvidenceRequirements) {
+    reasons.push("Owner evidence review is incomplete (" + verifiedEvidenceRequirements + "/" + totalEvidenceRequirements + " requirements VERIFIED).");
+  }
+
   const licenses = rightsGrantId
     ? await sql<{ evidence: Array<{ commercialTerms?: CommercialTermsSummary }> }>`
     select evidence from bridge_rights_grants where id=${rightsGrantId}
@@ -318,6 +332,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       packaging_status: string | null;
       curation_status: string | null;
       delivery_status: string | null;
+      evidence_requirement_count: number;
+      evidence_verified_count: number;
     }>`
       select b.id, b.slug, b.name, b.status, b.language, b.master_key, b.poster_key,
              b.synopsis, b.year, b.runtime_minutes,
@@ -335,7 +351,9 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                from bridge_legal_cases lc
                where lc.title_id=b.id and lc.status='APPROVED'
              ), '[]'::jsonb) as legal_grant_ids,
-             g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status
+             g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status,
+             (select count(*)::int from bridge_title_evidence_requirements er where er.title_id=b.id) as evidence_requirement_count,
+             (select count(*)::int from bridge_title_evidence_requirements er where er.title_id=b.id and er.status='VERIFIED') as evidence_verified_count
       from bridge_titles b
       left join bridge_loop_publications p on p.bridge_title_id = b.id
       left join loop_titles l on l.id = p.loop_title_id
@@ -371,7 +389,9 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           commercialTerms?.distributorSharePct === 20 &&
           commercialTerms?.exploitationModel === "TVOD" &&
           commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+        const evidenceReady = Number(r.evidence_requirement_count) > 0 && Number(r.evidence_verified_count) === Number(r.evidence_requirement_count);
         const gatesReady =
+          evidenceReady &&
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
           r.curation_status === "APPROVED" &&
@@ -413,6 +433,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
         if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (Number(r.evidence_requirement_count) === 0) blockers.push("Owner evidence checklist has not been initialized");
+        else if (Number(r.evidence_verified_count) !== Number(r.evidence_requirement_count)) blockers.push("Owner evidence checklist is not fully VERIFIED");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
