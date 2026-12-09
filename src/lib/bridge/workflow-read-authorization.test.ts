@@ -35,7 +35,7 @@ function actor(userId: string, accountType: Actor["accountType"], internalRole: 
   return { userId, accountType, internalRole, organizationId, emailVerified: true };
 }
 
-function buildWorkflowHandler() {
+function buildWorkflowHandler(pointerMatches = { master: true, poster: true }) {
   const actors = new Map<string, Actor>();
   const queries: string[] = [];
   const sql = (async <T = Record<string, unknown>>(
@@ -48,10 +48,10 @@ function buildWorkflowHandler() {
     });
     queries.push(query);
     if (/from bridge_rights_grants/i.test(query)) return [grant as T];
-    if (/from bridge_qc_cases/i.test(query) && /reviewed_at\s*,\s*reviewer_findings/i.test(query))
-      return [{ ...qcCase, master_matches: true, poster_matches: true } as T];
+    if (/from bridge_qc_cases/i.test(query) && /reviewed_at\s*,\s*(?:q\.)?reviewer_findings/i.test(query))
+      return [{ ...qcCase, master_matches: pointerMatches.master, poster_matches: pointerMatches.poster } as T];
     if (/from bridge_qc_cases/i.test(query))
-      return [{ status: qcCase.status, master_matches: true, poster_matches: true } as T];
+      return [{ status: qcCase.status, master_matches: pointerMatches.master, poster_matches: pointerMatches.poster } as T];
     if (/from bridge_legal_cases/i.test(query)) return [legalCase as T];
     return [];
   }) as unknown as Sql;
@@ -196,6 +196,31 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
       assert.equal(result.qc?.master_matches, true);
       assert.equal(result.qc?.poster_matches, true);
     }
+  }
+
+  // Legal Reviewer receives only safe pointer-match booleans. A stale QC pass
+  // must not be presented as ready when either approved asset pointer differs.
+  for (const mismatch of [
+    { master: false, poster: true },
+    { master: true, poster: false },
+  ]) {
+    const fMismatch = buildWorkflowHandler(mismatch);
+    fMismatch.actors.set(legal.userId, legal);
+    const result = await fMismatch.handler({
+      context: { userId: legal.userId },
+      data: { titleId: "creator-title" },
+    }) as {
+      qc: {
+        status: string;
+        master_matches?: boolean;
+        poster_matches?: boolean;
+        reviewer_findings: Array<{ note: string }>;
+      } | null;
+    };
+    assert.equal(result.qc?.status, "PASSED");
+    assert.equal(result.qc?.master_matches, mismatch.master);
+    assert.equal(result.qc?.poster_matches, mismatch.poster);
+    assert.equal(result.qc?.reviewer_findings.length, 0);
   }
 
   // Admin can inspect internal evidence, but its role does not grant review actions.
