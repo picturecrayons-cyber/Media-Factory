@@ -339,6 +339,7 @@ export interface FileRouteTypes {
     | '/deliveries'
     | '/forgot-password'
     | '/internal'
+    | '/internal-test-records'
     | '/investor'
     | '/login'
     | '/loop-cms'
