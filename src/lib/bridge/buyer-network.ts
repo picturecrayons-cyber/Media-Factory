@@ -81,7 +81,7 @@ export const listBuyerNetworkProspects = createServerFn({ method: "GET" })
       and (${data.verificationStatus}='ALL' or p.verification_status=${data.verificationStatus})
       and (${data.prospectStatus}='ALL' or p.prospect_status=${data.prospectStatus})
     `;
-    return { prospects: rows, total: Number(count[0]?.total ?? 0) };
+    return JSON.parse(JSON.stringify({ prospects: rows, total: Number(count[0]?.total ?? 0) }));
   });
 
 export const listBuyerClassificationCatalogs = createServerFn({ method: "GET" })
@@ -93,7 +93,7 @@ export const listBuyerClassificationCatalogs = createServerFn({ method: "GET" })
       sql`select code,label,description,sort_order from bridge_private.buyer_type_catalog where is_active=true order by sort_order,label`,
       sql`select code,label,description,sort_order from bridge_private.buyer_class_catalog where is_active=true order by sort_order,label`,
     ]);
-    return { buyerTypes: types, buyerClasses: classes };
+    return JSON.parse(JSON.stringify({ buyerTypes: types, buyerClasses: classes }));
   });
 
 const classificationInput = z.object({
