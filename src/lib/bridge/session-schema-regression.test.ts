@@ -34,5 +34,5 @@ test("global staff actors never resolve or inherit Studio organization scope", (
   const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
   assert.match(source, /shouldResolveStudioOrganizationScope/);
   assert.match(source, /if \(rows\[0\]\.internal_role !== null \|\| !shouldResolveStudioOrganizationScope\(actor\)\) return actor/);
-  assert.match(source, /organizationName: internalRole \? null : r\.organization_name/);
+  assert.match(source, /organizationName: r.internal_role \? null : r\.organization_name/);
 });
