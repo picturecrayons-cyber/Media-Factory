@@ -14,13 +14,14 @@ create table if not exists public.bridge_title_evidence_requirements (
   updated_by text references public.bridge_profiles(user_id) on delete restrict,
   updated_at timestamptz not null default now(),
   created_at timestamptz not null default now(),
-  unique(title_id, evidence_key)
+  unique(title_id, evidence_key),
+  unique(id, title_id)
 );
 
 create table if not exists public.bridge_title_evidence_documents (
   id uuid primary key default gen_random_uuid(),
   title_id text not null references public.bridge_titles(id) on delete restrict,
-  requirement_id uuid not null references public.bridge_title_evidence_requirements(id) on delete restrict,
+  requirement_id uuid not null,
   uploaded_by text not null references public.bridge_profiles(user_id) on delete restrict,
   storage_bucket text not null default 'bridge-legal-evidence'
     check (storage_bucket = 'bridge-legal-evidence'),
@@ -30,7 +31,9 @@ create table if not exists public.bridge_title_evidence_documents (
   file_size_bytes bigint not null check (file_size_bytes between 1 and 20971520),
   sha256_hex text not null check (sha256_hex ~ '^[0-9a-f]{64}$'),
   created_at timestamptz not null default now(),
-  unique(id, title_id)
+  unique(id, title_id),
+  foreign key (requirement_id, title_id)
+    references public.bridge_title_evidence_requirements(id, title_id) on delete restrict
 );
 
 alter table public.bridge_title_evidence_requirements
@@ -52,13 +55,17 @@ create table if not exists public.bridge_title_evidence_reviewer_assignments (
 create table if not exists public.bridge_title_evidence_reviews (
   id uuid primary key default gen_random_uuid(),
   title_id text not null references public.bridge_titles(id) on delete restrict,
-  requirement_id uuid not null references public.bridge_title_evidence_requirements(id) on delete restrict,
-  document_id uuid not null references public.bridge_title_evidence_documents(id) on delete restrict,
+  requirement_id uuid not null,
+  document_id uuid not null,
   reviewer_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
   reviewer_role text not null check (reviewer_role in ('LEGAL','RIGHTS','QC','DISTRIBUTION')),
   decision text not null check (decision in ('VERIFIED','REJECTED')),
   note text not null check (length(trim(note)) between 3 and 4000),
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  foreign key (requirement_id, title_id)
+    references public.bridge_title_evidence_requirements(id, title_id) on delete restrict,
+  foreign key (document_id, title_id)
+    references public.bridge_title_evidence_documents(id, title_id) on delete restrict
 );
 
 create table if not exists public.bridge_title_evidence_events (
@@ -76,6 +83,9 @@ create index if not exists bridge_title_evidence_requirements_title_idx
   on public.bridge_title_evidence_requirements(title_id, reviewer_role, status);
 create index if not exists bridge_title_evidence_documents_title_idx
   on public.bridge_title_evidence_documents(title_id, created_at desc);
+create unique index if not exists bridge_title_evidence_assignments_active_unique
+  on public.bridge_title_evidence_reviewer_assignments(title_id, reviewer_user_id, reviewer_role)
+  where revoked_at is null;
 create index if not exists bridge_title_evidence_assignments_actor_idx
   on public.bridge_title_evidence_reviewer_assignments(reviewer_user_id, reviewer_role)
   where revoked_at is null;
