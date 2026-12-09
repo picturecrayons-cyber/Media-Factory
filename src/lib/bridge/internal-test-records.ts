@@ -11,7 +11,7 @@ import { writeAudit } from "@/lib/bridge/audit";
 async function requireTestRecordsAdmin(userId: string) {
   assertNotDevUser(userId);
   const actor = await requireVerifiedActor(userId);
-  if (!actor.internalRole || !["admin", "super_admin"].includes(actor.internalRole)) {
+  if (actor.internalRole !== "admin" && actor.internalRole !== "super_admin") {
     throw new Error("Forbidden");
   }
   assertPermission(actor, "title.internal_test.manage");
@@ -104,7 +104,7 @@ async function readDependencies(sql: Sql, titleId: string) {
     from public.bridge_creator_notifications n
     where exists (
       select 1 from public.bridge_titles t
-      where t.id=${titleId} and t.legacy_id ~ '^[0-9]+  return Object.fromEntries([...counts, ...loopReferences.map((row) => [row.key, Number(row.count)] as const), ["creatorNotifications", Number(creatorNotifications[0]?.count ?? 0)], ["mergeAliases", Number(aliases[0]?.count ?? 0)], ["mergePointers", Number(mergePointers[0]?.count ?? 0)], ["mergeAudits", Number(mergeAudits[0]?.count ?? 0)]]) as Record<string, number>;
+      where t.id=${titleId} and t.legacy_id ~ '^[0-9]+  return Object.fromEntries([...counts, ...loopReferences.map((row) => [row.key, Number(row.count)] as const), ["creatorNotifications", Number(creatorNotifications[0]?.count ?? 0] as const], ["mergeAliases", Number(aliases[0]?.count ?? 0] as const], ["mergePointers", Number(mergePointers[0]?.count ?? 0] as const], ["mergeAudits", Number(mergeAudits[0]?.count ?? 0] as const]]) as Record<string, number>;
 }
 
 export const listInternalTestRecords = createServerFn({ method: "GET" })
