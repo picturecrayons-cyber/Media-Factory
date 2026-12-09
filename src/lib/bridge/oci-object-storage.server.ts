@@ -506,7 +506,7 @@ export async function readObjectSha256Chunk(
     throw new Error("OCI verification offset is outside the object");
   }
   if (!Number.isSafeInteger(expectedByteSize) || expectedByteSize <= 0 ||
-      !Number.isSafeInteger(chunkBytes) || chunkBytes <= 0 || chunkBytes > 8 * 1024 * 1024) {
+      !Number.isSafeInteger(chunkBytes) || chunkBytes <= 0 || chunkBytes > 32 * 1024 * 1024) {
     throw new Error("OCI verification chunk bounds are invalid");
   }
   const head = await verifyObject(key, undefined, bucket);
