@@ -215,13 +215,17 @@ export async function verifyDistributionPreflight(
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
   if (
-    !commercialTerms ||
-    commercialTerms.rightsOwnerSharePct !== 80 ||
-    commercialTerms.distributorSharePct !== 20 ||
-    commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
-  )
+    titleId === "cb8c141dc72d727a53a4f35d8851e100" &&
+    (
+      !commercialTerms ||
+      commercialTerms.rightsOwnerSharePct !== 80 ||
+      commercialTerms.distributorSharePct !== 20 ||
+      commercialTerms.exploitationModel !== "TVOD" ||
+      commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
+    )
+  ) {
     reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+  }
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -386,10 +390,13 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
+        const isJananam = r.id === "cb8c141dc72d727a53a4f35d8851e100";
+        const commercialTermsValid = !isJananam || (
+          commercialTerms?.rightsOwnerSharePct === 80 &&
           commercialTerms?.distributorSharePct === 20 &&
           commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1"
+        );
         const evidenceReady = isTitleEvidenceChecklistReady(Number(r.evidence_requirement_count), Number(r.evidence_verified_count));
         const gatesReady =
           evidenceReady &&
@@ -433,7 +440,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (isJananam && !commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
         if (Number(r.evidence_requirement_count) === 0) blockers.push("Owner evidence checklist has not been initialized");
         else if (Number(r.evidence_verified_count) !== Number(r.evidence_requirement_count)) blockers.push("Owner evidence checklist is not fully VERIFIED");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");

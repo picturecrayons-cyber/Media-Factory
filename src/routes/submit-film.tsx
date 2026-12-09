@@ -149,7 +149,7 @@ function RightsReadySubmission() {
         <section className="rounded-2xl border border-line bg-elevated p-4">
           <h2 className="font-display text-lg">Submission check</h2>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">{checks.map(([label, ok]) => <p key={label as string} className="text-sm">{ok ? "✓" : "○"} {label as string}</p>)}</div>
-          <p className="mt-3 text-xs leading-relaxed text-muted">Submitting creates one canonical Bridge title in DRAFT. It does not make the title Licensing Ready or publish it to buyers or Loop.</p>
+          <p className="mt-3 text-xs leading-relaxed text-muted">Submitting creates one canonical Bridge title and a receipt in the Super Admin Finished Film inbox. The title remains DRAFT while the master, artwork, owner evidence, QC and rights reviews are completed. Submission never publishes a title to buyers or Loop.</p>
         </section>
 
         {error ? <p role="alert" className="text-sm text-accent">{error}</p> : null}
