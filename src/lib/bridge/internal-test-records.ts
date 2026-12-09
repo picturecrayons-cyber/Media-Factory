@@ -35,6 +35,42 @@ type InternalTestRow = {
   status: string;
   merged_into_title_id: string | null;
   merged_child_count: number | string;
+  buyer_access_count: number | string;
+  deal_count: number | string;
+  ingest_session_count: number | string;
+  dit_ingest_file_count: number | string;
+  dit_storage_object_count: number | string;
+  dit_copy_verification_count: number | string;
+  language_rights_count: number | string;
+  license_package_count: number | string;
+  package_entitlement_count: number | string;
+  production_asset_count: number | string;
+  production_schedule_count: number | string;
+  production_title_link_count: number | string;
+  screener_request_count: number | string;
+  service_settlement_rule_count: number | string;
+  title_archive_event_count: number | string;
+  title_investor_count: number | string;
+  title_license_destination_count: number | string;
+  title_settlement_count: number | string;
+  merge_alias_retiring_count: number | string;
+  merge_alias_canonical_count: number | string;
+  merge_audit_retiring_count: number | string;
+  merge_audit_canonical_count: number | string;
+  desk_offer_count: number | string;
+  outlet_deal_count: number | string;
+  clearance_count: number | string;
+  title_seo_count: number | string;
+  notification_count: number | string;
+  loop_migration_count: number | string;
+  order_count: number | string;
+  user_entitlement_count: number | string;
+  legacy_creator_notification_count: number | string;
+  loop_embedding_count: number | string;
+  loop_tvod_order_count: number | string;
+  loop_tvod_entitlement_count: number | string;
+  loop_watch_progress_count: number | string;
+  loop_watchlist_count: number | string;
   archived_at: string | Date | null;
   archive_reason: string | null;
   created_at: string | Date;
@@ -94,6 +130,42 @@ const LIST_TEST_RECORDS_SQL = [
   "SELECT t.id, t.name, t.slug, t.status, t.merged_into_title_id,",
   "       t.archived_at, t.archive_reason, t.created_at, t.updated_at,",
   "       (SELECT count(*) FROM bridge_titles child WHERE child.merged_into_title_id = t.id)::int AS merged_child_count,",
+  "       (SELECT count(*) FROM bridge_buyer_title_access x WHERE x.title_id = t.id)::int AS buyer_access_count,",
+  "       (SELECT count(*) FROM bridge_deals x WHERE x.title_id = t.id)::int AS deal_count,",
+  "       (SELECT count(*) FROM bridge_dit_ingest_sessions x WHERE x.title_id = t.id)::int AS ingest_session_count,",
+  "       (SELECT count(*) FROM bridge_dit_ingest_files x JOIN bridge_dit_ingest_sessions s ON s.id = x.session_id WHERE s.title_id = t.id)::int AS dit_ingest_file_count,",
+  "       (SELECT count(*) FROM bridge_dit_storage_objects x JOIN bridge_dit_ingest_sessions s ON s.id = x.session_id WHERE s.title_id = t.id)::int AS dit_storage_object_count,",
+  "       (SELECT count(*) FROM bridge_dit_copy_verifications x JOIN bridge_dit_ingest_sessions s ON s.id = x.session_id WHERE s.title_id = t.id)::int AS dit_copy_verification_count,",
+  "       (SELECT count(*) FROM bridge_language_rights x WHERE x.title_id = t.id)::int AS language_rights_count,",
+  "       (SELECT count(*) FROM bridge_license_packages x WHERE x.title_id = t.id)::int AS license_package_count,",
+  "       (SELECT count(*) FROM bridge_package_entitlements x WHERE x.title_id = t.id)::int AS package_entitlement_count,",
+  "       (SELECT count(*) FROM bridge_production_assets x WHERE x.title_id = t.id)::int AS production_asset_count,",
+  "       (SELECT count(*) FROM bridge_production_schedule_events x WHERE x.title_id = t.id)::int AS production_schedule_count,",
+  "       (SELECT count(*) FROM bridge_production_title_links x WHERE x.title_id = t.id)::int AS production_title_link_count,",
+  "       (SELECT count(*) FROM bridge_screener_requests x WHERE x.title_id = t.id)::int AS screener_request_count,",
+  "       (SELECT count(*) FROM bridge_service_settlement_rules x WHERE x.title_id = t.id)::int AS service_settlement_rule_count,",
+  "       (SELECT count(*) FROM bridge_title_archive_events x WHERE x.title_id = t.id)::int AS title_archive_event_count,",
+  "       (SELECT count(*) FROM bridge_title_investors x WHERE x.title_id = t.id)::int AS title_investor_count,",
+  "       (SELECT count(*) FROM bridge_title_license_destinations x WHERE x.title_id = t.id)::int AS title_license_destination_count,",
+  "       (SELECT count(*) FROM bridge_title_settlements x WHERE x.title_id = t.id)::int AS title_settlement_count,",
+  "       (SELECT count(*) FROM bridge_title_merge_aliases x WHERE x.retiring_title_id = t.id)::int AS merge_alias_retiring_count,",
+  "       (SELECT count(*) FROM bridge_title_merge_aliases x WHERE x.canonical_title_id = t.id)::int AS merge_alias_canonical_count,",
+  "       (SELECT count(*) FROM bridge_title_merge_audits x WHERE x.retiring_title_id = t.id)::int AS merge_audit_retiring_count,",
+  "       (SELECT count(*) FROM bridge_title_merge_audits x WHERE x.canonical_title_id = t.id)::int AS merge_audit_canonical_count,",
+  "       (SELECT count(*) FROM bridge_desk_offers x WHERE x.title_id = t.id)::int AS desk_offer_count,",
+  "       (SELECT count(*) FROM bridge_outlet_deals x WHERE x.title_id = t.id)::int AS outlet_deal_count,",
+  "       (SELECT count(*) FROM bridge_clearance x WHERE x.title_id = t.id)::int AS clearance_count,",
+  "       (SELECT count(*) FROM bridge_title_seo x WHERE x.title_id = t.id)::int AS title_seo_count,",
+  "       (SELECT count(*) FROM bridge_notifications x WHERE x.source_id = t.id)::int AS notification_count,",
+  "       (SELECT count(*) FROM loop_media_migration_queue x WHERE x.title_id = t.id)::int AS loop_migration_count,",
+  "       (SELECT count(*) FROM orders x WHERE x.title_slug = t.slug)::int AS order_count,",
+  "       (SELECT count(*) FROM user_entitlements x WHERE x.title_slug = t.slug)::int AS user_entitlement_count,",
+  "       (SELECT count(*) FROM bridge_creator_notifications x WHERE CASE WHEN t.legacy_id ~ '^[0-9]{1,9}$' THEN t.legacy_id::int END = ANY(x.title_ids))::int AS legacy_creator_notification_count,",
+  "       (SELECT count(*) FROM loop_title_embeddings x JOIN loop_titles l ON l.id = x.title_id WHERE l.bridge_title_id = t.id)::int AS loop_embedding_count,",
+  "       (SELECT count(*) FROM loop_tvod_orders x JOIN loop_titles l ON l.id = x.title_id WHERE l.bridge_title_id = t.id)::int AS loop_tvod_order_count,",
+  "       (SELECT count(*) FROM loop_user_tvod_entitlements x JOIN loop_titles l ON l.id = x.title_id WHERE l.bridge_title_id = t.id)::int AS loop_tvod_entitlement_count,",
+  "       (SELECT count(*) FROM loop_watch_progress x JOIN loop_titles l ON l.id = x.title_id WHERE l.bridge_title_id = t.id)::int AS loop_watch_progress_count,",
+  "       (SELECT count(*) FROM loop_watchlists x JOIN loop_titles l ON l.id = x.title_id WHERE l.bridge_title_id = t.id)::int AS loop_watchlist_count,
   "       (SELECT count(*) FROM bridge_assets a WHERE a.title_id = t.id)::int AS asset_count,",
   "       (SELECT count(*) FROM bridge_assets a WHERE a.title_id = t.id AND nullif(btrim(a.s3_key), '') IS NOT NULL)::int AS asset_key_count,",
   "       (SELECT count(*) FROM bridge_assets a WHERE a.title_id = t.id AND a.storage_verified_at IS NOT NULL)::int AS asset_verified_count,",
@@ -160,6 +232,43 @@ function shapeTestRecord(row: InternalTestRow) {
     legacyLinks: count(row.legacy_link_count),
     streamVistaOrders: count(row.streamvista_order_count),
     mergedChildren: count(row.merged_child_count),
+    buyerTitleAccess: count(row.buyer_access_count),
+    deals: count(row.deal_count),
+    ingestSessions: count(row.ingest_session_count),
+    ingestFiles: count(row.dit_ingest_file_count),
+    ditStorageObjects: count(row.dit_storage_object_count),
+    ditCopyVerifications: count(row.dit_copy_verification_count),
+    languageRights: count(row.language_rights_count),
+    licensePackages: count(row.license_package_count),
+    packageEntitlements: count(row.package_entitlement_count),
+    productionAssets: count(row.production_asset_count),
+    productionScheduleEvents: count(row.production_schedule_count),
+    productionTitleLinks: count(row.production_title_link_count),
+    screenerRequests: count(row.screener_request_count),
+    serviceSettlementRules: count(row.service_settlement_rule_count),
+    titleArchiveEvents: count(row.title_archive_event_count),
+    titleInvestors: count(row.title_investor_count),
+    titleLicenseDestinations: count(row.title_license_destination_count),
+    titleSettlements: count(row.title_settlement_count),
+    mergeAliasesRetiring: count(row.merge_alias_retiring_count),
+    mergeAliasesCanonical: count(row.merge_alias_canonical_count),
+    mergeAuditsRetiring: count(row.merge_audit_retiring_count),
+    mergeAuditsCanonical: count(row.merge_audit_canonical_count),
+    deskOffers: count(row.desk_offer_count),
+    outletDeals: count(row.outlet_deal_count),
+    clearanceRecords: count(row.clearance_count),
+    titleSeoRecords: count(row.title_seo_count),
+    notificationRefs: count(row.notification_count),
+    loopMigrationQueue: count(row.loop_migration_count),
+    legacyOrdersBySlug: count(row.order_count),
+    legacyEntitlementsBySlug: count(row.user_entitlement_count),
+    legacyCreatorNotifications: count(row.legacy_creator_notification_count),
+    loopEmbeddings: count(row.loop_embedding_count),
+    loopTvodOrders: count(row.loop_tvod_order_count),
+    loopTvodEntitlements: count(row.loop_tvod_entitlement_count),
+    loopWatchProgress: count(row.loop_watch_progress_count),
+    loopWatchlists: count(row.loop_watchlist_count),
+
   };
   const blockers = Object.entries(dependencies)
     .filter(([, value]) => value > 0)
