@@ -8,6 +8,12 @@ import {
   listMyDistributionTitles,
 } from "@/lib/bridge/distribution-discovery";
 
+type DistributionTitle = { id: string; name: string; status: string };
+type DiscoveryRequest = {
+  id: string; title_name: string; target_platform: string; territories: string[];
+  languages: string[]; status: string; owner_response: string | null;
+};
+
 function parseValues(value: string) {
   return [...new Set(value.split(",").map((item) => item.trim()).filter(Boolean))];
 }
@@ -49,8 +55,8 @@ export function DistributionDiscoveryDesk({ userId }: { userId: string }) {
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "Could not submit discovery request"),
   });
-  const eligibleTitles = titles.data?.titles ?? [];
-  const ownRequests = requests.data?.requests ?? [];
+  const eligibleTitles = (titles.data?.titles ?? []) as DistributionTitle[];
+  const ownRequests = (requests.data?.requests ?? []) as DiscoveryRequest[];
 
   return (
     <section id="distribution-discovery" className="space-y-4 rounded-2xl border border-line bg-surface p-5">
