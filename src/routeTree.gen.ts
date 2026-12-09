@@ -22,6 +22,7 @@ import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as DeliveriesRouteImport } from './routes/deliveries'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as InternalRouteImport } from './routes/internal'
+import { Route as InternalLegalEvidenceRouteImport } from './routes/internal.legal-evidence'
 import { Route as InvestorRouteImport } from './routes/investor'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as LoopCmsRouteImport } from './routes/loop-cms'
@@ -42,6 +43,7 @@ import { Route as ApiA2aIndexRouteImport } from './routes/api/a2a/index'
 import { Route as ApiA2aAgentCardRouteImport } from './routes/api/a2a/agent-card'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiRazorpayWebhookRouteImport } from './routes/api/razorpay/webhook'
+import { Route as ApiInternalLegalEvidenceRouteImport } from './routes/api/internal/legal-evidence'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -106,6 +108,11 @@ const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
 const InternalRoute = InternalRouteImport.update({
   id: '/internal',
   path: '/internal',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InternalLegalEvidenceRoute = InternalLegalEvidenceRouteImport.update({
+  id: '/internal/legal-evidence',
+  path: '/internal/legal-evidence',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InvestorRoute = InvestorRouteImport.update({
@@ -208,8 +215,15 @@ const ApiRazorpayWebhookRoute = ApiRazorpayWebhookRouteImport.update({
   path: '/api/razorpay/webhook',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiInternalLegalEvidenceRoute = ApiInternalLegalEvidenceRouteImport.update({
+  id: '/api/internal/legal-evidence',
+  path: '/api/internal/legal-evidence',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
+  '/internal/legal-evidence': typeof InternalLegalEvidenceRoute
+  '/api/internal/legal-evidence': typeof ApiInternalLegalEvidenceRoute
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/admin': typeof AdminRouteWithChildren
@@ -245,6 +259,8 @@ export interface FileRoutesByFullPath {
   '/api/a2a/': typeof ApiA2aIndexRoute
 }
 export interface FileRoutesByTo {
+  '/internal/legal-evidence': typeof InternalLegalEvidenceRoute
+  '/api/internal/legal-evidence': typeof ApiInternalLegalEvidenceRoute
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/admin': typeof AdminRouteWithChildren
@@ -280,6 +296,8 @@ export interface FileRoutesByTo {
   '/api/a2a': typeof ApiA2aIndexRoute
 }
 export interface FileRoutesById {
+  '/internal/legal-evidence': typeof InternalLegalEvidenceRoute
+  '/api/internal/legal-evidence': typeof ApiInternalLegalEvidenceRoute
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
@@ -318,6 +336,8 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
+    | '/internal/legal-evidence'
+    | '/api/internal/legal-evidence'
     | '/'
     | '/account'
     | '/admin'
@@ -353,6 +373,8 @@ export interface FileRouteTypes {
     | '/api/a2a/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/internal/legal-evidence'
+    | '/api/internal/legal-evidence'
     | '/'
     | '/account'
     | '/admin'
@@ -387,6 +409,8 @@ export interface FileRouteTypes {
     | '/api/razorpay/webhook'
     | '/api/a2a'
   id:
+    | '/internal/legal-evidence'
+    | '/api/internal/legal-evidence'
     | '__root__'
     | '/'
     | '/account'
@@ -437,6 +461,8 @@ export interface RootRouteChildren {
   DeliveriesRoute: typeof DeliveriesRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   InternalRoute: typeof InternalRoute
+  InternalLegalEvidenceRoute: typeof InternalLegalEvidenceRoute
+  ApiInternalLegalEvidenceRoute: typeof ApiInternalLegalEvidenceRoute
   InvestorRoute: typeof InvestorRoute
   LoginRoute: typeof LoginRoute
   LoopCmsRoute: typeof LoopCmsRoute
@@ -549,6 +575,13 @@ declare module '@tanstack/react-router' {
       path: '/internal'
       fullPath: '/internal'
       preLoaderRoute: typeof InternalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/internal/legal-evidence': {
+      id: '/internal/legal-evidence'
+      path: '/internal/legal-evidence'
+      fullPath: '/internal/legal-evidence'
+      preLoaderRoute: typeof InternalLegalEvidenceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/investor': {
@@ -670,6 +703,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiA2aIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/internal/legal-evidence': {
+      id: '/api/internal/legal-evidence'
+      path: '/api/internal/legal-evidence'
+      fullPath: '/api/internal/legal-evidence'
+      preLoaderRoute: typeof ApiInternalLegalEvidenceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/a2a/agent-card': {
       id: '/api/a2a/agent-card'
       path: '/api/a2a/agent-card'
@@ -718,6 +758,8 @@ const rootRouteChildren: RootRouteChildren = {
   DeliveriesRoute: DeliveriesRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   InternalRoute: InternalRoute,
+  InternalLegalEvidenceRoute: InternalLegalEvidenceRoute,
+  ApiInternalLegalEvidenceRoute: ApiInternalLegalEvidenceRoute,
   InvestorRoute: InvestorRoute,
   LoginRoute: LoginRoute,
   LoopCmsRoute: LoopCmsRoute,

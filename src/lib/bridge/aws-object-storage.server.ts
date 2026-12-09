@@ -108,6 +108,29 @@ export async function signDownload(opts: { key: string; expiresIn?: number }) {
   }
 }
 
+/**
+ * Fetch a private S3 object server-side for an authenticated, audited proxy.
+ * The caller must dispose the client after the returned stream closes or cancels.
+ */
+export async function fetchObjectResponse(key: string) {
+  const safeKey = assertObjectKey(key);
+  const { client, bucket } = config();
+  try {
+    const object = await client.send(new GetObjectCommand({ Bucket: bucket, Key: safeKey }));
+    if (!object.Body) throw new StorageUnavailableError("STORAGE_UNAVAILABLE: Private object has no response body");
+    return {
+      body: object.Body.transformToWebStream(),
+      byteSize: object.ContentLength ?? null,
+      contentType: object.ContentType ?? null,
+      dispose: () => client.destroy(),
+    };
+  } catch (error) {
+    client.destroy();
+    if (isStorageUnavailableError(error)) throw error;
+    throw storageUnavailable(error);
+  }
+}
+
 export async function verifyObject(key: string) {
   assertObjectKey(key);
   const { client, bucket } = config();
