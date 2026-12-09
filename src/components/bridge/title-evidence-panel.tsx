@@ -56,7 +56,11 @@ export function TitleEvidencePanel({ titleId, actor }: { titleId: string; actor:
     retry: 1,
   });
   const rows = (query.data ?? []) as EvidenceRow[];
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["title-evidence-checklist", titleId] });
+  const refresh = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["title-evidence-checklist", titleId] }),
+    queryClient.invalidateQueries({ predicate: (query) => query.queryKey[0] === "finished-film-submission" && query.queryKey[1] === titleId }),
+  ]);
+  const canInitialize = owner || actor.internalRole === "super_admin";
 
   const initialize = useMutation({
     mutationFn: () => initializeTitleEvidenceChecklist({ data: { titleId } }),
@@ -130,9 +134,9 @@ export function TitleEvidencePanel({ titleId, actor }: { titleId: string; actor:
             Review decisions are separate from rights activation and Loop publication.
           </p>
         </div>
-        {actor.internalRole === "super_admin" ? (
+        {canInitialize && rows.length === 0 ? (
           <Button type="button" variant="outline" disabled={initialize.isPending} onClick={() => initialize.mutate()}>
-            Initialize checklist
+            Initialize private checklist
           </Button>
         ) : null}
       </div>
@@ -160,7 +164,7 @@ export function TitleEvidencePanel({ titleId, actor }: { titleId: string; actor:
       ) : null}
       {query.isSuccess && rows.length === 0 ? (
         <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">
-          Checklist not initialized. Super Admin must initialize this title's evidence checklist first.
+          Checklist not initialized. The rightful owner can initialize the title's private evidence checklist here.
         </p>
       ) : null}
 
