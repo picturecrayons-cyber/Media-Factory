@@ -37,7 +37,7 @@ function TitleArchiveBody() {
     mutationFn: (data: { id: string; confirmation: string; reason: string }) =>
       archiveDraftTitle({ data }),
     onSuccess: () => {
-      toast.success("Draft title archived. Its legal and rights history was retained.");
+      toast.success("Draft title archived. The zero-dependency check passed.");
       void qc.invalidateQueries({ queryKey: ["title-archive-records"] });
       void qc.invalidateQueries({ queryKey: ["bridge-titles"] });
     },
@@ -60,8 +60,8 @@ function TitleArchiveBody() {
       <section className="rounded-2xl border border-line bg-surface p-5">
         <h2 className="font-display text-lg font-semibold">Reversible draft cleanup</h2>
         <p className="mt-1 text-sm text-muted">
-          Only unmerged DRAFT titles without stored media or active rights/legal decisions can be archived.
-          Pending Legal Cases, DRAFT rights grants and submission-intake records remain linked and unchanged.
+          Only unmerged DRAFT titles with zero linked dependencies can be archived.
+          Any linked asset, legal case, rights grant, intake, delivery, payment, entitlement, publication or other dependency blocks archival.
           Permanent deletion is disabled.
         </p>
       </section>
