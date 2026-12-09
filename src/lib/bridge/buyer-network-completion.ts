@@ -68,7 +68,7 @@ export const listBuyerContentMatches = createServerFn({method:"GET"})
       and (${query}='' or coalesce(t.name,ct.name,'') ilike ${'%'+query+'%'} or coalesce(t.language,'') ilike ${'%'+query+'%'} or coalesce(c.logline,'') ilike ${'%'+query+'%'})
     order by m.updated_at desc limit ${data.limit}
   `;
-  return {mappings:rows};
+  return JSON.parse(JSON.stringify({mappings:rows}));
 });
 
 
@@ -96,7 +96,7 @@ export const listBuyerContentTargets = createServerFn({method:"GET"})
       order by c.updated_at desc limit 300
     `,
   ]);
-  return {films,concepts};
+  return JSON.parse(JSON.stringify({films,concepts}));
 });
 
 const createMappingInput=z.object({
