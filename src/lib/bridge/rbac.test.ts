@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, shouldResolveStudioOrganizationScope, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -300,12 +300,33 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
-    assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
-    assert.equal(isValidInternalRoleAssignment("studio", null), true);
+  it("accepts global internal roles independently of business account type", () => {
+    for (const accountType of ["independent_creator", "studio", "buyer", "investor"] as const) {
+      assert.equal(isValidInternalRoleAssignment(accountType, "super_admin"), true);
+      assert.equal(isValidInternalRoleAssignment(accountType, "admin"), true);
+      assert.equal(isValidInternalRoleAssignment(accountType, null), true);
+    }
+    assert.equal(isValidInternalRoleAssignment("studio", "not_a_role" as never), false);
+  });
+
+  it("keeps global staff outside Studio organization membership scope", () => {
+    const globalSuperAdmin: Actor = {
+      ...actor("founder", "studio", "super_admin"),
+      organizationId: null,
+    };
+    assert.equal(hasPermission(globalSuperAdmin, "title.approve"), true);
+    assert.equal(hasPermission(globalSuperAdmin, "loop.publish"), true);
+    assert.equal(hasPermission(globalSuperAdmin, "title.create"), true);
+    assert.equal(canAccessDashboard(globalSuperAdmin), true);
+    assert.equal(shouldResolveStudioOrganizationScope(globalSuperAdmin), false);
+    assert.equal(workspaceHome(globalSuperAdmin), "/dashboard");
+
+    const ordinaryStudio = studio();
+    assert.equal(shouldResolveStudioOrganizationScope(ordinaryStudio), true);
+    assert.equal(hasPermission(ordinaryStudio, "title.create"), true);
+    assert.equal(hasPermission(ordinaryStudio, "title.approve"), false);
+    assert.equal(hasPermission(ordinaryStudio, "loop.publish"), false);
+    assert.equal(hasPermission(ordinaryStudio, "users.invite_internal"), false);
+    assert.equal(canAccessDashboard(ordinaryStudio), false);
   });
 });
