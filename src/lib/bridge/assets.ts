@@ -461,7 +461,7 @@ export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" }
     let mapped = 0;
     let alreadyMapped = 0;
     let unsupported = 0;
-    const verified: Array<{ assetId: string; kind: string; category: string; byteSize: number; sha256: string; fileName: string; contentType: string | null; objectKey: string }> = [];
+    const verified: Array<{ assetId: string; kind: string; category: string; byteSize: number; sha256: string; fileName: string; contentType: string | null; objectKey: string; existingProductionAssetId: string | null }> = [];
 
     // Verify every candidate before the first database write. A failed object
     // leaves the Production register untouched; a retry is safe and idempotent.
@@ -469,12 +469,14 @@ export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" }
       const category = productionCategoryForAssetKind(asset.kind);
       if (!category) { unsupported += 1; continue; }
 
-      const existing = await sql<{ id: string }>`
-        select id from bridge_production_assets
+      const existing = await sql<{ id: string; file_path: string }>`
+        select id, file_path from bridge_production_assets
         where title_id = ${title.id} and tags->>'source_asset_id' = ${asset.id}
         limit 1
       `;
-      if (existing.length) { alreadyMapped += 1; continue; }
+      if (existing.length && existing[0].file_path !== asset.s3_key) {
+        throw new Error(`Existing Production mapping points to a different OCI object for asset ${asset.id}`);
+      }
 
       const head = await verifyObject(asset.s3_key, asset.content_type);
       const byteSize = Number(asset.byte_size);
@@ -489,6 +491,7 @@ export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" }
       verified.push({
         assetId: asset.id, kind: asset.kind, category, byteSize,
         sha256: readback.sha256, fileName, contentType: asset.content_type, objectKey: asset.s3_key,
+        existingProductionAssetId: existing[0]?.id ?? null,
       });
     }
 
@@ -501,6 +504,19 @@ export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" }
         verification_method: "OCI_HEAD_AND_SHA256_READBACK",
         mapping_method: "EXISTING_OBJECT_REFERENCE_NO_COPY",
       };
+      if (asset.existingProductionAssetId) {
+        const updated = await sql<{ id: string }>`
+          update bridge_production_assets
+          set tags = coalesce(tags, '{}'::jsonb) || ${JSON.stringify(tags)}::jsonb,
+              updated_at = now()
+          where id = ${asset.existingProductionAssetId}
+            and title_id = ${title.id}
+            and file_path = ${asset.objectKey}
+          returning id
+        `;
+        if (updated.length) alreadyMapped += 1;
+        continue;
+      }
       const inserted = await sql<{ id: string }>`
         insert into bridge_production_assets
           (title_id, category, file_name, file_path, file_size, content_type, tags)
@@ -545,7 +561,7 @@ export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" }
         assetIds: verified.map((item) => item.assetId),
       },
     });
-    return { titleId: title.id, mapped, alreadyMapped, unsupported, verified };
+    return { titleId: title.id, mapped, alreadyMapped, unsupported, verifiedAssetCount: verified.length };
   });
 
             and nullif(production_asset.tags->>'verified_at', '') is not null,
