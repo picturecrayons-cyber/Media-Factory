@@ -11,7 +11,7 @@ export const Route = createFileRoute("/admin/internal-tests")({
   component: InternalTestRecordsPage,
 });
 
-const BATCH_SIZE = 8;
+const BATCH_SIZE = 2;
 
 function InternalTestRecordsPage() {
   return (
