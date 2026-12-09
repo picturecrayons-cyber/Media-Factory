@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canInspectTitleEvidence, canReviewTitleEvidence, requiredProfileRole } from "./title-evidence-policy.ts";
+import { canInspectTitleEvidence, canReviewTitleEvidence, isTitleEvidenceChecklistReady, requiredProfileRole } from "./title-evidence-policy.ts";
 
 const creator = { userId: "creator", internalRole: null };
 const legal = { userId: "legal-1", internalRole: "legal_reviewer" };
@@ -42,4 +42,11 @@ test("review actions require the assigned role and forbid self-review", () => {
 test("QC reviewer cannot approve Legal evidence and Legal reviewer cannot approve QC evidence", () => {
   assert.equal(canReviewTitleEvidence({ actor: qc, reviewerRole: "LEGAL", assigned: true, ownerUserId: "creator", uploadedBy: "creator" }), false);
   assert.equal(canReviewTitleEvidence({ actor: legal, reviewerRole: "QC", assigned: true, ownerUserId: "creator", uploadedBy: "creator" }), false);
+});
+
+test("Loop evidence gate fails closed until every title requirement is VERIFIED", () => {
+  assert.equal(isTitleEvidenceChecklistReady(0, 0), false);
+  assert.equal(isTitleEvidenceChecklistReady(4, 3), false);
+  assert.equal(isTitleEvidenceChecklistReady(4, 4), true);
+  assert.equal(isTitleEvidenceChecklistReady(4, 5), false);
 });
