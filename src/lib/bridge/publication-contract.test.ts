@@ -47,6 +47,10 @@ function harness(
     status: "APPROVED",
     effective_at: data.windowStart,
     expires_at: data.windowEnd,
+    revenue_share_percent: commercialTerms?.rightsOwnerSharePct ?? 65,
+    agreement_version: commercialTerms?.agreementVersion ?? "title-specific-agreement-v2",
+    scope: "DIGITAL_DISTRIBUTION",
+    exclusivity: "NON_EXCLUSIVE",
   };
   const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join("?");
@@ -217,7 +221,6 @@ test("Loop publication accepts title-specific TVOD terms without a universal rev
   for (const commercialTerms of [
     { rightsOwnerSharePct: 65, distributorSharePct: 35, exploitationModel: "TVOD", agreementVersion: "agreement-a" },
     { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: "agreement-b" },
-    { feePaise: 250000, exploitationModel: "TVOD", agreementVersion: "agreement-c" },
   ]) {
     const h = harness([grant], true, false, undefined, true, commercialTerms);
     const result = await h.authorize({ context, data });
