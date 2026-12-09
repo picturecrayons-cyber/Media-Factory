@@ -34,6 +34,7 @@ type InternalTestRow = {
   slug: string;
   status: string;
   merged_into_title_id: string | null;
+  merged_child_count: number | string;
   archived_at: string | Date | null;
   archive_reason: string | null;
   created_at: string | Date;
@@ -120,6 +121,7 @@ async function requireSuperAdmin(userId: string) {
 const LIST_TEST_RECORDS_SQL = [
   "SELECT t.id, t.name, t.slug, t.status, t.merged_into_title_id,",
   "       t.archived_at, t.archive_reason, t.created_at, t.updated_at,",
+  "       (SELECT count(*) FROM bridge_titles child WHERE child.merged_into_title_id = t.id)::int AS merged_child_count,",
   "       (SELECT count(*) FROM bridge_assets a WHERE a.title_id = t.id)::int AS asset_count,",
   "       (SELECT count(*) FROM bridge_assets a WHERE a.title_id = t.id AND nullif(btrim(a.s3_key), '') IS NOT NULL)::int AS asset_key_count,",
   "       (SELECT count(*) FROM bridge_assets a WHERE a.title_id = t.id AND a.storage_verified_at IS NOT NULL)::int AS asset_verified_count,",
@@ -228,6 +230,7 @@ function shapeTestRecord(row: InternalTestRow) {
     titleInvestors: count(row.title_investor_count),
     titleLicenseDestinations: count(row.title_license_destination_count),
     titleSettlements: count(row.title_settlement_count),
+    mergedChildren: count(row.merged_child_count),
     mergeAliasesRetiring: count(row.merge_alias_retiring_count),
     mergeAliasesCanonical: count(row.merge_alias_canonical_count),
     mergeAuditsRetiring: count(row.merge_audit_retiring_count),
