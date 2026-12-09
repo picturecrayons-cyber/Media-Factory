@@ -5,7 +5,7 @@ import { StoryConceptForm } from "@/components/bridge/story-concept-form";
 import { Button } from "@/components/ui/button";
 import { STORY_CONCEPT_ENABLED } from "@/lib/bridge/story-concept";
 
-type SubmissionPath = "none" | "finished_film" | "story_concept";
+type SubmissionPath = "none" | "choose" | "finished_film" | "story_concept";
 
 export function NewSubmissionPanel() {
   const [path, setPath] = useState<SubmissionPath>("none");
@@ -13,7 +13,7 @@ export function NewSubmissionPanel() {
   if (path === "none") {
     return (
       <div className="flex justify-end">
-        <Button type="button" onClick={() => setPath("finished_film")} className="rounded-full px-6">
+        <Button type="button" onClick={() => setPath("choose")} className="rounded-full px-6">
           + New submission
         </Button>
       </div>
@@ -64,7 +64,7 @@ export function NewSubmissionPanel() {
           <div className="rounded-xl border border-dashed border-line p-4 text-left opacity-60">
             <p className="font-medium">Story / Concept</p>
             <p className="mt-1 text-xs leading-relaxed text-muted">
-              Coming soon. Enable after migration + STORY_CONCEPT_ENABLED.
+              Story / Concept submissions are temporarily unavailable. Contact Bridge support for assistance.
             </p>
           </div>
         )}
