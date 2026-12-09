@@ -440,7 +440,7 @@ export async function fetchObjectResponse(key: string, bucket?: string) {
   // The response body is streamed after fetch() resolves. Allow enough time
   // for a large poster to finish instead of aborting the body at the default
   // 15-second control-plane deadline.
-  return signedFetch({ cfg, method: "GET", path, timeoutMs: 120_000 });
+  return signedFetch({ cfg, method: "GET", path, timeoutMs: 45_000 });
 }
 
 
