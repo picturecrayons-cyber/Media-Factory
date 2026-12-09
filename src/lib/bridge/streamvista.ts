@@ -114,7 +114,7 @@ export const handoffStreamVistaOrder = createServerFn({ method: "POST" })
     const rows = await sql<{ id: string }>`update streamvista_orders o set bridge_title_id = ${data.bridgeTitleId}, updated_at = now()
       where o.id = ${data.orderId} and o.status = 'approved' and o.source_s3_key is not null
       and o.bridge_title_id is null and exists (
-        select 1 from bridge_titles t where t.id = ${data.bridgeTitleId} and t.owner_user_id = o.owner_user_id
+        select 1 from bridge_titles t where t.id = ${data.bridgeTitleId} and t.owner_user_id = o.owner_user_id and coalesce(t.is_internal_test, false)=false and t.archived_at is null
       ) returning o.id`;
     if (!rows[0]) throw new Error("Approved order and same-owner Bridge title required");
     await writeAudit({ actorUserId: actor.userId, action: "streamvista.bridge.handoff", entityType: "streamvista_order", entityId: data.orderId, metadata: { bridgeTitleId: data.bridgeTitleId } });
