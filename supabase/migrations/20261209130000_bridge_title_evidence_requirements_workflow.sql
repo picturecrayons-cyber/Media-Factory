@@ -81,7 +81,7 @@ create table if not exists public.bridge_title_evidence_events (
   document_id text references public.bridge_creator_documents(id) on delete restrict,
   actor_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
   event_type text not null check (event_type in (
-    'CHECKLIST_INITIALIZED','DOCUMENT_RECEIVED','DOCUMENT_VERIFIED','DOCUMENT_REJECTED',
+    'CHECKLIST_INITIALIZED','UPLOAD_REQUESTED','DOCUMENT_RECEIVED','DOCUMENT_VERIFIED','DOCUMENT_REJECTED',
     'REVIEWER_ASSIGNED','REVIEWER_REVOKED'
   )),
   event_data jsonb not null default '{}'::jsonb,
