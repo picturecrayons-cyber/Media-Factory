@@ -136,9 +136,10 @@ export const initializeTitleEvidenceChecklist = createServerFn({ method: "POST" 
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    assertSuperAdmin(actor);
     const title = await loadTitle(data.titleId);
     if (!title) throw new Error("Title not found");
+    if (actor.internalRole) assertSuperAdmin(actor);
+    else await assertTitleOwner(actor, title.id);
     const slug = title.slug.toLowerCase();
     const templateKey = Object.keys(TEMPLATES).find((key) => slug.includes(key));
     if (!templateKey) throw new Error("No approved evidence checklist template exists for this title");
