@@ -117,10 +117,15 @@ function InternalTestRecordsBody() {
       </header>
 
       <section className="grid gap-3 sm:grid-cols-3">
-        <Metric label="Internal test records" value={String(summary?.recordCount ?? 0)} />
+        <Metric label="Records found / expected" value={String(summary?.recordCount ?? 0) + " / " + String(summary?.expectedRecordCount ?? 10)} />
         <Metric label="Linked asset rows" value={String(summary?.assetCount ?? 0)} />
         <Metric label="Archive-eligible records" value={String(summary?.archiveEligibleCount ?? 0)} />
       </section>
+      {summary?.missingRecordIds.length ? (
+        <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-500">
+          Expected test records are missing from this database binding: {summary.missingRecordIds.join(", ")}. Do not archive or assume the audit set is complete.
+        </p>
+      ) : null}
 
       <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
