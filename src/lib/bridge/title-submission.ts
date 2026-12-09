@@ -30,6 +30,15 @@ export async function submitTitleForQc(
     if (!locked || locked.status !== title.status) {
       throw new Error("Title changed; refresh before retrying");
     }
+    const [submission] = await tx<{ submission_status: string; receipt_reference: string | null }>`
+      select submission_status, receipt_reference
+      from bridge_title_submission_intake
+      where title_id = ${title.id}
+      for update
+    `;
+    if (submission?.submission_status !== "SUBMITTED" || !submission.receipt_reference) {
+      throw new Error("The rightful owner must submit the complete Finished Film package and receive a Bridge receipt before QC review");
+    }
     await tx`
       update bridge_titles set status = 'QC_REVIEW', updated_at = now()
       where id = ${title.id}
