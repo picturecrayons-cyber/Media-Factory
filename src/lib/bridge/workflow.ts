@@ -78,6 +78,8 @@ const reviewInput = z.object({
 
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
+  if (data.stage === "QC" && actor.internalRole !== "qc_reviewer") throw new Error("Only the assigned QC Reviewer may record QC decisions");
+  if (data.stage === "LEGAL" && actor.internalRole !== "legal_reviewer") throw new Error("Only the assigned Legal Reviewer may approve or reject rights evidence");
   assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
   const [title] = await tx<{
     status: string;
