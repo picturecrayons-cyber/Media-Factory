@@ -13,8 +13,8 @@ const dealRequestSchema = z.object({
   territories: z.array(z.string().trim().min(2).max(80)).min(1).max(100),
   mediaRights: z.array(z.string().trim().min(2).max(80)).min(1).max(30),
   languages: z.array(z.string().trim().min(2).max(40)).min(1).max(30),
-  windowStart: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
-  windowEnd: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  windowStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  windowEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   isExclusive: z.boolean().default(false),
   note: z.string().trim().max(2000).optional(),
 }).superRefine((value, ctx) => {
