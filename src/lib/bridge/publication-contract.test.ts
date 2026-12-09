@@ -20,7 +20,13 @@ function harness(
     delivery_status: "READY",
   },
   licenseAvailable = true,
-  commercialTerms = { rightsOwnerSharePct: 65, distributorSharePct: 35, exploitationModel: "TVOD", agreementVersion: "title-specific-agreement-v2" },
+  commercialTerms: {
+    rightsOwnerSharePct?: number;
+    distributorSharePct?: number;
+    feePaise?: number;
+    exploitationModel?: string;
+    agreementVersion?: string;
+  } = { rightsOwnerSharePct: 65, distributorSharePct: 35, exploitationModel: "TVOD", agreementVersion: "title-specific-agreement-v2" },
   titleStatus = "LICENSED",
   existingPublication: { authorization_status: string; revoked_at: string | null } | null = null,
 ) {
