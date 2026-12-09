@@ -176,7 +176,7 @@ function TitleReadiness({ titles, assets, qc, legal, rights, gateCertifications 
       legal: legalApproved,
       qc: qcPassed,
     };
-    const ready = title.status !== "DRAFT" && Object.values(checks).every(Boolean);
+    const ready = title.status !== "DRAFT" && Boolean(title.record_classification) && title.record_classification !== "TEST" && Object.values(checks).every(Boolean);
     const gates = gateCertifications.find((item) => item.title_id === title.id);
     return { title, checks, ready, gates };
   });
@@ -193,7 +193,7 @@ function TitleReadiness({ titles, assets, qc, legal, rights, gateCertifications 
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h4 className="font-semibold">{title.name}</h4>
-              <p className="mt-1 text-xs text-muted">{title.status} · {title.language} · {title.owner_account_type ?? "Owner not classified"}</p>
+              <p className="mt-1 text-xs text-muted">{title.status} · {title.record_classification ?? "UNCLASSIFIED"} · {title.language} · {title.owner_account_type ?? "Owner not classified"}</p>
             </div>
             <span className={"rounded-full border px-3 py-1 text-xs font-semibold " + (ready ? "border-emerald-600 text-emerald-700" : "border-line text-muted")}>{ready ? "READY TO LICENSE" : "NOT READY"}</span>
           </div>
