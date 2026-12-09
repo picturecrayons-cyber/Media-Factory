@@ -601,6 +601,16 @@ export const advanceTitle = createServerFn({ method: "POST" })
     }
     if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
       throw new Error("Use the recorded QC or legal review action");
+    if (title.status === "DRAFT" && data.to === "UPLOADING") {
+      const sql = await getSql();
+      const [submission] = await sql<{ submission_status: string; receipt_reference: string | null }>`
+        select submission_status, receipt_reference
+        from bridge_title_submission_intake where title_id = ${title.id} limit 1
+      `;
+      if (submission?.submission_status !== "SUBMITTED" || !submission.receipt_reference) {
+        throw new Error("The rightful owner must complete Finished Film submission and receive a Bridge receipt before ingest can start");
+      }
+    }
     assertTransition(title.status, data.to);
     const perm = permissionForTransition(title.status, data.to);
     if (!perm) throw new Error("Transition is not available");
