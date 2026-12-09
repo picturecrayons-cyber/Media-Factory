@@ -162,7 +162,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     <div className="space-y-5">
       <WorkflowDesk title={title} actor={actor} />
       <OwnerTitleLicenseDesk actor={actor} titleId={title.id} />
-      {!buyerView ? <TitleEvidencePanel actor={actor} titleId={title.id} /> : null}
+      {(!actor.internalRole && ["independent_creator", "studio"].includes(actor.accountType)) || ["admin", "super_admin", "legal_reviewer", "qc_reviewer"].includes(actor.internalRole ?? "") ? <TitleEvidencePanel actor={actor} titleId={title.id} /> : null}
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <div className="grid gap-5 md:grid-cols-[180px_1fr]">
