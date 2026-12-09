@@ -529,7 +529,7 @@ export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" }
           throw new Error(`Resumable SHA-256 byte offset mismatch for asset ${asset.id}`);
         }
 
-        const sourceFileKey = asset.s3_key.replace(/\\.verified\\/[a-f0-9]{32}$/i, "");
+        const sourceFileKey = asset.s3_key.replace(/\.verified\/[a-f0-9]{32}$/i, "");
         const fileName = sourceFileKey.split("/").filter(Boolean).at(-1) || `asset-${asset.id}`;
         const baseTags = {
           source_asset_id: asset.id,
