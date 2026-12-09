@@ -101,6 +101,7 @@ async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, title
     select id, name
     from bridge_titles
     where id = ${titleId}
+      and coalesce(is_internal_test, false)=false and archived_at is null
       and owner_account_type = 'studio'
       and (
         owner_organization_id = ${organizationId}
@@ -151,7 +152,8 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
     const titles = await sql<{ id: string; name: string; status: string; year: number | null }>`
       select id, name, status, year
       from bridge_titles
-      where owner_account_type = 'studio'
+      where coalesce(is_internal_test, false)=false and archived_at is null
+        and owner_account_type = 'studio'
         and (
         owner_organization_id = ${actor.organizationId}
         or (
