@@ -40,7 +40,7 @@ type TitleRow = {
   credits: Array<{ role: string; name: string }>;
   created_at: string | Date;
   updated_at: string | Date;
-  updated_at_cursor?: string;
+  created_at_cursor?: string;
 };
 
 type OwnershipSignalRow = {
@@ -103,22 +103,22 @@ async function hasTitleMergeColumn(sql: Sql): Promise<boolean> {
 }
 
 async function listCatalog(sql: Sql, cursor: TitleCursor | null): Promise<TitleRow[]> {
-  const cursorAt = cursor?.updatedAt ?? null;
+  const cursorAt = cursor?.createdAt ?? null;
   const cursorId = cursor?.id ?? null;
   if (!(await hasTitleMergeColumn(sql))) {
     return sql<TitleRow>`
-      select *, to_char(updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as updated_at_cursor
+      select *, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at_cursor
       from bridge_titles
-      where (${cursorAt}::timestamptz is null or (updated_at, id) < (${cursorAt}::timestamptz, ${cursorId}::text))
-      order by updated_at desc, id desc limit ${TITLE_PAGE_SIZE + 1}
+      where (${cursorAt}::timestamptz is null or (created_at, id) < (${cursorAt}::timestamptz, ${cursorId}::text))
+      order by created_at desc, id desc limit ${TITLE_PAGE_SIZE + 1}
     `;
   }
   return sql<TitleRow>`
-    select *, to_char(updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as updated_at_cursor
+    select *, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at_cursor
     from bridge_titles
     where merged_into_title_id is null
-      and (${cursorAt}::timestamptz is null or (updated_at, id) < (${cursorAt}::timestamptz, ${cursorId}::text))
-    order by updated_at desc, id desc limit ${TITLE_PAGE_SIZE + 1}
+      and (${cursorAt}::timestamptz is null or (created_at, id) < (${cursorAt}::timestamptz, ${cursorId}::text))
+    order by created_at desc, id desc limit ${TITLE_PAGE_SIZE + 1}
   `;
 }
 
@@ -424,11 +424,11 @@ export const listTitles = createServerFn({ method: "GET" })
       rows = await listCatalog(sql, cursor);
     } else if (actor.accountType === "buyer") {
       assertPermission(actor, "title.read_catalog");
-      const cursorAt = cursor?.updatedAt ?? null;
+      const cursorAt = cursor?.createdAt ?? null;
       const cursorId = cursor?.id ?? null;
       if (await hasTitleMergeColumn(sql)) {
         rows = await sql<TitleRow>`
-          select t.*, to_char(t.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as updated_at_cursor
+          select t.*, to_char(t.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at_cursor
           from bridge_titles t
           where t.merged_into_title_id is null
             and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
@@ -438,7 +438,7 @@ export const listTitles = createServerFn({ method: "GET" })
         `;
       } else {
         rows = await sql<TitleRow>`
-          select t.*, to_char(t.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as updated_at_cursor
+          select t.*, to_char(t.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at_cursor
           from bridge_titles t
           where t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
             and public.bridge_title_buyer_visibility(t.id)
@@ -479,7 +479,7 @@ export const listTitles = createServerFn({ method: "GET" })
     return {
       titles,
       hasMore,
-      nextCursor: hasMore && last ? encodeTitleCursor({ updatedAt: last.updated_at_cursor ?? asIso(last.updated_at), id: last.id }) : null,
+      nextCursor: hasMore && last ? encodeTitleCursor({ createdAt: last.created_at_cursor ?? asIso(last.created_at), id: last.id }) : null,
     };
   });
 
