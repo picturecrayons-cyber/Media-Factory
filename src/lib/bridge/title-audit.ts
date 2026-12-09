@@ -3,6 +3,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "@/lib/bridge/guards";
 import { requireVerifiedActor } from "@/lib/bridge/session";
+import { assertSuperAdminAuditAccess } from "./title-audit-policy";
 
 type AuditTitleRow = {
   id: string;
@@ -61,9 +62,7 @@ export const listTestTitleAuditRecords = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole !== "super_admin") {
-      throw new Error("Global Super Admin access required");
-    }
+    assertSuperAdminAuditAccess(actor.internalRole);
 
     const sql = await getSql();
     const titles = await sql<AuditTitleRow>`
