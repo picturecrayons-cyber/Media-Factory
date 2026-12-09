@@ -442,3 +442,77 @@ export async function fetchObjectResponse(key: string, bucket?: string) {
   // 15-second control-plane deadline.
   return signedFetch({ cfg, method: "GET", path, timeoutMs: 120_000 });
 }
+
+
+/**
+ * Compute a bounded SHA-256 fingerprint from an OCI object stream.
+ * This is a read-only GET. The caller must first HEAD the object and enforce
+ * the per-object size cap; this helper repeats the checks against GET headers
+ * and the bytes actually received.
+ */
+export async function inspectObjectSha256(
+  key: string,
+  expectedByteSize: number,
+  expectedContentType?: string | null,
+  bucket?: string,
+  maxBytes = 25 * 1024 * 1024,
+): Promise<
+  | { status: "HASHED"; byteSize: number; contentType: string | null; sha256: string; etag: string | null }
+  | { status: "SIZE_LIMIT"; byteSize: number; contentType: string | null; etag: string | null }
+> {
+  if (!Number.isSafeInteger(expectedByteSize) || expectedByteSize < 0) {
+    throw new Error("Expected byte size must be a non-negative safe integer");
+  }
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
+    throw new Error("Maximum hash size must be a positive safe integer");
+  }
+  if (expectedByteSize > maxBytes) {
+    return { status: "SIZE_LIMIT", byteSize: expectedByteSize, contentType: null, etag: null };
+  }
+
+  const cfg = config();
+  const targetBucket = bucket?.trim() || cfg.bucket;
+  const namespace = await resolveNamespace(cfg);
+  const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}/o/${encodedObjectName(key)}`;
+  const res = await signedFetch({ cfg, method: "GET", path, timeoutMs: 120_000 });
+  if (!res.ok || !res.body) throw new Error(`OCI object GET for SHA-256 failed (${res.status})`);
+
+  const contentType = res.headers.get("content-type");
+  const etag = res.headers.get("etag")?.replaceAll('"', "") ?? null;
+  const declaredLength = res.headers.get("content-length");
+  if (expectedContentType && contentType !== expectedContentType) {
+    await res.body.cancel();
+    throw new Error("OCI object content type mismatch during SHA-256 read");
+  }
+  if (declaredLength !== null && Number(declaredLength) !== expectedByteSize) {
+    await res.body.cancel();
+    throw new Error("OCI object size mismatch during SHA-256 read");
+  }
+
+  const hash = createHash("sha256");
+  const reader = res.body.getReader();
+  let byteSize = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      byteSize += value.byteLength;
+      if (byteSize > maxBytes) {
+        await reader.cancel();
+        return { status: "SIZE_LIMIT", byteSize, contentType, etag };
+      }
+      if (byteSize > expectedByteSize) {
+        await reader.cancel();
+        throw new Error("OCI object exceeded the HEAD byte size during SHA-256 read");
+      }
+      hash.update(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (byteSize !== expectedByteSize) {
+    throw new Error("OCI object size changed between HEAD and GET");
+  }
+  return { status: "HASHED", byteSize, contentType, sha256: hash.digest("hex"), etag };
+}
