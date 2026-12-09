@@ -7,7 +7,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { Button } from "@/components/ui/button";
 import { inviteInternalRole } from "@/lib/bridge/profiles";
-import { listAuditLogs, listTitles } from "@/lib/bridge/titles";
+import { listAuditLogs, listInternalTitleQueues } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
   listLoopPublicationReadiness,
@@ -49,10 +49,14 @@ function InternalBody({
   canPublish: boolean;
   canRevoke: boolean;
 }) {
-  const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
+  const titleQueuesQ = useQuery({
+    queryKey: ["bridge-internal-title-queues"],
+    queryFn: () => listInternalTitleQueues(),
+  });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
-  const titles = titlesQ.data?.titles ?? [];
-  if (titlesQ.isError || logsQ.isError)
+  const catalogTitles = titleQueuesQ.data?.catalogTitles ?? [];
+  const draftTitles = titleQueuesQ.data?.draftTitles ?? [];
+  if (titleQueuesQ.isError || logsQ.isError)
     return <p role="alert">Operations data could not be loaded. Refresh to retry.</p>;
 
   return (
@@ -63,19 +67,32 @@ function InternalBody({
       {/* 2. Team Invitation Module */}
       {canInvite ? <InviteForm /> : null}
 
-      {/* 3. Catalog Queue */}
+      {/* 3. Draft Intake Queue — intentionally separate from the distribution catalog. */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="font-display text-2xl font-semibold text-fg">Drafts</h2>
+            <p className="text-xs text-muted">Unreviewed title records. Drafts are excluded from distribution and Loop authorization.</p>
+          </div>
+          <span className="text-xs font-mono text-muted">
+            {titleQueuesQ.data?.draftCount ?? 0} draft{titleQueuesQ.data?.draftCount === 1 ? "" : "s"}
+          </span>
+        </div>
+        <TitlePosterGallery titles={draftTitles} />
+      </section>
+
+      {/* 4. Catalog Queue — excludes DRAFT records and has an independent count. */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-display text-2xl font-semibold text-fg">Catalog Titles</h2>
-            <p className="text-xs text-muted">Master titles currently recorded in Crayons Bridge</p>
+            <p className="text-xs text-muted">Titles progressing through preparation, rights review and distribution</p>
           </div>
           <span className="text-xs font-mono text-muted">
-            {titles.length} title{titles.length === 1 ? "" : "s"}
+            {titleQueuesQ.data?.catalogCount ?? 0} title{titleQueuesQ.data?.catalogCount === 1 ? "" : "s"}
           </span>
         </div>
-
-        <TitlePosterGallery titles={titles} />
+        <TitlePosterGallery titles={catalogTitles} />
       </section>
 
       {/* 4. Immutable Audit Trail */}
@@ -97,6 +114,13 @@ function InternalBody({
                 <span className="text-faint">
                   {l.entityType}:{l.entityId}
                 </span>
+                {l.downloadContext ? (
+                  <span className="w-full text-[11px] text-muted">
+                    Signed download · {l.downloadContext.titleName ?? l.downloadContext.titleId ?? "Title unavailable"}
+                    {l.downloadContext.assetKind ? ` · ${l.downloadContext.assetKind}` : ""}
+                    {l.downloadContext.reconciled ? " · reconciled to title asset" : " · asset mapping not verified"}
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -114,6 +138,7 @@ const DISTRIBUTION_TABS = [
   "Live",
   "Suspended",
   "Expired",
+  "Revoked",
   "Failed",
 ] as const;
 
@@ -135,8 +160,6 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
   const [model] = useState<ExploitationModel>("TVOD");
   const [windowStart, setWindowStart] = useState("");
   const [windowEnd, setWindowEnd] = useState("");
-  const [rightsOwnerShare, setRightsOwnerShare] = useState<string>("80");
-  const [distributorShare, setDistributorShare] = useState<string>("20");
   const [extendTitleId, setExtendTitleId] = useState<string | null>(null);
   const [newExtendEnd, setNewExtendEnd] = useState<string>("");
 
@@ -158,10 +181,6 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
           accessTier: "TVOD",
           windowStart: windowStart ? new Date(windowStart).toISOString() : null,
           windowEnd: windowEnd ? new Date(windowEnd).toISOString() : null,
-          commercialTerms: {
-            rightsOwnerSharePct: Number(rightsOwnerShare) || 0,
-            distributorSharePct: Number(distributorShare) || 0,
-          },
         },
       }),
     onSuccess: () => {
@@ -238,6 +257,8 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
         return pubStatus === "suspended";
       case "Expired":
         return pubStatus === "expired";
+      case "Revoked":
+        return pubStatus === "revoked";
       case "Failed":
         return pubStatus === "failed";
       default:
@@ -405,29 +426,10 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
               />
             </label>
 
-            <label className="block space-y-1">
-              <span className="font-semibold text-muted">Rights-Owner Share (%)</span>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                value={rightsOwnerShare}
-                onChange={(e) => setRightsOwnerShare(e.target.value)}
-                className="h-9 w-full rounded-xl border border-line bg-elevated px-3 text-fg focus:outline-none"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="font-semibold text-muted">Distributor Share (%)</span>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                value={distributorShare}
-                onChange={(e) => setDistributorShare(e.target.value)}
-                className="h-9 w-full rounded-xl border border-line bg-elevated px-3 text-fg focus:outline-none"
-              />
-            </label>
+            <p className="text-xs text-muted sm:col-span-2">
+              Commercial terms are read from the title's approved rights grant and Bridge licence;
+              this authorization form cannot override them.
+            </p>
           </div>
 
           <div className="flex items-center gap-3 pt-2">
@@ -545,6 +547,39 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
                   Technical and legal readiness satisfied. Cleared for distribution authorization.
                 </div>
               )}
+
+              {/* Title-scoped evidence summary; no legal document contents are exposed here. */}
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6 rounded-xl border border-line bg-elevated/30 p-3 text-xs">
+                <div>
+                  Rights: <strong className="text-fg">{t.evidence.rights.status}</strong>
+                  <div className="text-faint break-all">{t.evidence.rights.grantId ?? "No grant reference"}</div>
+                  <div className="text-faint">
+                    {t.evidence.rights.territories.join(", ") || "No territories"} · {t.evidence.rights.languages.join(", ") || "No languages"}
+                  </div>
+                </div>
+                <div>
+                  Title licence: <strong className="text-fg">{t.evidence.titleLicense.status}</strong>
+                  <div className="text-faint break-all">{t.evidence.titleLicense.licenseId ?? "No active licence"}</div>
+                </div>
+                <div>
+                  Legal: <strong className="text-fg">{t.evidence.legal.status}</strong>
+                  <div className="text-faint break-all">Case: {t.evidence.legal.caseId ?? "No approved case"}</div>
+                  <div className="text-faint break-all">Grant: {t.evidence.legal.grantId ?? "No linked grant"}</div>
+                </div>
+                <div>
+                  QC: <strong className="text-fg">{t.evidence.qc.status}</strong>
+                  <div className="text-faint break-all">Case: {t.evidence.qc.caseId ?? "No current QC case"}</div>
+                  {t.evidence.qc.reviewedAt ? <div className="text-faint">{t.evidence.qc.reviewedAt}</div> : null}
+                </div>
+                <div>
+                  Packaging: <strong className="text-fg">{t.evidence.packaging.status}</strong>
+                  {t.evidence.packaging.recordedAt ? <div className="text-faint">{t.evidence.packaging.recordedAt}</div> : null}
+                </div>
+                <div>
+                  Delivery: <strong className="text-fg">{t.evidence.delivery.status}</strong>
+                  {t.evidence.delivery.recordedAt ? <div className="text-faint">{t.evidence.delivery.recordedAt}</div> : null}
+                </div>
+              </div>
 
               {/* Distribution Details if exists */}
               {pub ? (

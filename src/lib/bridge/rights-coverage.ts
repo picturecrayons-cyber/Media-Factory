@@ -89,6 +89,24 @@ export function findCoveringRightsGrant(grants: BridgeRightsGrant[], request: Ri
   );
 }
 
+export function filterEligibleBuyerTitles<T extends { id: string }>(
+  candidates: T[],
+  eligibleIds: Set<string>,
+  limit = 200,
+): T[] {
+  return candidates.filter((candidate) => eligibleIds.has(candidate.id)).slice(0, limit);
+}
+
+export function prioritizeLicensedRightsGrant<T extends { id: string }>(
+  grants: T[],
+  licensedGrantId: string | null | undefined,
+): T[] {
+  return [...grants].sort(
+    (left, right) =>
+      Number(right.id === licensedGrantId) - Number(left.id === licensedGrantId),
+  );
+}
+
 export function assertPublicationCanExtend(status: string, revokedAt: string | Date | null) {
   if (revokedAt || !["AUTHORIZED", "LIVE"].includes(status.toUpperCase())) {
     throw new Error("Only an active publication can be extended; suspended, revoked or expired publications require fresh authorization.");

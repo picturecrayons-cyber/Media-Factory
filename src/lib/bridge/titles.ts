@@ -11,7 +11,8 @@ import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
-import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
+import { assertBuyerPublishable, getBuyerGateStatus, listBuyerMarketplaceEligible } from "./buyer-visibility";
+import { filterEligibleBuyerTitles } from "./rights-coverage";
 import { submitTitleForQc } from "./title-submission";
 
 type TitleRow = {
@@ -349,16 +350,19 @@ export const listTitles = createServerFn({ method: "GET" })
           where t.merged_into_title_id is null
             and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
             and public.bridge_title_buyer_visibility(t.id)
-          order by t.updated_at desc limit 200
+          order by t.updated_at desc
         `;
       } else {
         rows = await sql<TitleRow>`
           select t.* from bridge_titles t
           where t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
             and public.bridge_title_buyer_visibility(t.id)
-          order by t.updated_at desc limit 200
+          order by t.updated_at desc
         `;
       }
+      const eligibleIds = await listBuyerMarketplaceEligible(rows.map((row) => row.id));
+      // Apply the page limit only after the full candidate set has been eligibility-checked.
+      rows = filterEligibleBuyerTitles(rows, eligibleIds, 200);
     } else {
       assertPermission(actor, "title.read_own");
       rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
@@ -371,6 +375,37 @@ export const listTitles = createServerFn({ method: "GET" })
         return [];
       }
     }) };
+  });
+
+export const listInternalTitleQueues = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "title.read_catalog");
+    if (!actor.internalRole) throw new Error("Internal catalog access required");
+    const sql = await getSql();
+    const mergeColumnAvailable = await hasTitleMergeColumn(sql);
+    const catalogRows = mergeColumnAvailable
+      ? await sql<TitleRow>`select * from bridge_titles where status <> 'DRAFT' and merged_into_title_id is null order by updated_at desc limit 200`
+      : await sql<TitleRow>`select * from bridge_titles where status <> 'DRAFT' order by updated_at desc limit 200`;
+    const draftRows = mergeColumnAvailable
+      ? await sql<TitleRow>`select * from bridge_titles where status = 'DRAFT' and merged_into_title_id is null order by updated_at desc limit 200`
+      : await sql<TitleRow>`select * from bridge_titles where status = 'DRAFT' order by updated_at desc limit 200`;
+    const [catalogCounts, draftCounts] = await Promise.all([
+      mergeColumnAvailable
+        ? sql<{ count: number }>`select count(*)::int as count from bridge_titles where status <> 'DRAFT' and merged_into_title_id is null`
+        : sql<{ count: number }>`select count(*)::int as count from bridge_titles where status <> 'DRAFT'`,
+      mergeColumnAvailable
+        ? sql<{ count: number }>`select count(*)::int as count from bridge_titles where status = 'DRAFT' and merged_into_title_id is null`
+        : sql<{ count: number }>`select count(*)::int as count from bridge_titles where status = 'DRAFT'`,
+    ]);
+    return {
+      catalogTitles: catalogRows.map(mapTitle),
+      draftTitles: draftRows.map(mapTitle),
+      catalogCount: Number(catalogCounts[0]?.count ?? 0),
+      draftCount: Number(draftCounts[0]?.count ?? 0),
+    };
   });
 
 export const getTitle = createServerFn({ method: "GET" })
@@ -650,6 +685,7 @@ export const advanceTitle = createServerFn({ method: "POST" })
 export const listAuditLogs = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "audit.read");
     const sql = await getSql();
@@ -660,11 +696,23 @@ export const listAuditLogs = createServerFn({ method: "GET" })
       entity_type: string;
       entity_id: string | null;
       metadata: string;
+      asset_title_id: string | null;
+      asset_title_name: string | null;
+      asset_kind: string | null;
       created_at: string | Date;
     }>`
-      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
-      from bridge_audit_logs order by created_at desc limit 100
+      select al.id, al.actor_user_id, al.action, al.entity_type, al.entity_id, al.metadata,
+             a.title_id as asset_title_id, t.name as asset_title_name, a.kind as asset_kind,
+             al.created_at
+      from bridge_audit_logs al
+      left join bridge_assets a
+        on al.entity_type = 'bridge_asset' and a.id::text = al.entity_id
+      left join bridge_titles t on t.id = a.title_id
+      order by al.created_at desc
+      limit 100
     `;
+    const mayInspectSensitiveMetadata =
+      actor.internalRole === "admin" || actor.internalRole === "super_admin";
     return {
       logs: rows.map((r) => ({
         id: Number(r.id),
@@ -672,7 +720,17 @@ export const listAuditLogs = createServerFn({ method: "GET" })
         action: r.action,
         entityType: r.entity_type,
         entityId: r.entity_id,
-        metadata: r.metadata,
+        // Reviewer and viewer roles receive the event record, not arbitrary
+        // metadata that may contain legal evidence or storage references.
+        metadata: mayInspectSensitiveMetadata ? r.metadata : null,
+        downloadContext: r.action === "asset.download_signed"
+          ? {
+              titleId: r.asset_title_id,
+              titleName: r.asset_title_name,
+              assetKind: r.asset_kind,
+              reconciled: Boolean(r.asset_title_id && r.asset_kind),
+            }
+          : null,
         createdAt: asIso(r.created_at),
       })),
     };
