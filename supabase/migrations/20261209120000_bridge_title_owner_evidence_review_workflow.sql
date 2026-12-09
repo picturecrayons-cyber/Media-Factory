@@ -38,7 +38,7 @@ create table if not exists public.bridge_title_evidence_documents (
 
 alter table public.bridge_title_evidence_requirements
   add constraint bridge_title_evidence_requirements_latest_document_fk
-  foreign key (latest_document_id) references public.bridge_title_evidence_documents(id)
+  foreign key (latest_document_id, id) references public.bridge_title_evidence_documents(id, title_id)
   on delete restrict;
 
 create table if not exists public.bridge_title_evidence_reviewer_assignments (
@@ -71,12 +71,16 @@ create table if not exists public.bridge_title_evidence_reviews (
 create table if not exists public.bridge_title_evidence_events (
   id uuid primary key default gen_random_uuid(),
   title_id text not null references public.bridge_titles(id) on delete restrict,
-  requirement_id uuid references public.bridge_title_evidence_requirements(id) on delete restrict,
-  document_id uuid references public.bridge_title_evidence_documents(id) on delete restrict,
+  requirement_id uuid,
+  document_id uuid,
   actor_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
   event_type text not null check (event_type in ('REQUIREMENT_CREATED','DOCUMENT_RECEIVED','DOCUMENT_REJECTED','DOCUMENT_VERIFIED','REVIEW_ASSIGNED','REVIEW_REVOKED')),
   event_data jsonb not null default '{}'::jsonb,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  foreign key (requirement_id, title_id)
+    references public.bridge_title_evidence_requirements(id, title_id) on delete restrict,
+  foreign key (document_id, title_id)
+    references public.bridge_title_evidence_documents(id, title_id) on delete restrict
 );
 
 create index if not exists bridge_title_evidence_requirements_title_idx
