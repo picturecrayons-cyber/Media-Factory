@@ -10,6 +10,7 @@ import { requireVerifiedActor } from "./session";
 import { loadTitle } from "./titles";
 import { canMutateTitle } from "./rbac";
 import { writeAudit } from "./audit";
+import { canInspectTitleEvidence, canReviewTitleEvidence, requiredProfileRole } from "./title-evidence-policy";
 
 const BUCKET = "bridge-legal-evidence";
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -104,9 +105,7 @@ function assertAdmin(actor: Awaited<ReturnType<typeof requireVerifiedActor>>) {
   if (actor.internalRole !== "super_admin") throw new Error("Super Admin approval required");
 }
 function reviewerProfileRole(role: ReviewRole): string {
-  if (role === "LEGAL" || role === "RIGHTS") return "legal_reviewer";
-  if (role === "QC") return "qc_reviewer";
-  return "admin";
+  return requiredProfileRole(role);
 }
 function assertReviewerRole(actor: Awaited<ReturnType<typeof requireVerifiedActor>>, role: ReviewRole) {
   if (actor.internalRole !== reviewerProfileRole(role)) {
@@ -380,7 +379,9 @@ export const decideTitleEvidence = createServerFn({ method: "POST" })
             and reviewer_role = ${row.reviewer_role} and revoked_at is null
         ) as active
       `;
-      if (!assignment[0]?.active) throw new Error("No active assignment for this title and review discipline");
+      if (!canReviewTitleEvidence({ actor, reviewerRole: row.reviewer_role, assigned: Boolean(assignment[0]?.active), ownerUserId: row.owner_user_id, uploadedBy: row.uploaded_by ?? "" })) {
+        throw new Error("Reviewer is not independently authorized for this title and evidence discipline");
+      }
       await tx`
         insert into bridge_title_evidence_reviews
           (title_id, requirement_id, document_id, reviewer_user_id, reviewer_role, decision, note)
@@ -427,7 +428,6 @@ export const getTitleEvidenceDownloadUrl = createServerFn({ method: "GET" })
     if (!doc) throw new Error("Evidence document not found");
     if (!adminView) {
       if (!actor.internalRole) throw new Error("Evidence documents are not downloadable by owner, buyer or investor accounts");
-      assertReviewerRole(actor, doc.reviewer_role);
       const assigned = await sql<{ active: boolean }>`
         select exists (
           select 1 from bridge_title_evidence_reviewer_assignments
@@ -435,7 +435,9 @@ export const getTitleEvidenceDownloadUrl = createServerFn({ method: "GET" })
             and reviewer_role = ${doc.reviewer_role} and revoked_at is null
         ) as active
       `;
-      if (!assigned[0]?.active) throw new Error("No active reviewer assignment for this title");
+      if (!canInspectTitleEvidence({ actor, reviewerRole: doc.reviewer_role, assigned: Boolean(assigned[0]?.active) })) {
+        throw new Error("No active reviewer assignment for this title and evidence discipline");
+      }
     }
     const { data: signed, error } = await getStorageAdmin().storage.from(BUCKET).createSignedUrl(doc.storage_path, 60, { download: true });
     if (error || !signed?.signedUrl) throw new Error("Could not create evidence download URL");
