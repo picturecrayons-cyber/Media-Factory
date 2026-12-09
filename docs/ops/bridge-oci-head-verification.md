@@ -11,12 +11,13 @@ The workflow runs inside the existing protected GitHub Environment `bridge-produ
 ## One-time setup required
 
 1. Open the **Production** Supabase project (`mlmgugivsyoxzdgwkbpu`) → SQL Editor.
-2. Run `docs/ops/bridge-oci-head-manifest.sql`. It is one read-only SELECT. The current result should be one JSON array containing 84 rows; the measured JSON payload is about 22.9 KB.
-3. Copy only the `manifest_json` cell value. Do not save it in the repository, an issue, a workflow input, or a normal artifact.
-4. In GitHub → Settings → Environments → `bridge-production-storage-readonly`, add an **environment secret** named `BRIDGE_PRODUCTION_ASSET_MANIFEST_JSON` and paste the JSON array as its value. Keep the existing `PRODUCTION_OCI_TENANCY_OCID`, `PRODUCTION_OCI_USER_OCID`, `PRODUCTION_OCI_FINGERPRINT`, `PRODUCTION_OCI_PRIVATE_KEY`, and `PRODUCTION_OCI_NAMESPACE` secrets in that same protected environment.
-5. Dispatch `.github/workflows/bridge-oci-production-per-asset-head.yml` from the reviewed feature branch. Enter the exact bucket `bucket-20260526-1544` and exact operation confirmation `HEAD_ONLY_NO_WRITES`. Approve the protected environment gate when GitHub requests it.
+2. Run `docs/ops/bridge-oci-head-manifest.sql`. It is one read-only SELECT and returns the JSON manifest, its SHA-256, row count, and byte length.
+3. Confirm the result is exactly **84 rows**, **22,891 bytes**, with SHA-256 **`bececfc5446f1f74f6219c7cba99768a32bae7cb173c32347ded566b590e552a`**. If any value differs, stop and reconcile the inventory; do not change the pinned verifier hash to make a different manifest pass.
+4. Copy only the `manifest_json` cell value. Do not save it in the repository, an issue, a workflow input, or a normal artifact.
+5. In GitHub → Settings → Environments → `bridge-production-storage-readonly`, add an **environment secret** named `BRIDGE_PRODUCTION_ASSET_MANIFEST_JSON` and paste the JSON array as its value. Keep the existing `PRODUCTION_OCI_TENANCY_OCID`, `PRODUCTION_OCI_USER_OCID`, `PRODUCTION_OCI_FINGERPRINT`, `PRODUCTION_OCI_PRIVATE_KEY`, and `PRODUCTION_OCI_NAMESPACE` secrets in that same protected environment.
+6. Dispatch `.github/workflows/bridge-oci-production-per-asset-head.yml` from the reviewed feature branch. Enter the exact bucket `bucket-20260526-1544` and exact operation confirmation `HEAD_ONLY_NO_WRITES`. Approve the protected environment gate when GitHub requests it.
 
-The manifest is currently 22,891 UTF-8 bytes, below GitHub's per-secret size limit. The verifier independently rejects any payload above 48 KiB, any title outside the hard-coded allow-list, duplicate asset IDs or keys, and any manifest row count other than 84. If the SQL result count changes, stop and reconcile the inventory before dispatching.
+The manifest is currently 22,891 UTF-8 bytes, below GitHub's per-secret size limit. The verifier independently rejects any payload above 48 KiB, a SHA-256 mismatch, any title outside the hard-coded allow-list, duplicate asset IDs or keys, and any manifest row count other than 84.
 
 ## Result interpretation
 
