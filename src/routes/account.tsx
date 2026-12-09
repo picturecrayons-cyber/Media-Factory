@@ -29,7 +29,7 @@ function Account() {
                   </div>
                   <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
                     <span className="text-sm text-muted">Organization</span>
-                    <span className="text-sm font-medium">{actor.organizationName ?? "—"}</span>
+                    <span className="text-sm font-medium">{actor.accountType === "studio" ? actor.organizationName ?? "—" : actor.accountType === "independent_creator" ? "Not associated with a Studio" : "—"}</span>
                   </div>
                   <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
                     <span className="text-sm text-muted">Verification</span>
