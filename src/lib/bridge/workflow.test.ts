@@ -304,7 +304,7 @@ test("concurrent reviewer calls cannot approve the same lifecycle twice", async 
   }
 });
 
-test("Super Admin coordinates release but cannot substitute for assigned QC or Legal reviewers", async () => {
+test("Super Admin coordinates release but cannot substitute for designated QC or Legal reviewer roles", async () => {
   const f = await fixture();
   try {
     const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
@@ -318,7 +318,7 @@ test("Super Admin coordinates release but cannot substitute for assigned QC or L
         decision: "APPROVE",
         note: "Super Admin attempts QC approval",
       })),
-      /Only the assigned QC Reviewer/,
+      /Only the designated QC Reviewer/,
     );
     await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
     await assert.rejects(
@@ -329,7 +329,7 @@ test("Super Admin coordinates release but cannot substitute for assigned QC or L
         note: "Super Admin attempts Legal approval",
         grantId: saved.grantId,
       })),
-      /Only the assigned Legal Reviewer/,
+      /Only the designated Legal Reviewer/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
