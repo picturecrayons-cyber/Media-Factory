@@ -5,7 +5,7 @@ import { RedirectToSignIn } from "@/lib/auth/gates";
 import { retryWorkspaceSession } from "@/lib/auth/workspace-session-retry";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
-import { getBridgeSession, getDashboardSession, type BridgeActor } from "@/lib/bridge/session";
+import { getBridgeSession, type BridgeActor } from "@/lib/bridge/session";
 import { canAccessTitleWorkspace } from "@/lib/bridge/rbac";
 import { requestEmailVerification } from "@/lib/bridge/profiles";
 import { Button } from "@/components/ui/button";
@@ -34,8 +34,8 @@ export function RequireBridge({
   const [retryError, setRetryError] = useState<string | null>(null);
   const { user, isPending } = useCurrentUserState();
   const sessionQ = useQuery({
-    queryKey: ["bridge-session", user?.id, allow],
-    queryFn: () => allow === "super_admin" ? getDashboardSession() : getBridgeSession(),
+    queryKey: ["bridge-session", user?.id],
+    queryFn: () => getBridgeSession(),
     enabled: !isPending && Boolean(user),
     retry: false,
   });
@@ -111,7 +111,7 @@ export function RequireBridge({
   // permission gate above; do not reject authorised internal staff by account type.
   // Internal surfaces remain protected by the explicit "internal"/"super_admin" checks.
   if (allow === "super_admin" && !sessionQ.data?.access?.superAdmin) return <Navigate to={sessionQ.data?.home ?? "/"} />;
-  if (allow === "internal" && !profile.internalRole) return <Navigate to={sessionQ.data?.home ?? "/"} />;
+  if (allow === "internal" && !sessionQ.data?.access?.internal) return <Navigate to={sessionQ.data?.home ?? "/"} />;
   if (allow && allow !== "internal" && allow !== "super_admin" && allow !== "workspace" && (profile.internalRole || profile.accountType !== (
     allow === "creator" ? "independent_creator" : allow
   ))) {
