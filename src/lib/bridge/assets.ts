@@ -501,6 +501,7 @@ export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" }
         if (complete) { alreadyMapped += 1; continue; }
 
         const head = await verifyObject(asset.s3_key, asset.content_type);
+        if (!head.etag) throw new Error(`OCI ETag is required for resumable verification of asset ${asset.id}`);
         if (head.byteSize !== byteSize) {
           throw new Error(`OCI HEAD size does not match the Bridge record for asset ${asset.id}`);
         }
