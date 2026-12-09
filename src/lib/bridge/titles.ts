@@ -373,6 +373,37 @@ export const listTitles = createServerFn({ method: "GET" })
     }) };
   });
 
+export const listInternalTitleQueues = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "title.read_catalog");
+    if (!actor.internalRole) throw new Error("Internal catalog access required");
+    const sql = await getSql();
+    const mergeColumnAvailable = await hasTitleMergeColumn(sql);
+    const catalogRows = mergeColumnAvailable
+      ? await sql<TitleRow>`select * from bridge_titles where status <> 'DRAFT' and merged_into_title_id is null order by updated_at desc limit 200`
+      : await sql<TitleRow>`select * from bridge_titles where status <> 'DRAFT' order by updated_at desc limit 200`;
+    const draftRows = mergeColumnAvailable
+      ? await sql<TitleRow>`select * from bridge_titles where status = 'DRAFT' and merged_into_title_id is null order by updated_at desc limit 200`
+      : await sql<TitleRow>`select * from bridge_titles where status = 'DRAFT' order by updated_at desc limit 200`;
+    const [catalogCounts, draftCounts] = await Promise.all([
+      mergeColumnAvailable
+        ? sql<{ count: number }>`select count(*)::int as count from bridge_titles where status <> 'DRAFT' and merged_into_title_id is null`
+        : sql<{ count: number }>`select count(*)::int as count from bridge_titles where status <> 'DRAFT'`,
+      mergeColumnAvailable
+        ? sql<{ count: number }>`select count(*)::int as count from bridge_titles where status = 'DRAFT' and merged_into_title_id is null`
+        : sql<{ count: number }>`select count(*)::int as count from bridge_titles where status = 'DRAFT'`,
+    ]);
+    return {
+      catalogTitles: catalogRows.map(mapTitle),
+      draftTitles: draftRows.map(mapTitle),
+      catalogCount: Number(catalogCounts[0]?.count ?? 0),
+      draftCount: Number(draftCounts[0]?.count ?? 0),
+    };
+  });
+
 export const getTitle = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ id: z.string().min(8) }))
