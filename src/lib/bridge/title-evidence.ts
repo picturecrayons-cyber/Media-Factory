@@ -101,8 +101,8 @@ function mapDocumentType(evidenceKey: string): {
   documentType: string;
   linkType: string;
 } {
+  if (evidenceKey.includes("DISTRIBUTION")) return { documentType: "DISTRIBUTION_AGREEMENT", linkType: "DISTRIBUTION_AGREEMENT" };
   if (evidenceKey.includes("AGREEMENT")) return { documentType: "FINISHED_FILM_AGREEMENT", linkType: "FINISHED_FILM_AGREEMENT" };
-  if (evidenceKey.includes("DISTRIBUTION_AUTHORITY") || evidenceKey.includes("DISTRIBUTION")) return { documentType: "DISTRIBUTION_AGREEMENT", linkType: "DISTRIBUTION_AGREEMENT" };
   if (evidenceKey.includes("OWNERSHIP") || evidenceKey.includes("COPYRIGHT") || evidenceKey.includes("RIGHTS_HOLDER")) {
     return { documentType: "OWNERSHIP_CHAIN_OF_TITLE", linkType: "OWNERSHIP_CHAIN_OF_TITLE" };
   }
@@ -114,11 +114,6 @@ function safeFileName(value: string) {
   return safe.toLowerCase().endsWith(".pdf") ? safe : `${safe || "evidence"}.pdf`;
 }
 
-function assertMatchingReviewerRole(actor: Awaited<ReturnType<typeof requireVerifiedActor>>, role: TitleEvidenceReviewRole) {
-  if (actor.internalRole !== requiredProfileRole(role)) {
-    throw new Error(`An assigned ${role} reviewer with the matching internal role is required`);
-  }
-}
 
 export const initializeTitleEvidenceChecklist = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -198,6 +193,8 @@ export const getTitleEvidenceChecklist = createServerFn({ method: "GET" })
       `;
     }
     if (!actor.internalRole) throw new Error("Forbidden");
+    const roles = actor.internalRole === "legal_reviewer" ? ["LEGAL", "RIGHTS"] : actor.internalRole === "qc_reviewer" ? ["QC"] : [];
+    if (!roles.length) throw new Error("No evidence reviewer access for this internal role");
     const rows = await sql`
       select r.id, r.evidence_key as "evidenceKey", r.label, r.reviewer_role as "reviewerRole",
         r.status, r.updated_at as "updatedAt", d.id as "documentId",
@@ -208,7 +205,7 @@ export const getTitleEvidenceChecklist = createServerFn({ method: "GET" })
         on a.title_id = r.title_id and a.reviewer_role = r.reviewer_role
         and a.reviewer_user_id = ${actor.userId} and a.status = 'ACTIVE'
       left join bridge_creator_documents d on d.id = r.latest_document_id
-      where r.title_id = ${title.id}
+      where r.title_id = ${title.id} and r.reviewer_role = any(${roles}::text[])
       order by r.reviewer_role, r.evidence_key
     `;
     if (!rows.length) throw new Error("No active reviewer assignment for this title");
