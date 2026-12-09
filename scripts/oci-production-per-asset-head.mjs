@@ -4,6 +4,7 @@ import { writeFile } from "node:fs/promises";
 const EXPECTED_BUCKET = "bucket-20260526-1544";
 const EXPECTED_REGION = "ap-mumbai-1";
 const EXPECTED_RECORDS = 84;
+const EXPECTED_MANIFEST_SHA256 = "bececfc5446f1f74f6219c7cba99768a32bae7cb173c32347ded566b590e552a";
 const MAX_MANIFEST_BYTES = 48 * 1024;
 const CONCURRENCY = 4;
 
@@ -65,6 +66,11 @@ function loadManifest(raw) {
     throw new Error("Asset manifest exceeds the supported protected-secret size.");
   }
 
+  const digest = hashCandidateKey(raw);
+  if (digest !== EXPECTED_MANIFEST_SHA256) {
+    throw new Error("Asset manifest SHA-256 does not match the reviewed Production snapshot.");
+  }
+
   let parsed;
   try {
     parsed = JSON.parse(raw);
@@ -114,7 +120,7 @@ function loadManifest(raw) {
     return { assetId, titleId, legacyKey, declaredByteSize };
   });
 
-  return { records, byteLength, digest: hashCandidateKey(raw) };
+  return { records, byteLength, digest };
 }
 
 const tenancy = required("OCI_TENANCY_OCID");
