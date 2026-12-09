@@ -488,7 +488,7 @@ export const decideTitleEvidence = createServerFn({ method: "POST" })
           (title_id, requirement_id, document_id, actor_user_id, event_type, event_data)
         values (${data.titleId}, ${row.id}::uuid, ${row.latest_document_id}, ${actor.userId},
           ${data.decision === "VERIFIED" ? "DOCUMENT_VERIFIED" : "DOCUMENT_REJECTED"},
-          jsonb_build_object('reviewerRole', ${row.reviewer_role}, 'decision', ${decision}, 'note', ${data.note}))
+          jsonb_build_object('reviewerRole', ${row.reviewer_role}, 'decision', ${decision}, 'note', ${data.note}, 'ownerCorrectionNote', ${data.ownerCorrectionNote ?? null}))
       `;
       await writeAudit({
         actorUserId: actor.userId, action: `title_evidence.${data.decision.toLowerCase()}`,
