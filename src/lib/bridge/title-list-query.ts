@@ -29,7 +29,7 @@ export async function listOwnedTitleRows<
           from bridge_titles
           where owner_account_type = 'studio'
             and (
-              owner_user_id = ${userId}
+              (owner_user_id = ${userId} and owner_organization_id is null)
               or (
                 ${orgId}::text is not null
                 and owner_organization_id = ${orgId}
