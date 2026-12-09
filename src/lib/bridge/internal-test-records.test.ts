@@ -143,7 +143,7 @@ async function harness() {
       } },
     };
     const exports: Record<string, any> = {};
-    const source = readFileSync(new URL("./internal-test-records.ts", import.meta.url), "utf8");
+    const source = readFileSync(new URL("./internal-test-records.ts", import.meta.url), "utf8").replaceAll("public.", schema + ".");
     runInNewContext(
       transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS } }).outputText,
       { exports, require: (name: string) => { assert.ok(name in modules, "unexpected import " + name); return modules[name]; } },
