@@ -317,10 +317,15 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       packaging_status: string | null;
       curation_status: string | null;
       delivery_status: string | null;
+      active_title_license_id: string | null;
     }>`
       select b.id, b.slug, b.name, b.status, b.language, b.master_key, b.poster_key,
              b.synopsis, b.year, b.runtime_minutes,
              p.loop_title_id, p.authorization_status, p.window_start, p.window_end,
+             (select tl.id from bridge_title_licenses tl
+               where tl.title_id=b.id and tl.status in ('APPROVED','AUTHORIZED')
+                 and tl.effective_at <= now() and tl.expires_at > now()
+               order by tl.approved_at desc limit 1) as active_title_license_id,
              p.territories, p.languages, p.exploitation_models,
              l.status as loop_status, l.listed, l.published, l.playback_path,
              exists(
@@ -351,21 +356,28 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
 
     return {
       titles: rows.map((r) => {
-        const coveringGrant = r.loop_title_id
-          ? findCoveringRightsGrant(
-              grants.filter((grant) => grant.title_id === r.id),
-              {
-                destination: "CRAYONS_LOOP",
-                territories: r.territories || [],
-                languages: r.languages || [],
-                exploitationModels: r.exploitation_models || [],
-                windowStart: iso(r.window_start),
-                windowEnd: iso(r.window_end),
-              },
-            )
-          : null;
-        const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const titleGrants = grants.filter((grant) => grant.title_id === r.id);
+        const coveringGrant = r.loop_title_id
+          ? findCoveringRightsGrant(titleGrants, {
+              destination: "CRAYONS_LOOP",
+              territories: r.territories || [],
+              languages: r.languages || [],
+              exploitationModels: r.exploitation_models || [],
+              windowStart: iso(r.window_start),
+              windowEnd: iso(r.window_end),
+            })
+          : titleGrants.find((grant) =>
+              Boolean(grant.window_start && grant.window_end) &&
+              Boolean(findCoveringRightsGrant([grant], {
+                destination: "CRAYONS_LOOP",
+                territories: ["WORLDWIDE"],
+                languages: [r.language],
+                exploitationModels: ["TVOD"],
+                windowStart: iso(grant.window_start),
+                windowEnd: iso(grant.window_end),
+              })),
+            ) ?? null;
+        const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const evidenceGrant = coveringGrant ?? titleGrants[0] ?? null;
         const legalApproved = Boolean(evidenceGrant && legalGrantIds.includes(evidenceGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === evidenceGrant?.id)?.evidence?.[0]?.commercialTerms;
@@ -383,14 +395,17 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           r.packaging_status === "COMPLETE" &&
           r.curation_status === "APPROVED" &&
           r.delivery_status === "READY";
+        const readinessWindowStart = iso(r.window_start) ?? iso(coveringGrant?.window_start ?? null);
+        const readinessWindowEnd = iso(r.window_end) ?? iso(coveringGrant?.window_end ?? null);
         const publicationWindowEnded = Boolean(
-          r.window_end && new Date(r.window_end).getTime() <= Date.now(),
+          readinessWindowEnd && new Date(readinessWindowEnd).getTime() <= Date.now(),
         );
         const publicationWindowOpen = Boolean(
-          r.window_start && r.window_end &&
-          new Date(r.window_start).getTime() <= Date.now() &&
-          new Date(r.window_end).getTime() > Date.now(),
+          readinessWindowStart && readinessWindowEnd &&
+          new Date(readinessWindowStart).getTime() <= Date.now() &&
+          new Date(readinessWindowEnd).getTime() > Date.now(),
         );
+        const hasActiveTitleLicense = Boolean(r.active_title_license_id);
         const effectiveAuthorizationStatus =
           publicationWindowEnded && ["AUTHORIZED", "LIVE"].includes((r.authorization_status || "").toUpperCase())
             ? "EXPIRED"
@@ -402,6 +417,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           commercialTermsValid &&
           Boolean(r.qc_approved) &&
           gatesReady &&
+          hasActiveTitleLicense &&
           r.status !== "DRAFT" &&
           Boolean(r.master_key) &&
           Boolean(r.poster_key);
@@ -414,6 +430,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
         if (!commercialTermsValid) blockers.push("Title-specific approved TVOD commercial terms and agreement version are required");
+        if (!hasActiveTitleLicense) blockers.push("An owner-consented, Bridge-approved active title licence is required");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
@@ -444,6 +461,10 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
               media: Array.isArray(evidenceGrant?.media) ? evidenceGrant.media : [],
               windowStart: iso(evidenceGrant?.window_start ?? null),
               windowEnd: iso(evidenceGrant?.window_end ?? null),
+            },
+            titleLicense: {
+              status: hasActiveTitleLicense ? "APPROVED_ACTIVE" : "MISSING",
+              licenseId: r.active_title_license_id,
             },
             legal: { status: legalApproved ? "APPROVED" : "PENDING", grantId: evidenceGrant?.id ?? null },
             qc: { status: r.qc_approved ? "PASSED" : "PENDING" },
