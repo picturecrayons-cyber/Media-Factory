@@ -337,9 +337,9 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
              g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status
       from bridge_titles b
       left join bridge_loop_publications p on p.bridge_title_id = b.id
-      where b.status <> 'DRAFT'
       left join loop_titles l on l.id = p.loop_title_id
       left join bridge_title_gate_certifications g on g.title_id = b.id
+      where b.status <> 'DRAFT'
       order by b.updated_at desc
       limit 200
     `;
