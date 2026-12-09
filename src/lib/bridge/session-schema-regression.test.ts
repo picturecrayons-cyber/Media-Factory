@@ -25,7 +25,7 @@ test("unknown internal roles fail closed without a database write", () => {
   assert.match(source, /isValidInternalRoleAssignment\(r\.account_type as AccountType, internalRole\)/);
   assert.match(source, /invalid internal role assignment; applying account-only permissions/);
   assert.match(source, /internalRole = null/);
-  assert.match(source, /organizationName: internalRole \? null : r\.organization_name/);
+  assert.match(source, /organizationName: r\.internal_role \? null : r\.organization_name/);
   assert.doesNotMatch(source, /update bridge_profiles|delete from bridge_profiles/i);
 });
 
@@ -33,6 +33,6 @@ test("unknown internal roles fail closed without a database write", () => {
 test("global staff actors never resolve or inherit Studio organization scope", () => {
   const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
   assert.match(source, /shouldResolveStudioOrganizationScope/);
-  assert.match(source, /if \(!shouldResolveStudioOrganizationScope\(actor\)\) return actor/);
+  assert.match(source, /if \(rows\[0\]\.internal_role !== null \|\| !shouldResolveStudioOrganizationScope\(actor\)\) return actor/);
   assert.match(source, /organizationName: internalRole \? null : r\.organization_name/);
 });
