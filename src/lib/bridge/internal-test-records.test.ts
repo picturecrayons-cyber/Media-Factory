@@ -174,7 +174,7 @@ test("Studio owner is denied the server-side linked asset verification action", 
         return builder;
       },
     },
-    "zod": { z: { object: () => ({}) } },
+    "zod": { z: { object: () => ({}), string: () => ({ min: () => ({ max: () => ({}) }) }) } },
     "@/lib/auth/middleware": { authMiddleware: {} },
     "@/lib/db": { getSql: async () => { throw new Error("Studio owner reached database"); } },
     "@/lib/bridge/rbac": rbac,
