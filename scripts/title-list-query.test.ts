@@ -10,8 +10,8 @@ type TestTitle = {
   owner_user_id: string;
   owner_account_type: string;
   owner_organization_id: string | null;
-  updated_at: string | Date;
-  updated_at_cursor?: string;
+  created_at: string | Date;
+  created_at_cursor?: string;
 };
 
 function makeSql(db: PGlite): Sql {
@@ -36,8 +36,8 @@ async function allPages(sql: Sql, userId: string, organizationId: string | null)
     result.push(...page);
     if (!hasMore) return result;
     const last = page.at(-1);
-    assert.ok(last?.updated_at_cursor, "each page must return an exact-precision cursor timestamp");
-    cursor = { updatedAt: last.updated_at_cursor, id: last.id };
+    assert.ok(last?.created_at_cursor, "each page must return an exact-precision cursor timestamp");
+    cursor = { createdAt: last.created_at_cursor, id: last.id };
     // Exercise the same opaque cursor serialization used by the server endpoint.
     cursor = JSON.parse(Buffer.from(encodeTitleCursor(cursor), "base64url").toString("utf8")) as TitleCursor;
   }
@@ -54,6 +54,7 @@ test("keyset pages preserve stable ordering and isolate two Creators and two Stu
       owner_account_type text not null,
       owner_organization_id uuid,
       merged_into_title_id text,
+      created_at timestamptz not null,
       updated_at timestamptz not null
     );
     create table bridge_organization_memberships (
@@ -79,18 +80,19 @@ test("keyset pages preserve stable ordering and isolate two Creators and two Stu
     { userId: "creator-b", accountType: "independent_creator", orgId: null, prefix: "creator-b" },
     { userId: "studio-a", accountType: "studio", orgId: orgA, prefix: "studio-a" },
     { userId: "studio-b", accountType: "studio", orgId: orgB, prefix: "studio-b" },
+    { userId: "studio-direct", accountType: "studio", orgId: null, prefix: "studio-direct" },
   ];
   const values: string[] = [];
   for (const owner of owners) {
     for (let index = 0; index < 205; index += 1) {
       const id = `${owner.prefix}-${String(index).padStart(4, "0")}`;
       values.push(
-        `('${id}','${owner.userId}','${owner.accountType}',${owner.orgId ? `'${owner.orgId}'` : "null"},null,'2026-12-09T10:30:00.123456Z')`,
+        `('${id}','${owner.userId}','${owner.accountType}',${owner.orgId ? `'${owner.orgId}'` : "null"},null,'2026-12-08T10:30:00.123456Z','2026-12-09T10:30:00.123456Z')`,
       );
     }
   }
   await db.exec(`
-    insert into bridge_titles (id, owner_user_id, owner_account_type, owner_organization_id, merged_into_title_id, updated_at)
+    insert into bridge_titles (id, owner_user_id, owner_account_type, owner_organization_id, merged_into_title_id, created_at, updated_at)
     values ${values.join(",")}
   `);
 
@@ -99,22 +101,25 @@ test("keyset pages preserve stable ordering and isolate two Creators and two Stu
   const creatorB = await allPages(sql, "creator-b", null);
   const studioA = await allPages(sql, "studio-a", orgA);
   const studioB = await allPages(sql, "studio-b", orgB);
+  const studioDirect = await allPages(sql, "studio-direct", null);
 
   for (const [name, rows, prefix] of [
     ["Creator A", creatorA, "creator-a"],
     ["Creator B", creatorB, "creator-b"],
     ["Studio A", studioA, "studio-a"],
     ["Studio B", studioB, "studio-b"],
+    ["Studio direct owner", studioDirect, "studio-direct"],
   ] as const) {
     assert.equal(rows.length, 205, `${name} should receive every owned title across pages`);
     assert.ok(rows.every((row) => row.id.startsWith(prefix)), `${name} must not receive another account's titles`);
     assert.equal(new Set(rows.map((row) => row.id)).size, 205, `${name} pages must not duplicate records`);
-    assert.deepEqual(rows.map((row) => row.id), [...rows.map((row) => row.id)].sort().reverse(), `${name} ordering must be stable by updated_at DESC, id DESC`);
+    assert.deepEqual(rows.map((row) => row.id), [...rows.map((row) => row.id)].sort().reverse(), `${name} ordering must be stable by created_at DESC, id DESC`);
   }
   assert.equal(creatorA.some((row) => row.id.startsWith("creator-b")), false);
   assert.equal(creatorB.some((row) => row.id.startsWith("creator-a")), false);
   assert.equal(studioA.some((row) => row.id.startsWith("studio-b")), false);
   assert.equal(studioB.some((row) => row.id.startsWith("studio-a")), false);
+  assert.equal(studioDirect.some((row) => row.id.startsWith("studio-a")), false);
 
   await db.query("update bridge_organization_memberships set status='removed' where user_id=$1", ["studio-b"]);
   assert.equal((await allPages(sql, "studio-b", orgB)).length, 0, "a removed Studio membership must not retain organization title access");
