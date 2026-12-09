@@ -58,7 +58,9 @@ export function StoryConceptForm() {
       }),
     onSuccess: () => {
       toast("Story / Concept submitted for review");
-      // A concept is an intake record, not a finished-film title workspace.\n      // Keep the creator in the submission desk; status remains available in My Story Concepts.\n      void navigate({ to: "/creator", replace: true });
+      // A concept is an intake record, not a finished-film title workspace.
+      // Keep the creator in the submission desk; status remains available in My Story Concepts.
+      void navigate({ to: "/creator", replace: true });
     },
     onError: (err) =>
       toast(err instanceof Error ? err.message : "Could not submit concept"),
