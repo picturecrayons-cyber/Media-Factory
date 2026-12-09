@@ -381,7 +381,174 @@ export const listProductionAssets = createServerFn({ method: "GET" })
           else coalesce(
             source_asset.byte_size > 0
             and source_asset.storage_business_state = 'ACTIVE'
-            and source_asset.restore_state = 'READY',
+            and source_asset.restore_state = 'READY'
+            and production_asset.tags->>'verification_method' = 'OCI_HEAD_AND_SHA256_READBACK'
+            and production_asset.tags->>'sha256' ~ '^[a-f0-9]{64}
+        end as verified_source
+      from bridge_production_assets production_asset
+      left join bridge_assets source_asset
+        on source_asset.id = production_asset.tags->>'source_asset_id'
+      where production_asset.title_id = ${title.id}
+      order by production_asset.created_at desc, production_asset.id
+      limit 500
+    `;
+
+    return {
+      assets: rows.map((row) => ({
+        id: row.id,
+        category: row.category,
+        fileName: row.file_name,
+        fileSize: Number(row.file_size ?? 0),
+        contentType: row.content_type,
+        sourceKind: row.source_kind,
+        verifiedSource: row.verified_source,
+      })),
+    };
+  });
+
+
+const AUTO_MAP_TITLE_IDS = new Set([
+  "858f0ec5a11bc9acd2e9c20266541a3a",
+  "f15e0a5385aaf8365f6ad730de747da0",
+  "cb8c141dc72d727a53a4f35d8851e100",
+]);
+
+function productionCategoryForAssetKind(kind: string): string | null {
+  if (kind === "master" || kind === "screener") return "raw_video";
+  if (["poster", "poster_vertical", "poster_horizontal", "thumbnail"].includes(kind)) return "stills";
+  if (["subtitle", "technical", "censor_certificate"].includes(kind)) return "documents";
+  return null;
+}
+
+/**
+ * Create Production register references to already stored OCI assets.
+ * This workflow performs HEAD + streamed SHA-256 read-back only: it never
+ * uploads, copies, moves, overwrites, deletes, or changes an OCI object.
+ */
+export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") throw new Error("Forbidden");
+    assertPermission(actor, "title.ingest_internal");
+    if (!AUTO_MAP_TITLE_IDS.has(data.titleId)) throw new Error("Automatic mapping is restricted to the approved three-title scope");
+
+    const title = await loadTitle(data.titleId);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    const sql = await getSql();
+    const candidates = await sql<{
+      id: string;
+      kind: string;
+      s3_key: string;
+      content_type: string | null;
+      byte_size: number | string;
+      storage_business_state: string;
+      restore_state: string;
+    }>`
+      select id, kind, s3_key, content_type, byte_size, storage_business_state, restore_state
+      from bridge_assets
+      where title_id = ${title.id}
+        and byte_size > 0
+        and storage_business_state = 'ACTIVE'
+        and restore_state = 'READY'
+        and nullif(s3_key, '') is not null
+      order by created_at asc, id asc
+    `;
+
+    const { readObjectSha256, verifyObject } = await import("./oci-object-storage.server");
+    let mapped = 0;
+    let alreadyMapped = 0;
+    let unsupported = 0;
+    const verified: Array<{ assetId: string; kind: string; category: string; byteSize: number; sha256: string }> = [];
+
+    for (const asset of candidates) {
+      const category = productionCategoryForAssetKind(asset.kind);
+      if (!category) { unsupported += 1; continue; }
+
+      const existing = await sql<{ id: string }>`
+        select id from bridge_production_assets
+        where title_id = ${title.id} and tags->>'source_asset_id' = ${asset.id}
+        limit 1
+      `;
+      if (existing.length) { alreadyMapped += 1; continue; }
+
+      const head = await verifyObject(asset.s3_key, asset.content_type);
+      const byteSize = Number(asset.byte_size);
+      if (!Number.isSafeInteger(byteSize) || byteSize <= 0 || head.byteSize !== byteSize) {
+        throw new Error(`OCI HEAD size does not match the Bridge record for asset ${asset.id}`);
+      }
+      if (asset.content_type && head.contentType !== asset.content_type) {
+        throw new Error(`OCI content type does not match the Bridge record for asset ${asset.id}`);
+      }
+      const readback = await readObjectSha256(asset.s3_key, byteSize);
+      const fileName = asset.s3_key.split("/").filter(Boolean).at(-1) || `asset-${asset.id}`;
+      const tags = {
+        source_asset_id: asset.id,
+        source_kind: asset.kind,
+        sha256: readback.sha256,
+        verified_at: new Date().toISOString(),
+        verification_method: "OCI_HEAD_AND_SHA256_READBACK",
+        mapping_method: "EXISTING_OBJECT_REFERENCE_NO_COPY",
+      };
+      const inserted = await sql<{ id: string }>`
+        insert into bridge_production_assets
+          (title_id, category, file_name, file_path, file_size, content_type, tags)
+        select
+          ${title.id}, ${category}, ${fileName}, ${asset.s3_key},
+          ${byteSize}, ${asset.content_type}, ${JSON.stringify(tags)}::jsonb
+        where not exists (
+          select 1 from bridge_production_assets
+          where title_id = ${title.id} and tags->>'source_asset_id' = ${asset.id}
+        )
+        returning id
+      `;
+      if (inserted.length) {
+        mapped += 1;
+        verified.push({ assetId: asset.id, kind: asset.kind, category, byteSize, sha256: readback.sha256 });
+      } else {
+        alreadyMapped += 1;
+      }
+    }
+
+    // Preserve any existing title pointers. Only populate genuinely empty slots.
+    await sql`
+      update bridge_titles t set
+        poster_key = coalesce(t.poster_key, (
+          select a.s3_key from bridge_assets a
+          where a.title_id = t.id and a.kind in ('poster', 'poster_vertical')
+            and a.byte_size > 0 and a.storage_business_state = 'ACTIVE' and a.restore_state = 'READY'
+          order by a.created_at desc limit 1
+        )),
+        master_key = coalesce(t.master_key, (
+          select a.s3_key from bridge_assets a
+          where a.title_id = t.id and a.kind = 'master'
+            and a.byte_size > 0 and a.storage_business_state = 'ACTIVE' and a.restore_state = 'READY'
+          order by a.created_at desc limit 1
+        )),
+        updated_at = now()
+      where t.id = ${title.id}
+    `;
+
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "asset.production_no_copy_auto_map",
+      entityType: "bridge_title",
+      entityId: title.id,
+      metadata: {
+        mapped,
+        alreadyMapped,
+        unsupported,
+        verification: "OCI_HEAD_AND_SHA256_READBACK",
+        objectMutation: "NONE",
+        assetIds: verified.map((item) => item.assetId),
+      },
+    });
+    return { titleId: title.id, mapped, alreadyMapped, unsupported, verified };
+  });
+
+            and nullif(production_asset.tags->>'verified_at', '') is not null,
             false
           )
         end as verified_source
@@ -404,4 +571,146 @@ export const listProductionAssets = createServerFn({ method: "GET" })
         verifiedSource: row.verified_source,
       })),
     };
+  });
+
+
+const AUTO_MAP_TITLE_IDS = new Set([
+  "858f0ec5a11bc9acd2e9c20266541a3a",
+  "f15e0a5385aaf8365f6ad730de747da0",
+  "cb8c141dc72d727a53a4f35d8851e100",
+]);
+
+function productionCategoryForAssetKind(kind: string): string | null {
+  if (kind === "master" || kind === "screener") return "raw_video";
+  if (["poster", "poster_vertical", "poster_horizontal", "thumbnail"].includes(kind)) return "stills";
+  if (["subtitle", "technical", "censor_certificate"].includes(kind)) return "documents";
+  return null;
+}
+
+/**
+ * Create Production register references to already stored OCI assets.
+ * This workflow performs HEAD + streamed SHA-256 read-back only: it never
+ * uploads, copies, moves, overwrites, deletes, or changes an OCI object.
+ */
+export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") throw new Error("Forbidden");
+    assertPermission(actor, "title.ingest_internal");
+    if (!AUTO_MAP_TITLE_IDS.has(data.titleId)) throw new Error("Automatic mapping is restricted to the approved three-title scope");
+
+    const title = await loadTitle(data.titleId);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    const sql = await getSql();
+    const candidates = await sql<{
+      id: string;
+      kind: string;
+      s3_key: string;
+      content_type: string | null;
+      byte_size: number | string;
+      storage_business_state: string;
+      restore_state: string;
+    }>`
+      select id, kind, s3_key, content_type, byte_size, storage_business_state, restore_state
+      from bridge_assets
+      where title_id = ${title.id}
+        and byte_size > 0
+        and storage_business_state = 'ACTIVE'
+        and restore_state = 'READY'
+        and nullif(s3_key, '') is not null
+      order by created_at asc, id asc
+    `;
+
+    const { readObjectSha256, verifyObject } = await import("./oci-object-storage.server");
+    let mapped = 0;
+    let alreadyMapped = 0;
+    let unsupported = 0;
+    const verified: Array<{ assetId: string; kind: string; category: string; byteSize: number; sha256: string }> = [];
+
+    for (const asset of candidates) {
+      const category = productionCategoryForAssetKind(asset.kind);
+      if (!category) { unsupported += 1; continue; }
+
+      const existing = await sql<{ id: string }>`
+        select id from bridge_production_assets
+        where title_id = ${title.id} and tags->>'source_asset_id' = ${asset.id}
+        limit 1
+      `;
+      if (existing.length) { alreadyMapped += 1; continue; }
+
+      const head = await verifyObject(asset.s3_key, asset.content_type);
+      const byteSize = Number(asset.byte_size);
+      if (!Number.isSafeInteger(byteSize) || byteSize <= 0 || head.byteSize !== byteSize) {
+        throw new Error(`OCI HEAD size does not match the Bridge record for asset ${asset.id}`);
+      }
+      if (asset.content_type && head.contentType !== asset.content_type) {
+        throw new Error(`OCI content type does not match the Bridge record for asset ${asset.id}`);
+      }
+      const readback = await readObjectSha256(asset.s3_key, byteSize);
+      const fileName = asset.s3_key.split("/").filter(Boolean).at(-1) || `asset-${asset.id}`;
+      const tags = {
+        source_asset_id: asset.id,
+        source_kind: asset.kind,
+        sha256: readback.sha256,
+        verified_at: new Date().toISOString(),
+        verification_method: "OCI_HEAD_AND_SHA256_READBACK",
+        mapping_method: "EXISTING_OBJECT_REFERENCE_NO_COPY",
+      };
+      const inserted = await sql<{ id: string }>`
+        insert into bridge_production_assets
+          (title_id, category, file_name, file_path, file_size, content_type, tags)
+        select
+          ${title.id}, ${category}, ${fileName}, ${asset.s3_key},
+          ${byteSize}, ${asset.content_type}, ${JSON.stringify(tags)}::jsonb
+        where not exists (
+          select 1 from bridge_production_assets
+          where title_id = ${title.id} and tags->>'source_asset_id' = ${asset.id}
+        )
+        returning id
+      `;
+      if (inserted.length) {
+        mapped += 1;
+        verified.push({ assetId: asset.id, kind: asset.kind, category, byteSize, sha256: readback.sha256 });
+      } else {
+        alreadyMapped += 1;
+      }
+    }
+
+    // Preserve any existing title pointers. Only populate genuinely empty slots.
+    await sql`
+      update bridge_titles t set
+        poster_key = coalesce(t.poster_key, (
+          select a.s3_key from bridge_assets a
+          where a.title_id = t.id and a.kind in ('poster', 'poster_vertical')
+            and a.byte_size > 0 and a.storage_business_state = 'ACTIVE' and a.restore_state = 'READY'
+          order by a.created_at desc limit 1
+        )),
+        master_key = coalesce(t.master_key, (
+          select a.s3_key from bridge_assets a
+          where a.title_id = t.id and a.kind = 'master'
+            and a.byte_size > 0 and a.storage_business_state = 'ACTIVE' and a.restore_state = 'READY'
+          order by a.created_at desc limit 1
+        )),
+        updated_at = now()
+      where t.id = ${title.id}
+    `;
+
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "asset.production_no_copy_auto_map",
+      entityType: "bridge_title",
+      entityId: title.id,
+      metadata: {
+        mapped,
+        alreadyMapped,
+        unsupported,
+        verification: "OCI_HEAD_AND_SHA256_READBACK",
+        objectMutation: "NONE",
+        assetIds: verified.map((item) => item.assetId),
+      },
+    });
+    return { titleId: title.id, mapped, alreadyMapped, unsupported, verified };
   });
