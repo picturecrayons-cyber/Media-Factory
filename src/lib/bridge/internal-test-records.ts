@@ -178,7 +178,8 @@ const LIST_TEST_RECORDS_SQL = [
   "       (SELECT count(*) FROM loop_media_migration_queue x WHERE x.title_id = t.id)::int AS loop_migration_count,",
   "       (SELECT count(*) FROM orders x WHERE x.title_slug = t.slug)::int AS order_count,",
   "       (SELECT count(*) FROM user_entitlements x WHERE x.title_slug = t.slug)::int AS user_entitlement_count,",
-  "       (SELECT count(*) FROM bridge_creator_notifications x WHERE t.legacy_id ~ '^[0-9]+  "FROM bridge_titles t",
+  "       (SELECT count(*) FROM bridge_creator_notifications x WHERE CASE WHEN t.legacy_id ~ '^[0-9]{1,9}$' THEN t.legacy_id::int END = ANY(x.title_ids))::int AS legacy_creator_notification_count",
+  "FROM bridge_titles t",
   "WHERE t.id = ANY($1::text[])",
   "ORDER BY lower(t.name), t.name, t.id",
 ].join("\n");
