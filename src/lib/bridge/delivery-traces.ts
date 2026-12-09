@@ -109,7 +109,8 @@ export async function readDeliveryTraces(
         where dp.title_id = t.id
 
       ) d on true
-      where (
+      where coalesce(t.is_internal_test, false)=false and t.archived_at is null
+        and (
         ${isInternal}
         or t.owner_user_id = ${actor.userId}
 
