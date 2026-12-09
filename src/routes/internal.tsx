@@ -574,13 +574,17 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
               )}
 
               {/* Title-scoped evidence summary; no legal document contents are exposed here. */}
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5 rounded-xl border border-line bg-elevated/30 p-3 text-xs">
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6 rounded-xl border border-line bg-elevated/30 p-3 text-xs">
                 <div>
                   Rights: <strong className="text-fg">{t.evidence.rights.status}</strong>
                   <div className="text-faint break-all">{t.evidence.rights.grantId ?? "No grant reference"}</div>
                   <div className="text-faint">
                     {t.evidence.rights.territories.join(", ") || "No territories"} · {t.evidence.rights.languages.join(", ") || "No languages"}
                   </div>
+                </div>
+                <div>
+                  Title licence: <strong className="text-fg">{t.evidence.titleLicense.status}</strong>
+                  <div className="text-faint break-all">{t.evidence.titleLicense.licenseId ?? "No active licence"}</div>
                 </div>
                 <div>
                   Legal: <strong className="text-fg">{t.evidence.legal.status}</strong>
