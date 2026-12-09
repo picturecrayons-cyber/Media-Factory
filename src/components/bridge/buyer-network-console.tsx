@@ -34,7 +34,7 @@ export function BuyerNetworkConsole(){
    <p className="text-xs uppercase tracking-wider text-accent">Private distribution operations</p>
    <h3 className="mt-1 font-display text-2xl font-semibold">Buyer Network</h3>
    <p className="text-sm text-muted">Registered buyers, prospect research and controlled content introductions.</p>
-   <div className="mt-4 flex gap-2"><Button size="sm" variant={tab==="buyers"?"default":"outline"} onClick={()=>setTab("buyers")}>Registered Buyers</Button><Button size="sm" variant={tab==="mappings"?"default":"outline"} onClick={()=>setTab("mappings")}>Content Mapping</Button></div>
+   <div className="mt-4 flex gap-2"><Button size="sm" variant={tab==="buyers"?"primary":"outline"} onClick={()=>setTab("buyers")}>Registered Buyers</Button><Button size="sm" variant={tab==="mappings"?"primary":"outline"} onClick={()=>setTab("mappings")}>Content Mapping</Button></div>
   </header>
   {tab==="buyers"? <section className="space-y-3">
    <h4 className="font-semibold">Registered Buyer Accounts</h4>
