@@ -1,16 +1,16 @@
 export const TITLE_PAGE_SIZE = 200;
 
 export type TitleCursor = {
-  updatedAt: string;
+  createdAt: string;
   id: string;
 };
 
 export function encodeTitleCursor(cursor: TitleCursor): string {
-  const updatedAt = new Date(cursor.updatedAt);
-  if (!Number.isFinite(updatedAt.getTime()) || !cursor.id.trim()) {
+  const createdAt = new Date(cursor.createdAt);
+  if (!Number.isFinite(createdAt.getTime()) || !cursor.id.trim()) {
     throw new Error("Invalid title pagination cursor source");
   }
-  return Buffer.from(JSON.stringify({ updatedAt: cursor.updatedAt, id: cursor.id }), "utf8").toString("base64url");
+  return Buffer.from(JSON.stringify({ createdAt: cursor.createdAt, id: cursor.id }), "utf8").toString("base64url");
 }
 
 export function decodeTitleCursor(value: string | undefined): TitleCursor | null {
@@ -20,17 +20,17 @@ export function decodeTitleCursor(value: string | undefined): TitleCursor | null
   }
   try {
     const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as Partial<TitleCursor>;
-    const updatedAt = typeof parsed.updatedAt === "string" ? new Date(parsed.updatedAt) : null;
-    if (!updatedAt || !Number.isFinite(updatedAt.getTime()) || typeof parsed.id !== "string" || !parsed.id.trim() || parsed.id.length > 128) {
+    const createdAt = typeof parsed.createdAt === "string" ? new Date(parsed.createdAt) : null;
+    if (!createdAt || !Number.isFinite(createdAt.getTime()) || typeof parsed.id !== "string" || !parsed.id.trim() || parsed.id.length > 128) {
       throw new Error("Invalid title pagination cursor");
     }
-    return { updatedAt: parsed.updatedAt as string, id: parsed.id };
+    return { createdAt: parsed.createdAt as string, id: parsed.id };
   } catch {
     throw new Error("Invalid title pagination cursor");
   }
 }
 
-/** Matches ORDER BY updated_at DESC, id DESC with a strict keyset boundary. */
+/** Matches ORDER BY created_at DESC, id DESC with a strict keyset boundary. */
 export function isTitleAfterCursor(row: TitleCursor, cursor: TitleCursor): boolean {
-  return row.updatedAt < cursor.updatedAt || (row.updatedAt === cursor.updatedAt && row.id < cursor.id);
+  return row.createdAt < cursor.createdAt || (row.createdAt === cursor.createdAt && row.id < cursor.id);
 }
