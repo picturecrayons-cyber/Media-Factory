@@ -269,6 +269,19 @@ function CreatorDashboard({
 
       <DistributionDiscoveryDesk userId={actor.userId} />
 
+      <section id="creator-storage" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">
+        <p className="text-xs font-semibold uppercase tracking-wider text-accent">Separate digital product</p>
+        <h2 className="mt-1 font-display text-2xl font-semibold">Storage Space</h2>
+        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">
+          Secure production-media storage, verified copies and archive capacity. Storage plans are not yet purchasable because active customer rates, quota rules and title-independent order handling have not been certified. No charge or quota change can be triggered here.
+        </p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-line p-3"><strong className="text-sm">Usage</strong><p className="mt-1 text-xs text-muted">Storage usage meter not connected.</p></div>
+          <div className="rounded-xl border border-line p-3"><strong className="text-sm">Plans</strong><p className="mt-1 text-xs text-muted">No active customer-facing storage rates.</p></div>
+          <div className="rounded-xl border border-line p-3"><strong className="text-sm">Capacity</strong><p className="mt-1 text-xs text-muted">Checkout and quota changes disabled.</p></div>
+        </div>
+      </section>
+
       <section id="statements" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <p className="text-xs font-semibold uppercase tracking-widest text-muted">Creator finance</p>
         <h2 className="mt-1 font-display text-2xl font-semibold">Statements</h2>
