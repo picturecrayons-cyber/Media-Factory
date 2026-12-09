@@ -159,7 +159,7 @@ export const initializeTitleEvidenceChecklist = createServerFn({ method: "POST" 
             insert into bridge_title_evidence_events
               (title_id, requirement_id, actor_user_id, event_type, event_data)
             values (${title.id}, ${rows[0].id}::uuid, ${actor.userId}, 'CHECKLIST_INITIALIZED',
-              jsonb_build_object('evidenceKey', ${item.key}, 'reviewerRole', ${item.role}))
+              jsonb_build_object('evidenceKey', ${item.key}::text, 'reviewerRole', ${item.role}::text))
           `;
         }
       }
