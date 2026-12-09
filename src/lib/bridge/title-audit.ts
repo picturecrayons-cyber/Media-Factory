@@ -50,6 +50,12 @@ type StatusCount = {
   count: number;
 };
 
+type AuditHistoryCount = {
+  title_id: string;
+  relation: string;
+  count: number;
+};
+
 function quoteIdentifier(value: string): string {
   if (!/^[a-z_][a-z0-9_]*$/i.test(value)) {
     throw new Error("Unexpected database identifier in dependency metadata");
@@ -114,19 +120,50 @@ export const listTestTitleAuditRecords = createServerFn({ method: "GET" })
       order by ns.nspname, cls.relname, att.attname
     `;
 
-    const dependencySql = relations.map((relation) => {
+    const dependencyQueries = relations.flatMap((relation) => {
+      // Append-only archive events and the initial DRAFT-created event are
+      // retained history, not dependencies that make an otherwise clean draft
+      // ineligible for archive. Match the server-side archive scanner.
+      if (
+        relation.schema_name === "public" &&
+        relation.table_name === "bridge_title_archive_events"
+      ) {
+        return [];
+      }
       const schema = quoteIdentifier(relation.schema_name);
       const table = quoteIdentifier(relation.table_name);
       const column = quoteIdentifier(relation.column_name);
       const label = `${relation.schema_name}.${relation.table_name}.${relation.column_name}`.replace(/'/g, "''");
-      return `select '${label}'::text as relation, ${column}::text as title_id
+      const initialDraftEventFilter =
+        relation.schema_name === "public" &&
+        relation.table_name === "bridge_title_events" &&
+        relation.column_name === "title_id"
+          ? " and not (from_status is null and to_status = 'DRAFT')"
+          : "";
+      return [`select '${label}'::text as relation, ${column}::text as title_id
         from ${schema}.${table}
-        where ${column}::text = any($1::text[])`;
-    }).join("\nunion all\n");
+        where ${column}::text = any($1::text[])${initialDraftEventFilter}`];
+    });
+    const dependencySql = dependencyQueries.join("\nunion all\n");
 
     const dependencyRows = dependencySql
       ? await sql.query<DependencyRow>(dependencySql, [titleIds])
       : [];
+
+    const auditHistoryRows = await sql<AuditHistoryCount>`
+      select title_id, 'public.bridge_title_events.title_id'::text as relation,
+        count(*)::int as count
+      from public.bridge_title_events
+      where title_id = any(${titleIds}::text[])
+        and from_status is null and to_status = 'DRAFT'
+      group by title_id
+      union all
+      select title_id, 'public.bridge_title_archive_events.title_id'::text as relation,
+        count(*)::int as count
+      from public.bridge_title_archive_events
+      where title_id = any(${titleIds}::text[])
+      group by title_id
+    `;
 
     const assetRows = await sql<AssetRow>`
       select a.id as asset_id, a.title_id, a.kind, a.content_type,
@@ -162,6 +199,12 @@ export const listTestTitleAuditRecords = createServerFn({ method: "GET" })
       const titleMap = dependencyMap.get(row.title_id) ?? new Map<string, number>();
       titleMap.set(row.relation, (titleMap.get(row.relation) ?? 0) + 1);
       dependencyMap.set(row.title_id, titleMap);
+    }
+    const auditHistoryMap = new Map<string, Array<{ relation: string; count: number }>>();
+    for (const row of auditHistoryRows) {
+      const current = auditHistoryMap.get(row.title_id) ?? [];
+      current.push({ relation: row.relation, count: row.count });
+      auditHistoryMap.set(row.title_id, current);
     }
 
     const assetsByTitle = new Map<string, AssetRow[]>();
@@ -207,6 +250,7 @@ export const listTestTitleAuditRecords = createServerFn({ method: "GET" })
         missingOciProvenanceCount: assets.length - completeAssets,
         dependencies,
         dependencyCount: dependencies.reduce((total, item) => total + item.count, 0),
+        retainedAuditHistory: auditHistoryMap.get(title.id) ?? [],
         legalStatuses: legalByTitle.get(title.id) ?? {},
         rightsStatuses: rightsByTitle.get(title.id) ?? {},
       };
