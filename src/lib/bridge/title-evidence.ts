@@ -172,7 +172,10 @@ export const getTitleEvidenceChecklist = createServerFn({ method: "GET" })
     const sql = await getSql();
     if (ownerView) {
       await assertTitleOwner(actor, title.id);
-      return sql`
+      return sql<{
+        id: string; evidenceKey: string; label: string; reviewerRole: string;
+        status: string; ownerCorrectionNote: string | null; updatedAt: string;
+      }>`
         select id, evidence_key as "evidenceKey", label, reviewer_role as "reviewerRole",
           status, owner_correction_note as "ownerCorrectionNote", updated_at as "updatedAt"
         from bridge_title_evidence_requirements
