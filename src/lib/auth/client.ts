@@ -2,6 +2,7 @@ import { supabase } from "@/lib/supabase";
 import type { Session, User } from "@supabase/supabase-js";
 import { restoreSupabaseSession } from "./session-restoration";
 import { bridgeCallbackUrl } from "../bridge/origin";
+import { BRIDGE_PRIVACY_VERSION, BRIDGE_TERMS_VERSION } from "../bridge/legal-acceptance";
 
 export const authEnabled = import.meta.env.VITE_AUTH_ENABLED !== "false";
 
@@ -42,6 +43,7 @@ export async function signUpWithEmail(input: {
   password: string;
   name: string;
   accountType?: "independent_creator" | "studio" | "buyer" | "investor";
+  legalAcceptedAt: string;
 }) {
   const callbackUrl = bridgeCallbackUrl(typeof window !== "undefined" ? window.location.origin : undefined);
 
@@ -53,6 +55,13 @@ export async function signUpWithEmail(input: {
         name: input.name,
         full_name: input.name,
         account_type: input.accountType || "independent_creator",
+        bridge_legal_acceptance: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          termsVersion: BRIDGE_TERMS_VERSION,
+          privacyVersion: BRIDGE_PRIVACY_VERSION,
+          clientAcknowledgedAt: input.legalAcceptedAt,
+        },
       },
       emailRedirectTo: callbackUrl,
     },
