@@ -114,6 +114,13 @@ function InternalBody({
                 <span className="text-faint">
                   {l.entityType}:{l.entityId}
                 </span>
+                {l.downloadContext ? (
+                  <span className="w-full text-[11px] text-muted">
+                    Signed download · {l.downloadContext.titleName ?? l.downloadContext.titleId ?? "Title unavailable"}
+                    {l.downloadContext.assetKind ? ` · ${l.downloadContext.assetKind}` : ""}
+                    {l.downloadContext.reconciled ? " · reconciled to title asset" : " · asset mapping not verified"}
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -131,6 +138,7 @@ const DISTRIBUTION_TABS = [
   "Live",
   "Suspended",
   "Expired",
+  "Revoked",
   "Failed",
 ] as const;
 
@@ -255,6 +263,8 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
         return pubStatus === "suspended";
       case "Expired":
         return pubStatus === "expired";
+      case "Revoked":
+        return pubStatus === "revoked";
       case "Failed":
         return pubStatus === "failed";
       default:
@@ -562,6 +572,30 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
                   Technical and legal readiness satisfied. Cleared for distribution authorization.
                 </div>
               )}
+
+              {/* Title-scoped evidence summary; no legal document contents are exposed here. */}
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5 rounded-xl border border-line bg-elevated/30 p-3 text-xs">
+                <div>
+                  Rights: <strong className="text-fg">{t.evidence.rights.status}</strong>
+                  <div className="text-faint break-all">{t.evidence.rights.grantId ?? "No grant reference"}</div>
+                  <div className="text-faint">
+                    {t.evidence.rights.territories.join(", ") || "No territories"} · {t.evidence.rights.languages.join(", ") || "No languages"}
+                  </div>
+                </div>
+                <div>
+                  Legal: <strong className="text-fg">{t.evidence.legal.status}</strong>
+                  <div className="text-faint break-all">{t.evidence.legal.grantId ?? "No linked grant"}</div>
+                </div>
+                <div>
+                  QC: <strong className="text-fg">{t.evidence.qc.status}</strong>
+                </div>
+                <div>
+                  Packaging: <strong className="text-fg">{t.evidence.packaging.status}</strong>
+                </div>
+                <div>
+                  Delivery: <strong className="text-fg">{t.evidence.delivery.status}</strong>
+                </div>
+              </div>
 
               {/* Distribution Details if exists */}
               {pub ? (
