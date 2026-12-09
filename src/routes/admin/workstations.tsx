@@ -12,7 +12,7 @@ import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from
 
 export const Route = createFileRoute("/admin/workstations")({ component: AdminWorkstations });
 
-const TABS = ["Titles", "Concepts", "QC", "Rights", "Assets", "Buyers", "Deliveries", "Audit"] as const;
+const TABS = ["Readiness", "Titles", "Concepts", "QC", "Rights", "Assets", "Buyers", "Deliveries", "Audit"] as const;
 type Tab = (typeof TABS)[number];
 
 const STATUS_LABELS: Record<string, string> = {
@@ -73,16 +73,18 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
         ))}
       </nav>
 
-      {activeTab === "Titles" ? (
+      {activeTab === "Readiness" ? (
+        <TitleReadiness titles={data.titles} assets={data.assets} qc={data.qc} legal={data.legal} rights={data.rights} gateCertifications={data.gateCertifications} />
+      ) : activeTab === "Titles" ? (
         <TitleQueue titles={data.titles} review={review} />
       ) : activeTab === "Concepts" ? (
         <StoryConceptDesk />
       ) : activeTab === "QC" ? (
-        <ReviewQueue title="QC Review" description="Review technical quality before rights review." titles={qcQueue}
-          canAct={hasPermission(actor, "title.qc_review")} actions={[["PASS", "Approve → Rights"], ["FAIL", "Fail QC"]]} mutation={review} />
+        <ReviewQueue title="QC Review" description="Monitoring only. The designated QC Reviewer records the decision in the title workflow; Admin and Super Admin cannot substitute for QC." titles={qcQueue}
+          canAct={false} actions={[["PASS", "Approve → Rights"], ["FAIL", "Fail QC"]]} mutation={review} />
       ) : activeTab === "Rights" ? (
-        <ReviewQueue title="Rights Review" description="Clear ownership, territory, language and window before licensing." titles={rightsQueue}
-          canAct={hasPermission(actor, "title.rights_review")} actions={[["APPROVE", "Approve → Licensing"], ["REJECT", "Reject"]]} mutation={review} />
+        <ReviewQueue title="Rights Review" description="Monitoring only. The designated Legal Reviewer records the linked legal and rights decision in the title workflow; Admin and Super Admin cannot substitute for Legal." titles={rightsQueue}
+          canAct={false} actions={[["APPROVE", "Approve → Licensing"], ["REJECT", "Reject"]]} mutation={review} />
       ) : activeTab === "Assets" ? (
         <SimpleTable title="Assets" description={data.assets.length + " base assets · " + data.assetVersions.length + " versioned assets"}
           rows={data.assets} fields={["kind", "s3_key", "content_type", "byte_size"]} />
@@ -130,6 +132,94 @@ function TitleQueue({ titles, review }: { titles: any[]; review: any }) {
   );
 }
 
+
+function readinessLabel(passed: boolean) {
+  return passed ? "VERIFIED" : "BLOCKED";
+}
+
+function TitleReadiness({ titles, assets, qc, legal, rights, gateCertifications }: {
+  titles: any[]; assets: any[]; qc: any[]; legal: any[]; rights: any[]; gateCertifications: any[];
+}) {
+  const now = Date.now();
+  const rows = titles.map((title) => {
+    const titleAssets = assets.filter((asset) => asset.title_id === title.id && Number(asset.byte_size) > 0);
+    const hasMaster = Boolean(title.master_key) && titleAssets.some((asset) => asset.s3_key === title.master_key);
+    const hasArtwork = Boolean(title.poster_key) && titleAssets.some((asset) => asset.s3_key === title.poster_key);
+    const ownerVerified = Boolean(title.owner_user_id) && (
+      title.owner_account_type === "studio" ? Boolean(title.owner_organization_id) :
+      title.owner_account_type === "independent_creator"
+    );
+    const activeGrant = rights.find((grant) => {
+      if (grant.title_id !== title.id || grant.status !== "VALID") return false;
+      const start = new Date(grant.window_start).getTime();
+      const end = new Date(grant.window_end).getTime();
+      const evidence = Array.isArray(grant.evidence) ? grant.evidence[0] : null;
+      return Number.isFinite(start) && Number.isFinite(end) && start <= now && end > now &&
+        Array.isArray(grant.territories) && grant.territories.includes("WORLDWIDE") &&
+        Array.isArray(grant.languages) && grant.languages.includes(title.language) &&
+        Array.isArray(grant.media) && grant.media.includes("CRAYONS_LOOP") && grant.media.includes("TVOD") &&
+        Boolean(evidence?.agreementReference?.trim()) && Boolean(evidence?.ownershipReference?.trim());
+    });
+    const legalApproved = Boolean(activeGrant) && legal.some((item) =>
+      item.title_id === title.id && item.status === "APPROVED" &&
+      Array.isArray(item.evidence) && item.evidence.some((entry: any) => entry?.grantId === activeGrant.id)
+    );
+    const qcPassed = qc.some((item) => item.title_id === title.id && item.status === "PASSED" &&
+      Array.isArray(item.reviewer_findings) &&
+      item.reviewer_findings.some((finding: any) => finding?.masterKey === title.master_key && finding?.posterKey === title.poster_key)
+    );
+    const checks = {
+      owner: ownerVerified,
+      master: hasMaster,
+      artwork: hasArtwork,
+      rights: Boolean(activeGrant),
+      legal: legalApproved,
+      qc: qcPassed,
+    };
+    const ready = title.status !== "DRAFT" && Boolean(title.record_classification) && title.record_classification !== "TEST" && Object.values(checks).every(Boolean);
+    const gates = gateCertifications.find((item) => item.title_id === title.id);
+    return { title, checks, ready, gates };
+  });
+
+  const cell = (pass: boolean) => <span className={pass ? "text-emerald-700" : "text-muted"}>{readinessLabel(pass)}</span>;
+  return (
+    <section className="space-y-4">
+      <div>
+        <SectionHeader title="Title release readiness" description="Evidence-derived status. No manual status override. A title becomes Ready to License only when ownership, current master/artwork, active Loop TVOD rights, linked Legal approval and current-asset QC all pass." />
+        <p className="mt-2 text-xs text-muted">DIT Primary/Recovery is not certified by this view and remains NOT VERIFIED until its own evidence is checked. Draft titles remain blocked.</p>
+      </div>
+      {rows.length ? rows.map(({ title, checks, ready, gates }) => (
+        <article key={title.id} className="rounded-2xl border border-line bg-surface p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h4 className="font-semibold">{title.name}</h4>
+              <p className="mt-1 text-xs text-muted">{title.status} · {title.record_classification ?? "UNCLASSIFIED"} · {title.language} · {title.owner_account_type ?? "Owner not classified"}</p>
+            </div>
+            <span className={"rounded-full border px-3 py-1 text-xs font-semibold " + (ready ? "border-emerald-600 text-emerald-700" : "border-line text-muted")}>{ready ? "READY TO LICENSE" : "NOT READY"}</span>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-sm">
+            <div>Ownership / organization: {cell(checks.owner)}</div>
+            <div>Master asset: {cell(checks.master)}</div>
+            <div>Artwork: {cell(checks.artwork)}</div>
+            <div>Rights grant: {cell(checks.rights)}</div>
+            <div>Legal approval: {cell(checks.legal)}</div>
+            <div>QC on current assets: {cell(checks.qc)}</div>
+          </div>
+          <div className="border-t border-line pt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-xs text-muted">
+            <span>OTT: {gates?.ott_preparation_status ?? "NOT VERIFIED"}</span>
+            <span>Packaging: {gates?.packaging_status ?? "NOT VERIFIED"}</span>
+            <span>Editorial: {gates?.curation_status ?? "NOT VERIFIED"}</span>
+            <span>Delivery: {gates?.delivery_status ?? "NOT VERIFIED"}</span>
+            <span>DIT Primary / Recovery: NOT VERIFIED</span>
+            <span>Loop publication: separate authorization required</span>
+          </div>
+          {!ready ? <p className="text-xs text-muted">Licensing remains blocked. Resolve the failed evidence checks; do not change status manually.</p> : null}
+        </article>
+      )) : <Empty text="No title records are available for readiness review." />}
+    </section>
+  );
+}
+
 function DuplicateReviewSection() {
   const qc = useQueryClient();
   const query = useQuery({ queryKey: ["duplicate-reviews"], queryFn: () => listDuplicateReviews() });
@@ -160,7 +250,7 @@ function ActionButton({ label, onClick, disabled }: { label: string; onClick: ()
   return <Button size="sm" disabled={disabled} onClick={onClick}>{label}</Button>;
 }
 function ReviewQueue({ title, description, titles, canAct, actions, mutation }: { title: string; description: string; titles: any[]; canAct: boolean; actions: [string, string][]; mutation: any }) {
-  return <section className="space-y-3"><SectionHeader title={title} description={description} />{titles.length ? titles.map((t) => <div key={t.id} className="flex items-center justify-between rounded-2xl border border-line p-4"><span>{t.name}</span>{canAct ? <div className="flex gap-2">{actions.map(([decision, label]) => <ActionButton key={decision} label={label} disabled={mutation.isPending} onClick={() => mutation.mutate({ data: { titleId: t.id, decision } })} />)}</div> : <span className="text-xs text-muted">Review reserved to designated {title.startsWith("QC") ? "QC Reviewer" : "Legal Reviewer"} or Super Admin</span>}</div>) : <Empty text="Queue is clear." />}</section>;
+  return <section className="space-y-3"><SectionHeader title={title} description={description} />{titles.length ? titles.map((t) => <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line p-4"><span>{t.name}</span><div className="flex items-center gap-3"><Link to="/title/$id" params={{ id: t.id }} className="text-xs text-accent hover:underline">Open title workflow</Link>{canAct ? <div className="flex gap-2">{actions.map(([decision, label]) => <ActionButton key={decision} label={label} disabled={mutation.isPending} onClick={() => mutation.mutate({ data: { titleId: t.id, decision } })} />)}</div> : <span className="text-xs text-muted">Decision reserved to the designated reviewer role</span>}</div></div>) : <Empty text="Queue is clear." />}</section>;
 }
 function SimpleTable({ title, description, rows, fields, titleName }: { title: string; description: string; rows: any[]; fields: string[]; titleName?: Map<any, any> }) {
   return <section className="space-y-3"><SectionHeader title={title} description={description} /><RecordTable rows={rows} fields={fields} titleName={titleName ?? new Map()} /></section>;
