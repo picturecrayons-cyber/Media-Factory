@@ -454,8 +454,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           r.packaging_status === "COMPLETE" &&
           r.curation_status === "APPROVED" &&
           r.delivery_status === "READY";
-        const readinessWindowStart = iso(r.window_start) ?? iso(coveringGrant?.window_start ?? null);
-        const readinessWindowEnd = iso(r.window_end) ?? iso(coveringGrant?.window_end ?? null);
+        const readinessWindowStart = iso(r.window_start) || iso(coveringGrant?.window_start ?? null);
+        const readinessWindowEnd = iso(r.window_end) || iso(coveringGrant?.window_end ?? null);
         const publicationWindowEnded = Boolean(
           readinessWindowEnd && new Date(readinessWindowEnd).getTime() <= Date.now(),
         );
