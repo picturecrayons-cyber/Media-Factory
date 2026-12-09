@@ -97,6 +97,8 @@ export async function verifyDistributionPreflight(
     name: string;
     status: string;
     language: string;
+    is_internal_test: boolean;
+    archived_at: string | Date | null;
     master_key: string | null;
     poster_key: string | null;
     synopsis: string;
@@ -104,7 +106,7 @@ export async function verifyDistributionPreflight(
     runtime_minutes: number | null;
     content_type: string | null;
   }>`
-    select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type
+    select id, slug, name, status, language, is_internal_test, archived_at, master_key, poster_key, synopsis, year, runtime_minutes, content_type
     from bridge_titles
     where id = ${titleId}
     limit 1
@@ -112,6 +114,9 @@ export async function verifyDistributionPreflight(
   const title = titles[0];
   if (!title) {
     return { eligible: false, reasons: ["Title record does not exist in Crayons Bridge."] };
+  }
+  if (title.is_internal_test || title.archived_at) {
+    return { eligible: false, reasons: ["Internal test or archived titles cannot be published."] };
   }
 
   const reasons: string[] = [];
@@ -340,6 +345,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       left join bridge_loop_publications p on p.bridge_title_id = b.id
       left join loop_titles l on l.id = p.loop_title_id
       left join bridge_title_gate_certifications g on g.title_id = b.id
+      where coalesce(b.is_internal_test, false)=false and b.archived_at is null
       order by b.updated_at desc
       limit 200
     `;
