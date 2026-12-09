@@ -22,6 +22,7 @@ const dependencyQueries = [
   ["assets", "bridge_assets", "title_id"],
   ["assetVersions", "bridge_asset_versions", "title_id"],
   ["productionAssets", "bridge_production_assets", "title_id"],
+  ["productionLinks", "bridge_production_title_links", "title_id"],
   ["rightsGrants", "bridge_rights_grants", "title_id"],
   ["legalCases", "bridge_legal_cases", "title_id"],
   ["legalEvidenceReviews", "bridge_legal_evidence_reviews", "title_id"],
@@ -115,7 +116,7 @@ export const listInternalTestRecords = createServerFn({ method: "GET" })
       archiveReason: title.archive_reason, previousStatus: title.previous_status,
       assets: Number(title.assets), rightsGrants: Number(title.rights_grants),
       legalCases: Number(title.legal_cases), qcCases: Number(title.qc_cases),
-      dependencies: await readDependencies(sql, title.id),
+      dependencies: { assets: Number(title.assets), rightsGrants: Number(title.rights_grants), legalCases: Number(title.legal_cases), qcCases: Number(title.qc_cases) },
     })));
     return { records };
   });
