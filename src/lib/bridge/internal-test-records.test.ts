@@ -13,10 +13,11 @@ const expectedBinding = "postgres://workflow_test:workflow_test@127.0.0.1:5432/b
 const binding = process.env.BRIDGE_WORKFLOW_TEST_DATABASE_URL;
 const testEnabled = Boolean(binding && process.env.CI === "true");
 
-type SqlAdapter = ((strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>) & {
-  query: (text: string, params?: unknown[]) => Promise<any[]>;
+interface SqlAdapter {
+  (strings: TemplateStringsArray, ...values: unknown[]): Promise<any[]>;
+  query(text: string, params?: unknown[]): Promise<any[]>;
   transaction?: (fn: (tx: SqlAdapter) => Promise<any>) => Promise<any>;
-};
+}
 
 async function harness() {
   assert.equal(binding, expectedBinding, "only disposable CI PostgreSQL is permitted");
@@ -104,16 +105,21 @@ async function harness() {
     const studio = { userId:"studio-test-owner", emailVerified:true, accountType:"studio", internalRole:null, organizationId:null };
     let failAudit = false;
     const adapter = (query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }>): SqlAdapter => {
-      const sql: SqlAdapter = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
-        let text = strings[0];
-        values.forEach((_, i) => { text += "$" + (i + 1) + strings[i + 1]; });
-        return (await query(text, values)).rows;
-      }) as SqlAdapter;
-      sql.query = async (text, params = []) => (await query(text, params)).rows;
+      const sql = Object.assign(
+        async (strings: TemplateStringsArray, ...values: unknown[]): Promise<any[]> => {
+          let text = strings[0];
+          values.forEach((_, i) => { text += "$" + (i + 1) + strings[i + 1]; });
+          return (await query(text, values)).rows;
+        },
+        {
+          query: async (text: string, params: unknown[] = []): Promise<any[]> =>
+            (await query(text, params)).rows,
+        },
+      );
       return sql;
     };
     const poolSql = adapter((text, params) => pool.query(text, params));
-    poolSql.transaction = async (fn: (tx: SqlAdapter) => Promise<any>) => {
+    poolSql.transaction = async (fn: (tx: SqlAdapter) => Promise<any>): Promise<any> => {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
