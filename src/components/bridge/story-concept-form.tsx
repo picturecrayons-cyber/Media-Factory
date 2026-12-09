@@ -56,7 +56,7 @@ export function StoryConceptForm() {
           screenplayUrl: screenplayUrl || undefined,
         },
       }),
-    onSuccess: (res) => {
+    onSuccess: () => {
       toast("Story / Concept submitted for review");
       // A concept is an intake record, not a finished-film title workspace.\n      // Keep the creator in the submission desk; status remains available in My Story Concepts.\n      void navigate({ to: "/creator", replace: true });
     },
