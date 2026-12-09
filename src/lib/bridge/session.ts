@@ -42,7 +42,7 @@ function mapRow(r: BridgeProfileRow): BridgeActor {
     email: r.email,
     displayName: r.display_name,
     accountType: r.account_type as AccountType,
-    organizationName: r.organization_name,
+    organizationName: internalRole ? null : r.organization_name,
     organizationId: r.organization_id,
     internalRole,
     emailVerified: !!r.email_verified,
