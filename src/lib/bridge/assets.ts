@@ -499,71 +499,79 @@ export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" }
       });
     }
 
-    for (const asset of verified) {
-      const tags = {
-        source_asset_id: asset.assetId,
-        source_kind: asset.kind,
-        sha256: asset.sha256,
-        verified_at: new Date().toISOString(),
-        verification_method: "OCI_HEAD_AND_SHA256_READBACK",
-        mapping_method: "EXISTING_OBJECT_REFERENCE_NO_COPY",
-      };
-      if (asset.existingProductionAssetId) {
-        const updated = await sql<{ id: string }>`
-          update bridge_production_assets
-          set tags = coalesce(tags, '{}'::jsonb) || ${JSON.stringify(tags)}::jsonb,
-              updated_at = now()
-          where id = ${asset.existingProductionAssetId}
-            and title_id = ${title.id}
-            and file_path = ${asset.objectKey}
+    await sql.transaction(async (tx) => {
+      // Serialize mapping runs per title and make register rows, empty-slot
+      // pointer fills, and the audit event atomic.
+      await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [title.id]);
+      for (const asset of verified) {
+        const tags = {
+          source_asset_id: asset.assetId,
+          source_kind: asset.kind,
+          sha256: asset.sha256,
+          verified_at: new Date().toISOString(),
+          verification_method: "OCI_HEAD_AND_SHA256_READBACK",
+          mapping_method: "EXISTING_OBJECT_REFERENCE_NO_COPY",
+        };
+        if (asset.existingProductionAssetId) {
+          const updated = await tx<{ id: string }>`
+            update bridge_production_assets
+            set tags = coalesce(tags, '{}'::jsonb) || ${JSON.stringify(tags)}::jsonb,
+                updated_at = now()
+            where id = ${asset.existingProductionAssetId}
+              and title_id = ${title.id}
+              and file_path = ${asset.objectKey}
+            returning id
+          `;
+          if (updated.length) {
+            alreadyMapped += 1;
+            continue;
+          }
+        }
+        const inserted = await tx<{ id: string }>`
+          insert into bridge_production_assets
+            (title_id, category, file_name, file_path, file_size, content_type, tags)
+          select
+            ${title.id}, ${asset.category}, ${asset.fileName}, ${asset.objectKey},
+            ${asset.byteSize}, ${asset.contentType}, ${JSON.stringify(tags)}::jsonb
+          where not exists (
+            select 1 from bridge_production_assets
+            where title_id = ${title.id} and tags->>'source_asset_id' = ${asset.assetId}
+          )
           returning id
         `;
-        if (updated.length) alreadyMapped += 1;
-        continue;
+        if (inserted.length) mapped += 1;
+        else alreadyMapped += 1;
       }
-      const inserted = await sql<{ id: string }>`
-        insert into bridge_production_assets
-          (title_id, category, file_name, file_path, file_size, content_type, tags)
-        select
-          ${title.id}, ${asset.category}, ${asset.fileName}, ${asset.objectKey},
-          ${asset.byteSize}, ${asset.contentType}, ${JSON.stringify(tags)}::jsonb
-        where not exists (
-          select 1 from bridge_production_assets
-          where title_id = ${title.id} and tags->>'source_asset_id' = ${asset.assetId}
-        )
-        returning id
-      `;
-      if (inserted.length) mapped += 1;
-      else alreadyMapped += 1;
-    }
-
-    // Populate only empty title pointers from assets whose OCI bytes were
-    // actually read back and hashed during this run. Existing pointers are immutable here.
-    const verifiedPosterKey = verified.filter((item) => ["poster", "poster_vertical"].includes(item.kind)).at(-1)?.objectKey ?? null;
-    const verifiedMasterKey = verified.filter((item) => item.kind === "master").at(-1)?.objectKey ?? null;
-    if (verifiedPosterKey || verifiedMasterKey) {
-      await sql`
-        update bridge_titles
-        set poster_key = coalesce(poster_key, ${verifiedPosterKey}),
-            master_key = coalesce(master_key, ${verifiedMasterKey}),
-            updated_at = now()
-        where id = ${title.id}
-      `;
-    }
-
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "asset.production_no_copy_auto_map",
-      entityType: "bridge_title",
-      entityId: title.id,
-      metadata: {
-        mapped,
-        alreadyMapped,
-        unsupported,
-        verification: "OCI_HEAD_AND_SHA256_READBACK",
-        objectMutation: "NONE",
-        assetIds: verified.map((item) => item.assetId),
-      },
+  
+      // Populate only empty title pointers from assets whose OCI bytes were
+      // actually read back and hashed during this run. Existing pointers are immutable here.
+      const verifiedPosterKey = verified.filter((item) => ["poster", "poster_vertical"].includes(item.kind)).at(-1)?.objectKey ?? null;
+      const verifiedMasterKey = verified.filter((item) => item.kind === "master").at(-1)?.objectKey ?? null;
+      if (verifiedPosterKey || verifiedMasterKey) {
+        await tx`
+          update bridge_titles
+          set poster_key = coalesce(poster_key, ${verifiedPosterKey}),
+              master_key = coalesce(master_key, ${verifiedMasterKey}),
+              updated_at = now()
+          where id = ${title.id}
+        `;
+      }
+  
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "asset.production_no_copy_auto_map",
+        entityType: "bridge_title",
+        entityId: title.id,
+        metadata: {
+          mapped,
+          alreadyMapped,
+          unsupported,
+          verification: "OCI_HEAD_AND_SHA256_READBACK",
+          objectMutation: "NONE",
+          assetIds: verified.map((item) => item.assetId),
+        },
+      }, tx);
     });
+
     return { titleId: title.id, mapped, alreadyMapped, unsupported, verifiedAssetCount: verified.length };
   });
