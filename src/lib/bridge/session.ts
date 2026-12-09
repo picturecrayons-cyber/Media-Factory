@@ -172,9 +172,7 @@ export const getBridgeSession = createServerFn({ method: "GET" })
         home: workspaceHome(actor),
         access: {
           internal: Boolean(actor.internalRole),
-          superAdmin: actor.emailVerified &&
-            actor.internalRole === "super_admin" &&
-            canAccessDashboard(actor),
+          superAdmin: actor.internalRole === "super_admin",
         },
       };
     } catch (error) {
