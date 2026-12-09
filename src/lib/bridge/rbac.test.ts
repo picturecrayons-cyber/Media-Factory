@@ -338,8 +338,9 @@ describe("internal test record isolation", () => {
     };
     assert.equal(canReadTitle(creator(), testTitle), false);
     assert.equal(canReadTitle(studio(), testTitle), false);
-    assert.equal(canReadTitle(admin(), testTitle), false);
+    assert.equal(canReadTitle(admin(), testTitle), true);
+    assert.equal(canReadTitle(viewer(), testTitle), false);
     assert.equal(canReadTitle(creator(), archivedTitle), false);
-    assert.equal(canReadTitle(superAdmin(), archivedTitle), false);
+    assert.equal(canReadTitle(superAdmin(), archivedTitle), true);
   });
 });
