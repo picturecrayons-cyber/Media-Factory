@@ -121,7 +121,7 @@ for (const name of ledgerNames) {
 for (const name of additiveNames) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const actualGitBlobSha = createHash("sha1")
-    .update(Buffer.from(`blob ${contents.byteLength}\\0`))
+    .update(Buffer.from(`blob ${contents.byteLength}\0`))
     .update(contents)
     .digest("hex");
   const expectedGitBlobSha = ADDITIVE_MIGRATION_BLOBS.get(name);
@@ -662,6 +662,12 @@ try {
     "private.bridge_inbound_mail_events",
     "public.bridge_production_assets",
     "public.bridge_delivery_jobs",
+    "public.bridge_buyer_prospects",
+    "public.bridge_buyer_content_mappings",
+    "bridge_private.buyer_type_catalog",
+    "bridge_private.buyer_class_catalog",
+    "bridge_private.buyer_prospect_type_assignments",
+    "bridge_private.buyer_prospect_class_assignments",
   ];
   const tableCheck = await client.query(
     "select name, to_regclass(name) is not null as exists from unnest($1::text[]) as t(name)",
