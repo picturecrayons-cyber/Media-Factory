@@ -340,6 +340,9 @@ function Home() {
             <Link to="/contact" className="hover:text-fg transition-colors">
               Contact
             </Link>
+            <a href="/company.html" className="hover:text-fg transition-colors">
+              Crayons Pictures
+            </a>
           </nav>
         </div>
       </footer>
