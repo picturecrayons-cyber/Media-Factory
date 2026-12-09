@@ -6,13 +6,13 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rbac from "./rbac.ts";
-import { INTERNAL_TEST_RECORD_DEPENDENCY_TABLES } from "./internal-test-records-policy.ts";
+import { INTERNAL_TEST_RECORD_DEPENDENCY_TABLES, lockInternalTestRecordDependencies } from "./internal-test-records-policy.ts";
 
 const expectedBinding = "postgres://workflow_test:workflow_test@127.0.0.1:5432/bridge_workflow_test";
 const binding = process.env.BRIDGE_WORKFLOW_TEST_DATABASE_URL;
 const testEnabled = Boolean(binding && process.env.CI === "true");
 
-async function harness() {
+type SqlAdapter = ((strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>) & {\n  query: (text: string, params?: unknown[]) => Promise<any[]>;\n  transaction?: (fn: (tx: SqlAdapter) => Promise<any>) => Promise<any>;\n};\n\nasync function harness() {
   assert.equal(binding, expectedBinding, "only disposable CI PostgreSQL is permitted");
   assert.equal(process.env.CI, "true", "refusing to run outside CI");
   const pool = new Pool({ connectionString: binding, max: 4, connectionTimeoutMillis: 5000 });
@@ -31,7 +31,7 @@ async function harness() {
   const admin = { userId:"admin-test-user", emailVerified:true, accountType:"independent_creator", internalRole:"admin", organizationId:null };
   const studio = { userId:"studio-test-owner", emailVerified:true, accountType:"studio", internalRole:null, organizationId:null };
   let failAudit = false;
-  const adapter = (query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }>): any => {
+  const adapter = (query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }>): SqlAdapter => {
     const sql = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
       let text = strings[0];
       values.forEach((_, i) => { text += "$" + (i + 1) + strings[i + 1]; });
@@ -41,7 +41,7 @@ async function harness() {
     return sql;
   };
   const poolSql = adapter((text, params) => pool.query(text, params));
-  poolSql.transaction = async (fn) => {
+  poolSql.transaction = async (fn: (tx: SqlAdapter) => Promise<any>) => {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -54,14 +54,14 @@ async function harness() {
   };
   const modules: Record<string, any> = {
     "node:crypto": { randomUUID },
-    "@tanstack/react-start": { createServerFn: () => { const builder = { middleware: () => builder, validator: () => builder, handler: (fn) => fn }; return builder; } },
+    "@tanstack/react-start": { createServerFn: () => { const builder = { middleware: () => builder, validator: () => builder, handler: (fn: (args: any) => any) => fn }; return builder; } },
     "zod": { z },
     "@/lib/auth/middleware": { authMiddleware: {} },
     "@/lib/db": { getSql: async () => poolSql },
     "@/lib/bridge/rbac": rbac,
-    "@/lib/bridge/session": { requireVerifiedActor: async (userId) => userId === admin.userId ? admin : studio },
+    "@/lib/bridge/session": { requireVerifiedActor: async (userId: string) => userId === admin.userId ? admin : studio },
     "@/lib/bridge/guards": { assertNotDevUser: () => undefined },
-    "@/lib/bridge/audit": { writeAudit: async (event, tx) => { if (failAudit) throw new Error("synthetic audit failure"); await tx.query("insert into public.bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata) values($1,$2,$3,$4,$5::jsonb)", [event.actorUserId,event.action,event.entityType,event.entityId,JSON.stringify(event.metadata ?? {})]); } },
+    "@/lib/bridge/audit": { writeAudit: async (event: any, tx: SqlAdapter) => { if (failAudit) throw new Error("synthetic audit failure"); await tx.query("insert into public.bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata) values($1,$2,$3,$4,$5::jsonb)", [event.actorUserId,event.action,event.entityType,event.entityId,JSON.stringify(event.metadata ?? {})]); } },
   };
   const exports: Record<string, any> = {};
   const source = (await import("node:fs")).readFileSync(new URL("./internal-test-records.ts", import.meta.url), "utf8");
@@ -71,7 +71,7 @@ async function harness() {
     await pool.query("drop table if exists " + tables.map((name) => "public." + name).join(", ") + " cascade");
     await pool.end();
   };
-  return { pool, exports, admin, studio, close, setFailAudit: (value) => { failAudit = value; } };
+  return { pool, exports, admin, studio, close, setFailAudit: (value: boolean) => { failAudit = value; } };
 }
 
 test("Admin can list internal fixtures while Studio owner is denied", { skip: !testEnabled }, async () => {
@@ -131,4 +131,34 @@ test("audit failure rolls back archive metadata and archive event in the same tr
     assert.equal(title.rows[0].archive_reason, null);
     assert.equal((await h.pool.query("select * from public.bridge_title_archive_events")).rowCount, 0);
   } finally { await h.close(); }
+});
+
+\ntest("dependency SHARE locks block concurrent inserts until archive transaction commits", { skip: !testEnabled }, async () => {
+  const h = await harness();
+  const first = await h.pool.connect();
+  const second = await h.pool.connect();
+  try {
+    await first.query("begin");
+    await lockInternalTestRecordDependencies({ query: (text, params) => first.query(text, params) });
+    await second.query("begin");
+    await second.query("set local lock_timeout = '200ms'");
+    await assert.rejects(
+      second.query("insert into public.bridge_assets(id,title_id) values('concurrent-asset','qa-title-0001')"),
+      (error: any) => error?.code === "55P03",
+    );
+    await second.query("rollback");
+    await first.query("commit");
+    await second.query("begin");
+    await second.query("insert into public.bridge_assets(id,title_id) values('concurrent-asset','qa-title-0001')");
+    await second.query("commit");
+    assert.equal((await h.pool.query("select count(*)::int as count from public.bridge_assets where id='concurrent-asset'")).rows[0].count, 1);
+  } catch (error) {
+    try { await second.query("rollback"); } catch {}
+    try { await first.query("rollback"); } catch {}
+    throw error;
+  } finally {
+    first.release();
+    second.release();
+    await h.close();
+  }
 });
