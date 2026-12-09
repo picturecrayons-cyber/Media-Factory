@@ -256,3 +256,24 @@ test("revoked publication authorization cannot be silently restored", async () =
   await assert.rejects(h.authorize({ context, data }), /Revoked publication authorization is immutable/);
   assert.equal(h.writes.length, 0);
 });
+
+
+test("buyer catalogue applies its page limit after eligibility filtering", () => {
+  const candidates = Array.from({ length: 201 }, (_, index) => ({ id: `candidate-${index}` }));
+  const eligible = new Set(["candidate-200"]);
+  assert.deepEqual(rights.filterEligibleBuyerTitles(candidates, eligible), [{ id: "candidate-200" }]);
+});
+
+test("readiness prioritizes the exact active-license grant among multiple covering grants", () => {
+  const otherGrant = { ...grant, id: "grant-2" };
+  const prioritized = rights.prioritizeLicensedRightsGrant([otherGrant, grant], "grant-1");
+  const covering = rights.findCoveringRightsGrant(prioritized, {
+    destination: "CRAYONS_LOOP",
+    territories: ["WORLDWIDE"],
+    languages: ["Malayalam"],
+    exploitationModels: ["TVOD"],
+    windowStart: data.windowStart,
+    windowEnd: data.windowEnd,
+  });
+  assert.equal(covering?.id, "grant-1");
+});
