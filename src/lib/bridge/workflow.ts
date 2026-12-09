@@ -207,11 +207,18 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         masterKey: string | null;
         posterKey: string | null;
       }>;
-    }>`select status,reviewed_at,reviewer_findings from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
+      master_matches: boolean;
+    }>`select q.status,q.reviewed_at,q.reviewer_findings,
+        (q.reviewer_findings->0->>'masterKey'=t.master_key) as master_matches
+        from bridge_qc_cases q join bridge_titles t on t.id=q.title_id
+        where q.title_id=${data.titleId} order by q.created_at desc limit 1` : [];
 
-    // Ordinary title readers may see the QC state, never reviewer findings,
-    // reviewer identity or internal review timestamps.
-    const qcStatus = canReadQc ? [] : await sql<{ status: string }>`select status from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
+    // Ordinary title readers may see the QC state and a safe pointer-match
+    // boolean, never reviewer findings, reviewer identity or internal timestamps.
+    const qcStatus = canReadQc ? [] : await sql<{ status: string; master_matches: boolean }>`
+      select q.status,(q.reviewer_findings->0->>'masterKey'=t.master_key) as master_matches
+      from bridge_qc_cases q join bridge_titles t on t.id=q.title_id
+      where q.title_id=${data.titleId} order by q.created_at desc limit 1`;
 
     const legal = canReadLegal ? await sql<{
       status: string;
@@ -232,7 +239,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       })),
       qc: canReadQc && qcFindings[0]
         ? { ...qcFindings[0], reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString() }
-        : qcStatus[0] ? { status: qcStatus[0].status, reviewer_findings: [] } : null,
+        : qcStatus[0] ? { status: qcStatus[0].status, master_matches: qcStatus[0].master_matches, reviewer_findings: [] } : null,
       legal: canReadLegal && legal[0]
         ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
         : null,
