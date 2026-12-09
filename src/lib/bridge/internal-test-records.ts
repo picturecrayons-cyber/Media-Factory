@@ -60,12 +60,7 @@ const dependencyQueries = [
   ["gateCertifications", "bridge_title_gate_certifications", "title_id"],
   ["seo", "bridge_title_seo", "title_id"],
   ["loopMigration", "loop_media_migration_queue", "title_id"],
-  ["loopEmbeddings", "loop_title_embeddings", "title_id"],
   ["loopTitles", "loop_titles", "bridge_title_id"],
-  ["loopOrders", "loop_tvod_orders", "title_id"],
-  ["loopEntitlements", "loop_user_tvod_entitlements", "title_id"],
-  ["watchProgress", "loop_watch_progress", "title_id"],
-  ["watchlists", "loop_watchlists", "title_id"],
   ["legacyLinks", "streamvista_legacy_links", "bridge_title_id"],
   ["streamvistaOrders", "streamvista_orders", "bridge_title_id"],
 ] as const;
@@ -82,6 +77,139 @@ async function readDependencies(sql: Sql, titleId: string) {
   const mergeAudits = await sql<{ count: number }>`
     select count(*)::int as count from public.bridge_title_merge_audits
     where retiring_title_id = ${titleId} or canonical_title_id = ${titleId}
+  `;
+  const loopReferences = await sql<{ key: string; count: number }>`
+    select 'loopEmbeddings' as key, count(*)::int as count
+      from public.loop_title_embeddings e join public.loop_titles l on l.id=e.title_id where l.bridge_title_id=${titleId}
+    union all
+    select 'loopOrders', count(*)::int
+      from public.loop_tvod_orders o join public.loop_titles l on l.id=o.title_id where l.bridge_title_id=${titleId}
+    union all
+    select 'loopEntitlements', count(*)::int
+      from public.loop_user_tvod_entitlements e join public.loop_titles l on l.id=e.title_id where l.bridge_title_id=${titleId}
+    union all
+    select 'watchProgress', count(*)::int
+      from public.loop_watch_progress w join public.loop_titles l on l.id=w.title_id where l.bridge_title_id=${titleId}
+    union all
+    select 'watchlists', count(*)::int
+      from public.loop_watchlists w join public.loop_titles l on l.id=w.title_id where l.bridge_title_id=${titleId}
+  `;
+  const creatorNotifications = await sql<{ count: number }>`
+    select count(*)::int as count
+    from public.bridge_creator_notifications n
+    where exists (
+      select 1 from public.bridge_titles t
+      where t.id=${titleId} and t.legacy_id ~ '^[0-9]+  return Object.fromEntries([...counts, ...loopReferences.map((row) => [row.key, Number(row.count)] as const), ["creatorNotifications", Number(creatorNotifications[0]?.count ?? 0)], ["mergeAliases", Number(aliases[0]?.count ?? 0)], ["mergeAudits", Number(mergeAudits[0]?.count ?? 0)]]) as Record<string, number>;
+}
+
+export const listInternalTestRecords = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    await requireTestRecordsAdmin(context.userId);
+    const sql = await getSql();
+    const titles = await sql<{
+      id: string; name: string; status: string; owner_account_type: string;
+      updated_at: string | Date; created_at: string | Date; archived_at: string | Date | null;
+      archive_reason: string | null; previous_status: string | null;
+      assets: number; rights_grants: number; legal_cases: number; qc_cases: number;
+    }>`
+      select t.id, t.name, t.status, t.owner_account_type, t.updated_at, t.created_at,
+        t.archived_at, t.archive_reason, t.previous_status,
+        (select count(*)::int from bridge_assets a where a.title_id=t.id) as assets,
+        (select count(*)::int from bridge_rights_grants r where r.title_id=t.id) as rights_grants,
+        (select count(*)::int from bridge_legal_cases l where l.title_id=t.id) as legal_cases,
+        (select count(*)::int from bridge_qc_cases q where q.title_id=t.id) as qc_cases
+      from bridge_titles t
+      where t.is_internal_test = true
+      order by (t.archived_at is not null), t.updated_at desc
+      limit 500
+    `;
+    const records = await Promise.all(titles.map(async (title) => ({
+      id: title.id, name: title.name, status: title.status, ownerAccountType: title.owner_account_type,
+      createdAt: title.created_at instanceof Date ? title.created_at.toISOString() : String(title.created_at),
+      updatedAt: title.updated_at instanceof Date ? title.updated_at.toISOString() : String(title.updated_at),
+      archivedAt: title.archived_at ? (title.archived_at instanceof Date ? title.archived_at.toISOString() : String(title.archived_at)) : null,
+      archiveReason: title.archive_reason, previousStatus: title.previous_status,
+      assets: Number(title.assets), rightsGrants: Number(title.rights_grants),
+      legalCases: Number(title.legal_cases), qcCases: Number(title.qc_cases),
+      dependencies: { assets: Number(title.assets), rightsGrants: Number(title.rights_grants), legalCases: Number(title.legal_cases), qcCases: Number(title.qc_cases) },
+    })));
+    return { records };
+  });
+
+const archiveInput = z.object({ titleId: z.string().min(8), reason: z.string().trim().min(8).max(500) });
+
+export const archiveInternalTestRecord = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(archiveInput)
+  .handler(async ({ context, data }) => {
+    const actor = await requireTestRecordsAdmin(context.userId);
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const rows = await tx<{ id: string; name: string; status: string; is_internal_test: boolean; archived_at: string | null }>`
+        select id, name, status, is_internal_test, archived_at
+        from bridge_titles where id=${data.titleId} for update
+      `;
+      const title = rows[0];
+      if (!title || !title.is_internal_test) throw new Error("Internal test record not found");
+      if (title.archived_at) throw new Error("Record is already archived");
+      if (title.status !== "DRAFT") throw new Error("Only DRAFT internal test records can be archived");
+      const dependencies = await readDependencies(tx, title.id);
+      const blocking = Object.entries(dependencies).filter(([, count]) => count > 0);
+      if (blocking.length) throw new Error(`Archive blocked by dependencies: ${blocking.map(([key, count]) => `${key}=${count}`).join(", ")}`);
+      const previousState = JSON.stringify({ status: title.status, isInternalTest: true });
+      const newState = JSON.stringify({ archived: true, reason: data.reason });
+      await tx`
+        update bridge_titles set archived_at=now(), archived_by=${actor.userId},
+          archive_reason=${data.reason}, previous_status=${title.status}, updated_at=now()
+        where id=${title.id} and is_internal_test=true and archived_at is null
+      `;
+      await tx`
+        insert into bridge_title_archive_events
+          (title_id, action, actor_user_id, actor_role, organization_id, previous_state, new_state, reason, request_id)
+        values (${title.id}, 'SOFT_ARCHIVE', ${actor.userId}, ${actor.internalRole},
+          ${actor.organizationId ?? null}, ${previousState}::jsonb, ${newState}::jsonb, ${data.reason}, ${randomUUID()})
+      `;
+      await writeAudit({ actorUserId: actor.userId, action: "title.internal_test.soft_archive", entityType: "bridge_title", entityId: title.id, metadata: { reason: data.reason } }, tx);
+      return { ok: true, titleId: title.id };
+    });
+  });
+
+export const restoreInternalTestRecord = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireTestRecordsAdmin(context.userId);
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const rows = await tx<{ id: string; name: string; status: string; is_internal_test: boolean; archived_at: string | null; previous_status: string | null }>`
+        select id, name, status, is_internal_test, archived_at, previous_status
+        from bridge_titles where id=${data.titleId} for update
+      `;
+      const title = rows[0];
+      if (!title || !title.is_internal_test || !title.archived_at) throw new Error("Archived internal test record not found");
+      const restoredStatus = title.previous_status || "DRAFT";
+      await tx`
+        update bridge_titles set archived_at=null, archived_by=null, archive_reason=null,
+          previous_status=null, status=${restoredStatus}, updated_at=now()
+        where id=${title.id} and is_internal_test=true and archived_at is not null
+      `;
+      await tx`
+        insert into bridge_title_archive_events
+          (title_id, action, actor_user_id, actor_role, organization_id, previous_state, new_state, reason, request_id)
+        values (${title.id}, 'RESTORE', ${actor.userId}, ${actor.internalRole},
+          ${actor.organizationId ?? null},
+          ${JSON.stringify({ archivedAt: title.archived_at, status: title.status })}::jsonb,
+          ${JSON.stringify({ archived: false, status: restoredStatus })}::jsonb,
+          'Administrative restoration of internal test record', ${randomUUID()})
+      `;
+      await writeAudit({ actorUserId: actor.userId, action: "title.internal_test.restore", entityType: "bridge_title", entityId: title.id, metadata: { restoredStatus } }, tx);
+      return { ok: true, titleId: title.id, status: restoredStatus };
+    });
+  });
+
+        and t.legacy_id::int = any(n.title_ids)
+    )
   `;
   return Object.fromEntries([...counts, ["mergeAliases", Number(aliases[0]?.count ?? 0)], ["mergeAudits", Number(mergeAudits[0]?.count ?? 0)]]) as Record<string, number>;
 }
