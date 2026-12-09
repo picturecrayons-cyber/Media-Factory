@@ -18,6 +18,7 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
   ],
   admin: [
     "title.read_catalog",
+    "title.internal_test.manage",
     "service.quote_create",
     "service.order_create",
     "service.fulfill",
