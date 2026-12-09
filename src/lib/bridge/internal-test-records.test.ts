@@ -43,12 +43,15 @@ async function harness() {
     // Build the core schema from the same migration used by the application.
     await pool.query(readFileSync(new URL("../../../migrations/0004_bridge.sql", import.meta.url), "utf8"));
 
-    // Apply the feature migration in this isolated schema, not public/Production.
-    const internalTestMigration = readFileSync(
-      new URL("../../../migrations/9999_internal_test_records.sql", import.meta.url),
-      "utf8",
-    ).replaceAll("public.", schema + ".");
-    await pool.query(internalTestMigration);
+    // Replay both feature migrations in this isolated schema, not public/Production.
+    for (const migrationFile of [
+      "../../../migrations/9998_internal_test_asset_verifications.sql",
+      "../../../migrations/9999_internal_test_records.sql",
+    ]) {
+      const migrationSql = readFileSync(new URL(migrationFile, import.meta.url), "utf8")
+        .replaceAll("public.", schema + ".");
+      await pool.query(migrationSql);
+    }
 
     // Archive lifecycle columns are already part of the current Bridge schema;
     // keep this disposable fixture aligned while the canonical base migration
