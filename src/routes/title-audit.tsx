@@ -158,7 +158,20 @@ function TestTitleAuditBody() {
                             </li>
                           ))}
                         </ul>
-                      ) : <p className="mt-2 text-sm text-muted">No linked rows detected in the discovered title-reference columns.</p>}
+                      ) : <p className="mt-2 text-sm text-muted">No blocking linked rows detected in the discovered title-reference columns.</p>}
+                      {record.retainedAuditHistory.length ? (
+                        <>
+                          <h4 className="mt-4 text-xs font-semibold uppercase tracking-wide text-muted">Preserved audit history (non-blocking)</h4>
+                          <ul className="mt-2 space-y-1.5">
+                            {record.retainedAuditHistory.map((history) => (
+                              <li key={history.relation} className="flex items-start justify-between gap-3 text-xs">
+                                <span className="break-all text-muted">{history.relation}</span>
+                                <span className="shrink-0 font-semibold tabular-nums">{history.count}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      ) : null}
                     </section>
                   </div>
 
