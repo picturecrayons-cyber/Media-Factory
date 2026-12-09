@@ -155,6 +155,34 @@ export async function verifyDistributionPreflight(
     }
   }
 
+  const activeTitleLicenses = rightsGrantId && rightsRequest?.windowStart && rightsRequest?.windowEnd
+    ? await sql<{
+        id: string;
+        rights_grant_id: string;
+        effective_at: string | Date;
+        expires_at: string | Date;
+        revenue_share_percent: number | string;
+        agreement_version: string;
+        scope: string;
+        exclusivity: string;
+      }>`select id,rights_grant_id,effective_at,expires_at,revenue_share_percent,agreement_version,scope,exclusivity
+        from bridge_title_licenses
+        where title_id=${titleId} and rights_grant_id=${rightsGrantId}
+          and status in ('APPROVED','AUTHORIZED')
+          and effective_at <= now() and expires_at > now()
+        order by approved_at desc limit 1`
+    : [];
+  const activeTitleLicense = activeTitleLicenses[0] ?? null;
+  if (!activeTitleLicense) {
+    reasons.push("An owner-consented, Bridge-approved active title licence matching the rights grant is required.");
+  } else if (
+    !rightsRequest ||
+    iso(activeTitleLicense.effective_at) !== iso(rightsRequest.windowStart ? new Date(rightsRequest.windowStart) : null) ||
+    iso(activeTitleLicense.expires_at) !== iso(rightsRequest.windowEnd ? new Date(rightsRequest.windowEnd) : null)
+  ) {
+    reasons.push("The requested publication window must exactly match the active owner-approved title licence.");
+  }
+
   const reviews = await sql<{ qc_ok: boolean; legal_ok: boolean }>`
     select exists(select 1 from bridge_qc_cases q where q.title_id=${titleId} and q.status='PASSED'
       and q.reviewer_findings->0->>'masterKey'=${title.master_key}
@@ -201,7 +229,13 @@ export async function verifyDistributionPreflight(
     !commercialTerms ||
     commercialTerms.exploitationModel !== "TVOD" ||
     !commercialTerms.agreementVersion?.trim() ||
-    !hasRevenueShare
+    !hasRevenueShare ||
+    !activeTitleLicense ||
+    activeTitleLicense.scope !== "DIGITAL_DISTRIBUTION" ||
+    activeTitleLicense.exclusivity !== "NON_EXCLUSIVE" ||
+    Number(activeTitleLicense.revenue_share_percent) !== commercialTerms.rightsOwnerSharePct ||
+    commercialTerms.distributorSharePct !== 100 - Number(activeTitleLicense.revenue_share_percent) ||
+    activeTitleLicense.agreement_version !== commercialTerms.agreementVersion
   ) {
     reasons.push("Title-specific approved TVOD commercial terms and agreement version are required.");
   }
