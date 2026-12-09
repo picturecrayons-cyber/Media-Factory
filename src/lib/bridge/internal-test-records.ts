@@ -165,7 +165,7 @@ const LIST_TEST_RECORDS_SQL = [
   "       (SELECT count(*) FROM loop_tvod_orders x JOIN loop_titles l ON l.id = x.title_id WHERE l.bridge_title_id = t.id)::int AS loop_tvod_order_count,",
   "       (SELECT count(*) FROM loop_user_tvod_entitlements x JOIN loop_titles l ON l.id = x.title_id WHERE l.bridge_title_id = t.id)::int AS loop_tvod_entitlement_count,",
   "       (SELECT count(*) FROM loop_watch_progress x JOIN loop_titles l ON l.id = x.title_id WHERE l.bridge_title_id = t.id)::int AS loop_watch_progress_count,",
-  "       (SELECT count(*) FROM loop_watchlists x JOIN loop_titles l ON l.id = x.title_id WHERE l.bridge_title_id = t.id)::int AS loop_watchlist_count,
+  "       (SELECT count(*) FROM loop_watchlists x JOIN loop_titles l ON l.id = x.title_id WHERE l.bridge_title_id = t.id)::int AS loop_watchlist_count,",
   "       (SELECT count(*) FROM bridge_assets a WHERE a.title_id = t.id)::int AS asset_count,",
   "       (SELECT count(*) FROM bridge_assets a WHERE a.title_id = t.id AND nullif(btrim(a.s3_key), '') IS NOT NULL)::int AS asset_key_count,",
   "       (SELECT count(*) FROM bridge_assets a WHERE a.title_id = t.id AND a.storage_verified_at IS NOT NULL)::int AS asset_verified_count,",
