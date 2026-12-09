@@ -30,3 +30,7 @@ export function canReviewTitleEvidence(input: {
     input.actor.userId !== input.uploadedBy
   );
 }
+
+export function isTitleEvidenceChecklistReady(total: number, verified: number): boolean {
+  return Number.isInteger(total) && Number.isInteger(verified) && total > 0 && verified === total;
+}
