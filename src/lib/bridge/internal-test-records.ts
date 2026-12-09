@@ -71,7 +71,7 @@ const dependencyQueries = [
 
 async function readDependencies(sql: Sql, titleId: string) {
   const counts = await Promise.all(dependencyQueries.map(async ([key, table, column]) => {
-    const rows = await sql<{ count: number }>`select count(*)::int as count from public.${sql(table as never)} where ${sql(column as never)} = ${titleId}`;
+    const rows = await sql.query<{ count: number }>(`select count(*)::int as count from public.${table} where ${column} = $1`, [titleId]);
     return [key, Number(rows[0]?.count ?? 0)] as const;
   }));
   const aliases = await sql<{ count: number }>`
