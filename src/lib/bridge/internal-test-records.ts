@@ -26,7 +26,7 @@ export const INTERNAL_TEST_TITLE_IDS = [
 const PRODUCTION_OCI_REGION = "ap-mumbai-1";
 const PRODUCTION_OCI_BUCKET = "bucket-20260526-1544";
 const MAX_SHA256_BYTES_PER_ASSET = 25 * 1024 * 1024;
-const DEFAULT_BATCH_SIZE = 8;
+const DEFAULT_BATCH_SIZE = 2;
 
 type InternalTestRow = {
   id: string;
@@ -196,6 +196,8 @@ export const listInternalTestRecords = createServerFn({ method: "GET" })
       records,
       summary: {
         recordCount: records.length,
+        expectedRecordCount: INTERNAL_TEST_TITLE_IDS.length,
+        missingRecordIds: INTERNAL_TEST_TITLE_IDS.filter((id) => !records.some((record) => record.id === id)),
         assetCount: records.reduce((sum, row) => sum + row.assetCount, 0),
         archiveEligibleCount: records.filter((row) => row.archiveEligible).length,
         archivedCount: records.filter((row) => row.archivedAt !== null).length,
