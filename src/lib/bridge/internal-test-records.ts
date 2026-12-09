@@ -124,7 +124,7 @@ const LIST_TEST_RECORDS_SQL = [
   "       (SELECT count(*) FROM bridge_service_quotes s WHERE s.title_id = t.id)::int AS service_quote_count,",
   "       (SELECT count(*) FROM bridge_financial_ledger f WHERE f.title_id = t.id)::int AS financial_ledger_count,",
   "       (SELECT count(*) FROM streamvista_legacy_links s WHERE s.bridge_title_id = t.id)::int AS legacy_link_count,",
-  "       (SELECT count(*) FROM streamvista_orders s WHERE s.bridge_title_id = t.id)::int AS streamvista_order_count,",
+  "       (SELECT count(*) FROM streamvista_orders s WHERE s.bridge_title_id = t.id)::int AS streamvista_order_count",
   "FROM bridge_titles t",
   "WHERE t.id = ANY($1::text[])",
   "ORDER BY lower(t.name), t.name, t.id",
