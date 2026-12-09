@@ -1,6 +1,5 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { CreateTitleForm } from "@/components/bridge/title-desk";
 import { StoryConceptForm } from "@/components/bridge/story-concept-form";
 import { Button } from "@/components/ui/button";
 import { STORY_CONCEPT_ENABLED } from "@/lib/bridge/story-concept";
@@ -72,16 +71,16 @@ export function NewSubmissionPanel() {
 
       {path === "finished_film" && (
         <div className="mt-6 border-t border-line pt-6">
-          <h2 className="text-sm font-semibold">Add finished title</h2>
-          <div className="mt-3">
-            <CreateTitleForm concise />
-          </div>
-          <p className="mt-3 text-xs text-muted">
-            Prefer the full rights-ready form?{" "}
-            <Link to="/submit-film" className="underline underline-offset-2">
-              Open detailed submission
-            </Link>
+          <h2 className="text-sm font-semibold">Continue Finished Film submission</h2>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
+            Complete the structured title and rights intake first. The private Title Workspace then continues the same title record with asset uploads, legal evidence, technical delivery and QC. A draft is not approved or published by submission.
           </p>
+          <Link
+            to="/submit-film"
+            className="mt-4 inline-flex h-11 items-center justify-center rounded-full bg-accent px-6 text-sm font-semibold text-white transition hover:opacity-90"
+          >
+            Start Finished Film submission
+          </Link>
         </div>
       )}
 
