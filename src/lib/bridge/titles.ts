@@ -13,6 +13,9 @@ import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
+import { decodeTitleCursor, encodeTitleCursor, TITLE_PAGE_SIZE, type TitleCursor } from "./title-pagination";
+import { classifyOwnershipVerification } from "./title-ownership-verification";
+import { listOwnedTitleRows } from "./title-list-query";
 
 type TitleRow = {
   id: string;
@@ -37,6 +40,21 @@ type TitleRow = {
   credits: Array<{ role: string; name: string }>;
   created_at: string | Date;
   updated_at: string | Date;
+  created_at_cursor?: string;
+};
+
+type OwnershipSignalRow = {
+  id: string;
+  profile_exists: boolean;
+  title_owner_account_type: string;
+  profile_account_type: string | null;
+  title_owner_organization_id: string | null;
+  profile_organization_id: string | null;
+  active_owner_membership: boolean;
+  identity_verified: boolean;
+  legal_case_status: string | null;
+  evidence_submitted: boolean;
+  reviewed: boolean;
 };
 
 function asIso(v: string | Date | null | undefined): string {
@@ -84,55 +102,24 @@ async function hasTitleMergeColumn(sql: Sql): Promise<boolean> {
   return Boolean(rows[0]?.exists);
 }
 
-async function listCatalog(sql: Sql): Promise<TitleRow[]> {
+async function listCatalog(sql: Sql, cursor: TitleCursor | null): Promise<TitleRow[]> {
+  const cursorAt = cursor?.createdAt ?? null;
+  const cursorId = cursor?.id ?? null;
   if (!(await hasTitleMergeColumn(sql))) {
-    return sql<TitleRow>`select * from bridge_titles order by updated_at desc limit 200`;
+    return sql<TitleRow>`
+      select *, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at_cursor
+      from bridge_titles
+      where (${cursorAt}::timestamptz is null or (created_at, id) < (${cursorAt}::timestamptz, ${cursorId}::text))
+      order by created_at desc, id desc limit ${TITLE_PAGE_SIZE + 1}
+    `;
   }
-  return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
-}
-
-async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
-  const orgId = organizationId || null;
-  const mergeColumnAvailable = await hasTitleMergeColumn(sql);
-  if (!orgId) {
-    return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null order by updated_at desc limit 200`
-      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
-  }
-  return mergeColumnAvailable
-    ? sql<TitleRow>`
-        select t.* from bridge_titles t
-        where t.merged_into_title_id is null
-          and (
-            t.owner_user_id = ${userId}
-            or (
-              t.owner_account_type = 'studio'
-              and t.owner_organization_id = ${orgId}
-              and exists (
-                select 1 from bridge_organization_memberships m
-                where m.organization_id = ${orgId}
-                  and m.user_id = ${userId}
-                  and m.status = 'active'
-              )
-            )
-          )
-        order by t.updated_at desc limit 200
-      `
-    : sql<TitleRow>`
-        select t.* from bridge_titles t
-        where t.owner_user_id = ${userId}
-          or (
-            t.owner_account_type = 'studio'
-            and t.owner_organization_id = ${orgId}
-            and exists (
-              select 1 from bridge_organization_memberships m
-              where m.organization_id = ${orgId}
-                and m.user_id = ${userId}
-                and m.status = 'active'
-            )
-          )
-        order by t.updated_at desc limit 200
-      `;
+  return sql<TitleRow>`
+    select *, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at_cursor
+    from bridge_titles
+    where merged_into_title_id is null
+      and (${cursorAt}::timestamptz is null or (created_at, id) < (${cursorAt}::timestamptz, ${cursorId}::text))
+    order by created_at desc, id desc limit ${TITLE_PAGE_SIZE + 1}
+  `;
 }
 
 function slugify(name: string, id: string): string {
@@ -332,45 +319,168 @@ export const createTitle = createServerFn({ method: "POST" })
     return { title, submission: isPublicSubmission };
   });
 
+async function loadOwnershipSignals(
+  sql: Sql,
+  titleIds: string[],
+  userId: string,
+  accountType: "independent_creator" | "studio",
+  organizationId: string | null | undefined,
+): Promise<Map<string, ReturnType<typeof classifyOwnershipVerification>>> {
+  if (!titleIds.length) return new Map();
+  const orgId = organizationId || null;
+  const rows = await sql<OwnershipSignalRow>`
+    select
+      t.id,
+      (p.user_id is not null) as profile_exists,
+      t.owner_account_type as title_owner_account_type,
+      p.account_type as profile_account_type,
+      t.owner_organization_id::text as title_owner_organization_id,
+      p.organization_id::text as profile_organization_id,
+      exists (
+        select 1 from bridge_organization_memberships m
+        where m.user_id = t.owner_user_id
+          and m.organization_id = t.owner_organization_id
+          and m.membership_role = 'owner'
+          and m.status = 'active'
+      ) as active_owner_membership,
+      (
+        p.email_verified is true
+        and exists (
+          select 1
+          from bridge_loop_identity_links l
+          join auth.users au on au.id = l.auth_user_id
+          where l.bridge_user_id = p.user_id
+            and l.verified_at is not null
+            and au.email_confirmed_at is not null
+            and lower(au.email) = lower(p.email)
+        )
+      ) as identity_verified,
+      legal.status as legal_case_status,
+      coalesce(legal.evidence_submitted, false) as evidence_submitted,
+      coalesce(legal.reviewed, false) as reviewed
+    from bridge_titles t
+    left join bridge_profiles p on p.user_id = t.owner_user_id
+    left join lateral (
+      select
+        status,
+        case
+          when jsonb_typeof(evidence) = 'array' then jsonb_array_length(evidence) > 0
+          when jsonb_typeof(evidence) = 'object' then exists (select 1 from jsonb_object_keys(evidence))
+          else false
+        end as evidence_submitted,
+        (reviewed_by is not null and reviewed_at is not null) as reviewed
+      from bridge_legal_cases
+      where title_id = t.id
+      order by created_at desc
+      limit 1
+    ) legal on true
+    where t.id in (select value from jsonb_array_elements_text(${JSON.stringify(titleIds)}::jsonb) as ids(value))
+      and (
+        (
+          ${accountType === "studio"}
+          and t.owner_account_type = 'studio'
+          and t.owner_organization_id = ${orgId}
+          and exists (
+            select 1 from bridge_organization_memberships m
+            where m.organization_id = ${orgId}
+              and m.user_id = ${userId}
+              and m.status = 'active'
+          )
+        )
+        or (
+          ${accountType === "independent_creator"}
+          and t.owner_account_type = 'independent_creator'
+          and t.owner_user_id = ${userId}
+        )
+      )
+  `;
+  return new Map(rows.map((row) => [
+    row.id,
+    classifyOwnershipVerification({
+      profileExists: row.profile_exists,
+      titleOwnerAccountType: row.title_owner_account_type,
+      profileAccountType: row.profile_account_type,
+      titleOwnerOrganizationId: row.title_owner_organization_id,
+      profileOrganizationId: row.profile_organization_id,
+      activeOwnerMembership: row.active_owner_membership,
+      identityVerified: row.identity_verified,
+      legalCaseStatus: row.legal_case_status,
+      evidenceSubmitted: row.evidence_submitted,
+      reviewed: row.reviewed,
+    }),
+  ]));
+}
+
 export const listTitles = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }) => {
+  .validator(z.object({ cursor: z.string().max(256).optional() }).optional())
+  .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    const cursor = decodeTitleCursor(data?.cursor);
     const sql = await getSql();
     let rows: TitleRow[] = [];
     if (actor.internalRole && hasPermission(actor, "title.read_catalog")) {
-      rows = await listCatalog(sql);
+      rows = await listCatalog(sql, cursor);
     } else if (actor.accountType === "buyer") {
       assertPermission(actor, "title.read_catalog");
+      const cursorAt = cursor?.createdAt ?? null;
+      const cursorId = cursor?.id ?? null;
       if (await hasTitleMergeColumn(sql)) {
         rows = await sql<TitleRow>`
-          select t.* from bridge_titles t
+          select t.*, to_char(t.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at_cursor
+          from bridge_titles t
           where t.merged_into_title_id is null
             and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
             and public.bridge_title_buyer_visibility(t.id)
-          order by t.updated_at desc limit 200
+            and (${cursorAt}::timestamptz is null or (t.updated_at, t.id) < (${cursorAt}::timestamptz, ${cursorId}::text))
+          order by t.updated_at desc, t.id desc limit ${TITLE_PAGE_SIZE + 1}
         `;
       } else {
         rows = await sql<TitleRow>`
-          select t.* from bridge_titles t
+          select t.*, to_char(t.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at_cursor
+          from bridge_titles t
           where t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
             and public.bridge_title_buyer_visibility(t.id)
-          order by t.updated_at desc limit 200
+            and (${cursorAt}::timestamptz is null or (t.updated_at, t.id) < (${cursorAt}::timestamptz, ${cursorId}::text))
+          order by t.updated_at desc, t.id desc limit ${TITLE_PAGE_SIZE + 1}
         `;
       }
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      if (actor.accountType !== "independent_creator" && actor.accountType !== "studio") {
+        throw new Error("Forbidden");
+      }
+      rows = await listOwnedTitleRows<TitleRow>(sql, actor.userId, actor.accountType, actor.accountType === "studio" ? actor.organizationId : null, cursor);
     }
-    return { titles: rows.flatMap((row) => {
+    const hasMore = rows.length > TITLE_PAGE_SIZE;
+    const pageRows = rows.slice(0, TITLE_PAGE_SIZE);
+    const ownershipSignals =
+      !actor.internalRole && (actor.accountType === "independent_creator" || actor.accountType === "studio")
+        ? await loadOwnershipSignals(
+            sql,
+            pageRows.map((row) => row.id),
+            actor.userId,
+            actor.accountType,
+            actor.accountType === "studio" ? actor.organizationId : null,
+          )
+        : new Map();
+    const titles = pageRows.flatMap((row) => {
       try {
-        return [mapTitle(row)];
+        const title = mapTitle(row);
+        const ownershipVerification = ownershipSignals.get(row.id);
+        return [ownershipVerification ? { ...title, ownershipVerification } : title];
       } catch (error) {
         console.error("[bridge] skipped unreadable title", row?.id, error);
         return [];
       }
-    }) };
+    });
+    const last = pageRows.at(-1);
+    return {
+      titles,
+      hasMore,
+      nextCursor: hasMore && last ? encodeTitleCursor({ createdAt: last.created_at_cursor ?? asIso(last.created_at), id: last.id }) : null,
+    };
   });
 
 export const getTitle = createServerFn({ method: "GET" })
