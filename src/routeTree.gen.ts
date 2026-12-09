@@ -34,6 +34,7 @@ import { Route as SubmitFilmRouteImport } from './routes/submit-film'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as WorkspaceRouteImport } from './routes/workspace'
+import { Route as AdminInternalTestsRouteImport } from './routes/admin/internal-tests'
 import { Route as AdminWorkstationsRouteImport } from './routes/admin/workstations'
 import { Route as AuthCallbackRouteImport } from './routes/auth/callback'
 import { Route as AuthConfirmRouteImport } from './routes/auth/confirm'
@@ -168,6 +169,11 @@ const WorkspaceRoute = WorkspaceRouteImport.update({
   path: '/workspace',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminInternalTestsRoute = AdminInternalTestsRouteImport.update({
+  id: '/internal-tests',
+  path: '/internal-tests',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminWorkstationsRoute = AdminWorkstationsRouteImport.update({
   id: '/workstations',
   path: '/workstations',
@@ -235,6 +241,7 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute
   '/verify-email': typeof VerifyEmailRoute
   '/workspace': typeof WorkspaceRoute
+  '/admin/internal-tests': typeof AdminInternalTestsRoute
   '/admin/workstations': typeof AdminWorkstationsRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/confirm': typeof AuthConfirmRoute
@@ -270,6 +277,7 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/verify-email': typeof VerifyEmailRoute
   '/workspace': typeof WorkspaceRoute
+  '/admin/internal-tests': typeof AdminInternalTestsRoute
   '/admin/workstations': typeof AdminWorkstationsRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/confirm': typeof AuthConfirmRoute
@@ -306,6 +314,7 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/verify-email': typeof VerifyEmailRoute
   '/workspace': typeof WorkspaceRoute
+  '/admin/internal-tests': typeof AdminInternalTestsRoute
   '/admin/workstations': typeof AdminWorkstationsRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/confirm': typeof AuthConfirmRoute
@@ -343,6 +352,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/verify-email'
     | '/workspace'
+    | '/admin/internal-tests'
     | '/admin/workstations'
     | '/auth/callback'
     | '/auth/confirm'
@@ -378,6 +388,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/verify-email'
     | '/workspace'
+    | '/admin/internal-tests'
     | '/admin/workstations'
     | '/auth/callback'
     | '/auth/confirm'
@@ -413,6 +424,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/verify-email'
     | '/workspace'
+    | '/admin/internal-tests'
     | '/admin/workstations'
     | '/auth/callback'
     | '/auth/confirm'
@@ -635,6 +647,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkspaceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/internal-tests': {
+      id: '/admin/internal-tests'
+      path: '/internal-tests'
+      fullPath: '/admin/internal-tests'
+      preLoaderRoute: typeof AdminInternalTestsRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/workstations': {
       id: '/admin/workstations'
       path: '/workstations'
@@ -695,10 +714,12 @@ declare module '@tanstack/react-router' {
 }
 
 interface AdminRouteChildren {
+  AdminInternalTestsRoute: typeof AdminInternalTestsRoute
   AdminWorkstationsRoute: typeof AdminWorkstationsRoute
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
+  AdminInternalTestsRoute: AdminInternalTestsRoute,
   AdminWorkstationsRoute: AdminWorkstationsRoute,
 }
 

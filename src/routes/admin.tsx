@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,8 @@ const PRODUCTION_TITLE_IDS = new Set([
 ]);
 
 function AdminControlPlane() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  if (pathname !== "/admin") return <Outlet />;
   return <RequireBridge allow="super_admin">{(actor) => <AdminBody actor={actor} />}</RequireBridge>;
 }
 
@@ -53,6 +55,7 @@ function AdminBody({ actor }: { actor: any }) {
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Commands</h3>
           <div className="grid gap-2 sm:grid-cols-2">
             <Command href="/admin/workstations" title="Submissions & Reviews" detail="Finished Film · Story / Concept · QC · Rights" />
+            <Command href="/admin/internal-tests" title="Internal Test Records" detail="Separated test catalogue · OCI verification evidence" />
             <Command href="/workspace" title="Production Titles" detail="Three production records" />
             <Command href="/cms?tab=ingest" title="Direct Ingest / Create Title" detail="Create canonical title · Upload masters" />
             <Command href="/cms?tab=licensing" title="Licensing Desk" detail="Rights · Agreements · Commercial terms" />
