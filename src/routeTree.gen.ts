@@ -277,6 +277,7 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/verify-email': typeof VerifyEmailRoute
   '/workspace': typeof WorkspaceRoute
+  '/admin/internal-tests': typeof AdminInternalTestsRoute
   '/admin/workstations': typeof AdminWorkstationsRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/confirm': typeof AuthConfirmRoute
@@ -313,6 +314,7 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/verify-email': typeof VerifyEmailRoute
   '/workspace': typeof WorkspaceRoute
+  '/admin/internal-tests': typeof AdminInternalTestsRoute
   '/admin/workstations': typeof AdminWorkstationsRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/confirm': typeof AuthConfirmRoute
@@ -386,6 +388,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/verify-email'
     | '/workspace'
+    | '/admin/internal-tests'
     | '/admin/workstations'
     | '/auth/callback'
     | '/auth/confirm'
@@ -421,6 +424,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/verify-email'
     | '/workspace'
+    | '/admin/internal-tests'
     | '/admin/workstations'
     | '/auth/callback'
     | '/auth/confirm'
