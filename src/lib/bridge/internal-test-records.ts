@@ -208,7 +208,7 @@ export const restoreInternalTestRecord = createServerFn({ method: "POST" })
     });
   });
 
-        and t.legacy_id::int = any(n.title_ids)
+        and t.legacy_id::numeric = any(n.title_ids::numeric[])
     )
   `;
   return Object.fromEntries([...counts, ["mergeAliases", Number(aliases[0]?.count ?? 0)], ["mergeAudits", Number(mergeAudits[0]?.count ?? 0)]]) as Record<string, number>;
