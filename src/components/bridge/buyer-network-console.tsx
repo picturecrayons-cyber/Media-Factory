@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { listRegisteredBuyers,listBuyerContentMatches,listBuyerContentTargets,createBuyerContentMapping,updateBuyerContentMapping } from "@/lib/bridge/buyer-network-completion";
 
 type Buyer={user_id:string;email:string;display_name:string;organization_name:string|null;email_verified:boolean};
-type Mapping={id:string;buyer_user_id:string;content_category:string;title_id:string|null;concept_submission_id:string|null;mapping_state:string;reason:string;title_name:string|null;concept_title_name:string|null;concept_logline:string|null;title_status:string|null;language:string|null;curation_status:string|null};
+type MappingState="RESEARCH_MATCH"|"INTRODUCTION_PROPOSED"|"INTRODUCTION_APPROVED"|"DEAL_OPENED"|"DECLINED";
+type Mapping={id:string;buyer_user_id:string;content_category:"FINISHED_FILM"|"STORY_CONCEPT";title_id:string|null;concept_submission_id:string|null;mapping_state:MappingState;reason:string;title_name:string|null;concept_title_name:string|null;concept_logline:string|null;title_status:string|null;language:string|null;curation_status:string|null};
 
 export function BuyerNetworkConsole(){
  const qc=useQueryClient();
@@ -15,7 +16,7 @@ export function BuyerNetworkConsole(){
  const [conceptId,setConceptId]=useState("");
  const [reason,setReason]=useState("");
  const [evidenceUrl,setEvidenceUrl]=useState("");
- const [mappingStates,setMappingStates]=useState<Record<string,string>>({});
+ const [mappingStates,setMappingStates]=useState<Record<string,MappingState>>({});
  const buyersQ=useQuery({queryKey:["bridge-registered-buyers"],queryFn:()=>listRegisteredBuyers()});
  const mappingsQ=useQuery({queryKey:["bridge-buyer-content-mappings"],queryFn:()=>listBuyerContentMatches({data:{limit:100}})});
  const targetsQ=useQuery({queryKey:["bridge-buyer-content-targets"],queryFn:()=>listBuyerContentTargets()});
@@ -59,7 +60,7 @@ export function BuyerNetworkConsole(){
     {mappingsQ.isLoading?<p className="text-sm text-muted">Loading mappings…</p>:mappingsQ.isError?<p className="text-sm">Mapping list unavailable: {String(mappingsQ.error)}</p>:mappings.length?mappings.map(m=><article key={m.id} className="rounded-xl border border-line p-3">
      <div className="font-medium">{m.title_name||m.concept_title_name||m.concept_logline||m.concept_submission_id||m.title_id}</div><div className="text-xs text-muted">{m.content_category} · {m.mapping_state} · {m.title_status||m.curation_status||"Concept"}</div>
      <p className="mt-1 text-xs">{m.reason}</p>
-     <div className="mt-2 flex gap-2"><select value={mappingStates[m.id]??m.mapping_state} onChange={e=>setMappingStates(current=>({...current,[m.id]:e.target.value}))} className="rounded-lg border border-line bg-bg p-2 text-xs">{["RESEARCH_MATCH","INTRODUCTION_PROPOSED","INTRODUCTION_APPROVED","DECLINED"].map(s=><option key={s}>{s}</option>)}{m.mapping_state==="DEAL_OPENED"?<option value="DEAL_OPENED" disabled>DEAL_OPENED — managed in Bridge Deals</option>:null}</select><Button size="sm" variant="outline" disabled={update.isPending} onClick={()=>update.mutate({data:{id:m.id,state:mappingStates[m.id]??m.mapping_state,reason:m.reason}})}>Update state</Button></div>
+     <div className="mt-2 flex gap-2"><select value={mappingStates[m.id]??m.mapping_state} onChange={e=>setMappingStates(current=>({...current,[m.id]:e.target.value as MappingState}))} className="rounded-lg border border-line bg-bg p-2 text-xs">{["RESEARCH_MATCH","INTRODUCTION_PROPOSED","INTRODUCTION_APPROVED","DECLINED"].map(s=><option key={s}>{s}</option>)}{m.mapping_state==="DEAL_OPENED"?<option value="DEAL_OPENED" disabled>DEAL_OPENED — managed in Bridge Deals</option>:null}</select><Button size="sm" variant="outline" disabled={update.isPending} onClick={()=>update.mutate({data:{id:m.id,state:mappingStates[m.id]??m.mapping_state,reason:m.reason}})}>Update state</Button></div>
     </article>):<p className="rounded-xl border border-dashed p-5 text-sm text-muted">No buyer-content mappings yet.</p>}
    </div>
   </section>}
