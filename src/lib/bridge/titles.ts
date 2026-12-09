@@ -302,12 +302,13 @@ export const createTitle = createServerFn({ method: "POST" })
         await tx`
           insert into bridge_title_submission_intake (
             title_id, authority_type, authorization_evidence_type,
-            authorization_confirmed, buyer_channels, screener_mode, screener_url
+            authorization_confirmed, buyer_channels, screener_mode, screener_url,
+            submission_status, receipt_reference, submitted_at
           ) values (
             ${id}, ${authorityType[rightsPackage.rightsBasis]},
             ${rightsPackage.evidenceType}, true,
             ${JSON.stringify(rightsPackage.destinations)}::jsonb,
-            'NONE', null
+            'NONE', null, 'DRAFT', null, null
           )
         `;
       }
@@ -317,7 +318,7 @@ export const createTitle = createServerFn({ method: "POST" })
         from: null,
         to: "DRAFT",
         actorUserId: actor.userId,
-        note: isPublicSubmission ? "public title intake received; rights and evidence review pending" : "created",
+        note: isPublicSubmission ? "owner declaration saved; Finished Film package remains a draft" : "created",
       }, tx);
       await writeAudit({
         actorUserId: actor.userId,
