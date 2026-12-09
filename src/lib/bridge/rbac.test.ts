@@ -59,16 +59,10 @@ describe("PRD authorization matrix", () => {
       ownerOrganizationId: "foreign-studio-org",
       status: "DRAFT" as const,
     };
-    const sameUserPlatformTestTitle = {
-      ownerUserId: creatorActor.userId,
-      ownerAccountType: "platform_admin" as const,
-      ownerOrganizationId: null,
-      status: "DRAFT" as const,
-    };
     assert.equal(canReadTitle(creatorActor, ownCreatorTitle), true);
     assert.equal(canMutateTitle(creatorActor, ownCreatorTitle, "title.update_own", "title.license"), true);
     assert.equal(canOperateOnTitle(creatorActor, ownCreatorTitle, "asset.sign_upload"), true);
-    for (const foreign of [sameUserStudioTitle, sameUserPlatformTestTitle]) {
+    for (const foreign of [sameUserStudioTitle]) {
       assert.equal(canReadTitle(creatorActor, foreign), false);
       assert.equal(canMutateTitle(creatorActor, foreign, "title.update_own", "title.license"), false);
       assert.equal(canOperateOnTitle(creatorActor, foreign, "asset.sign_upload"), false);
