@@ -360,7 +360,7 @@ function ProductionAssetsPanel({
         alreadyMapped = Math.max(alreadyMapped, result.alreadyMapped);
         unsupported = Math.max(unsupported, result.unsupported);
         setVerificationProgress(
-          "Asset " + result.assetId + ": " + formatProductionBytes(result.verifiedBytes) + " / " + formatProductionBytes(result.totalBytes) + " SHA-256 verified",
+          "Asset " + result.assetId + ": " + formatProductionBytes(result.verifiedBytes ?? 0) + " / " + formatProductionBytes(result.totalBytes ?? 0) + " SHA-256 verified",
         );
         result = await autoMapVerifiedProductionAssets({ data: { titleId } });
       }
