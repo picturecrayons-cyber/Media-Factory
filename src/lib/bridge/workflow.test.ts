@@ -85,6 +85,16 @@ async function fixture() {
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
+    create table bridge_title_submission_intake(
+      title_id text primary key,
+      submission_status text not null,
+      receipt_reference text
+    );
+    create table bridge_title_evidence_requirements(
+      title_id text not null,
+      reviewer_role text not null,
+      status text not null
+    );
     create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);`);
     await db.exec(
       readFileSync(
@@ -94,6 +104,12 @@ async function fixture() {
     );
     await db.exec(`insert into bridge_titles(id,owner_user_id,status,master_key,poster_key,updated_at)
       values('title-123','owner','QC_REVIEW','sealed/master','sealed/poster',now());
+    insert into bridge_title_submission_intake(title_id,submission_status,receipt_reference)
+      values('title-123','SUBMITTED','CBF-TEST-TITLE-123');
+    insert into bridge_title_evidence_requirements(title_id,reviewer_role,status) values
+      ('title-123','QC','VERIFIED'),
+      ('title-123','LEGAL','VERIFIED'),
+      ('title-123','RIGHTS','VERIFIED');
     insert into bridge_assets values
       ('master','title-123','master','sealed/master',100),
       ('legacy-poster','title-123','poster','older/unreferenced-poster',100),
@@ -380,7 +396,9 @@ test("Submit for QC advances PREPARING with the referenced vertical poster and w
   try {
     await f.sql.query(`
       insert into bridge_titles(id,owner_user_id,status,master_key,poster_key,updated_at)
-      values ('qc-submit-title','owner','PREPARING','sealed/qc-master','sealed/qc-poster',now())
+      values ('qc-submit-title','owner','PREPARING','sealed/qc-master','sealed/qc-poster',now());
+      insert into bridge_title_submission_intake(title_id,submission_status,receipt_reference)
+      values ('qc-submit-title','SUBMITTED','CBF-TEST-QC-SUBMIT');
     `);
     await f.sql.query(`
       insert into bridge_assets values
