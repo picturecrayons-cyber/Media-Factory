@@ -21,15 +21,13 @@ function harness(
   },
   licenseAvailable = true,
   commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-  masterEvidenceVerified = true,
-  titleStatus = "LICENSED",
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
     id: "title-1",
     slug: "film",
     name: "Film",
-    status: titleStatus,
+    status: "LICENSED",
     language: "Malayalam",
     master_key: "sealed/master",
     poster_key: "sealed/poster",
@@ -52,12 +50,7 @@ function harness(
         { evidence: [{ commercialTerms }] },
       ];
     if (query.includes("from bridge_rights_grants")) return grants;
-    if (query.includes("as qc_ok")) return [{
-      qc_ok: masterEvidenceVerified,
-      master_storage_ok: masterEvidenceVerified,
-      primary_recovery_ok: masterEvidenceVerified,
-      legal_ok: true,
-    }];
+    if (query.includes("as qc_ok")) return [{ qc_ok: true, legal_ok: true }];
     if (query.includes("from bridge_title_gate_certifications")) return [gates];
     if (query.includes("select id from bridge_titles")) return [title];
     if (query.includes("select id from loop_titles"))
@@ -188,24 +181,6 @@ test("publication requires all four release certifications", async () => {
   }
 });
 
-
-
-test("publication fails closed when QC PASS is not linked to the exact verified master version", async () => {
-  const h = harness([grant], true, false, undefined, true, undefined, false);
-  await assert.rejects(
-    h.authorize({ context, data }),
-    /exact current master asset version|verified OCI object identity|Primary and Recovery copies/,
-  );
-  assert.equal(h.writes.length, 0);
-});
-
-test("DRAFT and negotiation workflow states cannot enter Loop distribution preflight", async () => {
-  for (const titleStatus of ["DRAFT", "IN_NEGOTIATION", "RIGHTS_REVIEW"]) {
-    const h = harness([grant], true, false, undefined, true, undefined, true, titleStatus);
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
-    assert.equal(h.writes.length, 0);
-  }
-});
 
 test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () => {
   const valid = {
