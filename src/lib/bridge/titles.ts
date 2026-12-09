@@ -681,6 +681,7 @@ export const advanceTitle = createServerFn({ method: "POST" })
 export const listAuditLogs = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "audit.read");
     const sql = await getSql();
@@ -691,11 +692,23 @@ export const listAuditLogs = createServerFn({ method: "GET" })
       entity_type: string;
       entity_id: string | null;
       metadata: string;
+      asset_title_id: string | null;
+      asset_title_name: string | null;
+      asset_kind: string | null;
       created_at: string | Date;
     }>`
-      select id, actor_user_id, action, entity_type, entity_id, metadata, created_at
-      from bridge_audit_logs order by created_at desc limit 100
+      select al.id, al.actor_user_id, al.action, al.entity_type, al.entity_id, al.metadata,
+             a.title_id as asset_title_id, t.name as asset_title_name, a.kind as asset_kind,
+             al.created_at
+      from bridge_audit_logs al
+      left join bridge_assets a
+        on al.entity_type = 'bridge_asset' and a.id::text = al.entity_id
+      left join bridge_titles t on t.id = a.title_id
+      order by al.created_at desc
+      limit 100
     `;
+    const mayInspectSensitiveMetadata =
+      actor.internalRole === "admin" || actor.internalRole === "super_admin";
     return {
       logs: rows.map((r) => ({
         id: Number(r.id),
@@ -703,7 +716,17 @@ export const listAuditLogs = createServerFn({ method: "GET" })
         action: r.action,
         entityType: r.entity_type,
         entityId: r.entity_id,
-        metadata: r.metadata,
+        // Reviewer and viewer roles receive the event record, not arbitrary
+        // metadata that may contain legal evidence or storage references.
+        metadata: mayInspectSensitiveMetadata ? r.metadata : null,
+        downloadContext: r.action === "asset.download_signed"
+          ? {
+              titleId: r.asset_title_id,
+              titleName: r.asset_title_name,
+              assetKind: r.asset_kind,
+              reconciled: Boolean(r.asset_title_id && r.asset_kind),
+            }
+          : null,
         createdAt: asIso(r.created_at),
       })),
     };
