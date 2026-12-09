@@ -146,8 +146,11 @@ function SubmissionInbox({
                     Submission received · {STATUS_LABELS[submission.status] ?? submission.status} · {submission.language}
                   </p>
                   <p className="mt-1 text-xs text-muted">
-                    {submission.submitted_at ? new Date(submission.submitted_at).toLocaleString() : "Receipt date unavailable"}
-                    {" · "}{submission.authority_type.replaceAll("_", " ")}
+                    Receipt · <strong>{submission.receipt_reference}</strong>
+                    {" · "}{submission.submitted_at ? new Date(submission.submitted_at).toLocaleString() : "Receipt date unavailable"}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">
+                    {submission.authority_type.replaceAll("_", " ")}
                     {" · "}{submission.authorization_evidence_type.replaceAll("_", " ")}
                   </p>
                 </div>
