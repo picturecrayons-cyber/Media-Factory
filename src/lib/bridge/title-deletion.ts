@@ -5,7 +5,7 @@ import { getSql } from "@/lib/db";
 import { writeAudit } from "./audit";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
-import { assertSafeDraftArchive } from "./title-archive-policy";
+import { assertSafeDraftArchive, assertSafeDraftRestore } from "./title-archive-policy";
 import { rejectPermanentTitleDeletion } from "./title-deletion-policy";
 
 function requireArchiveSuperAdmin(actor: Awaited<ReturnType<typeof requireVerifiedActor>>) {
@@ -114,9 +114,8 @@ export const archiveDraftTitle = createServerFn({ method: "POST" })
         entityType: "bridge_title", entityId: title.id,
         metadata: {
           ownerUserId: title.owner_user_id,
-          preservedLegalCases: legal.length,
-          preservedDraftRightsGrants: grants.length,
-          dependenciesRetained: dependencyRows[0]?.blockers ?? [],
+          dependencyScan: "ZERO_LINKED_DEPENDENCIES_REQUIRED",
+          linkedDependencyCount: dependencyRows[0]?.blockers?.length ?? null,
           reason: data.reason.trim(),
         },
       }, tx);
@@ -141,9 +140,11 @@ export const restoreArchivedDraftTitle = createServerFn({ method: "POST" })
         id: string; name: string; status: string; owner_user_id: string;
         owner_organization_id: string | null; archived_at: string | null;
         archived_by: string | null; archive_reason: string | null; previous_status: string | null;
+        merged_into_title_id: string | null; poster_key: string | null; master_key: string | null;
       }>`
         select id, name, status, owner_user_id, owner_organization_id::text,
-          archived_at::text, archived_by, archive_reason, previous_status
+          archived_at::text, archived_by, archive_reason, previous_status,
+          merged_into_title_id, poster_key, master_key
         from bridge_titles where id = ${data.id} for update
       `;
       const title = rows[0];
@@ -151,9 +152,28 @@ export const restoreArchivedDraftTitle = createServerFn({ method: "POST" })
       if (title.name.trim() !== data.confirmation.trim()) {
         throw new Error("Type the exact title name to confirm restoration");
       }
-      if (title.status !== "DRAFT" || title.previous_status !== "DRAFT") {
+      if (title.previous_status !== "DRAFT") {
         throw new Error("Only archived DRAFT titles can be restored by this workflow");
       }
+      const dependencyRows = await tx<{ blockers: string[] }>`
+        select public.bridge_title_archive_dependency_blockers_for_safe_archive(${title.id}) as blockers
+      `;
+      const legal = await tx<{ status: string }>`
+        select status from bridge_legal_cases where title_id = ${title.id}
+      `;
+      const grants = await tx<{ status: string }>`
+        select status from bridge_rights_grants where title_id = ${title.id}
+      `;
+      assertSafeDraftRestore({
+        status: title.status,
+        archivedAt: title.archived_at,
+        mergedIntoTitleId: title.merged_into_title_id,
+        posterKey: title.poster_key,
+        masterKey: title.master_key,
+        blockers: dependencyRows[0]?.blockers ?? ["archive_dependency_scan_unavailable"],
+        legalCaseStatuses: legal.map((row) => row.status),
+        rightsGrantStatuses: grants.map((row) => row.status),
+      });
       const previousState = {
         id: title.id, name: title.name, status: title.status,
         archivedAt: title.archived_at, archivedBy: title.archived_by,
