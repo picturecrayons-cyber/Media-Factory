@@ -4,9 +4,9 @@
 - Project ref: `mlmgugivsyoxzdgwkbpu`.
 - Snapshot date: 2026-11-18.
 - Recorded remote migrations restored to active `supabase/migrations/`: **70**. The new additive title-licensing migration is a proposed, not-yet-applied Production change and is included separately in the source manifest.
-- SQL bytes: **144632**.
+- SQL bytes: **147773**.
 - Every active SQL file now preserves the exact stored statement text joined with LF, including all trailing spaces and newline characters. No trailing-whitespace normalization is performed. SHA-256 values are calculated from the same exact stored statement text.
-- The additive `bridge_master_language` migration (version `20261118123335`) was applied to canonical Production project `mlmgugivsyoxzdgwkbpu`. Read-back confirmed the column exists; all 42 existing title rows retain `master_language = NULL`. No `language` values, title rows, asset rows, or OCI objects were changed.
+- Two additive migrations are proposed beyond the 70 recorded remote migrations: title licensing (`20261207170000`) and internal Legal Evidence access (`20261209120000`). They are included in the local source manifest/replay only; neither proposal is represented as a recorded remote migration by this document.\n- The additive `bridge_master_language` migration (version `20261118123335`) was applied to canonical Production project `mlmgugivsyoxzdgwkbpu`. Read-back confirmed the column exists; all 42 existing title rows retain `master_language = NULL`. No `language` values, title rows, asset rows, or OCI objects were changed.
 - The local replay temporarily removes the active migrations directory while `supabase start` bootstraps managed services, then restores it for the script's controlled one-by-one replay. The script asserts that the local Supabase migration ledger is still empty before applying the 70 files itself.
 - Production catalog read-back confirms RLS is enabled on every `public.bridge_%` table. Four core client-readable tables also have explicit `authenticated` SELECT-only identity/owner policies: `bridge_profiles_self_select`, `bridge_titles_owner_or_buyer_select`, `bridge_identity_links_self_select`, and `bridge_buyer_title_access_self_select`. Because the 70 SQL statements do not fully capture this current baseline, the local replay reconstructs the verified RLS/GRANT/policy state after the 69 migrations. It enables RLS on all local `public.bridge_%` tables and asserts that none remain unprotected, and verifies that each core policy is restricted to `authenticated`, binds to `auth.uid()`, and enforces the correct self/owner/buyer relation. These statements execute only against the disposable local CI database; they do not change Production.
 - CI pins the disposable local Supabase API/database/shadow ports to `55431`/`55432`/`55430` in `supabase/config.toml` to avoid runner port collisions. The replay script accepts only local Postgres at `127.0.0.1:55432/postgres` and rejects every other host/port.
@@ -90,7 +90,7 @@
 | 20261116090923 | bridge_title_owner_helper_search_path_hardening_20261116 | 824 | `486eba102805b78a28a4509466eecab3f2557cb4093dac20d619f51c6a946fba` |
 | 20261118123335 | bridge_master_language | 459 | `3a22cd57e41d7b0cbf0a40489c9b448981a9540bec672b0be34768213fc6b53c` |
 
-## Previously committed files
+| 20261209120000 | bridge_internal_legal_evidence_access | 3141 | `003285e8c0933501057e123feef61e728629f441212ba6aafa8bdf89cd81a24a` |\n\n## Previously committed files
 
 All 17 files previously under `supabase/migrations/` are preserved byte-for-byte under `supabase/migrations_archive_unreconciled_20261116/`.
 
