@@ -50,7 +50,7 @@ export async function isBuyerMarketplaceEligible(titleId: string): Promise<boole
           where l.title_id = t.id and l.status = 'APPROVED'
             and case when jsonb_typeof(l.evidence) = 'array' then exists (
               select 1 from jsonb_array_elements(l.evidence) legal_item
-              where legal_item->>'grantId' = r.id
+              where legal_item->>'grantId' = r.id::text
                 and coalesce(legal_item->>'type','') not in ('AUTHORIZATION_ATTESTATION','RIGHTS_BASIS')
             ) else false end
         )
