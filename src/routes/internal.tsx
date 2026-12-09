@@ -563,16 +563,21 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
                 </div>
                 <div>
                   Legal: <strong className="text-fg">{t.evidence.legal.status}</strong>
-                  <div className="text-faint break-all">{t.evidence.legal.grantId ?? "No linked grant"}</div>
+                  <div className="text-faint break-all">Case: {t.evidence.legal.caseId ?? "No approved case"}</div>
+                  <div className="text-faint break-all">Grant: {t.evidence.legal.grantId ?? "No linked grant"}</div>
                 </div>
                 <div>
                   QC: <strong className="text-fg">{t.evidence.qc.status}</strong>
+                  <div className="text-faint break-all">Case: {t.evidence.qc.caseId ?? "No current QC case"}</div>
+                  {t.evidence.qc.reviewedAt ? <div className="text-faint">{t.evidence.qc.reviewedAt}</div> : null}
                 </div>
                 <div>
                   Packaging: <strong className="text-fg">{t.evidence.packaging.status}</strong>
+                  {t.evidence.packaging.recordedAt ? <div className="text-faint">{t.evidence.packaging.recordedAt}</div> : null}
                 </div>
                 <div>
                   Delivery: <strong className="text-fg">{t.evidence.delivery.status}</strong>
+                  {t.evidence.delivery.recordedAt ? <div className="text-faint">{t.evidence.delivery.recordedAt}</div> : null}
                 </div>
               </div>
 
