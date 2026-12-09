@@ -159,8 +159,10 @@ test("dependency SHARE locks block concurrent inserts until archive transaction 
     await second.query("commit");
     assert.equal((await h.pool.query("select count(*)::int as count from public.bridge_assets where id='concurrent-asset'")).rows[0].count, 1);
   } catch (error) {
-    try { await second.query("rollback"); } catch {}
-    try { await first.query("rollback"); } catch {}
+    await Promise.all([
+      second.query("rollback").catch(() => undefined),
+      first.query("rollback").catch(() => undefined),
+    ]);
     throw error;
   } finally {
     first.release();
