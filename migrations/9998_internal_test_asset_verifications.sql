@@ -23,3 +23,18 @@ create index if not exists bridge_internal_test_asset_verifications_run_idx
 
 comment on table public.bridge_internal_test_asset_verifications is
   'Append-only evidence from read-only OCI HEAD checks of internal-test assets in isolated Testing Preview.';
+
+
+create or replace function public.reject_internal_test_asset_verification_mutation()
+returns trigger
+language plpgsql
+as $$
+begin
+  raise exception 'Internal test asset verification evidence is append-only';
+end;
+$$;
+
+drop trigger if exists bridge_internal_test_asset_verifications_no_update on public.bridge_internal_test_asset_verifications;
+create trigger bridge_internal_test_asset_verifications_no_update
+before update or delete on public.bridge_internal_test_asset_verifications
+for each row execute function public.reject_internal_test_asset_verification_mutation();
