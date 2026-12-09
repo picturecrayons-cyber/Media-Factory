@@ -139,9 +139,12 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     return <p role="alert">Title workspace unavailable: {titleQ.error.message}</p>;
   if (!title) return <p className="text-sm text-muted">Title not found.</p>;
 
+  // getTitleWorkflow deliberately redacts QC reviewer findings for Legal Reviewer.
+  // The server supplies a safe pointer-match boolean so QC readiness is not
+  // incorrectly shown as PENDING merely because findings are confidential.
   const qcReady =
     reviewQ.data?.qc?.status === "PASSED" &&
-    reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey;
+    reviewQ.data.qc.master_matches === true;
   const legalReady = [
     "LICENSING_READY",
     "LIVE_FOR_BUYERS",

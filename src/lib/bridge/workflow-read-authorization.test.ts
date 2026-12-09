@@ -172,7 +172,7 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
       `${role.name} legal evidence query scope`,
     );
     assert.equal(
-      statements.some((query) => /reviewer_findings/i.test(query)),
+      statements.some((query) => /(?:^|,)\s*(?:q\.)?reviewer_findings\s*(?:,|from)\b/i.test(query)),
       role.qc,
       `${role.name} QC findings query scope`,
     );

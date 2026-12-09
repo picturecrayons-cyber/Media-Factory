@@ -5,6 +5,7 @@ import {
   getTitleRevenue,
   recordSettlementEvidence,
   reviewTitleWorkflow,
+  getLegalEvidenceForReview,
 } from "@/lib/bridge/workflow";
 import { approveBridgeDigitalLicense, submitLoopLicense } from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
@@ -33,6 +34,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     queryKey: ["title-workflow", title.id],
     queryFn: () => getTitleWorkflow({ data: { titleId: title.id } }),
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
+  });
+  const legalEvidence = useQuery({
+    queryKey: ["legal-evidence-review", title.id, actor.userId],
+    queryFn: () => getLegalEvidenceForReview({ data: { titleId: title.id } }),
+    enabled: stage === "Business" && hasPermission(actor, "title.rights_review") && title.status === "RIGHTS_REVIEW",
   });
   const publication = useQuery({
     queryKey: ["loop-pub", title.id],
@@ -254,6 +260,28 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   </form>
                 ) : null}
               </details>
+              ) : null}
+              {hasPermission(actor, "title.rights_review") && title.status === "RIGHTS_REVIEW" ? (
+                <section className="space-y-3 rounded-xl border border-line p-3" aria-label="Legal evidence documents">
+                  <div>
+                    <h3 className="font-semibold">Legal evidence inspection</h3>
+                    <p className="mt-1 text-xs text-muted">Open the existing title-linked ownership document and censor certificate. Links expire after five minutes. Opening a document does not record a legal decision.</p>
+                  </div>
+                  {legalEvidence.isPending ? <p className="text-sm text-muted">Loading legal evidence…</p> : null}
+                  {legalEvidence.isError ? <p role="alert" className="text-sm text-red-600">Legal evidence unavailable: {legalEvidence.error.message}</p> : null}
+                  {legalEvidence.data?.evidence.map((item) => (
+                    <article key={item.sourceKind + ":" + item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-elevated/40 p-3">
+                      <div className="min-w-0">
+                        <p className="break-all text-sm font-medium">{item.fileName}</p>
+                        <p className="mt-1 text-xs text-muted">{item.evidenceType.replaceAll("_", " ")} · {item.contentType || "type unavailable"} · {item.byteSize.toLocaleString()} bytes · {item.sourceKind.replaceAll("_", " ")}</p>
+                      </div>
+                      <a className="shrink-0 text-sm font-semibold text-accent underline" href={item.url} target="_blank" rel="noreferrer">Open document</a>
+                    </article>
+                  ))}
+                  {!legalEvidence.isPending && !legalEvidence.isError && !legalEvidence.data?.evidence.length ? (
+                    <p className="text-sm text-muted">No verified title-linked legal evidence documents were found.</p>
+                  ) : null}
+                </section>
               ) : null}
               {input("Legal review note", note, setNote)}
               <p className="text-xs text-muted" aria-live="polite">
