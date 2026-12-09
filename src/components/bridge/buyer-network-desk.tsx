@@ -32,8 +32,8 @@ function Badge({ children }: { children: string }) {
 export function BuyerNetworkDesk() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
-  const [verification, setVerification] = useState("ALL");
-  const [pipeline, setPipeline] = useState("ALL");
+  const [verification, setVerification] = useState<"ALL" | typeof VERIFICATION[number]>("ALL");
+  const [pipeline, setPipeline] = useState<"ALL" | typeof PIPELINE[number]>("ALL");
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
@@ -183,8 +183,8 @@ export function BuyerNetworkDesk() {
               <textarea value={notes} onChange={event=>setNotes(event.target.value)} maxLength={8000} rows={5} className="mt-1 w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm" />
             </label>
             <Button className="mt-3 w-full" disabled={mutation.isPending} onClick={()=>{
-              const verificationStatus=(document.getElementById("buyer-verification") as HTMLSelectElement).value;
-              const prospectStatus=(document.getElementById("buyer-pipeline") as HTMLSelectElement).value;
+              const verificationStatus=(document.getElementById("buyer-verification") as HTMLSelectElement).value as Prospect["verification_status"];
+              const prospectStatus=(document.getElementById("buyer-pipeline") as HTMLSelectElement).value as Prospect["prospect_status"];
               mutation.mutate({data:{id:selectedRow.id,verificationStatus,prospectStatus,verificationNotes:notes,verificationEvidenceUrl:verificationEvidenceUrl||undefined}});
             }}>{mutation.isPending?"Saving…":"Save prospect"}</Button>
             {mutation.isError?<p className="mt-2 text-xs text-red-500">{String(mutation.error)}</p>:null}
