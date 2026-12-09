@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listTestTitleAuditRecords } from "@/lib/bridge/title-audit";
@@ -27,7 +28,7 @@ function Metric({ label, value }: { label: string; value: number }) {
   );
 }
 
-function StatePill({ children, tone = "muted" }: { children: React.ReactNode; tone?: "muted" | "danger" | "warning" | "success" }) {
+function StatePill({ children, tone = "muted" }: { children: ReactNode; tone?: "muted" | "danger" | "warning" | "success" }) {
   const tones = {
     muted: "border-line text-muted",
     danger: "border-red-500/30 text-red-700 dark:text-red-300",
@@ -184,7 +185,7 @@ function TestTitleAuditBody() {
                               <tr key={asset.asset_id} className="border-b border-line/70 align-top">
                                 <td className="break-all py-2 pr-3 font-mono">{asset.asset_id}</td>
                                 <td className="py-2 pr-3">{asset.kind}</td>
-                                <td className="py-2 pr-3 tabular-nums">{asset.byte_size.toLocaleString()}</td>
+                                <td className="py-2 pr-3 tabular-nums">{Number(asset.byte_size ?? 0).toLocaleString()}</td>
                                 <td className="py-2 pr-3">{asset.legacy_key_present ? "Present" : "Missing"}</td>
                                 <td className="py-2 pr-3">
                                   {asset.provider_present ? "Provider recorded" : "Provider missing"} /
