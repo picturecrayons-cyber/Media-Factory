@@ -31,8 +31,8 @@ async function harness() {
   const admin = { userId:"admin-test-user", emailVerified:true, accountType:"independent_creator", internalRole:"admin", organizationId:null };
   const studio = { userId:"studio-test-owner", emailVerified:true, accountType:"studio", internalRole:null, organizationId:null };
   let failAudit = false;
-  const adapter = (query) => {
-    const sql = (async (strings, ...values) => {
+  const adapter = (query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }>): any => {
+    const sql = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
       let text = strings[0];
       values.forEach((_, i) => { text += "$" + (i + 1) + strings[i + 1]; });
       return (await query(text, values)).rows;
@@ -52,7 +52,7 @@ async function harness() {
     } catch (error) { await client.query("ROLLBACK"); throw error; }
     finally { client.release(); }
   };
-  const modules = {
+  const modules: Record<string, any> = {
     "node:crypto": { randomUUID },
     "@tanstack/react-start": { createServerFn: () => { const builder = { middleware: () => builder, validator: () => builder, handler: (fn) => fn }; return builder; } },
     "zod": { z },
@@ -63,9 +63,9 @@ async function harness() {
     "@/lib/bridge/guards": { assertNotDevUser: () => undefined },
     "@/lib/bridge/audit": { writeAudit: async (event, tx) => { if (failAudit) throw new Error("synthetic audit failure"); await tx.query("insert into public.bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata) values($1,$2,$3,$4,$5::jsonb)", [event.actorUserId,event.action,event.entityType,event.entityId,JSON.stringify(event.metadata ?? {})]); } },
   };
-  const exports = {};
+  const exports: Record<string, any> = {};
   const source = (await import("node:fs")).readFileSync(new URL("./internal-test-records.ts", import.meta.url), "utf8");
-  runInNewContext(transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS } }).outputText, { exports, require: (name) => { assert.ok(name in modules, "unexpected import " + name); return modules[name]; } });
+  runInNewContext(transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS } }).outputText, { exports, require: (name: string) => { assert.ok(name in modules, "unexpected import " + name); return modules[name]; } });
   const close = async () => {
     const tables = [...INTERNAL_TEST_RECORD_DEPENDENCY_TABLES, "bridge_titles", "bridge_title_archive_events", "bridge_audit_logs"];
     await pool.query("drop table if exists " + tables.map((name) => "public." + name).join(", ") + " cascade");
