@@ -162,3 +162,38 @@ test("audit failure rolls back archive metadata and archive event in the same tr
     await h.close();
   }
 });
+
+
+test("Studio owner is denied the server-side linked asset verification action", async () => {
+  const studio = { userId: "studio-verification-owner", emailVerified: true, accountType: "studio", internalRole: null, organizationId: null };
+  const modules: Record<string, any> = {
+    "node:crypto": { randomUUID },
+    "@tanstack/react-start": {
+      createServerFn: () => {
+        const builder = { middleware: () => builder, validator: () => builder, handler: (fn: (args: any) => any) => fn };
+        return builder;
+      },
+    },
+    "zod": { z: { object: () => ({}) } },
+    "@/lib/auth/middleware": { authMiddleware: {} },
+    "@/lib/db": { getSql: async () => { throw new Error("Studio owner reached database"); } },
+    "@/lib/bridge/rbac": rbac,
+    "@/lib/bridge/session": { requireVerifiedActor: async () => studio },
+    "@/lib/bridge/guards": { assertNotDevUser: () => undefined },
+    "@/lib/bridge/audit": { writeAudit: async () => { throw new Error("Studio owner reached audit"); } },
+    "@/lib/bridge/oci-object-storage.server": { verifyTestingObject: async () => { throw new Error("Studio owner reached OCI"); } },
+  };
+  const exports: Record<string, any> = {};
+  const source = (await import("node:fs")).readFileSync(
+    new URL("./internal-test-asset-verification.ts", import.meta.url),
+    "utf8",
+  );
+  runInNewContext(
+    transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS } }).outputText,
+    { exports, require: (name: string) => { assert.ok(name in modules, "unexpected import " + name); return modules[name]; } },
+  );
+  await assert.rejects(
+    exports.verifyInternalTestRecordAssets({ context: { userId: studio.userId }, data: { titleId: "qa-title-0001" } }),
+    /Forbidden/,
+  );
+});
