@@ -12,7 +12,12 @@ const expectedBinding = "postgres://workflow_test:workflow_test@127.0.0.1:5432/b
 const binding = process.env.BRIDGE_WORKFLOW_TEST_DATABASE_URL;
 const testEnabled = Boolean(binding && process.env.CI === "true");
 
-type SqlAdapter = ((strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>) & {\n  query: (text: string, params?: unknown[]) => Promise<any[]>;\n  transaction?: (fn: (tx: SqlAdapter) => Promise<any>) => Promise<any>;\n};\n\nasync function harness() {
+type SqlAdapter = ((strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>) & {
+  query: (text: string, params?: unknown[]) => Promise<any[]>;
+  transaction?: (fn: (tx: SqlAdapter) => Promise<any>) => Promise<any>;
+};
+
+async function harness() {
   assert.equal(binding, expectedBinding, "only disposable CI PostgreSQL is permitted");
   assert.equal(process.env.CI, "true", "refusing to run outside CI");
   const pool = new Pool({ connectionString: binding, max: 4, connectionTimeoutMillis: 5000 });
@@ -133,7 +138,8 @@ test("audit failure rolls back archive metadata and archive event in the same tr
   } finally { await h.close(); }
 });
 
-\ntest("dependency SHARE locks block concurrent inserts until archive transaction commits", { skip: !testEnabled }, async () => {
+
+test("dependency SHARE locks block concurrent inserts until archive transaction commits", { skip: !testEnabled }, async () => {
   const h = await harness();
   const first = await h.pool.connect();
   const second = await h.pool.connect();
