@@ -359,7 +359,12 @@ export const listTitles = createServerFn({ method: "GET" })
       rows = filterEligibleBuyerTitles(rows, eligibleIds, 200);
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      if (actor.accountType === "studio" && !actor.organizationId) {
+        // A Studio without a verified organization scope has no Studio-owned title visibility.
+        rows = [];
+      } else {
+        rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      }
     }
     return { titles: rows.flatMap((row) => {
       try {
