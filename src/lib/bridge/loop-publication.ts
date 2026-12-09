@@ -8,7 +8,7 @@ import { assertPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
-import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
+import { assertPublicationCanExtend, findCoveringRightsGrant, prioritizeLicensedRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -425,10 +425,9 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const titleGrants = grants.filter((grant) => grant.title_id === r.id);
         // Prefer the grant explicitly attached to the active title licence when
         // more than one VALID grant covers the same publication request.
-        const prioritizedTitleGrants = [...titleGrants].sort(
-          (left, right) =>
-            Number(right.id === r.active_title_license_grant_id) -
-            Number(left.id === r.active_title_license_grant_id),
+        const prioritizedTitleGrants = prioritizeLicensedRightsGrant(
+          titleGrants,
+          r.active_title_license_grant_id,
         );
         const coveringGrant = r.loop_title_id
           ? findCoveringRightsGrant(prioritizedTitleGrants, {
