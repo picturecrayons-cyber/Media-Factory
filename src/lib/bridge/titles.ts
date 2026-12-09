@@ -125,9 +125,11 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
           order by t.updated_at desc limit 200
         `;
   }
+  // The unscoped owner query is exclusively for Independent Creator accounts.
+  // A same-user Studio or platform-admin/test record is not a Creator-owned title.
   return mergeColumnAvailable
-    ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null order by updated_at desc limit 200`
-    : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
+    ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and owner_account_type = 'independent_creator' and owner_organization_id is null and merged_into_title_id is null order by updated_at desc limit 200`
+    : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and owner_account_type = 'independent_creator' and owner_organization_id is null order by updated_at desc limit 200`;
 }
 
 function slugify(name: string, id: string): string {
