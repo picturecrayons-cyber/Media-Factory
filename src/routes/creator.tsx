@@ -132,7 +132,7 @@ function CreatorDashboard({
         {titlesQ.isPending ? (
           <p role="status" className="text-sm text-muted">Loading your title records… (12-second limit)</p>
         ) : null}
-        {titlesQ.isError ? (
+        {titlesQ.isError && !titlesQ.data ? (
           <div role="alert" className="rounded-xl border border-line bg-surface p-4 text-sm">
             <p>Title records could not be loaded. Dashboard totals are hidden until the data source responds.</p>
             <button
@@ -258,7 +258,7 @@ function CreatorDashboard({
         </div>
         {titlesQ.isPending ? (
           <p role="status" className="text-sm text-muted">Loading recent title updates… (12-second limit)</p>
-        ) : titlesQ.isError ? (
+        ) : titlesQ.isError && !titlesQ.data ? (
           <div role="alert" className="rounded-xl border border-line p-4 text-sm text-muted">
             <p>Updates unavailable because the title request failed or timed out. This is not an empty catalogue.</p>
             <button type="button" onClick={() => void titlesQ.refetch()} className="mt-3 font-semibold text-accent underline">Retry</button>
