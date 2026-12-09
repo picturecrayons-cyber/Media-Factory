@@ -3,6 +3,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
+import { DistributionDiscoveryDesk } from "@/components/bridge/distribution-discovery-desk";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 
@@ -63,6 +64,21 @@ function Studio() {
               <MyStoryConcepts />
             </section>
 
+
+            <DistributionDiscoveryDesk userId={actor.userId} />
+
+            <section id="studio-storage" className="space-y-3 rounded-xl border border-line bg-surface p-5">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-accent">Separate digital product</p>
+                <h3 className="mt-1 font-display text-xl font-semibold">Storage Space</h3>
+                <p className="mt-1 max-w-3xl text-sm text-muted">Manage production media storage, verified copies and archive capacity. The catalogue currently has no active storage rates, so checkout and capacity changes remain disabled until pricing and quota rules are verified.</p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-lg border border-line p-3"><strong className="text-sm">Storage usage</strong><p className="mt-1 text-xs text-muted">Usage meter connection pending.</p></div>
+                <div className="rounded-lg border border-line p-3"><strong className="text-sm">Storage plans</strong><p className="mt-1 text-xs text-muted">No active customer-facing rates are configured.</p></div>
+                <div className="rounded-lg border border-line p-3"><strong className="text-sm">Add capacity</strong><p className="mt-1 text-xs text-muted">Checkout remains disabled until capacity and pricing are certified.</p></div>
+              </div>
+            </section>
 
             <section id="studio-members" className="space-y-3">
               <div>
