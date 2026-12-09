@@ -490,7 +490,7 @@ export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" }
         throw new Error(`OCI content type does not match the Bridge record for asset ${asset.id}`);
       }
       const readback = await readObjectSha256(asset.s3_key, byteSize);
-      const sourceFileKey = asset.s3_key.replace(/\\.verified\\/[a-f0-9]{32}$/i, "");
+      const sourceFileKey = asset.s3_key.replace(/\.verified\/[a-f0-9]{32}$/i, "");
       const fileName = sourceFileKey.split("/").filter(Boolean).at(-1) || `asset-${asset.id}`;
       verified.push({
         assetId: asset.id, kind: asset.kind, category, byteSize,
