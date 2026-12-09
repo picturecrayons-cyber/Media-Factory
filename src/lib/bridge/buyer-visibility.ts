@@ -76,14 +76,6 @@ export async function listBuyerMarketplaceEligible(titleIds: string[]): Promise<
   return new Set(rows.map((row) => row.id));
 }
 
-export function filterEligibleBuyerTitles<T extends { id: string }>(
-  candidates: T[],
-  eligibleIds: Set<string>,
-  limit = 200,
-): T[] {
-  return candidates.filter((candidate) => eligibleIds.has(candidate.id)).slice(0, limit);
-}
-
 export async function isBuyerMarketplaceEligible(titleId: string): Promise<boolean> {
   return (await listBuyerMarketplaceEligible([titleId])).has(titleId);
 }
