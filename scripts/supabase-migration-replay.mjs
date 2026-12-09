@@ -18,6 +18,12 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
 const EXPECTED_MIGRATIONS = 70;
+// This branch-local additive migration is not part of the recovered historical
+// Production ledger. Verify it separately by its Git blob SHA so the historical
+// SHA-256 manifest remains unchanged.
+const ADDITIVE_MIGRATION_BLOBS = new Map([
+  ["20261209092704_bridge_buyer_network_testing_schema.sql", "4d2c2857fed4771b4741c045beb1d1169d355ddf"],
+]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -53,10 +59,17 @@ if (
 const names = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
+const additiveNames = names.filter((name) => ADDITIVE_MIGRATION_BLOBS.has(name));
+const ledgerNames = names.filter((name) => !ADDITIVE_MIGRATION_BLOBS.has(name));
 
-if (names.length !== EXPECTED_MIGRATIONS) {
+if (ledgerNames.length !== EXPECTED_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
+    `Expected ${EXPECTED_MIGRATIONS} historical ledger migrations; found ${ledgerNames.length}`,
+  );
+}
+if (additiveNames.length !== ADDITIVE_MIGRATION_BLOBS.size) {
+  throw new Error(
+    `Expected ${ADDITIVE_MIGRATION_BLOBS.size} allowlisted branch-additive migrations; found ${additiveNames.length}`,
   );
 }
 if (new Set(names).size !== names.length) {
@@ -92,16 +105,28 @@ if (manifestRows.size !== EXPECTED_MIGRATIONS) {
   );
 }
 
-for (const name of names) {
+for (const name of ledgerNames) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
-  if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
+  if (!expected) throw new Error(`Migration missing from historical manifest: ${name}`);
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
   if (actualBytes !== expected.bytes || actualSha256 !== expected.sha256) {
     throw new Error(
-      `Source integrity mismatch for ${name}: ${actualBytes} bytes / ${actualSha256}`,
+      `Historical source integrity mismatch for ${name}: ${actualBytes} bytes / ${actualSha256}`,
     );
+  }
+}
+
+for (const name of additiveNames) {
+  const contents = await readFile(join(MIGRATIONS_DIR, name));
+  const actualGitBlobSha = createHash("sha1")
+    .update(Buffer.from(`blob ${contents.byteLength}\\0`))
+    .update(contents)
+    .digest("hex");
+  const expectedGitBlobSha = ADDITIVE_MIGRATION_BLOBS.get(name);
+  if (actualGitBlobSha !== expectedGitBlobSha) {
+    throw new Error(`Branch-additive migration integrity mismatch for ${name}: ${actualGitBlobSha}`);
   }
 }
 
@@ -715,6 +740,59 @@ try {
     );
   }
 
+  const buyerNetworkRls = await client.query(`
+    with targets(schema_name, table_name, policy_name) as (
+      values
+        ('public','bridge_buyer_prospects','bridge_buyer_prospects_deny_browser_access'),
+        ('public','bridge_buyer_content_mappings','bridge_buyer_content_mappings_deny_browser_access'),
+        ('bridge_private','buyer_type_catalog','buyer_type_catalog_deny_browser_access'),
+        ('bridge_private','buyer_class_catalog','buyer_class_catalog_deny_browser_access'),
+        ('bridge_private','buyer_prospect_type_assignments','buyer_prospect_type_assignments_deny_browser_access'),
+        ('bridge_private','buyer_prospect_class_assignments','buyer_prospect_class_assignments_deny_browser_access')
+    )
+    select t.schema_name,t.table_name,c.relrowsecurity as rls_enabled,
+      has_table_privilege('anon',c.oid,'SELECT') as anon_select,
+      has_table_privilege('authenticated',c.oid,'SELECT') as authenticated_select,
+      has_table_privilege('anon',c.oid,'INSERT') as anon_insert,
+      has_table_privilege('authenticated',c.oid,'INSERT') as authenticated_insert,
+      exists (
+        select 1 from pg_policy p
+        where p.polrelid=c.oid and p.polname=t.policy_name and p.polcmd='*'
+          and pg_get_expr(p.polqual,p.polrelid)='false'
+          and pg_get_expr(p.polwithcheck,p.polrelid)='false'
+      ) as deny_policy_valid
+    from targets t
+    join pg_namespace n on n.nspname=t.schema_name
+    join pg_class c on c.relnamespace=n.oid and c.relname=t.table_name
+    order by t.schema_name,t.table_name
+  `);
+  if (
+    buyerNetworkRls.rows.length !== 6 ||
+    buyerNetworkRls.rows.some((row) =>
+      !row.rls_enabled || row.anon_select || row.authenticated_select ||
+      row.anon_insert || row.authenticated_insert || !row.deny_policy_valid
+    )
+  ) {
+    throw new Error("Buyer Network RLS/ACL verification failed: " + JSON.stringify(buyerNetworkRls.rows));
+  }
+  const buyerNetworkCounts = await client.query(`
+    select
+      (select count(*)::int from public.bridge_buyer_prospects) as prospect_count,
+      (select count(*)::int from public.bridge_buyer_content_mappings) as mapping_count,
+      (select count(*)::int from bridge_private.buyer_type_catalog where is_active) as active_buyer_types,
+      (select count(*)::int from bridge_private.buyer_class_catalog where is_active) as active_buyer_classes
+  `);
+  const buyerCounts = buyerNetworkCounts.rows[0];
+  if (
+    buyerCounts.prospect_count !== 0 ||
+    buyerCounts.mapping_count !== 0 ||
+    buyerCounts.active_buyer_types !== 8 ||
+    buyerCounts.active_buyer_classes !== 9
+  ) {
+    throw new Error("Buyer Network replay fixture/count verification failed: " + JSON.stringify(buyerCounts));
+  }
+  console.log("[migration-replay] verified Buyer Network RLS/ACL on six tables, 8 Buyer Types, 9 Buyer Classes, and no prospect/mapping rows");
+
   const fixtureCheck = await client.query(
     `select
        (select count(*)::int from public.bridge_profiles
@@ -732,7 +810,7 @@ try {
   }
 
   console.log(
-    `[migration-replay] PASS: all ${names.length} Production-ledger migrations replayed in a fresh local Supabase stack.`,
+    `[migration-replay] PASS: all ${ledgerNames.length} historical Production-ledger migrations and ${additiveNames.length} branch-additive migrations replayed in a fresh local Supabase stack.`,
   );
 } finally {
   client.release();
