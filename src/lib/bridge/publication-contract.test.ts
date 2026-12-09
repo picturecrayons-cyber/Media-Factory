@@ -26,7 +26,7 @@ function harness(
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
-    id: "title-1",
+    id: "cb8c141dc72d727a53a4f35d8851e100",
     slug: "film",
     name: "Film",
     status: "LICENSED",
@@ -114,7 +114,7 @@ const grant = {
   exclusivity: "NON_EXCLUSIVE",
 };
 const data = {
-  bridgeTitleId: "title-1",
+  bridgeTitleId: "cb8c141dc72d727a53a4f35d8851e100",
   destination: "CRAYONS_LOOP",
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
