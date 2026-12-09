@@ -21,6 +21,7 @@ type EvidenceRow = {
   label: string;
   reviewerRole: EvidenceRole;
   status: EvidenceStatus;
+  ownerCorrectionNote?: string | null;
   documentId?: string | null;
   fileName?: string | null;
   fileSizeBytes?: number | null;
@@ -45,6 +46,7 @@ export function TitleEvidencePanel({ titleId, actor }: { titleId: string; actor:
   const queryClient = useQueryClient();
   const owner = !actor.internalRole && ["independent_creator", "studio"].includes(actor.accountType);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [ownerCorrectionNotes, setOwnerCorrectionNotes] = useState<Record<string, string>>({});
   const [reviewerUserId, setReviewerUserId] = useState("");
   const [reviewerRole, setReviewerRole] = useState<EvidenceRole>("LEGAL");
 
@@ -70,7 +72,7 @@ export function TitleEvidencePanel({ titleId, actor }: { titleId: string; actor:
   });
   const decide = useMutation({
     mutationFn: (input: { requirementId: string; decision: "VERIFIED" | "REJECTED" }) =>
-      decideTitleEvidence({ data: { titleId, ...input, note: (reviewNotes[input.requirementId] ?? "").trim() } }),
+      decideTitleEvidence({ data: { titleId, ...input, note: (reviewNotes[input.requirementId] ?? "").trim(), ownerCorrectionNote: (ownerCorrectionNotes[input.requirementId] ?? "").trim() } }),
     onSuccess: () => { toast.success("Independent review decision recorded"); void refresh(); },
     onError: (error) => toast.error(error.message),
   });
@@ -175,6 +177,12 @@ export function TitleEvidencePanel({ titleId, actor }: { titleId: string; actor:
               </span>
             </div>
 
+            {owner && row.status === "REJECTED" && row.ownerCorrectionNote ? (
+              <p className="mt-3 rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-xs leading-relaxed">
+                <strong>Correction required:</strong> {row.ownerCorrectionNote}
+              </p>
+            ) : null}
+
             {owner && ["MISSING", "REJECTED"].includes(row.status) ? (
               <label className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted">
                 <span>Upload signed PDF (max 25 MB)</span>
@@ -201,11 +209,15 @@ export function TitleEvidencePanel({ titleId, actor }: { titleId: string; actor:
                   onChange={(event) => setReviewNotes((prev) => ({ ...prev, [row.id]: event.target.value }))}
                   placeholder="Evidence-based reviewer note (minimum 8 characters)" rows={2}
                   className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm" />
+                <textarea value={ownerCorrectionNotes[row.id] ?? ""}
+                  onChange={(event) => setOwnerCorrectionNotes((prev) => ({ ...prev, [row.id]: event.target.value }))}
+                  placeholder="Owner-visible correction instructions (required only for rejection)" rows={2}
+                  className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm" />
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" size="sm" disabled={(reviewNotes[row.id] ?? "").trim().length < 8 || decide.isPending}
                     onClick={() => decide.mutate({ requirementId: row.id, decision: "VERIFIED" })}>Verify evidence</Button>
                   <Button type="button" size="sm" variant="outline"
-                    disabled={(reviewNotes[row.id] ?? "").trim().length < 8 || decide.isPending}
+                    disabled={(reviewNotes[row.id] ?? "").trim().length < 8 || (ownerCorrectionNotes[row.id] ?? "").trim().length < 8 || decide.isPending}
                     onClick={() => decide.mutate({ requirementId: row.id, decision: "REJECTED" })}>Reject / request correction</Button>
                 </div>
               </div>
