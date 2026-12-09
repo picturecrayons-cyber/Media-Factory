@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, verify } from "node:crypto";
-import { readObjectSha256, sealVerifiedObject, verifyObject } from "./oci-object-storage.server.ts";
+import { readObjectSha256, readObjectSha256Chunk, sealVerifiedObject, verifyObject } from "./oci-object-storage.server.ts";
 
 test("OCI private key normalization accepts escaped and quoted PEM secrets", async () => {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -461,6 +461,43 @@ test("OCI no-copy SHA-256 read-back streams existing object bytes without object
     assert.equal(result.byteSize, 12);
     assert.equal(result.verified, true);
     assert.deepEqual(calls, ["HEAD", "GET"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+
+test("OCI ranged read-back returns only the requested bytes and checks the object ETag", async () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const values = {
+    OCI_TENANCY_OCID: "test-tenancy",
+    OCI_USER_OCID: "test-user",
+    OCI_PRIVATE_KEY: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    OCI_FINGERPRINT: "test-fingerprint",
+    OCI_REGION: "ap-mumbai-1",
+    OCI_NAMESPACE: "test-namespace",
+    OCI_BUCKET_NAME: "test-bucket",
+  };
+  const saved = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  const originalFetch = globalThis.fetch;
+  Object.assign(process.env, values);
+  try {
+    const body = new Uint8Array([10, 20, 30]);
+    globalThis.fetch = async (_input, init) => {
+      if (init?.method === "HEAD") {
+        return new Response(null, { headers: { "content-length": "3", "content-type": "application/octet-stream", etag: '"stable-etag"' } });
+      }
+      assert.equal(new Headers(init?.headers).get("range"), "bytes=0-2");
+      return new Response(body, { status: 206, headers: { "content-range": "bytes 0-2/3" } });
+    };
+    const result = await readObjectSha256Chunk("existing-key", 0, 3, "stable-etag", 3);
+    assert.equal(result.nextOffset, 3);
+    assert.equal(result.totalByteSize, 3);
+    assert.deepEqual([...Buffer.from(result.bytesBase64, "base64")], [10, 20, 30]);
   } finally {
     globalThis.fetch = originalFetch;
     for (const [key, value] of Object.entries(saved)) {
