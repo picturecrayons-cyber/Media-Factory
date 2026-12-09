@@ -60,6 +60,13 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
     if (data.decision === "ACCEPT") {
       assertPermission(actor, "title.advance_upload");
       if (title.status !== "PREPARING") throw new Error("Submission is not awaiting acceptance");
+      const [submission] = await sql<{ submission_status: string; receipt_reference: string | null }>`
+        select submission_status, receipt_reference
+        from bridge_title_submission_intake where title_id = ${title.id} limit 1
+      `;
+      if (submission?.submission_status !== "SUBMITTED" || !submission.receipt_reference) {
+        throw new Error("A genuine owner submission receipt is required before Admin can accept the package for QC");
+      }
       next = "QC_REVIEW"; action = "submission.accept";
     } else if (data.decision === "PASS") {
       assertPermission(actor, "title.qc_review");
