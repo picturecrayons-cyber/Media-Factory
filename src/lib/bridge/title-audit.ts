@@ -30,7 +30,7 @@ type AssetRow = {
   title_id: string;
   kind: string;
   content_type: string | null;
-  byte_size: number;
+  byte_size: string | null;
   storage_tier: string | null;
   storage_business_state: string | null;
   legal_hold: boolean;
@@ -98,6 +98,7 @@ export const listTestTitleAuditRecords = createServerFn({ method: "GET" })
       join pg_attribute att on att.attrelid = cls.oid
       where ns.nspname in ('public', 'bridge_private')
         and cls.relkind in ('r', 'p')
+        and not cls.relispartition
         and att.attnum > 0
         and not att.attisdropped
         and (
@@ -130,7 +131,7 @@ export const listTestTitleAuditRecords = createServerFn({ method: "GET" })
 
     const assetRows = await sql<AssetRow>`
       select a.id as asset_id, a.title_id, a.kind, a.content_type,
-        a.byte_size::int as byte_size, a.storage_tier, a.storage_business_state,
+        a.byte_size::text as byte_size, a.storage_tier, a.storage_business_state,
         coalesce(a.legal_hold, false) as legal_hold,
         coalesce(a.commercial_hold, false) as commercial_hold,
         (a.s3_key is not null and btrim(a.s3_key) <> '') as legacy_key_present,
