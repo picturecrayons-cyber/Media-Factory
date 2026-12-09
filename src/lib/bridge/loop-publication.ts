@@ -197,12 +197,11 @@ export async function verifyDistributionPreflight(
     typeof commercialTerms?.rightsOwnerSharePct === "number" &&
     typeof commercialTerms?.distributorSharePct === "number" &&
     Math.abs(commercialTerms.rightsOwnerSharePct + commercialTerms.distributorSharePct - 100) < 0.0001;
-  const hasFixedFee = typeof commercialTerms?.feePaise === "number" && commercialTerms.feePaise > 0;
   if (
     !commercialTerms ||
     commercialTerms.exploitationModel !== "TVOD" ||
     !commercialTerms.agreementVersion?.trim() ||
-    (!hasRevenueShare && !hasFixedFee)
+    !hasRevenueShare
   ) {
     reasons.push("Title-specific approved TVOD commercial terms and agreement version are required.");
   }
@@ -543,8 +542,10 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       }
       const [activeLicense] = await sql<{
         id: string; rights_grant_id: string; status: string; effective_at: string | Date;
-        expires_at: string | Date; owner_user_id: string;
-      }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id
+        expires_at: string | Date; owner_user_id: string; revenue_share_percent: number | string;
+        agreement_version: string; scope: string; exclusivity: string;
+      }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id,
+               revenue_share_percent,agreement_version,scope,exclusivity
         from bridge_title_licenses
         where title_id=${data.bridgeTitleId} and status in ('APPROVED','AUTHORIZED')
           and effective_at <= now() and expires_at > now()
@@ -568,6 +569,17 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       }
       if (preflight.rightsGrantId !== activeLicense.rights_grant_id) {
         throw new Error("Publication rights grant does not match the approved title licence.");
+      }
+      const approvedTerms = preflight.commercialTerms;
+      if (
+        !approvedTerms ||
+        activeLicense.scope !== "DIGITAL_DISTRIBUTION" ||
+        activeLicense.exclusivity !== "NON_EXCLUSIVE" ||
+        Number(activeLicense.revenue_share_percent) !== approvedTerms.rightsOwnerSharePct ||
+        approvedTerms.distributorSharePct !== 100 - Number(activeLicense.revenue_share_percent) ||
+        activeLicense.agreement_version !== approvedTerms.agreementVersion
+      ) {
+        throw new Error("The active title licence commercial terms do not match the approved rights-grant agreement snapshot.");
       }
       const title = preflight.title;
       const existing = await sql<{ id: string }>`select id from loop_titles where bridge_title_id=${title.id} limit 1`;
