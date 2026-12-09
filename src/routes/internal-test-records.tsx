@@ -11,6 +11,7 @@ import {
   listInternalTestRecords,
   restoreInternalTestRecord,
 } from "@/lib/bridge/internal-test-records";
+import { verifyInternalTestRecordAssets } from "@/lib/bridge/internal-test-asset-verification";
 
 export const Route = createFileRoute("/internal-test-records")({ component: InternalTestRecords });
 
@@ -27,8 +28,25 @@ function InternalTestRecords() {
   );
 }
 
+type VerificationResult = {
+  runId: string;
+  titleId: string;
+  titleName: string;
+  checkedAt: string;
+  results: Array<{
+    assetId: string | null;
+    status: "Verified" | "Missing" | "Mismatch" | "Unable to Check";
+    expectedByteSize: number | null;
+    observedByteSize: number | null;
+    expectedContentType: string | null;
+    observedContentType: string | null;
+    detail: string;
+  }>;
+};
+
 function RecordsDesk() {
   const qc = useQueryClient();
+  const [verification, setVerification] = useState<VerificationResult | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const recordsQ = useQuery({
@@ -51,6 +69,15 @@ function RecordsDesk() {
     mutationFn: (titleId: string) => restoreInternalTestRecord({ data: { titleId } }),
     onSuccess: () => { toast.success("Internal test record restored"); refresh(); },
     onError: (error) => toast.error(error instanceof Error ? error.message : "Restore failed"),
+  });
+  const verifyMut = useMutation({
+    mutationFn: (titleId: string) => verifyInternalTestRecordAssets({ data: { titleId } }),
+    onSuccess: (result) => {
+      setVerification(result);
+      toast.success("Linked asset verification completed");
+      void qc.invalidateQueries({ queryKey: ["bridge-audit"] });
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Asset verification blocked"),
   });
 
   if (recordsQ.isPending) return <p>Loading internal test records…</p>;
@@ -107,7 +134,12 @@ function RecordsDesk() {
                   <td className="p-3 tabular-nums">{record.assets}</td>
                   <td className="p-3 text-xs">Rights: {record.rightsGrants}<br />Legal: {record.legalCases}<br />QC: {record.qcCases}</td>
                   <td className="p-3"><span className={dependencyCount ? "font-semibold text-amber-600" : "text-emerald-600"}>{dependencyCount} primary rows</span><details className="mt-1 text-xs text-muted"><summary className="cursor-pointer">View checks</summary><div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">{Object.entries(record.dependencies).filter(([, count]) => count > 0).map(([key, count]) => <span key={key}>{key}: {count}</span>)}</div></details></td>
-                  <td className="p-3">{record.archivedAt ? <Button size="sm" variant="outline" disabled={restoreMut.isPending} onClick={() => restoreMut.mutate(record.id)}>Restore</Button> : <Button size="sm" variant="outline" disabled={!canArchive || archiveMut.isPending} onClick={() => { setArchiveTarget(record.id); setReason(""); }} title={!canArchive ? (!archiveReady ? "Archive is disabled until all dependency tables exist in this environment." : "Archive is blocked until the record is DRAFT and all dependencies are zero.") : "Prepare reversible soft-archive"}>Prepare archive</Button>}</td>
+                  <td className="space-y-2 p-3">
+                    <Button size="sm" variant="outline" disabled={verifyMut.isPending} onClick={() => verifyMut.mutate(record.id)}>
+                      {verifyMut.isPending ? "Checking…" : "Verify linked assets"}
+                    </Button>
+                    {record.archivedAt ? <Button size="sm" variant="outline" disabled={restoreMut.isPending} onClick={() => restoreMut.mutate(record.id)}>Restore</Button> : <Button size="sm" variant="outline" disabled={!canArchive || archiveMut.isPending} onClick={() => { setArchiveTarget(record.id); setReason(""); }} title={!canArchive ? (!archiveReady ? "Archive is disabled until all dependency tables exist in this environment." : "Archive is blocked until the record is DRAFT and all dependencies are zero.") : "Prepare reversible soft-archive"}>Prepare archive</Button>}
+                  </td>
                 </tr>
               );
             })}
@@ -115,6 +147,29 @@ function RecordsDesk() {
           </tbody>
         </table>
       </div>
+      {verification ? (
+        <section className="space-y-3 rounded-xl border border-line bg-surface p-4" aria-label="Linked asset verification results">
+          <div>
+            <h3 className="font-semibold">Asset verification: {verification.titleName}</h3>
+            <p className="text-xs text-muted">Checked {new Date(verification.checkedAt).toLocaleString()} · Run {verification.runId}</p>
+          </div>
+          {verification.results.length === 0 ? <p className="text-sm text-muted">No linked assets were found for this record. No OCI requests were made.</p> : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-sm">
+                <thead className="text-xs uppercase text-muted"><tr><th className="p-2">Asset ID</th><th className="p-2">Result</th><th className="p-2">Expected / observed size</th><th className="p-2">Detail</th></tr></thead>
+                <tbody>{verification.results.map((item) => (
+                  <tr key={item.assetId} className="border-t border-line align-top">
+                    <td className="break-all p-2 font-mono text-xs">{item.assetId}</td>
+                    <td className="p-2 font-semibold">{item.status}</td>
+                    <td className="p-2 tabular-nums">{item.expectedByteSize ?? "—"} / {item.observedByteSize ?? "—"}</td>
+                    <td className="p-2 text-xs text-muted">{item.detail}<div className="mt-1">{item.expectedContentType ?? "—"} / {item.observedContentType ?? "—"}</div></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : null}
       <p className="text-xs text-muted">The displayed dependency summary is not the complete archive test; the server performs the full dependency scan before allowing an archive. Soft-archive changes only title visibility metadata and records an administrative event. It never deletes assets, grants, legal cases, QC evidence or history. Restore returns the previous title status.</p>
     </div>
   );
