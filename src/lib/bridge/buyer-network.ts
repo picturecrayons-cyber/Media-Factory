@@ -18,11 +18,13 @@ async function requireBuyerNetworkAdmin(userId: string) {
 
 const verificationStates = ["UNVERIFIED", "RESEARCHING", "VERIFIED", "REJECTED"] as const;
 const prospectStates = ["IMPORTED", "RESEARCHING", "CONTACTED", "APPLIED", "ACTIVE", "INACTIVE", "REJECTED"] as const;
+const verificationFilterStates = ["ALL", ...verificationStates] as const;
+const prospectFilterStates = ["ALL", ...prospectStates] as const;
 
 const listInput = z.object({
   search: z.string().max(160).default(""),
-  verificationStatus: z.enum(["ALL", ...verificationStates]).default("ALL"),
-  prospectStatus: z.enum(["ALL", ...prospectStates]).default("ALL"),
+  verificationStatus: z.enum(verificationFilterStates).default("ALL"),
+  prospectStatus: z.enum(prospectFilterStates).default("ALL"),
   limit: z.number().int().min(1).max(50).default(25),
   offset: z.number().int().min(0).max(10000).default(0),
 });
