@@ -23,7 +23,7 @@ export function BuyerNetworkConsole(){
  const refresh=async()=>{await qc.invalidateQueries({queryKey:["bridge-registered-buyers"]});await qc.invalidateQueries({queryKey:["bridge-buyer-content-mappings"]});};
  const create=useMutation({mutationFn:createBuyerContentMapping,onSuccess:refresh});
  const update=useMutation({mutationFn:updateBuyerContentMapping,onSuccess:refresh});
- const buyers=(buyersQ.data?.buyers??[]) as Buyer[];
+ const buyers=useMemo(()=>(buyersQ.data?.buyers??[]) as Buyer[],[buyersQ.data?.buyers]);
  const mappings=(mappingsQ.data?.mappings??[]) as Mapping[];
  const selected=useMemo(()=>buyers.find(b=>b.user_id===buyer)??null,[buyers,buyer]);
  const eligibleBuyers=buyers.filter(b=>b.email_verified);
