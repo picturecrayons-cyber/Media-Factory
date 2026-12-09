@@ -33,7 +33,7 @@ describe("PRD authorization matrix", () => {
       assert.equal(hasPermission(owner, "asset.sign_upload"), true);
       assert.equal(canReadTitle(owner, owner.accountType === "studio"
         ? { ownerUserId: owner.userId, ownerAccountType: "studio", ownerOrganizationId: owner.organizationId, status: "DRAFT" }
-        : { ownerUserId: owner.userId, ownerAccountType: "independent_creator", status: "DRAFT" }), true);
+        : { ownerUserId: owner.userId, ownerAccountType: "independent_creator", ownerOrganizationId: null, status: "DRAFT" }), true);
       assert.equal(canReadTitle(owner, { ownerUserId: "other-org-user", status: "DRAFT" }), false);
       assert.equal(
         canReadTitle(owner, { ownerUserId: "other-org-user", status: "LIVE_FOR_BUYERS" }),
@@ -41,6 +41,37 @@ describe("PRD authorization matrix", () => {
       );
       assert.equal(hasPermission(owner, "title.qc_review"), false);
       assert.equal(hasPermission(owner, "title.license"), false);
+    }
+  });
+
+
+  it("Creator access is limited to independent-creator records with no Studio organization", () => {
+    const creatorActor = creator();
+    const ownCreatorTitle = {
+      ownerUserId: creatorActor.userId,
+      ownerAccountType: "independent_creator" as const,
+      ownerOrganizationId: null,
+      status: "DRAFT" as const,
+    };
+    const sameUserStudioTitle = {
+      ownerUserId: creatorActor.userId,
+      ownerAccountType: "studio" as const,
+      ownerOrganizationId: "foreign-studio-org",
+      status: "DRAFT" as const,
+    };
+    const sameUserPlatformTestTitle = {
+      ownerUserId: creatorActor.userId,
+      ownerAccountType: "platform_admin" as const,
+      ownerOrganizationId: null,
+      status: "DRAFT" as const,
+    };
+    assert.equal(canReadTitle(creatorActor, ownCreatorTitle), true);
+    assert.equal(canMutateTitle(creatorActor, ownCreatorTitle, "title.update_own", "title.license"), true);
+    assert.equal(canOperateOnTitle(creatorActor, ownCreatorTitle, "asset.sign_upload"), true);
+    for (const foreign of [sameUserStudioTitle, sameUserPlatformTestTitle]) {
+      assert.equal(canReadTitle(creatorActor, foreign), false);
+      assert.equal(canMutateTitle(creatorActor, foreign, "title.update_own", "title.license"), false);
+      assert.equal(canOperateOnTitle(creatorActor, foreign, "asset.sign_upload"), false);
     }
   });
 
