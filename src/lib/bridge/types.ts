@@ -63,6 +63,8 @@ export type BridgeTitle = {
   credits: Array<{ role: string; name: string }>;
   createdAt: string;
   updatedAt: string;
+  isInternalTest?: boolean;
+  archivedAt?: string | null;
 };
 
 export const ASSET_KINDS = [
@@ -85,6 +87,7 @@ export const PERMISSIONS = [
   "title.read_catalog",
   "title.update_own",
   "title.merge_duplicate",
+  "title.internal_test.manage",
   "title.advance_upload",
   "title.qc_review",
   "title.rights_review",
