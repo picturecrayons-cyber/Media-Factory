@@ -354,6 +354,10 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       active_title_license_grant_id: string | null;
       active_title_license_start: string | Date | null;
       active_title_license_end: string | Date | null;
+      active_title_license_revenue_share_percent: number | string | null;
+      active_title_license_agreement_version: string | null;
+      active_title_license_scope: string | null;
+      active_title_license_exclusivity: string | null;
     }>`
       select b.id, b.slug, b.name, b.status, b.language, b.master_key, b.poster_key,
              b.synopsis, b.year, b.runtime_minutes,
@@ -362,6 +366,10 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
              active_license.rights_grant_id as active_title_license_grant_id,
              active_license.effective_at as active_title_license_start,
              active_license.expires_at as active_title_license_end,
+             active_license.revenue_share_percent as active_title_license_revenue_share_percent,
+             active_license.agreement_version as active_title_license_agreement_version,
+             active_license.scope as active_title_license_scope,
+             active_license.exclusivity as active_title_license_exclusivity,
              p.territories, p.languages, p.exploitation_models,
              l.status as loop_status, l.listed, l.published, l.playback_path,
              exists(
@@ -381,7 +389,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       left join loop_titles l on l.id = p.loop_title_id
       left join bridge_title_gate_certifications g on g.title_id = b.id
       left join lateral (
-        select tl.id, tl.rights_grant_id, tl.effective_at, tl.expires_at
+        select tl.id, tl.rights_grant_id, tl.effective_at, tl.expires_at,
+               tl.revenue_share_percent, tl.agreement_version, tl.scope, tl.exclusivity
         from bridge_title_licenses tl
         where tl.title_id=b.id and tl.status in ('APPROVED','AUTHORIZED')
           and tl.effective_at <= now() and tl.expires_at > now()
@@ -428,11 +437,18 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           typeof commercialTerms?.rightsOwnerSharePct === "number" &&
           typeof commercialTerms?.distributorSharePct === "number" &&
           Math.abs(commercialTerms.rightsOwnerSharePct + commercialTerms.distributorSharePct - 100) < 0.0001;
-        const hasFixedFee = typeof commercialTerms?.feePaise === "number" && commercialTerms.feePaise > 0;
+        const licenseTermsMatch =
+          Boolean(r.active_title_license_id) &&
+          r.active_title_license_scope === "DIGITAL_DISTRIBUTION" &&
+          r.active_title_license_exclusivity === "NON_EXCLUSIVE" &&
+          Number(r.active_title_license_revenue_share_percent) === commercialTerms?.rightsOwnerSharePct &&
+          commercialTerms?.distributorSharePct === 100 - Number(r.active_title_license_revenue_share_percent) &&
+          r.active_title_license_agreement_version === commercialTerms?.agreementVersion;
         const commercialTermsValid =
           commercialTerms?.exploitationModel === "TVOD" &&
           Boolean(commercialTerms.agreementVersion?.trim()) &&
-          (hasRevenueShare || hasFixedFee);
+          hasRevenueShare &&
+          licenseTermsMatch;
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -482,7 +498,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Title-specific approved TVOD commercial terms and agreement version are required");
+        if (!commercialTermsValid) blockers.push("Title-specific TVOD commercial terms must match the active approved title licence");
         if (!hasActiveTitleLicense) blockers.push("An owner-consented, Bridge-approved active title licence is required");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
