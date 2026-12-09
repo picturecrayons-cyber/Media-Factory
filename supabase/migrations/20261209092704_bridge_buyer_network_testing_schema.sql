@@ -166,6 +166,9 @@ begin
   if not exists (select 1 from pg_constraint where conname='bridge_buyer_content_mappings_reason_check') then
     alter table public.bridge_buyer_content_mappings add constraint bridge_buyer_content_mappings_reason_check check (length(btrim(reason)) between 8 and 2000);
   end if;
+  if not exists (select 1 from pg_constraint where conname='bridge_buyer_content_mappings_reason_max_check') then
+    alter table public.bridge_buyer_content_mappings add constraint bridge_buyer_content_mappings_reason_max_check check (length(btrim(reason)) <= 2000);
+  end if;
 end $$;
 
 create unique index if not exists bridge_buyer_content_mapping_film_uidx
