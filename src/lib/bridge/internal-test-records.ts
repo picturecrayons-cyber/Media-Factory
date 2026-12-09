@@ -67,44 +67,48 @@ const dependencyQueries = [
 
 async function readDependencies(sql: Sql, titleId: string) {
   const counts = await Promise.all(dependencyQueries.map(async ([key, table, column]) => {
-    const rows = await sql.query<{ count: number }>(`select count(*)::int as count from public.${table} where ${column} = $1`, [titleId]);
+    const rows = await sql.query<{ count: number }>(
+      `select count(*)::int as count from public.${table} where ${column} = $1`,
+      [titleId],
+    );
     return [key, Number(rows[0]?.count ?? 0)] as const;
   }));
-  const aliases = await sql<{ count: number }>`
-    select count(*)::int as count from public.bridge_title_merge_aliases
-    where retiring_title_id = ${titleId} or canonical_title_id = ${titleId}
-  `;
-  const mergePointers = await sql<{ count: number }>`
-    select count(*)::int as count from public.bridge_titles
-    where id = ${titleId} and merged_into_title_id is not null
-       or merged_into_title_id = ${titleId}
-  `;
-  const mergeAudits = await sql<{ count: number }>`
-    select count(*)::int as count from public.bridge_title_merge_audits
-    where retiring_title_id = ${titleId} or canonical_title_id = ${titleId}
-  `;
-  const loopReferences = await sql<{ key: string; count: number }>`
-    select 'loopEmbeddings' as key, count(*)::int as count
-      from public.loop_title_embeddings e join public.loop_titles l on l.id=e.title_id where l.bridge_title_id=${titleId}
-    union all
-    select 'loopOrders', count(*)::int
-      from public.loop_tvod_orders o join public.loop_titles l on l.id=o.title_id where l.bridge_title_id=${titleId}
-    union all
-    select 'loopEntitlements', count(*)::int
-      from public.loop_user_tvod_entitlements e join public.loop_titles l on l.id=e.title_id where l.bridge_title_id=${titleId}
-    union all
-    select 'watchProgress', count(*)::int
-      from public.loop_watch_progress w join public.loop_titles l on l.id=w.title_id where l.bridge_title_id=${titleId}
-    union all
-    select 'watchlists', count(*)::int
-      from public.loop_watchlists w join public.loop_titles l on l.id=w.title_id where l.bridge_title_id=${titleId}
-  `;
-  const creatorNotifications = await sql<{ count: number }>`
-    select count(*)::int as count
-    from public.bridge_creator_notifications n
-    where exists (
-      select 1 from public.bridge_titles t
-      where t.id=${titleId} and t.legacy_id ~ '^[0-9]+  return Object.fromEntries([
+  const [aliases, mergeAudits, mergePointers, creatorNotifications, loopReferences] = await Promise.all([
+    sql.query<{ count: number }>(
+      "select count(*)::int as count from public.bridge_title_merge_aliases where retiring_title_id=$1 or canonical_title_id=$1",
+      [titleId],
+    ),
+    sql.query<{ count: number }>(
+      "select count(*)::int as count from public.bridge_title_merge_audits where retiring_title_id=$1 or canonical_title_id=$1",
+      [titleId],
+    ),
+    sql.query<{ count: number }>(
+      "select count(*)::int as count from public.bridge_titles where (id=$1 and merged_into_title_id is not null) or merged_into_title_id=$1",
+      [titleId],
+    ),
+    sql.query<{ count: number }>(
+      "select count(*)::int as count from public.bridge_creator_notifications n where exists (select 1 from public.bridge_titles t where t.id=$1 and t.legacy_id ~ '^[0-9]+$' and t.legacy_id::numeric = any(n.title_ids::numeric[]))",
+      [titleId],
+    ),
+    sql.query<{ key: string; count: number }>(
+      `select 'loopEmbeddings' as key, count(*)::int as count
+         from public.loop_title_embeddings e join public.loop_titles l on l.id=e.title_id where l.bridge_title_id=$1
+       union all
+       select 'loopOrders', count(*)::int
+         from public.loop_tvod_orders o join public.loop_titles l on l.id=o.title_id where l.bridge_title_id=$1
+       union all
+       select 'loopEntitlements', count(*)::int
+         from public.loop_user_tvod_entitlements e join public.loop_titles l on l.id=e.title_id where l.bridge_title_id=$1
+       union all
+       select 'watchProgress', count(*)::int
+         from public.loop_watch_progress w join public.loop_titles l on l.id=w.title_id where l.bridge_title_id=$1
+       union all
+       select 'watchlists', count(*)::int
+         from public.loop_watchlists w join public.loop_titles l on l.id=w.title_id where l.bridge_title_id=$1`,
+      [titleId],
+    ),
+  ]);
+  return Object.fromEntries([
     ...counts,
     ...loopReferences.map((row) => [row.key, Number(row.count)] as const),
     ["creatorNotifications", Number(creatorNotifications[0]?.count ?? 0)] as const,
