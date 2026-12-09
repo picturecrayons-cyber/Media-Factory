@@ -387,7 +387,7 @@ export const finalizeTitleEvidenceUpload = createServerFn({ method: "POST" })
       await tx`
         update bridge_creator_documents
         set storage_key = ${sealedKey}, status = 'VERIFIED', checksum_sha256 = ${data.sha256},
-          updated_at = now()
+          verified_at = now(), updated_at = now()
         where id = ${data.documentId} and created_by = ${actor.userId} and status = 'PENDING_UPLOAD'
       `;
       await tx`
