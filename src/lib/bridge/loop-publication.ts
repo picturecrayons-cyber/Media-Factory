@@ -318,14 +318,17 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       curation_status: string | null;
       delivery_status: string | null;
       active_title_license_id: string | null;
+      active_title_license_grant_id: string | null;
+      active_title_license_start: string | Date | null;
+      active_title_license_end: string | Date | null;
     }>`
       select b.id, b.slug, b.name, b.status, b.language, b.master_key, b.poster_key,
              b.synopsis, b.year, b.runtime_minutes,
              p.loop_title_id, p.authorization_status, p.window_start, p.window_end,
-             (select tl.id from bridge_title_licenses tl
-               where tl.title_id=b.id and tl.status in ('APPROVED','AUTHORIZED')
-                 and tl.effective_at <= now() and tl.expires_at > now()
-               order by tl.approved_at desc limit 1) as active_title_license_id,
+             active_license.id as active_title_license_id,
+             active_license.rights_grant_id as active_title_license_grant_id,
+             active_license.effective_at as active_title_license_start,
+             active_license.expires_at as active_title_license_end,
              p.territories, p.languages, p.exploitation_models,
              l.status as loop_status, l.listed, l.published, l.playback_path,
              exists(
@@ -344,6 +347,13 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       left join bridge_loop_publications p on p.bridge_title_id = b.id
       left join loop_titles l on l.id = p.loop_title_id
       left join bridge_title_gate_certifications g on g.title_id = b.id
+      left join lateral (
+        select tl.id, tl.rights_grant_id, tl.effective_at, tl.expires_at
+        from bridge_title_licenses tl
+        where tl.title_id=b.id and tl.status in ('APPROVED','AUTHORIZED')
+          and tl.effective_at <= now() and tl.expires_at > now()
+        order by tl.approved_at desc limit 1
+      ) active_license on true
       where b.status <> 'DRAFT'
       order by b.updated_at desc
       limit 200
@@ -405,7 +415,17 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           new Date(readinessWindowStart).getTime() <= Date.now() &&
           new Date(readinessWindowEnd).getTime() > Date.now(),
         );
-        const hasActiveTitleLicense = Boolean(r.active_title_license_id);
+        const licenseWindowMatches = Boolean(
+          coveringGrant &&
+          iso(r.active_title_license_start) === iso(coveringGrant.window_start) &&
+          iso(r.active_title_license_end) === iso(coveringGrant.window_end),
+        );
+        const hasActiveTitleLicense = Boolean(
+          r.active_title_license_id &&
+          coveringGrant &&
+          r.active_title_license_grant_id === coveringGrant.id &&
+          licenseWindowMatches,
+        );
         const effectiveAuthorizationStatus =
           publicationWindowEnded && ["AUTHORIZED", "LIVE"].includes((r.authorization_status || "").toUpperCase())
             ? "EXPIRED"
