@@ -56,18 +56,47 @@ export const listBuyerContentMatches = createServerFn({method:"GET"})
   const rows=await sql`
     select m.id,m.buyer_user_id,m.content_category,m.title_id,m.concept_submission_id,
       m.mapping_state,m.reason,m.evidence_url,m.created_by,m.updated_by,m.created_at,m.updated_at,
-      t.name as title_name,t.status as title_status,t.language,t.content_type,t.runtime_minutes,
-      c.curation_status,c.genre as concept_genres,c.target_platforms
+      coalesce(t.name,ct.name) as title_name,t.status as title_status,t.language,t.content_type,t.runtime_minutes,
+      c.curation_status,c.genre as concept_genres,c.target_platforms,ct.name as concept_title_name,c.logline as concept_logline
     from bridge_buyer_content_mappings m
     left join bridge_titles t on m.title_id=t.id
     left join bridge_story_concept_submissions c on m.concept_submission_id=c.id
+    left join bridge_titles ct on c.title_id=ct.id
     where (${data.buyerId??null}::text is null or m.buyer_user_id=${data.buyerId??null})
       and (${data.category??null}::text is null or m.content_category=${data.category??null})
       and (${data.state??null}::text is null or m.mapping_state=${data.state??null})
-      and (${query}='' or coalesce(t.name,'') ilike ${'%'+query+'%'} or coalesce(t.language,'') ilike ${'%'+query+'%'})
+      and (${query}='' or coalesce(t.name,ct.name,'') ilike ${'%'+query+'%'} or coalesce(t.language,'') ilike ${'%'+query+'%'} or coalesce(c.logline,'') ilike ${'%'+query+'%'})
     order by m.updated_at desc limit ${data.limit}
   `;
   return {mappings:rows};
+});
+
+
+export const listBuyerContentTargets = createServerFn({method:"GET"})
+.middleware([authMiddleware]).handler(async({context})=>{
+  await requireAdmin(context.userId);
+  const sql=await getSql();
+  const [films,concepts]=await Promise.all([
+    sql`
+      select id,name,status,language,record_classification,updated_at
+      from bridge_titles
+      where submission_type='finished_film'
+        and record_classification<>'TEST'
+        and archived_at is null and merged_into_title_id is null
+      order by updated_at desc limit 300
+    `,
+    sql`
+      select c.id,c.title_id,coalesce(nullif(t.name,''),nullif(c.logline,''),'Untitled concept') as display_name,
+        c.logline,c.curation_status,c.genre,c.target_platforms,t.status as title_status,
+        t.record_classification,t.updated_at
+      from bridge_story_concept_submissions c
+      join bridge_titles t on t.id=c.title_id
+      where t.record_classification<>'TEST'
+        and t.archived_at is null and t.merged_into_title_id is null
+      order by c.updated_at desc limit 300
+    `,
+  ]);
+  return {films,concepts};
 });
 
 const createMappingInput=z.object({
@@ -91,16 +120,19 @@ export const createBuyerContentMapping=createServerFn({method:"POST"})
     const buyer=await tx<{user_id:string}>`select user_id from bridge_profiles where user_id=${data.buyerUserId} and account_type='buyer' and email_verified=true limit 1`;
     if(!buyer[0]) throw new Error("A verified registered Buyer account is required; prospects cannot receive introductions");
     if(data.contentCategory==="FINISHED_FILM"){
-      const title=await tx<{id:string;submission_type:string|null;status:string}>`select id,submission_type,status from bridge_titles where id=${data.titleId} for share`;
+      const title=await tx<{id:string;submission_type:string|null;status:string;record_classification:string;archived_at:string|null;merged_into_title_id:string|null}>`select id,submission_type,status,record_classification,archived_at,merged_into_title_id from bridge_titles where id=${data.titleId} for share`;
       if(!title[0]) throw new Error("Finished Film not found");
       if(title[0].submission_type==="story_concept") throw new Error("Concepts cannot be mapped as Finished Films");
+      if(title[0].record_classification==="TEST" || title[0].archived_at || title[0].merged_into_title_id) throw new Error("Internal test, archived or merged title records cannot be mapped to Buyers");
     } else {
-      const concept=await tx<{id:string;curation_status:string;title_id:string}>`
-        select c.id,c.curation_status,c.title_id
+      const concept=await tx<{id:string;curation_status:string;title_id:string;record_classification:string;archived_at:string|null;merged_into_title_id:string|null}>`
+        select c.id,c.curation_status,c.title_id,t.record_classification,t.archived_at,t.merged_into_title_id
         from bridge_story_concept_submissions c
+        join bridge_titles t on t.id=c.title_id
         where c.id=${data.conceptSubmissionId}::uuid
       `;
       if(!concept[0]) throw new Error("Story / Concept submission not found");
+      if(concept[0].record_classification==="TEST" || concept[0].archived_at || concept[0].merged_into_title_id) throw new Error("Internal test, archived or merged concept records cannot be mapped to Buyers");
     }
     const inserted=await tx<{id:string}>`
       insert into bridge_buyer_content_mappings(
