@@ -322,12 +322,6 @@ export const requestTitleEvidenceUpload = createServerFn({ method: "POST" })
         set latest_document_id = ${docId}, updated_by = ${actor.userId}, updated_at = now()
         where id = ${requirement.id}::uuid
       `;
-      await tx`
-        insert into bridge_title_evidence_events
-          (title_id, requirement_id, document_id, actor_user_id, event_type, event_data)
-        values (${title.id}, ${requirement.id}::uuid, ${docId}, ${actor.userId}, 'UPLOAD_REQUESTED',
-          jsonb_build_object('fileName', ${fileName}, 'expectedBytes', ${data.fileSizeBytes}, 'evidenceKey', ${requirement.evidence_key}))
-      `;
       await writeAudit({
         actorUserId: actor.userId, action: "title_evidence.upload_requested",
         entityType: "bridge_creator_document", entityId: docId,
