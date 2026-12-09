@@ -227,6 +227,31 @@ describe("PRD authorization matrix", () => {
     assert.equal(canReadTitle(member, creatorOwnedSameName), false);
   });
 
+  it("does not let Studio owner_user_id bypass organization scope for reads or writes", () => {
+    const studioMember: Actor = {
+      ...actor("shared-user", "studio"),
+      organizationId: "11111111-1111-4111-8111-111111111111",
+    };
+    const unrelatedCreatorTitle = {
+      ownerUserId: "shared-user",
+      ownerAccountType: "independent_creator" as const,
+      ownerOrganizationId: null,
+      status: "DRAFT" as const,
+    };
+    const otherStudioTitle = {
+      ownerUserId: "shared-user",
+      ownerAccountType: "studio" as const,
+      ownerOrganizationId: "22222222-2222-4222-8222-222222222222",
+      status: "DRAFT" as const,
+    };
+    assert.equal(canReadTitle(studioMember, unrelatedCreatorTitle), false);
+    assert.equal(canMutateTitle(studioMember, unrelatedCreatorTitle, "title.update_own", "title.license"), false);
+    assert.equal(canOperateOnTitle(studioMember, unrelatedCreatorTitle, "asset.sign_upload"), false);
+    assert.equal(canReadTitle(studioMember, otherStudioTitle), false);
+    assert.equal(canMutateTitle(studioMember, otherStudioTitle, "title.update_own", "title.license"), false);
+    assert.equal(canOperateOnTitle(studioMember, otherStudioTitle, "asset.sign_upload"), false);
+  });
+
   it("routes operators away from the super-admin dashboard", () => {
     assert.equal(workspaceHome(creator()), "/creator");
     assert.equal(workspaceHome(studio()), "/studio");
