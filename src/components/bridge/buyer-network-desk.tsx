@@ -145,7 +145,7 @@ export function BuyerNetworkDesk() {
               <h5 className="font-semibold text-sm">Buyer Classification</h5>
               <p className="mt-1 text-xs text-muted">Classification is separate from prospect verification and does not create a registered Buyer account.</p>
               <label className="mt-3 block text-xs text-muted">Primary Buyer Type
-                <select value={primaryBuyerTypeCode} onChange={event=>{const value=event.target.value;setPrimaryBuyerTypeCode(value);setBuyerTypeCodes(current=>value?[...new Set([...current,value])]:current);}} className="mt-1 w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm">
+                <select value={primaryBuyerTypeCode} onChange={event=>{const value=event.target.value;setPrimaryBuyerTypeCode(value);setBuyerTypeCodes(current=>value?[...new Set([...current,value])]:[]);}} className="mt-1 w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm">
                   <option value="">Select Buyer Type</option>
                   {(catalogs.data?.buyerTypes??[]).map((item:any)=><option key={item.code} value={item.code}>{item.label}</option>)}
                 </select>
