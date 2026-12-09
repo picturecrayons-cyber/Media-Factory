@@ -102,12 +102,13 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
 }
 
 /**
- * Super Admin is an internal grant, not an account-type default. Block the
- * known invalid Studio/Buyer/Investor combinations while preserving the
- * explicitly assigned independent-creator founder dual-capability account.
+ * Super Admin is an explicit global internal grant, independent of Studio
+ * membership. Preserve the founder's independent-creator assignment and allow
+ * the explicitly approved Studio + Super Admin combination; Buyer/Investor
+ * accounts must never carry this internal grant.
  */
 export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
-  return !(internalRole === "super_admin" && accountType !== "independent_creator");
+  return internalRole !== "super_admin" || accountType === "independent_creator" || accountType === "studio";
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
