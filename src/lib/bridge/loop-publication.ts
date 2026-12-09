@@ -9,6 +9,7 @@ import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
+import { isTitleEvidenceChecklistReady } from "./title-evidence-policy";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -201,9 +202,9 @@ export async function verifyDistributionPreflight(
   `;
   const totalEvidenceRequirements = Number(evidenceCounts[0]?.total ?? 0);
   const verifiedEvidenceRequirements = Number(evidenceCounts[0]?.verified ?? 0);
-  if (totalEvidenceRequirements === 0) {
+  if (!isTitleEvidenceChecklistReady(totalEvidenceRequirements, verifiedEvidenceRequirements) && totalEvidenceRequirements === 0) {
     reasons.push("Title-specific owner evidence checklist has not been initialized.");
-  } else if (verifiedEvidenceRequirements !== totalEvidenceRequirements) {
+  } else if (!isTitleEvidenceChecklistReady(totalEvidenceRequirements, verifiedEvidenceRequirements) && totalEvidenceRequirements > 0) {
     reasons.push("Owner evidence review is incomplete (" + verifiedEvidenceRequirements + "/" + totalEvidenceRequirements + " requirements VERIFIED).");
   }
 
@@ -389,7 +390,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           commercialTerms?.distributorSharePct === 20 &&
           commercialTerms?.exploitationModel === "TVOD" &&
           commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
-        const evidenceReady = Number(r.evidence_requirement_count) > 0 && Number(r.evidence_verified_count) === Number(r.evidence_requirement_count);
+        const evidenceReady = isTitleEvidenceChecklistReady(Number(r.evidence_requirement_count), Number(r.evidence_verified_count));
         const gatesReady =
           evidenceReady &&
           r.ott_preparation_status === "READY" &&
