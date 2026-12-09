@@ -230,7 +230,6 @@ export interface FileRoutesByFullPath {
   '/forgot-password': typeof ForgotPasswordRoute
   '/internal': typeof InternalRoute
   '/internal-test-records': typeof InternalTestRecordsRoute
-  '/internal-test-records': typeof InternalTestRecordsRoute
   '/investor': typeof InvestorRoute
   '/login': typeof LoginRoute
   '/loop-cms': typeof LoopCmsRoute
@@ -341,7 +340,6 @@ export interface FileRouteTypes {
     | '/deliveries'
     | '/forgot-password'
     | '/internal'
-    | '/internal-test-records'
     | '/internal-test-records'
     | '/investor'
     | '/login'
