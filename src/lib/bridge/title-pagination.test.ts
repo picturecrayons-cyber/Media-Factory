@@ -3,7 +3,7 @@ import test from "node:test";
 import { decodeTitleCursor, encodeTitleCursor, isTitleAfterCursor } from "./title-pagination.ts";
 
 test("title cursor round-trips an ISO timestamp and id", () => {
-  const cursor = { updatedAt: "2026-12-09T10:30:00.123456Z", id: "title-50" };
+  const cursor = { createdAt: "2026-12-09T10:30:00.123456Z", id: "title-50" };
   assert.deepEqual(decodeTitleCursor(encodeTitleCursor(cursor)), cursor);
 });
 
@@ -13,9 +13,9 @@ test("title cursor rejects malformed and oversized values", () => {
 });
 
 test("keyset boundary is stable for equal timestamps using descending id tie-breaker", () => {
-  const cursor = { updatedAt: "2026-12-09T10:30:00.123456Z", id: "title-50" };
-  assert.equal(isTitleAfterCursor({ updatedAt: cursor.updatedAt, id: "title-49" }, cursor), true);
-  assert.equal(isTitleAfterCursor({ updatedAt: cursor.updatedAt, id: "title-51" }, cursor), false);
-  assert.equal(isTitleAfterCursor({ updatedAt: "2026-12-09T10:30:00.123455Z", id: "title-99" }, cursor), true);
-  assert.equal(isTitleAfterCursor({ updatedAt: "2026-12-09T10:30:00.123457Z", id: "title-01" }, cursor), false);
+  const cursor = { createdAt: "2026-12-09T10:30:00.123456Z", id: "title-50" };
+  assert.equal(isTitleAfterCursor({ createdAt: cursor.createdAt, id: "title-49" }, cursor), true);
+  assert.equal(isTitleAfterCursor({ createdAt: cursor.createdAt, id: "title-51" }, cursor), false);
+  assert.equal(isTitleAfterCursor({ createdAt: "2026-12-09T10:30:00.123455Z", id: "title-99" }, cursor), true);
+  assert.equal(isTitleAfterCursor({ createdAt: "2026-12-09T10:30:00.123457Z", id: "title-01" }, cursor), false);
 });
