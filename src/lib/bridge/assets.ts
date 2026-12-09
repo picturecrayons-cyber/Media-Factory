@@ -461,8 +461,10 @@ export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" }
     let mapped = 0;
     let alreadyMapped = 0;
     let unsupported = 0;
-    const verified: Array<{ assetId: string; kind: string; category: string; byteSize: number; sha256: string }> = [];
+    const verified: Array<{ assetId: string; kind: string; category: string; byteSize: number; sha256: string; fileName: string; contentType: string | null; objectKey: string }> = [];
 
+    // Verify every candidate before the first database write. A failed object
+    // leaves the Production register untouched; a retry is safe and idempotent.
     for (const asset of candidates) {
       const category = productionCategoryForAssetKind(asset.kind);
       if (!category) { unsupported += 1; continue; }
@@ -484,10 +486,17 @@ export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" }
       }
       const readback = await readObjectSha256(asset.s3_key, byteSize);
       const fileName = asset.s3_key.split("/").filter(Boolean).at(-1) || `asset-${asset.id}`;
+      verified.push({
+        assetId: asset.id, kind: asset.kind, category, byteSize,
+        sha256: readback.sha256, fileName, contentType: asset.content_type, objectKey: asset.s3_key,
+      });
+    }
+
+    for (const asset of verified) {
       const tags = {
-        source_asset_id: asset.id,
+        source_asset_id: asset.assetId,
         source_kind: asset.kind,
-        sha256: readback.sha256,
+        sha256: asset.sha256,
         verified_at: new Date().toISOString(),
         verification_method: "OCI_HEAD_AND_SHA256_READBACK",
         mapping_method: "EXISTING_OBJECT_REFERENCE_NO_COPY",
@@ -496,29 +505,22 @@ export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" }
         insert into bridge_production_assets
           (title_id, category, file_name, file_path, file_size, content_type, tags)
         select
-          ${title.id}, ${category}, ${fileName}, ${asset.s3_key},
-          ${byteSize}, ${asset.content_type}, ${JSON.stringify(tags)}::jsonb
+          ${title.id}, ${asset.category}, ${asset.fileName}, ${asset.objectKey},
+          ${asset.byteSize}, ${asset.contentType}, ${JSON.stringify(tags)}::jsonb
         where not exists (
           select 1 from bridge_production_assets
-          where title_id = ${title.id} and tags->>'source_asset_id' = ${asset.id}
+          where title_id = ${title.id} and tags->>'source_asset_id' = ${asset.assetId}
         )
         returning id
       `;
       if (inserted.length) mapped += 1;
       else alreadyMapped += 1;
-      verified.push({ assetId: asset.id, kind: asset.kind, category, byteSize, sha256: readback.sha256 });
     }
 
     // Populate only empty title pointers from assets whose OCI bytes were
     // actually read back and hashed during this run. Existing pointers are immutable here.
-    const verifiedPoster = verified.filter((item) => ["poster", "poster_vertical"].includes(item.kind)).at(-1);
-    const verifiedMaster = verified.filter((item) => item.kind === "master").at(-1);
-    const verifiedPosterKey = verifiedPoster
-      ? candidates.find((asset) => asset.id === verifiedPoster.assetId)?.s3_key ?? null
-      : null;
-    const verifiedMasterKey = verifiedMaster
-      ? candidates.find((asset) => asset.id === verifiedMaster.assetId)?.s3_key ?? null
-      : null;
+    const verifiedPosterKey = verified.filter((item) => ["poster", "poster_vertical"].includes(item.kind)).at(-1)?.objectKey ?? null;
+    const verifiedMasterKey = verified.filter((item) => item.kind === "master").at(-1)?.objectKey ?? null;
     if (verifiedPosterKey || verifiedMasterKey) {
       await sql`
         update bridge_titles
