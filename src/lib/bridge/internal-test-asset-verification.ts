@@ -12,6 +12,16 @@ import { verifyTestingObject } from "@/lib/bridge/oci-object-storage.server";
 const TESTING_SUPABASE_PROJECT = "jbymleftneggcgutlcqu";
 const ALLOWED_PREFIXES = ["bridge-testing/", "bridge-testing-recovery/"] as const;
 
+type AssetVerificationResult = {
+  assetId: string;
+  status: "Unable to Check" | "Missing" | "Mismatch" | "Verified";
+  expectedByteSize: number | null;
+  observedByteSize: number | null;
+  expectedContentType: string | null;
+  observedContentType: string | null;
+  detail: string;
+};
+
 function assertTestingBoundary() {
   if (process.env.VERCEL_ENV !== "preview" || process.env.BRIDGE_DATABASE_TARGET !== "staging") {
     throw new Error("Asset verification is available only on the isolated STAGING Preview.");
@@ -69,7 +79,7 @@ export const verifyInternalTestRecordAssets = createServerFn({ method: "POST" })
     `;
     const runId = randomUUID();
     const checkedAt = new Date().toISOString();
-    const results = [];
+    const results: AssetVerificationResult[] = [];
 
     for (const asset of assets) {
       const key = asset.s3_key;
