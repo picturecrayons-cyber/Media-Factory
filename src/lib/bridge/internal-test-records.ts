@@ -292,8 +292,14 @@ function shapeTestRecord(row: InternalTestRow) {
     assetHashCount: count(row.asset_hash_count),
     assetSizeCount: count(row.asset_size_count),
     dependencies,
-    archiveEligible: blockers.length === 0,
-    archiveBlockers: blockers,
+    // Fail closed: this screen's dependency snapshot is a review aid, not the
+    // complete archive authorization path. No record is marked eligible until
+    // the full dependency sweep and independent approval are completed.
+    archiveEligible: false,
+    archiveBlockers: [
+      ...blockers,
+      "Full dependency sweep and independent approval required before any archive decision.",
+    ],
   };
 }
 
