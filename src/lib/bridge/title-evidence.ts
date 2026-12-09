@@ -174,7 +174,7 @@ export const getTitleEvidenceChecklist = createServerFn({ method: "GET" })
       await assertTitleOwner(actor, title.id);
       return sql`
         select id, evidence_key as "evidenceKey", label, reviewer_role as "reviewerRole",
-          status, updated_at as "updatedAt"
+          status, owner_correction_note as "ownerCorrectionNote", updated_at as "updatedAt"
         from bridge_title_evidence_requirements
         where title_id = ${title.id}
         order by reviewer_role, evidence_key
@@ -429,11 +429,15 @@ export const decideTitleEvidence = createServerFn({ method: "POST" })
     requirementId: z.string().uuid(),
     decision: z.enum(REVIEW_DECISIONS),
     note: z.string().trim().min(8).max(2000),
+    ownerCorrectionNote: z.string().trim().max(1000).optional(),
   }))
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     if (!actor.internalRole) throw new Error("Assigned internal reviewer required");
+    if (data.decision === "REJECTED" && (data.ownerCorrectionNote ?? "").trim().length < 8) {
+      throw new Error("Provide owner-safe correction instructions when rejecting evidence");
+    }
     const sql = await getSql();
     await sql.transaction(async (tx) => {
       const rows = await tx<{
@@ -474,7 +478,9 @@ export const decideTitleEvidence = createServerFn({ method: "POST" })
       `;
       await tx`
         update bridge_title_evidence_requirements
-        set status = ${data.decision}, updated_by = ${actor.userId}, updated_at = now()
+        set status = ${data.decision},
+          owner_correction_note = ${data.decision === "REJECTED" ? data.ownerCorrectionNote ?? null : null},
+          updated_by = ${actor.userId}, updated_at = now()
         where id = ${row.id}::uuid
       `;
       await tx`
