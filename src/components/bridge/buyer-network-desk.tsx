@@ -66,7 +66,7 @@ export function BuyerNetworkDesk() {
       setSelected(null);
     },
   });
-  const rows = (query.data?.prospects ?? []) as Prospect[];
+  const rows = useMemo(() => (query.data?.prospects ?? []) as Prospect[], [query.data?.prospects]);
   const selectedRow = useMemo(() => rows.find(row => row.id === selected) ?? null, [rows, selected]);
 
   return <section className="space-y-4">
