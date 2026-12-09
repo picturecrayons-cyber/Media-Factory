@@ -6,6 +6,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { BuyerDealRoom } from "@/components/bridge/buyer-deal-room";
+import { DistributionDiscoveryQueue } from "@/components/bridge/distribution-discovery-queue";
 import { Button } from "@/components/ui/button";
 import { inviteInternalRole } from "@/lib/bridge/profiles";
 import { listAuditLogs, listTitles } from "@/lib/bridge/titles";
@@ -66,6 +67,8 @@ function InternalBody({
 
       {/* 2. Commercial Deal Room */}
       {canNegotiate ? <BuyerDealRoom /> : null}
+
+      {canNegotiate ? <DistributionDiscoveryQueue /> : null}
 
       {/* 3. Team Invitation Module */}
       {canInvite ? <InviteForm /> : null}
