@@ -42,7 +42,7 @@ function mapRow(r: BridgeProfileRow): BridgeActor {
     email: r.email,
     displayName: r.display_name,
     accountType: r.account_type as AccountType,
-    organizationName: internalRole ? null : r.organization_name,
+    organizationName: r.internal_role ? null : r.organization_name,
     organizationId: r.organization_id,
     internalRole,
     emailVerified: !!r.email_verified,
@@ -62,7 +62,7 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   if (!rows[0]) return null;
 
   const actor = mapRow(rows[0]);
-  if (!shouldResolveStudioOrganizationScope(actor)) return actor;
+  if (rows[0].internal_role !== null || !shouldResolveStudioOrganizationScope(actor)) return actor;
 
   // Organization scope is an optional, server-resolved capability. If its
   // schema is absent, keep the profile available but do not grant organization
