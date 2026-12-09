@@ -433,3 +433,76 @@ export const recordSettlementEvidence = createServerFn({ method: "POST" })
       return { status: "EXTERNAL_EVIDENCE_UNVERIFIED" as const };
     });
   });
+
+
+/**
+ * Returns only the title-scoped legal evidence documents to an authorized
+ * Legal Reviewer/Super Admin. Signed links are short-lived and are not
+ * persisted. This is a read-only inspection step; it records no decision.
+ */
+export const getLegalEvidenceForReview = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "title.rights_review");
+    const sql = await getSql();
+    const [title] = await sql<{ id: string; status: string }>`
+      select id,status from bridge_titles where id=${data.titleId} limit 1
+    `;
+    if (!title || title.status !== "RIGHTS_REVIEW") throw new Error("Title is not in legal review");
+
+    const documents = await sql<{
+      id: string;
+      document_type: string;
+      file_name: string;
+      content_type: string;
+      byte_size: number | null;
+      storage_key: string;
+      status: string;
+    }>`
+      select d.id,d.document_type,d.file_name,d.content_type,d.byte_size,d.storage_key,d.status
+      from bridge_title_document_links l
+      join bridge_creator_documents d on d.id=l.document_id
+      where l.title_id=${data.titleId}
+        and d.status='VERIFIED' and d.revoked_at is null
+      order by d.created_at
+    `;
+    const assets = await sql<{
+      id: string;
+      kind: string;
+      s3_key: string;
+      content_type: string | null;
+      byte_size: number | null;
+      storage_business_state: string;
+      restore_state: string;
+    }>`
+      select id,kind,s3_key,content_type,byte_size,storage_business_state,restore_state
+      from bridge_assets
+      where title_id=${data.titleId} and kind='censor_certificate'
+        and byte_size > 0 and storage_business_state='ACTIVE' and restore_state='READY'
+      order by created_at
+    `;
+    const { signDownload } = await import("./oci-object-storage.server");
+    const [documentLinks, assetLinks] = await Promise.all([
+      Promise.all(documents.map(async (doc) => ({
+        id: doc.id,
+        sourceKind: "creator_document" as const,
+        evidenceType: doc.document_type,
+        fileName: doc.file_name,
+        contentType: doc.content_type,
+        byteSize: Number(doc.byte_size ?? 0),
+        url: (await signDownload({ key: doc.storage_key, expiresIn: 300 })).url,
+      }))),
+      Promise.all(assets.map(async (asset) => ({
+        id: asset.id,
+        sourceKind: "production_asset" as const,
+        evidenceType: "CENSOR_CERTIFICATE",
+        fileName: asset.s3_key.split("/").at(-1) ?? "Censor certificate",
+        contentType: asset.content_type,
+        byteSize: Number(asset.byte_size ?? 0),
+        url: (await signDownload({ key: asset.s3_key, expiresIn: 300 })).url,
+      }))),
+    ]);
+    return { evidence: [...documentLinks, ...assetLinks] };
+  });
