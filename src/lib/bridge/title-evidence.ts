@@ -15,6 +15,21 @@ const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const REVIEW_ROLES = ["LEGAL", "RIGHTS", "QC", "DISTRIBUTION"] as const;
 const REVIEW_DECISIONS = ["VERIFIED", "REJECTED"] as const;
 
+type TitleEvidenceChecklistRow = {
+  id: string;
+  evidenceKey: string;
+  label: string;
+  reviewerRole: string;
+  status: string;
+  updatedAt: string;
+  documentId?: string | null;
+  fileName?: string | null;
+  fileSizeBytes?: number | null;
+  sha256?: string | null;
+  uploadedBy?: string | null;
+  receivedAt?: string | null;
+};
+
 const TEMPLATES: Record<string, Array<{ key: string; label: string; role: TitleEvidenceReviewRole }>> = {
   jananam: [
     { key: "FIRST_PARTY_OWNERSHIP_DECLARATION", label: "First-party ownership declaration", role: "LEGAL" },
@@ -172,10 +187,7 @@ export const getTitleEvidenceChecklist = createServerFn({ method: "GET" })
     const sql = await getSql();
     if (ownerView) {
       await assertTitleOwner(actor, title.id);
-      return sql<{
-        id: string; evidenceKey: string; label: string; reviewerRole: string;
-        status: string; ownerCorrectionNote: string | null; updatedAt: string;
-      }>`
+      return sql<TitleEvidenceChecklistRow & { ownerCorrectionNote: string | null }>`
         select id, evidence_key as "evidenceKey", label, reviewer_role as "reviewerRole",
           status, owner_correction_note as "ownerCorrectionNote", updated_at as "updatedAt"
         from bridge_title_evidence_requirements
@@ -184,7 +196,7 @@ export const getTitleEvidenceChecklist = createServerFn({ method: "GET" })
       `;
     }
     if (adminView) {
-      return sql`
+      return sql<TitleEvidenceChecklistRow>`
         select r.id, r.evidence_key as "evidenceKey", r.label, r.reviewer_role as "reviewerRole",
           r.status, r.updated_at as "updatedAt", d.id as "documentId",
           d.file_name as "fileName", d.byte_size as "fileSizeBytes", d.checksum_sha256 as "sha256",
@@ -198,7 +210,7 @@ export const getTitleEvidenceChecklist = createServerFn({ method: "GET" })
     if (!actor.internalRole) throw new Error("Forbidden");
     const roles = actor.internalRole === "legal_reviewer" ? ["LEGAL", "RIGHTS"] : actor.internalRole === "qc_reviewer" ? ["QC"] : [];
     if (!roles.length) throw new Error("No evidence reviewer access for this internal role");
-    const rows = await sql`
+    const rows = await sql<TitleEvidenceChecklistRow>`
       select r.id, r.evidence_key as "evidenceKey", r.label, r.reviewer_role as "reviewerRole",
         r.status, r.updated_at as "updatedAt", d.id as "documentId",
         d.file_name as "fileName", d.byte_size as "fileSizeBytes", d.checksum_sha256 as "sha256",
