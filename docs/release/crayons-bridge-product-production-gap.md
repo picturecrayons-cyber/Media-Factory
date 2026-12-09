@@ -29,7 +29,17 @@ Do not create a second account system, title catalogue, document vault, payment 
 
 ## Implemented in this PR
 
-- Story / Concept success now returns to the Creator submission desk instead of opening the finished-film Title Workspace. The concept remains available in the existing My Story Concepts list. This preserves the separation between concept intake and finished-film delivery.
+- Story / Concept success returns to the Creator submission desk and remains separate from Finished Film delivery.
+- Finished Film creation saves a canonical DRAFT only. Draft intake records do not appear in Super Admin → Submissions and do not receive a receipt.
+- Existing canonical film records can be submitted in place by their rightful Creator/Studio owner; the workflow does not create a second title record.
+- Only the rightful Creator owner or active Studio organization owner/admin can save the authority declaration, upload private ownership evidence, and issue the final submission.
+- Owners can initialize the approved, title-specific private evidence checklist. PDFs use the existing private OCI upload, SHA-256 verification and immutable sealed-document workflow.
+- The owner uploads the actual film master and poster through the existing title-scoped asset uploader. Receipt issuance checks that both verified media objects were uploaded by the submitting owner.
+- Final submission is idempotent and fails closed until the owner declaration, verified master, verified poster and every required Legal ownership/authorization document are present. It then writes a durable CBF receipt reference to the existing intake row.
+- Receipt issuance does not change the title lifecycle status, approve a rights grant, approve QC/Legal/Rights, create a publication, or expose the film to Loop.
+- Super Admin → Submissions displays only rows with SUBMITTED status and a real receipt reference. Older unverified intake rows remain drafts rather than being converted into synthetic receipts.
+- QC approval requires all title-specific QC evidence rows to be independently VERIFIED. Rights approval requires all Legal and Rights evidence rows to be independently VERIFIED. Existing role-specific reviewer assignment and self-review prevention remain enforced.
+- A title cannot enter QC through the lifecycle path without a committed owner receipt and verified master/artwork. Loop publication preflight remains fail-closed.
 
 ## Required implementation work in this PR series
 
@@ -75,9 +85,13 @@ Do not create a second account system, title catalogue, document vault, payment 
 - Registration cannot complete without the current platform agreement acceptance record.
 - Creator/Studio/Buyer users land only in their permitted workspace; internal roles cannot self-select at signup.
 - Story / Concept submission returns to the Creator submission desk and never opens a finished-film workspace automatically.
-- Finished Film can be completed through a single ordered, resumable submission without duplicate title records.
+- Finished Film starts as a private DRAFT; saving metadata never creates a receipt.
+- The rightful Creator owner or active Studio owner/admin submits an existing title record without creating a duplicate.
+- A durable receipt is issued only after the owner declaration, verified current master, verified poster and every required private ownership/authorization document are present.
+- The Super Admin inbox lists only genuine submitted receipts; incomplete and historic/unverified records remain outside the receipt queue.
 - Assets and legal evidence remain private and title/organization scoped.
-- A submitted title remains unapproved until independent QC, Legal and rights gates pass.
+- Receipt issuance leaves the title DRAFT and does not approve QC, Legal, Rights or publication.
+- QC approval requires independent QC evidence verification; Rights approval requires independent Legal and Rights evidence verification.
 - Storage checkout produces an entitlement only after verified payment capture/webhook.
 - Distributor discovery and Marketplace do not imply rights authorization.
 - Super Admin controls are server-authorized and audited.
