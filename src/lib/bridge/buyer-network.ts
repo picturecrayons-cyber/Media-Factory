@@ -162,8 +162,8 @@ export const saveBuyerProspectClassification = createServerFn({ method: "POST" }
 
       await tx`
         update public.bridge_buyer_prospects
-        set buyer_type=(select label from bridge_private.buyer_type_catalog where code=${primary}),
-            buyer_class=(select label from bridge_private.buyer_class_catalog where code=${classCode}),
+        set buyer_type=case when ${data.classificationStatus}='REJECTED' then null else (select label from bridge_private.buyer_type_catalog where code=${primary}) end,
+            buyer_class=case when ${data.classificationStatus}='REJECTED' then null else (select label from bridge_private.buyer_class_catalog where code=${classCode}) end,
             updated_at=now()
         where id=${data.prospectId}::uuid
       `;
