@@ -199,6 +199,7 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
              and t.owner_organization_id is not null
              and t.owner_organization_id = ${actor.organizationId ?? null}
            )
+           )
         order by c.created_at desc
         limit 100
       `;
