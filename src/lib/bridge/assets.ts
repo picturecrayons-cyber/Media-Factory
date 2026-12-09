@@ -504,32 +504,30 @@ export const autoMapVerifiedProductionAssets = createServerFn({ method: "POST" }
         )
         returning id
       `;
-      if (inserted.length) {
-        mapped += 1;
-        verified.push({ assetId: asset.id, kind: asset.kind, category, byteSize, sha256: readback.sha256 });
-      } else {
-        alreadyMapped += 1;
-      }
+      if (inserted.length) mapped += 1;
+      else alreadyMapped += 1;
+      verified.push({ assetId: asset.id, kind: asset.kind, category, byteSize, sha256: readback.sha256 });
     }
 
-    // Preserve any existing title pointers. Only populate genuinely empty slots.
-    await sql`
-      update bridge_titles t set
-        poster_key = coalesce(t.poster_key, (
-          select a.s3_key from bridge_assets a
-          where a.title_id = t.id and a.kind in ('poster', 'poster_vertical')
-            and a.byte_size > 0 and a.storage_business_state = 'ACTIVE' and a.restore_state = 'READY'
-          order by a.created_at desc limit 1
-        )),
-        master_key = coalesce(t.master_key, (
-          select a.s3_key from bridge_assets a
-          where a.title_id = t.id and a.kind = 'master'
-            and a.byte_size > 0 and a.storage_business_state = 'ACTIVE' and a.restore_state = 'READY'
-          order by a.created_at desc limit 1
-        )),
-        updated_at = now()
-      where t.id = ${title.id}
-    `;
+    // Populate only empty title pointers from assets whose OCI bytes were
+    // actually read back and hashed during this run. Existing pointers are immutable here.
+    const verifiedPoster = verified.filter((item) => ["poster", "poster_vertical"].includes(item.kind)).at(-1);
+    const verifiedMaster = verified.filter((item) => item.kind === "master").at(-1);
+    const verifiedPosterKey = verifiedPoster
+      ? candidates.find((asset) => asset.id === verifiedPoster.assetId)?.s3_key ?? null
+      : null;
+    const verifiedMasterKey = verifiedMaster
+      ? candidates.find((asset) => asset.id === verifiedMaster.assetId)?.s3_key ?? null
+      : null;
+    if (verifiedPosterKey || verifiedMasterKey) {
+      await sql`
+        update bridge_titles
+        set poster_key = coalesce(poster_key, ${verifiedPosterKey}),
+            master_key = coalesce(master_key, ${verifiedMasterKey}),
+            updated_at = now()
+        where id = ${title.id}
+      `;
+    }
 
     await writeAudit({
       actorUserId: actor.userId,
