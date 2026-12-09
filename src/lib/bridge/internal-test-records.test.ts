@@ -163,7 +163,7 @@ async function harness() {
     };
     return { pool, schema, exports, admin, studio, close, setFailAudit: (value: boolean) => { failAudit = value; } };
   } catch (error) {
-    try { await pool.query("drop schema " + schema + " cascade"); } catch {}
+    await pool.query("drop schema " + schema + " cascade").catch(() => undefined);
     await pool.end();
     throw error;
   }
