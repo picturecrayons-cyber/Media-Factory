@@ -377,11 +377,11 @@ export const finalizeTitleEvidenceUpload = createServerFn({ method: "POST" })
     if (object.byteSize !== Number(doc.byte_size) || !object.etag) {
       throw new Error("Uploaded evidence size or ETag does not match the declared PDF");
     }
-    const sourceCheck = await verifyObjectSha256(doc.storage_key, data.sha256, Number(doc.byte_size));
+    const sourceCheck = await verifyObjectSha256(doc.storage_key, data.sha256, Number(doc.byte_size), undefined, "%PDF-");
     if (!sourceCheck.verified) throw new Error("Uploaded evidence checksum verification failed");
     const sealedKey = `${doc.storage_key}.verified/${data.documentId}`;
     const sealed = await sealVerifiedObject(doc.storage_key, sealedKey, object.etag);
-    const sealedCheck = await verifyObjectSha256(sealedKey, data.sha256, Number(doc.byte_size));
+    const sealedCheck = await verifyObjectSha256(sealedKey, data.sha256, Number(doc.byte_size), undefined, "%PDF-");
     if (sealed.byteSize !== Number(doc.byte_size) || !sealedCheck.verified) {
       throw new Error("Sealed evidence copy failed checksum verification");
     }
