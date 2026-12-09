@@ -7,7 +7,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { Button } from "@/components/ui/button";
 import { inviteInternalRole } from "@/lib/bridge/profiles";
-import { listAuditLogs, listTitles } from "@/lib/bridge/titles";
+import { listAuditLogs, listInternalTitleQueues } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
   listLoopPublicationReadiness,
@@ -49,10 +49,14 @@ function InternalBody({
   canPublish: boolean;
   canRevoke: boolean;
 }) {
-  const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
+  const titleQueuesQ = useQuery({
+    queryKey: ["bridge-internal-title-queues"],
+    queryFn: () => listInternalTitleQueues(),
+  });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
-  const titles = titlesQ.data?.titles ?? [];
-  if (titlesQ.isError || logsQ.isError)
+  const catalogTitles = titleQueuesQ.data?.catalogTitles ?? [];
+  const draftTitles = titleQueuesQ.data?.draftTitles ?? [];
+  if (titleQueuesQ.isError || logsQ.isError)
     return <p role="alert">Operations data could not be loaded. Refresh to retry.</p>;
 
   return (
@@ -63,19 +67,32 @@ function InternalBody({
       {/* 2. Team Invitation Module */}
       {canInvite ? <InviteForm /> : null}
 
-      {/* 3. Catalog Queue */}
+      {/* 3. Draft Intake Queue — intentionally separate from the distribution catalog. */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="font-display text-2xl font-semibold text-fg">Drafts</h2>
+            <p className="text-xs text-muted">Unreviewed title records. Drafts are excluded from distribution and Loop authorization.</p>
+          </div>
+          <span className="text-xs font-mono text-muted">
+            {titleQueuesQ.data?.draftCount ?? 0} draft{titleQueuesQ.data?.draftCount === 1 ? "" : "s"}
+          </span>
+        </div>
+        <TitlePosterGallery titles={draftTitles} />
+      </section>
+
+      {/* 4. Catalog Queue — excludes DRAFT records and has an independent count. */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-display text-2xl font-semibold text-fg">Catalog Titles</h2>
-            <p className="text-xs text-muted">Master titles currently recorded in Crayons Bridge</p>
+            <p className="text-xs text-muted">Titles progressing through preparation, rights review and distribution</p>
           </div>
           <span className="text-xs font-mono text-muted">
-            {titles.length} title{titles.length === 1 ? "" : "s"}
+            {titleQueuesQ.data?.catalogCount ?? 0} title{titleQueuesQ.data?.catalogCount === 1 ? "" : "s"}
           </span>
         </div>
-
-        <TitlePosterGallery titles={titles} />
+        <TitlePosterGallery titles={catalogTitles} />
       </section>
 
       {/* 4. Immutable Audit Trail */}
