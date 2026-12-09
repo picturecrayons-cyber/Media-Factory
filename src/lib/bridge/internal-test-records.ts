@@ -7,6 +7,7 @@ import { assertPermission } from "@/lib/bridge/rbac";
 import { requireVerifiedActor } from "@/lib/bridge/session";
 import { assertNotDevUser } from "@/lib/bridge/guards";
 import { writeAudit } from "@/lib/bridge/audit";
+import { lockInternalTestRecordDependencies } from "@/lib/bridge/internal-test-records-policy";
 
 async function requireTestRecordsAdmin(userId: string) {
   assertNotDevUser(userId);
@@ -170,6 +171,8 @@ export const archiveInternalTestRecord = createServerFn({ method: "POST" })
       if (!title || !title.is_internal_test) throw new Error("Internal test record not found");
       if (title.archived_at) throw new Error("Record is already archived");
       if (title.status !== "DRAFT") throw new Error("Only DRAFT internal test records can be archived");
+      // SHARE locks block concurrent child-row writes until the dependency scan and archive commit finish.
+      await lockInternalTestRecordDependencies(tx);
       const dependencies = await readDependencies(tx, title.id);
       const blocking = Object.entries(dependencies).filter(([, count]) => count > 0);
       if (blocking.length) throw new Error(`Archive blocked by dependencies: ${blocking.map(([key, count]) => `${key}=${count}`).join(", ")}`);
