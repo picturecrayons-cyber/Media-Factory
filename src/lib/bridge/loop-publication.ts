@@ -345,7 +345,10 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       published: boolean | null;
       playback_path: string | null;
       qc_approved: boolean;
-      legal_grant_ids: string[] | null;
+      qc_case_id: string | null;
+      qc_reviewed_at: string | Date | null;
+      legal_cases: Array<{ id: string; grantId: string | null }> | null;
+      gate_evidence: Record<string, { decision?: string; at?: string }> | null;
       ott_preparation_status: string | null;
       packaging_status: string | null;
       curation_status: string | null;
@@ -378,11 +381,22 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                  and q.reviewer_findings->0->>'masterKey'=b.master_key
                  and q.reviewer_findings->0->>'posterKey'=b.poster_key
              ) as qc_approved,
+             (select q.id from bridge_qc_cases q
+               where q.title_id=b.id and q.status='PASSED'
+                 and q.reviewer_findings->0->>'masterKey'=b.master_key
+                 and q.reviewer_findings->0->>'posterKey'=b.poster_key
+               order by q.created_at desc limit 1) as qc_case_id,
+             (select q.reviewed_at from bridge_qc_cases q
+               where q.title_id=b.id and q.status='PASSED'
+                 and q.reviewer_findings->0->>'masterKey'=b.master_key
+                 and q.reviewer_findings->0->>'posterKey'=b.poster_key
+               order by q.created_at desc limit 1) as qc_reviewed_at,
              coalesce((
-               select jsonb_agg(lc.evidence->0->>'grantId')
+               select jsonb_agg(jsonb_build_object('id',lc.id,'grantId',lc.evidence->0->>'grantId'))
                from bridge_legal_cases lc
                where lc.title_id=b.id and lc.status='APPROVED'
-             ), '[]'::jsonb) as legal_grant_ids,
+             ), '[]'::jsonb) as legal_cases,
+             g.evidence as gate_evidence,
              g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status
       from bridge_titles b
       left join bridge_loop_publications p on p.bridge_title_id = b.id
@@ -429,9 +443,12 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                 windowEnd: iso(grant.window_end),
               })),
             ) ?? null;
-        const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
+        const legalCases = Array.isArray(r.legal_cases) ? r.legal_cases : [];
         const evidenceGrant = coveringGrant ?? titleGrants[0] ?? null;
-        const legalApproved = Boolean(evidenceGrant && legalGrantIds.includes(evidenceGrant.id));
+        const legalCase = evidenceGrant
+          ? legalCases.find((legal) => legal.grantId === evidenceGrant.id) ?? null
+          : null;
+        const legalApproved = Boolean(legalCase);
         const commercialTerms = grants.find((grant) => grant.id === evidenceGrant?.id)?.evidence?.[0]?.commercialTerms;
         const hasRevenueShare =
           typeof commercialTerms?.rightsOwnerSharePct === "number" &&
@@ -535,10 +552,24 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
               status: hasActiveTitleLicense ? "APPROVED_ACTIVE" : "MISSING",
               licenseId: r.active_title_license_id,
             },
-            legal: { status: legalApproved ? "APPROVED" : "PENDING", grantId: evidenceGrant?.id ?? null },
-            qc: { status: r.qc_approved ? "PASSED" : "PENDING" },
-            packaging: { status: r.packaging_status ?? "NOT_RECORDED" },
-            delivery: { status: r.delivery_status ?? "NOT_RECORDED" },
+            legal: {
+              status: legalApproved ? "APPROVED" : "PENDING",
+              caseId: legalCase?.id ?? null,
+              grantId: evidenceGrant?.id ?? null,
+            },
+            qc: {
+              status: r.qc_approved ? "PASSED" : "PENDING",
+              caseId: r.qc_case_id,
+              reviewedAt: iso(r.qc_reviewed_at),
+            },
+            packaging: {
+              status: r.packaging_status ?? "NOT_RECORDED",
+              recordedAt: r.gate_evidence?.PACKAGING?.at ?? null,
+            },
+            delivery: {
+              status: r.delivery_status ?? "NOT_RECORDED",
+              recordedAt: r.gate_evidence?.DELIVERY?.at ?? null,
+            },
           },
           publication: r.loop_title_id
             ? {
