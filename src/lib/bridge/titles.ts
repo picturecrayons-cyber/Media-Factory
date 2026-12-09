@@ -11,7 +11,7 @@ import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
-import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
+import { assertBuyerPublishable, getBuyerGateStatus, isBuyerMarketplaceEligible } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
 
 type TitleRow = {
@@ -359,6 +359,8 @@ export const listTitles = createServerFn({ method: "GET" })
           order by t.updated_at desc limit 200
         `;
       }
+      const eligibility = await Promise.all(rows.map((row) => isBuyerMarketplaceEligible(row.id)));
+      rows = rows.filter((_, index) => eligibility[index]);
     } else {
       assertPermission(actor, "title.read_own");
       rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
