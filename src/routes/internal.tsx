@@ -33,6 +33,7 @@ function Internal() {
             canInvite={hasPermission(actor, "users.invite_internal")}
             canPublish={hasPermission(actor, "loop.publish")}
             canRevoke={hasPermission(actor, "loop.revoke")}
+            canManageTests={hasPermission(actor, "title.internal_test.manage")}
           />
         </BridgeShell>
       )}
@@ -44,10 +45,12 @@ function InternalBody({
   canInvite,
   canPublish,
   canRevoke,
+  canManageTests,
 }: {
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
+  canManageTests: boolean;
 }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
@@ -57,6 +60,7 @@ function InternalBody({
 
   return (
     <div className="grid gap-12">
+      {canManageTests ? <section className="rounded-xl border border-line bg-surface p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Internal Test Records</h2><p className="mt-1 text-sm text-muted">Restricted administrative view for isolated test titles and reversible archival.</p></div><Link to="/internal-test-records" className="rounded-full border border-line px-4 py-2 text-sm font-semibold">Open Test Records</Link></div></section> : null}
       {/* 1. Master Distribution Desk */}
       <DistributionDesk canPublish={canPublish} canRevoke={canRevoke} />
 
