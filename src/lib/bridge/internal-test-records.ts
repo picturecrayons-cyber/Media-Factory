@@ -74,6 +74,11 @@ async function readDependencies(sql: Sql, titleId: string) {
     select count(*)::int as count from public.bridge_title_merge_aliases
     where retiring_title_id = ${titleId} or canonical_title_id = ${titleId}
   `;
+  const mergePointers = await sql<{ count: number }>`
+    select count(*)::int as count from public.bridge_titles
+    where id = ${titleId} and merged_into_title_id is not null
+       or merged_into_title_id = ${titleId}
+  `;
   const mergeAudits = await sql<{ count: number }>`
     select count(*)::int as count from public.bridge_title_merge_audits
     where retiring_title_id = ${titleId} or canonical_title_id = ${titleId}
@@ -99,7 +104,7 @@ async function readDependencies(sql: Sql, titleId: string) {
     from public.bridge_creator_notifications n
     where exists (
       select 1 from public.bridge_titles t
-      where t.id=${titleId} and t.legacy_id ~ '^[0-9]+  return Object.fromEntries([...counts, ...loopReferences.map((row) => [row.key, Number(row.count)] as const), ["creatorNotifications", Number(creatorNotifications[0]?.count ?? 0)], ["mergeAliases", Number(aliases[0]?.count ?? 0)], ["mergeAudits", Number(mergeAudits[0]?.count ?? 0)]]) as Record<string, number>;
+      where t.id=${titleId} and t.legacy_id ~ '^[0-9]+  return Object.fromEntries([...counts, ...loopReferences.map((row) => [row.key, Number(row.count)] as const), ["creatorNotifications", Number(creatorNotifications[0]?.count ?? 0)], ["mergeAliases", Number(aliases[0]?.count ?? 0)], ["mergePointers", Number(mergePointers[0]?.count ?? 0)], ["mergeAudits", Number(mergeAudits[0]?.count ?? 0)]]) as Record<string, number>;
 }
 
 export const listInternalTestRecords = createServerFn({ method: "GET" })
