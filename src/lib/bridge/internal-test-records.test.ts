@@ -16,8 +16,11 @@ async function harness() {
   assert.equal(binding, expectedBinding, "only disposable CI PostgreSQL is permitted");
   assert.equal(process.env.CI, "true", "refusing to run outside CI");
   const pool = new Pool({ connectionString: binding, max: 4, connectionTimeoutMillis: 5000 });
-  const exists = await pool.query("select to_regclass('public.bridge_titles') as present");
-  if (exists.rows[0].present) { await pool.end(); throw new Error("Refusing to overwrite existing public test tables"); }
+  const names = [...INTERNAL_TEST_RECORD_DEPENDENCY_TABLES, "bridge_titles", "bridge_title_archive_events", "bridge_audit_logs"];
+  for (const name of names) {
+    const exists = await pool.query("select to_regclass($1) as present", ["public." + name]);
+    if (exists.rows[0].present) { await pool.end(); throw new Error("Refusing to overwrite existing public test table: " + name); }
+  }
   for (const table of INTERNAL_TEST_RECORD_DEPENDENCY_TABLES) {
     await pool.query("create table public." + table + " (id text, title_id text, bridge_title_id text, retiring_title_id text, canonical_title_id text, title_ids numeric[])");
   }
@@ -63,7 +66,12 @@ async function harness() {
   const exports = {};
   const source = (await import("node:fs")).readFileSync(new URL("./internal-test-records.ts", import.meta.url), "utf8");
   runInNewContext(transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS } }).outputText, { exports, require: (name) => { assert.ok(name in modules, "unexpected import " + name); return modules[name]; } });
-  return { pool, exports, admin, studio, setFailAudit: (value) => { failAudit = value; } };
+  const close = async () => {
+    const tables = [...INTERNAL_TEST_RECORD_DEPENDENCY_TABLES, "bridge_titles", "bridge_title_archive_events", "bridge_audit_logs"];
+    await pool.query("drop table if exists " + tables.map((name) => "public." + name).join(", ") + " cascade");
+    await pool.end();
+  };
+  return { pool, exports, admin, studio, close, setFailAudit: (value) => { failAudit = value; } };
 }
 
 test("Admin can list internal fixtures while Studio owner is denied", { skip: !testEnabled }, async () => {
@@ -73,7 +81,7 @@ test("Admin can list internal fixtures while Studio owner is denied", { skip: !t
     assert.equal(records.records.length, 1);
     assert.equal(records.records[0].id, "qa-title-0001");
     await assert.rejects(h.exports.listInternalTestRecords({ context: { userId:h.studio.userId } }), /Forbidden/);
-  } finally { await h.pool.end(); }
+  } finally { await h.close(); }
 });
 
 test("archive is blocked when any dependent asset exists and leaves title/history unchanged", { skip: !testEnabled }, async () => {
@@ -84,7 +92,7 @@ test("archive is blocked when any dependent asset exists and leaves title/histor
     const title = await h.pool.query("select archived_at from public.bridge_titles where id='qa-title-0001'");
     assert.equal(title.rows[0].archived_at, null);
     assert.equal((await h.pool.query("select * from public.bridge_title_archive_events")).rowCount, 0);
-  } finally { await h.pool.end(); }
+  } finally { await h.close(); }
 });
 
 test("archive and restore commit metadata, immutable events and audit rows together", { skip: !testEnabled }, async () => {
@@ -109,7 +117,7 @@ test("archive and restore commit metadata, immutable events and audit rows toget
     assert.equal(row.rows[0].previous_status, null);
     assert.deepEqual((await h.pool.query("select action from public.bridge_title_archive_events order by id")).rows.map((r) => r.action), ["SOFT_ARCHIVE","RESTORE"]);
     assert.equal((await h.pool.query("select count(*)::int as count from public.bridge_audit_logs")).rows[0].count, 2);
-  } finally { await h.pool.end(); }
+  } finally { await h.close(); }
 });
 
 test("audit failure rolls back archive metadata and archive event in the same transaction", { skip: !testEnabled }, async () => {
@@ -122,5 +130,5 @@ test("audit failure rolls back archive metadata and archive event in the same tr
     assert.equal(title.rows[0].archived_by, null);
     assert.equal(title.rows[0].archive_reason, null);
     assert.equal((await h.pool.query("select * from public.bridge_title_archive_events")).rowCount, 0);
-  } finally { await h.pool.end(); }
+  } finally { await h.close(); }
 });
