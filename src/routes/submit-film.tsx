@@ -43,6 +43,15 @@ function RightsReadySubmission() {
 
   const toggle = (value: string, values: string[], setValues: (v: string[]) => void) =>
     setValues(values.includes(value) ? values.filter((v) => v !== value) : [...values, value]);
+  const toggleRightsLanguage = (value: string) => {
+    if (value === "All Languages") {
+      setRightsLanguages(rightsLanguages.includes(value) ? [] : [value]);
+      return;
+    }
+    setRightsLanguages(rightsLanguages.includes(value)
+      ? rightsLanguages.filter((item) => item !== value)
+      : [...rightsLanguages.filter((item) => item !== "All Languages"), value]);
+  };
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -114,7 +123,7 @@ function RightsReadySubmission() {
         <section className="space-y-4">
           <h2 className="font-display text-xl">02 · Rights scope</h2>
           <div className="space-y-3">
-            <div><p className="text-sm font-medium">Rights languages</p><div className="mt-2 flex flex-wrap gap-2">{LANGUAGES.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={rightsLanguages.includes(x)} onChange={() => toggle(x, rightsLanguages, setRightsLanguages)} />{x}</label>)}</div></div>
+            <div><p className="text-sm font-medium">Rights languages</p><div className="mt-2 flex flex-wrap gap-2">{LANGUAGES.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={rightsLanguages.includes(x)} onChange={() => toggleRightsLanguage(x)} />{x}</label>)}</div></div>
             <div><p className="text-sm font-medium">Territories</p><div className="mt-2 flex flex-wrap gap-2">{TERRITORIES.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={territories.includes(x)} onChange={() => toggle(x, territories, setTerritories)} />{x}</label>)}</div></div>
             <div><p className="text-sm font-medium">Exploitation</p><div className="mt-2 flex flex-wrap gap-2">{EXPLOITATION.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={exploitation.includes(x)} onChange={() => toggle(x, exploitation, setExploitation)} />{x}</label>)}</div></div>
             <div className="grid gap-3 sm:grid-cols-3">
