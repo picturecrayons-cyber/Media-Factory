@@ -228,17 +228,34 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                     className="mt-3 grid gap-3 sm:grid-cols-2"
                     onSubmit={(e) => {
                       e.preventDefault();
+                      setError("");
+                      const startDate = new Date(start);
+                      const endDate = new Date(end);
+                      if (
+                        !start ||
+                        !end ||
+                        !Number.isFinite(startDate.getTime()) ||
+                        !Number.isFinite(endDate.getTime()) ||
+                        endDate <= startDate
+                      ) {
+                        setError("Enter valid agreement dates. The end date must be after the start date.");
+                        return;
+                      }
+                      if (agreement.trim().length < 8 || ownership.trim().length < 8) {
+                        setError("Enter valid agreement and ownership evidence references (at least 8 characters each).");
+                        return;
+                      }
                       action.mutate(() =>
                         submitLoopLicense({
                           data: {
                             titleId: title.id,
                             territories: ["WORLDWIDE"],
                             languages: [title.language],
-                            windowStart: new Date(start).toISOString(),
-                            windowEnd: new Date(end).toISOString(),
+                            windowStart: startDate.toISOString(),
+                            windowEnd: endDate.toISOString(),
                             exclusivity: "NON_EXCLUSIVE",
-                            agreementReference: agreement,
-                            ownershipReference: ownership,
+                            agreementReference: agreement.trim(),
+                            ownershipReference: ownership.trim(),
                             rightsOwnerSharePct: 80,
                             distributorSharePct: 20,
                           },
