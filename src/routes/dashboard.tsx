@@ -6,6 +6,7 @@ import { listTitles } from "@/lib/bridge/titles";
 import { getDashboardSession } from "@/lib/bridge/session";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { SystemVerificationPanel } from "@/components/bridge/system-verification-panel";
+import { TvodReconciliationPanel } from "@/components/bridge/tvod-reconciliation-panel";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -80,6 +81,7 @@ function DashboardBody() {
       </section>
 
       <SystemVerificationPanel />
+      <TvodReconciliationPanel />
 
       <section aria-labelledby="attention-title" className="rounded-sm border border-line">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4">
