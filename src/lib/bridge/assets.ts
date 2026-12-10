@@ -289,11 +289,11 @@ export const requestAssetReplacement = createServerFn({ method: "POST" })
       select a.id, a.title_id, a.kind, a.created_by, a.s3_key, a.content_type, a.byte_size, a.replacement_of_asset_id,
         v.lineage_root_asset_id as version_root,
         v.version_number,
-        (select v2.asset_id from bridge_asset_versions v2
+        (select v2.asset_id from bridge_asset_lineage v2
           where v2.lineage_root_asset_id = v.lineage_root_asset_id
           order by v2.version_number desc limit 1) as latest_asset_id
       from bridge_assets a
-      join bridge_asset_versions v on v.asset_id = a.id
+      join bridge_asset_lineage v on v.asset_id = a.id
       where a.id = ${data.assetId}
       limit 1
     `;
@@ -345,25 +345,9 @@ export const requestAssetReplacement = createServerFn({ method: "POST" })
             (${assetId}, ${title.id}, ${source.kind}, ${key}, ${data.contentType}, ${actor.userId}, ${source.id})
           returning id
         ), new_version as (
-          insert into bridge_asset_versions
-            (title_id, asset_group, asset_type, version, s3_key, checksum_sha256,
-             byte_size, technical_metadata, processing_state, created_by,
-             asset_id, lineage_root_asset_id, version_number, supersedes_asset_id, replacement_reason)
-          select
-            ${title.id},
-            case
-              when ${source.kind} in ('master','screener','trailer') then 'VIDEO'
-              when ${source.kind} in ('audio','audio_master') then 'AUDIO'
-              when ${source.kind} in ('subtitle','captions','closed_caption') then 'SUBTITLE'
-              when ${source.kind} in ('poster','poster_vertical','poster_horizontal','thumbnail') then 'ARTWORK'
-              when ${source.kind} in ('promo','promo_video') then 'PROMO'
-              when ${source.kind} in ('accessibility','audio_description') then 'ACCESSIBILITY'
-              else 'DOCUMENT'
-            end,
-            ${source.kind}, ${nextVersion}, ${`${key}.verified/${assetId}`}, null, null,
-            jsonb_build_object('replacementFilename', ${data.filename}),
-            'PROCESSING', ${actor.userId}, id, ${source.version_root},
-            ${nextVersion}, ${source.id}, ${data.reason}
+          insert into bridge_asset_lineage
+            (asset_id, lineage_root_asset_id, version_number, supersedes_asset_id, replacement_reason, created_by)
+          select id, ${source.version_root}, ${nextVersion}, ${source.id}, ${data.reason}, ${actor.userId}
           from new_asset returning asset_id
         )
         select asset_id from new_version
@@ -496,7 +480,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
           order by al.created_at desc limit 1
         ) as checksum
       from bridge_assets a
-      left join bridge_asset_versions av on av.asset_id = a.id
+      left join bridge_asset_lineage av on av.asset_id = a.id
       left join bridge_dit_storage_objects so on so.id = a.storage_object_id
       left join bridge_dit_ingest_sessions ds on ds.id = so.session_id
       where a.title_id = ${title.id}
