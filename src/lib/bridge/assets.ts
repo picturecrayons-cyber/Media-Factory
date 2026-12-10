@@ -489,7 +489,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
           where a.title_id = ds.title_id and a.s3_key = so.object_key
         )
       order by so.verified_at desc, so.id
-      limit 500
+      limit ${data.pageSize + 1} offset ${offset}
     `;
     return {
       assets: [
@@ -535,7 +535,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
           hasOciProvenance: true,
         })),
       ],
-      nextCursor: rows.length > data.pageSize ? String(offset + data.pageSize) : null,
+      nextCursor: rows.length > data.pageSize || unmappedObjects.length > data.pageSize ? String(offset + data.pageSize) : null,
       pageSize: data.pageSize,
     };
   });
