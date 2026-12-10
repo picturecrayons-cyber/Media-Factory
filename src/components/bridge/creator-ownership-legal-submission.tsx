@@ -4,6 +4,8 @@ import {
   decideOwnershipLegalIntake,
   decideOwnershipLegalPackage,
   listMyOwnershipLegalClaims,
+  listClaimableExistingTitles,
+  startMyOwnershipLegalClaim,
   listOwnershipLegalReviewQueue,
   requestOwnershipLegalEvidenceDownload,
   saveMyOwnershipLegalDraft,
@@ -46,9 +48,11 @@ function Area({label,value,onChange}:{label:string;value:string;onChange:(v:stri
 export function CreatorOwnershipLegalSubmission() {
   const qc=useQueryClient();
   const claimsQ=useQuery({queryKey:["my-ownership-legal-claims"],queryFn:()=>listMyOwnershipLegalClaims(),retry:false});
-  const docsQ=useQuery({queryKey:["creator-documents"],queryFn:()=>listCreatorDocuments(),retry:false});
   const claims=claimsQ.data?.claims??[];
+  const claimableTitlesQ=useQuery({queryKey:["claimable-existing-titles"],queryFn:()=>listClaimableExistingTitles(),retry:false,enabled:!claimsQ.isPending&&!claimsQ.isError&&claims.length===0});
+  const docsQ=useQuery({queryKey:["creator-documents"],queryFn:()=>listCreatorDocuments(),retry:false});
   const [titleId,setTitleId]=useState("");
+  const [selectedClaimTitle,setSelectedClaimTitle]=useState("");
   const [payload,setPayload]=useState<Payload>(blank);
   const [signature,setSignature]=useState("");
   const [saved,setSaved]=useState(false);
@@ -83,6 +87,18 @@ export function CreatorOwnershipLegalSubmission() {
       setSignature("");
     }
   },[claim]);
+  const startClaim=useMutation({
+    mutationFn:()=>startMyOwnershipLegalClaim({data:{titleId:selectedClaimTitle}}),
+    onSuccess:async result=>{
+      setTitleId(result.titleId);
+      setMessage(result.created
+        ? `Claim workspace created for ${result.titleName}. This is an unverified claim; canonical ownership is unchanged.`
+        : `A claim workspace already exists for ${result.titleName}.`);
+      await qc.invalidateQueries({queryKey:["my-ownership-legal-claims"]});
+      await qc.invalidateQueries({queryKey:["claimable-existing-titles"]});
+    },
+    onError:e=>setMessage(e instanceof Error?e.message:"Claim workspace could not be created."),
+  });
   const docs=(docsQ.data?.documents??[]).filter(d=>d.status==="VERIFIED");
   const save=useMutation({mutationFn:()=>saveMyOwnershipLegalDraft({data:{titleId:claim!.title_id,payload}}),onSuccess:async()=>{setSaved(true);setMessage("Draft saved securely. Review the agreement before signing.");await qc.invalidateQueries({queryKey:["my-ownership-legal-claims"]});},onError:e=>setMessage(e instanceof Error?e.message:"Draft could not be saved.")});
   const submit=useMutation({mutationFn:()=>submitMyOwnershipLegalPackage({data:{titleId:claim!.title_id,signedName:signature,confirmTruth:true,confirmAuthority:true,confirmElectronicSignature:true}}),onSuccess:async r=>{setSaved(false);setMessage("Submitted to Bridge Legal review as package version "+r.packageVersion+". Canonical ownership is unchanged.");await qc.invalidateQueries({queryKey:["my-ownership-legal-claims"]});},onError:e=>setMessage(e instanceof Error?e.message:"Submission failed.")});
@@ -110,7 +126,21 @@ export function CreatorOwnershipLegalSubmission() {
   ].join("\n");
   if(claimsQ.isPending)return <p className="text-sm text-muted">Loading ownership claims…</p>;
   if(claimsQ.isError)return <p role="alert" className="text-sm text-red-500">Ownership claim data unavailable: {claimsQ.error.message}</p>;
-  if(!claim)return <section className="rounded-2xl border border-line p-5"><h2 className="font-display text-xl font-semibold">Creator Ownership & Legal Submission</h2><p className="mt-2 text-sm text-muted">No ownership-claim invitation is linked to this Creator account. Bridge will not infer or create a title ownership claim automatically.</p></section>;
+  if(!claim)return <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
+    <header><p className="text-xs font-semibold uppercase tracking-widest text-accent">Existing catalogue title</p><h2 className="mt-1 font-display text-xl font-semibold">Claim an Existing Film</h2><p className="mt-2 text-sm text-muted">If a film already exists in Bridge but is not linked to your Creator workspace, initiate a title-specific ownership claim here. This creates a private claim record only; it does not add a duplicate film, change the canonical owner, grant rights or approve publication.</p></header>
+    {claimableTitlesQ.isPending?<p className="text-sm text-muted">Loading existing Bridge titles…</p>:null}
+    {claimableTitlesQ.isError?<p role="alert" className="text-sm text-red-500">Existing title list unavailable: {claimableTitlesQ.error.message}</p>:null}
+    {!claimableTitlesQ.isPending&&!claimableTitlesQ.isError&&(claimableTitlesQ.data?.titles??[]).length===0?<p className="text-sm text-muted">No eligible existing titles are available to claim from this account.</p>:null}
+    {(claimableTitlesQ.data?.titles??[]).length>0?<div className="space-y-2">
+      <label className="block text-sm">Existing film<select className={inputClass} value={selectedClaimTitle} onChange={e=>setSelectedClaimTitle(e.target.value)}>
+        <option value="">Select an existing film</option>
+        {(claimableTitlesQ.data?.titles??[]).map(t=><option key={t.id} value={t.id}>{t.name} · {t.year??"Year unverified"} · {t.language??"Language unverified"} · {t.status}</option>)}
+      </select></label>
+      <button type="button" disabled={!selectedClaimTitle||startClaim.isPending} onClick={()=>startClaim.mutate()} className="rounded-full bg-fg px-4 py-2 text-sm font-semibold text-bg disabled:opacity-40">{startClaim.isPending?"Creating claim workspace…":"Start ownership claim"}</button>
+    </div>:null}
+    {message?<p role="status" className="rounded-lg border border-line p-3 text-sm">{message}</p>:null}
+    <p className="text-xs text-muted">Your submission will be reviewed by Super Admin intake and a separate Legal Reviewer. A claim is not proof of ownership or Studio membership.</p>
+  </section>;
   return <section className="space-y-5 rounded-2xl border border-line bg-surface p-5">
     <header><p className="text-xs font-semibold uppercase tracking-widest text-accent">Private Creator workflow</p><h2 className="mt-1 font-display text-2xl font-semibold">Creator Ownership & Legal Submission</h2><p className="mt-1 text-sm text-muted">{claim.title_name} · {claim.title_status} · Legal: {claim.package_status??"Draft"} · Super Admin intake: {claim.intake_status??"Not submitted"}</p></header>
     {!canEdit?<p className="rounded-lg border border-line p-3 text-sm text-muted">This package is locked while Super Admin intake or independent Legal review is pending or complete. It can be edited only after a correction request.</p>:null}
