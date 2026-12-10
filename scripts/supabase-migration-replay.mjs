@@ -735,6 +735,8 @@ try {
     "private.bridge_inbound_mail_events",
     "public.bridge_production_assets",
     "public.bridge_delivery_jobs",
+    "public.bridge_system_verification_runs",
+    "public.bridge_tvod_reconciliation_snapshots",
   ];
   const tableCheck = await client.query(
     "select name, to_regclass(name) is not null as exists from unnest($1::text[]) as t(name)",
