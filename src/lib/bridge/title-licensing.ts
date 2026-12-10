@@ -324,11 +324,19 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     throw new Error("The licence author cannot approve their own licence");
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
   const [grant] = await tx<{
-    status: string; territories: string[]; languages: string[]; window_start: string; window_end: string;
+    status: string; territories: string[]; languages: string[]; window_start: string | Date | null; window_end: string | Date | null;
     exclusivity: string; media: string[]; evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }>;
   }>`select status,territories,languages,window_start,window_end,exclusivity,media,evidence
     from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
+  if (!grant.window_start || !grant.window_end)
+    throw new Error("Rights grant validity window is incomplete; start and end dates are required before approval");
+  const grantWindowStart = new Date(grant.window_start).getTime();
+  const grantWindowEnd = new Date(grant.window_end).getTime();
+  if (!Number.isFinite(grantWindowStart) || !Number.isFinite(grantWindowEnd) || grantWindowEnd <= grantWindowStart)
+    throw new Error("Rights grant validity window is invalid");
+  if (grantWindowEnd <= Date.now())
+    throw new Error("Rights grant validity window has expired");
   const grantTerms = grant.evidence?.find(
     (entry) => entry.commercialTerms?.agreementVersion === lic.agreement_version,
   )?.commercialTerms;
