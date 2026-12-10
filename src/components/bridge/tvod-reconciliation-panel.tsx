@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listTitles } from "@/lib/bridge/titles";
 import { createTvodReconciliationSnapshot, listTvodReconciliationSnapshots } from "@/lib/bridge/tvod-reconciliation";
 
-function dateOnly(date: Date) { return date.toISOString().slice(0, 10); }
+function dateOnly(date: Date) { return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0"); }
 
 export function TvodReconciliationPanel() {
   const qc = useQueryClient();
@@ -30,7 +30,7 @@ export function TvodReconciliationPanel() {
     onSuccess: async () => { await qc.invalidateQueries({ queryKey: ["bridge-tvod-snapshots", selectedTitleId] }); },
   });
   const latest = snapshotsQ.data?.snapshots[0];
-  const latestSnapshot = latest ? JSON.parse(latest.snapshot_json) as { totalsPaise?: Record<string, number>; allocation?: { status: string; reason: string }; settlement?: { status: string; note: string } } : undefined;
+  const latestSnapshot = latest ? JSON.parse(latest.snapshot_json) as { source?: { providerEvidenceComplete?: boolean; providerFeeEvidenceComplete?: boolean; verifiedProviderPayments?: number; loopPaymentEvents?: number; providerCheckLimit?: number }; totalsPaise?: Record<string, number>; allocation?: { status: string; reason: string }; settlement?: { status: string; note: string } } : undefined;
   const money = (value?: number) => value == null ? "Not recorded" : "₹" + (value / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 
   return (
@@ -51,6 +51,7 @@ export function TvodReconciliationPanel() {
         <div className="border-t border-line pt-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">Latest snapshot</h3><span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">UNVERIFIED</span></div>
           <p className="text-xs text-muted">Created {new Date(latest.created_at).toLocaleString("en-IN")} · {latest.id}</p>
+          {(!latestSnapshot.source?.providerEvidenceComplete || !latestSnapshot.source?.providerFeeEvidenceComplete) ? <p role="alert" className="rounded-lg border border-line p-3 text-sm">Provider payment or fee/tax evidence is incomplete. These totals are provisional and must not be used for payout or final settlement.</p> : null}
           <div className="grid gap-2 sm:grid-cols-3">
             {Object.entries(latestSnapshot.totalsPaise ?? {}).map(([key, value]) => <div key={key} className="rounded-lg border border-line p-3"><p className="text-xs text-muted">{key.replaceAll(/([A-Z])/g, " $1")}</p><p className="mt-1 text-sm font-semibold">{money(value)}</p></div>)}
           </div>
