@@ -460,7 +460,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
       id: string; kind: string; s3_key: string; content_type: string | null;
       byte_size: number | null; created_by: string | null; created_at: string | Date;
       checksum: string | null; storage_business_state: string | null; restore_state: string | null;
-      storage_object_id: string | null; storage_bucket: string | null; verified_object_key: string | null;
+      storage_object_id: string | null; storage_provider: string | null; storage_bucket: string | null; verified_object_key: string | null;
       storage_verified_at: string | Date | null; checksum_sha256: string | null; content_sha256: string | null;
       source_title_id: string | null; verified_object_without_provenance: boolean; cross_title_object_mismatch: boolean; version_number: number | null;
       lineage_root_asset_id: string | null; supersedes_asset_id: string | null;
@@ -468,7 +468,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
     }>`
       select
         a.id, a.kind, a.s3_key, a.content_type, a.byte_size, a.created_by, a.created_at,
-        a.storage_business_state, a.restore_state, a.storage_object_id, a.storage_bucket,
+        a.storage_business_state, a.restore_state, a.storage_object_id, a.storage_provider, a.storage_bucket,
         a.verified_object_key, a.storage_verified_at, a.checksum_sha256, a.content_sha256,
         ds.title_id as source_title_id,
         exists (
@@ -507,9 +507,9 @@ export const listTitleAssets = createServerFn({ method: "GET" })
     `;
     const page = rows.slice(0, data.pageSize);
     const unmappedObjects = await sql<{
-      id: string; relative_path: string; byte_size: number | string; sha256: string | null; verified_at: string | Date;
+      id: string; relative_path: string; object_key: string; byte_size: number | string; sha256: string | null; verified_at: string | Date;
     }>`
-      select so.id, so.relative_path, f.byte_size, f.sha256, so.verified_at
+      select so.id, so.relative_path, so.object_key, f.byte_size, f.sha256, so.verified_at
       from bridge_dit_storage_objects so
       join bridge_dit_ingest_sessions ds on ds.id = so.session_id
       join bridge_dit_ingest_files f on f.session_id = so.session_id and f.relative_path = so.relative_path
@@ -544,6 +544,14 @@ export const listTitleAssets = createServerFn({ method: "GET" })
           supersedesAssetId: r.supersedes_asset_id,
           replacementReason: actor.internalRole ? r.replacement_reason : null,
           hasOciProvenance: Boolean((r.storage_object_id && r.storage_bucket && r.verified_object_key) || (r.content_sha256 && r.s3_key.includes(".verified/"))),
+          storageKey: actor.internalRole === "super_admin" ? r.s3_key : null,
+          storageProvider: actor.internalRole === "super_admin" ? r.storage_provider : null,
+          storageBucket: actor.internalRole === "super_admin" ? r.storage_bucket : null,
+          storageObjectId: actor.internalRole === "super_admin" ? r.storage_object_id : null,
+          verifiedObjectKey: actor.internalRole === "super_admin" ? r.verified_object_key : null,
+          storageVerifiedAt: actor.internalRole === "super_admin" && r.storage_verified_at
+            ? (r.storage_verified_at instanceof Date ? r.storage_verified_at.toISOString() : String(r.storage_verified_at))
+            : null,
         };
       }),
         ...unmappedObjects.map((orphan) => ({
@@ -564,6 +572,12 @@ export const listTitleAssets = createServerFn({ method: "GET" })
           supersedesAssetId: null,
           replacementReason: null,
           hasOciProvenance: true,
+          storageKey: actor.internalRole === "super_admin" ? orphan.object_key : null,
+          storageProvider: null,
+          storageBucket: null,
+          storageObjectId: actor.internalRole === "super_admin" ? orphan.id : null,
+          verifiedObjectKey: actor.internalRole === "super_admin" ? orphan.object_key : null,
+          storageVerifiedAt: orphan.verified_at instanceof Date ? orphan.verified_at.toISOString() : String(orphan.verified_at),
         })),
       ],
       nextCursor: rows.length > data.pageSize || unmappedObjects.length > data.pageSize ? String(offset + data.pageSize) : null,
