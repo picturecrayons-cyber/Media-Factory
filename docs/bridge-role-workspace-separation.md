@@ -27,3 +27,5 @@ The `/internal` route renders role-specific Reviewer Workspaces for QC, Legal, L
 - Loop consumers remain on the separate Loop site; they do not get Bridge reviewer permissions.
 - A Buyer screener view, where enabled for an authorized title, remains a commercial preview only. It cannot create QC, Legal, rights or publication decisions.
 - No role assignment, rights approval, publication, payment or Production database change is performed by this UI separation alone.
+
+**Implementation status note:** the current Buyer route provides catalogue discovery and licensing. A production Buyer Screening Room still requires its own per-buyer, per-title screener grant, expiry, revocation and playback authorization workflow. Do not treat a buyer catalogue record or licensing entitlement as screener access.

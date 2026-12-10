@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canInspectTitleEvidence, canReviewTitleEvidence, isTitleEvidenceChecklistReady, requiredProfileRole } from "./title-evidence-policy.ts";
+import { canInspectTitleEvidence, canReviewTitleEvidence, hasIndependentLegalEvidence, isTitleEvidenceChecklistReady, requiredProfileRole } from "./title-evidence-policy.ts";
 
 const creator = { userId: "creator", internalRole: null };
 const legal = { userId: "legal-1", internalRole: "legal_reviewer" };

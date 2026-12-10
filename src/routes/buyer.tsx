@@ -52,9 +52,9 @@ function Buyer() {
   return (
     <RequireBridge allow="buyer">
       {(actor) => (
-        <BridgeShell actor={actor} title="Buyer Screening Room">
+        <BridgeShell actor={actor} title="Buyer Workspace">
           <p className="mb-6 max-w-2xl text-sm leading-relaxed text-muted">
-            Buyer-only catalogue and licensing workspace. Per-title Private Screener access is a separate, explicitly granted workflow; it never creates Bridge QC, Legal, rights or publication approval.
+            Buyer-only catalogue and licensing workspace. Private Screener access is not active until a per-title grant and revocation workflow is available; screening never creates Bridge QC, Legal, rights or publication approval.
           </p>
           <BuyerBody userId={actor.userId} />
         </BridgeShell>
