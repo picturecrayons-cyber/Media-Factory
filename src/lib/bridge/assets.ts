@@ -400,7 +400,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({
     titleId: z.string().min(8),
-    cursor: z.string().regex(/^\\d+$/).optional(),
+    cursor: z.string().regex(/^\d+$/).optional(),
     pageSize: z.number().int().min(1).max(100).default(50),
   }))
   .handler(async ({ context, data }) => {
@@ -415,7 +415,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
       byte_size: number | null; created_by: string | null; created_at: string | Date;
       checksum: string | null; storage_business_state: string | null; restore_state: string | null;
       storage_object_id: string | null; storage_bucket: string | null; verified_object_key: string | null;
-      storage_verified_at: string | Date | null; checksum_sha256: string | null;
+      storage_verified_at: string | Date | null; checksum_sha256: string | null; content_sha256: string | null;
       source_title_id: string | null; verified_object_without_provenance: boolean; version_number: number | null;
       lineage_root_asset_id: string | null; supersedes_asset_id: string | null;
       replacement_reason: string | null;
