@@ -87,7 +87,14 @@ function safeDateLabel(value: string | null | undefined) {
 
 const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
 export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
-  const [stage, setStage] = useState<(typeof stages)[number]>("Prepare");
+  // Internal reviewers see only the workflow stage assigned to their role.
+  // Creator, Studio, Admin and Super Admin retain the existing full title workflow.
+  const reviewerStage =
+    actor.internalRole === "qc_reviewer" ? "Prepare" :
+    actor.internalRole === "legal_reviewer" || actor.internalRole === "licensing_manager" ? "Business" :
+    actor.internalRole === "finance" ? "Revenue" : null;
+  const visibleStages = reviewerStage ? [reviewerStage] : stages;
+  const [stage, setStage] = useState<(typeof stages)[number]>(reviewerStage ?? "Prepare");
   const [settlementRef, setSettlementRef] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
   const [statementRef, setStatementRef] = useState("");
@@ -202,7 +209,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
       ) : null}
       <h2 className="font-display text-xl">Title operations</h2>
       <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
-        {stages.map((s) => (
+        {visibleStages.map((s) => (
           <button
             type="button"
             key={s}
