@@ -267,6 +267,15 @@ export async function verifyDistributionPreflight(
         "No active Bridge rights grant covers the requested Loop destination, territory, language, exploitation model, and window.",
       );
     }
+    const grantWindowCoversRequest = Boolean(
+      coveringGrant?.window_start && coveringGrant?.window_end &&
+      rightsRequest.windowStart && rightsRequest.windowEnd &&
+      new Date(coveringGrant.window_start).getTime() <= new Date(rightsRequest.windowStart).getTime() &&
+      new Date(coveringGrant.window_end).getTime() >= new Date(rightsRequest.windowEnd).getTime()
+    );
+    if (coveringGrant && !grantWindowCoversRequest) {
+      reasons.push("The matching rights grant must contain explicit start and end dates covering the full Loop publication window.");
+    }
   }
 
   const [ownerAcceptedLicense] = rightsGrantId ? await sql<{
@@ -566,6 +575,11 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           : null;
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
+        const grantWindowCoversPublication = Boolean(
+          coveringGrant?.window_start && coveringGrant?.window_end && r.window_start && r.window_end &&
+          new Date(coveringGrant.window_start).getTime() <= new Date(r.window_start).getTime() &&
+          new Date(coveringGrant.window_end).getTime() >= new Date(r.window_end).getTime()
+        );
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.find(
           (entry) => entry?.commercialTerms?.agreementVersion === r.license_agreement_version,
         )?.commercialTerms;
@@ -608,6 +622,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         );
         const isReady =
           Boolean(coveringGrant) &&
+          grantWindowCoversPublication &&
           ownerAcceptedLicense &&
           licenseSharesMatch &&
           metadataComplete &&
@@ -628,6 +643,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const blockers: string[] = [];
         if (!coveringGrant)
           blockers.push("A matching rights grant and explicit publication dimensions are required");
+        if (!grantWindowCoversPublication)
+          blockers.push("The matching rights grant must have explicit validity dates covering the full Loop publication window");
         if (!ownerAcceptedLicense)
           blockers.push("An owner-accepted, independently approved title licence matching this exact rights grant and window is required");
         if (ownerAcceptedLicense && !licenseSharesMatch)
