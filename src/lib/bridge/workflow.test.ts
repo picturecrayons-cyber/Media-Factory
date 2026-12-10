@@ -399,7 +399,7 @@ test("legal approval remains blocked until owner acceptance and independent evid
           grantId: saved.grantId,
         }),
       ),
-      /owner acceptance.*executed agreement.*ownership evidence/i,
+      /owner electronic acceptance.*executed agreement.*ownership evidence/i,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
