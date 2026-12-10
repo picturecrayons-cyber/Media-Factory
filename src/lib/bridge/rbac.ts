@@ -241,8 +241,8 @@ export function canReadTitle(
   ) return hasPermission(actor, "title.read_own");
   if (actor.internalRole) {
     if (!hasPermission(actor, "title.read_catalog")) return false;
-    if (actor.internalRole === "qc_reviewer") return title.status === "QC_REVIEW";
-    if (actor.internalRole === "legal_reviewer") return title.status === "RIGHTS_REVIEW";
+    // Reviewer queues are stage-scoped in listReviewerWorkspace. Title detail remains available for audit/history, while workflow.ts redacts legal evidence and QC findings by role.
+    if (actor.internalRole === "qc_reviewer" || actor.internalRole === "legal_reviewer") return true;
     if (actor.internalRole === "licensing_manager") return ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED"].includes(title.status);
     if (actor.internalRole === "finance") return ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status);
     return true;
