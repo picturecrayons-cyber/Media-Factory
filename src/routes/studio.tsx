@@ -143,7 +143,7 @@ function Studio() {
                 </div>
                 <span className="rounded-full border border-line bg-[#fafcfd] px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted">Read only</span>
               </div>
-              <StudioMemberDesk />
+              <StudioMemberDesk actor={actor} />
               <p className="border-t border-line pt-3 text-xs leading-5 text-muted">Invitations, role changes, suspensions and owner transfers are not enabled in this workspace.</p>
             </section>
 
