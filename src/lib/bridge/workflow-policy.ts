@@ -11,8 +11,9 @@ export const loopLicenseInput = z
     agreementReference: z.string().trim().min(8).max(500),
     ownershipReference: z.string().trim().min(8).max(500),
     rightsOwnerSharePct: z.number().int().min(0).max(100),
-    loopSharePct: z.number().int().min(0).max(100),
-    bridgeSharePct: z.number().int().min(0).max(100),
+    bridgePoolSharePct: z.number().int().min(0).max(100),
+    bridgeShareOfBridgePoolPct: z.number().int().min(0).max(100),
+    loopShareOfBridgePoolPct: z.number().int().min(0).max(100),
     exploitationModel: z.string().trim().min(2).max(80),
     netReceiptsDefinition: z.string().trim().min(20).max(2000),
     agreementVersion: z.string().trim().min(8).max(120),
@@ -22,8 +23,10 @@ export const loopLicenseInput = z
       ctx.addIssue({ code: "custom", message: "The default Loop distribution package currently requires WORLDWIDE territory" });
     if (v.exclusivity !== "NON_EXCLUSIVE")
       ctx.addIssue({ code: "custom", message: "The default digital licence is non-exclusive" });
-    if (v.rightsOwnerSharePct + v.loopSharePct + v.bridgeSharePct !== 100)
-      ctx.addIssue({ code: "custom", message: "Rights owner, Crayons Loop and Crayons Bridge shares must total exactly 100%" });
+    if (v.rightsOwnerSharePct + v.bridgePoolSharePct !== 100)
+      ctx.addIssue({ code: "custom", message: "Rights owner and Bridge pool shares must total exactly 100%" });
+    if (v.bridgeShareOfBridgePoolPct + v.loopShareOfBridgePoolPct !== 100)
+      ctx.addIssue({ code: "custom", message: "Crayons Bridge and Loop must split the Bridge pool to exactly 100%" });
     if (new Date(v.windowEnd) <= new Date(v.windowStart))
       ctx.addIssue({ code: "custom", message: "License end must follow start" });
     
