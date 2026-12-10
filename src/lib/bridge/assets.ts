@@ -285,8 +285,9 @@ export const requestAssetReplacement = createServerFn({ method: "POST" })
     const sourceRows = await sql<{
       id: string; title_id: string; kind: string; created_by: string | null;
       version_root: string; version_number: number; latest_asset_id: string;
+      s3_key: string; content_type: string | null; byte_size: number | null; replacement_of_asset_id: string | null;
     }>`
-      select a.id, a.title_id, a.kind, a.created_by,
+      select a.id, a.title_id, a.kind, a.created_by, a.s3_key, a.content_type, a.byte_size, a.replacement_of_asset_id,
         v.lineage_root_asset_id as version_root,
         v.version_number,
         (select v2.asset_id from bridge_asset_versions v2
@@ -302,6 +303,22 @@ export const requestAssetReplacement = createServerFn({ method: "POST" })
     if (source.latest_asset_id !== source.id) throw new Error("Only the latest asset version can be replaced");
     const title = await loadTitle(source.title_id);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (source.replacement_of_asset_id && source.byte_size == null) {
+      const { signUpload } = await import("./oci-object-storage.server");
+      const signed = await signUpload({
+        key: source.s3_key,
+        contentType: source.content_type || data.contentType,
+        expiresIn: uploadUrlLifetimeSeconds(data.byteSize),
+      });
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "asset.replacement_upload_resigned",
+        entityType: "bridge_asset",
+        entityId: source.id,
+        metadata: { titleId: title.id, version: source.version_number, replacesAssetId: source.replacement_of_asset_id },
+      });
+      return { assetId: source.id, replacesAssetId: source.replacement_of_asset_id, version: source.version_number, ...signed };
+    }
     const ingestValidation = validateOttIngestFile({
       kind: source.kind as OttIngestKind,
       filename: data.filename,
