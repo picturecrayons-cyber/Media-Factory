@@ -422,14 +422,17 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
       effective_at: string | Date; expires_at: string | Date;
       owner_accepted_at: string | Date | null; agreement_version: string;
       rights_grant_id: string; territories: string[]; languages: string[];
+      media: string[]; evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }> | null;
     }>`select l.id,l.status,l.scope,l.exclusivity,l.revenue_share_percent,l.term_years,
       l.effective_at,l.expires_at,l.owner_accepted_at,l.agreement_version,l.rights_grant_id,
-      g.territories,g.languages
+      g.territories,g.languages,g.media,g.evidence
       from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
       where l.title_id=${data.titleId} and l.owner_user_id=${actor.userId}
       order by l.created_at desc limit 20`;
     return { licenses: rows.map((row) => ({
-      ...row, effective_at: safeIsoDate(row.effective_at), expires_at: safeIsoDate(row.expires_at),
+      ...row,
+      commercialTerms: row.evidence?.find((entry) => entry?.commercialTerms?.agreementVersion === row.agreement_version)?.commercialTerms ?? null,
+      effective_at: safeIsoDate(row.effective_at), expires_at: safeIsoDate(row.expires_at),
       owner_accepted_at: row.owner_accepted_at ? safeIsoDate(row.owner_accepted_at) : null,
     })) };
   });
