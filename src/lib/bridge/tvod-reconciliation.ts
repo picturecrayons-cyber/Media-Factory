@@ -50,7 +50,8 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
             and bp.provider_payment_id in (
               select e.razorpay_payment_id from loop_payment_events e
               left join loop_titles lt on lt.id::text = e.payload->>'title_id'
-              where lt.bridge_title_id = ${data.titleId} or bp.title_id = ${data.titleId}
+              left join bridge_payments linked_payment on linked_payment.provider_payment_id = e.razorpay_payment_id
+              where lt.bridge_title_id = ${data.titleId} or linked_payment.title_id = ${data.titleId}
             )
         )
         and created_at >= ${data.periodStart}::timestamptz
@@ -99,8 +100,9 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
     }> = [];
     const razorpayKey = bridgeEnv.razorpayKeyId();
     const razorpaySecret = bridgeEnv.razorpayKeySecret();
-    const uniqueLoopPayments = [...new Map(loopEvents.filter((event) => event.razorpay_payment_id)
-      .map((event) => [event.razorpay_payment_id!, event])).values()].slice(0, 20);
+    const uniqueLoopPayments = [...new Map(loopEvents.filter((event) =>
+      event.razorpay_payment_id && ["captured", "processed", "refunded"].includes(event.status)
+    ).map((event) => [event.razorpay_payment_id!, event])).values()].slice(0, 20);
     for (const event of uniqueLoopPayments) {
       const paymentId = event.razorpay_payment_id!;
       const expectedOrderId = typeof event.payload.order_id === "string" ? event.payload.order_id : null;
@@ -165,6 +167,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
     const refundedFromPayments = verifiedProvider.reduce((sum, row) => sum + Number(row.refundedAmountPaise ?? 0), 0);
     const chargebacksFromPayments = payments.reduce((sum, row) => sum + Number(row.chargeback_amount_paise ?? 0), 0);
     const grossFromProvider = verifiedProvider.reduce((sum, row) => sum + Number(row.amountPaise ?? 0), 0);
+    const providerEvidenceComplete = providerEvidence.length > 0 && verifiedProvider.length === providerEvidence.filter((row) => ["captured", "processed", "refunded"].includes(row.status ?? "")).length;
     const snapshot = {
       title: { id: title.id, name: title.name },
       period: { start: data.periodStart, end: data.periodEnd },
@@ -172,16 +175,18 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         ledgerRows: ledger.length,
         paymentRows: payments.length,
         verifiedPaymentRows: payments.filter((row) => row.status === "captured" && row.verified_at).length,
+        verifiedProviderPayments: verifiedProvider.length,
+        providerEvidenceComplete,
         loopPaymentEvents: loopEvents.length,
         loopEntitlements: entitlements.length,
         ledgerEntryIds: ledger.map((row) => row.id),
       },
       totalsPaise: {
-        revenue: amount("REVENUE") || grossFromProvider,
-        refunds: amount("REFUND") || refundedFromPayments,
+        revenue: providerEvidenceComplete ? grossFromProvider : amount("REVENUE"),
+        refunds: providerEvidenceComplete ? refundedFromPayments : amount("REFUND"),
         tax: amount("TAX"),
-        providerFees: amount("PAYMENT_FEE") || providerFeesFromPayments,
-        providerFeeTax: providerFeeTaxFromPayments,
+        providerFees: providerEvidenceComplete ? providerFeesFromPayments : amount("PAYMENT_FEE"),
+        providerFeeTax: providerEvidenceComplete ? providerFeeTaxFromPayments : 0,
         chargebacks: amount("CHARGEBACK") || chargebacksFromPayments,
         settlements: amount("SETTLEMENT"),
       },
