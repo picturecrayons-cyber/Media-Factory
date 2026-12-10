@@ -1,24 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { BridgeActor } from "@/lib/bridge/session";
-import {
-  listStudioMembers,
-  updateStudioMemberRole,
-  updateStudioMemberStatus,
-  transferStudioOwnership,
-} from "@/lib/bridge/studio-members";
+import { listStudioMembers } from "@/lib/bridge/studio-members";
+import { updateStudioMemberRole, updateStudioMemberStatus, transferStudioOwnership } from "@/lib/bridge/studio-membership-management";
 
 const roleOptions = ["admin", "member", "producer", "dit"] as const;
 
 export function StudioMemberDesk({ actor }: { actor: BridgeActor }) {
   const queryClient = useQueryClient();
   const [roles, setRoles] = useState<Record<string, string>>({});
-  const [reason, setReason] = useState("");
   const [confirmation, setConfirmation] = useState<Record<string, string>>({});
   const [transferTarget, setTransferTarget] = useState("");
   const [transferConfirmation, setTransferConfirmation] = useState("");
   const [error, setError] = useState("");
-  const managerRole = actor.internalRole ? null : actor.accountType === "studio" ? undefined : null;
   const query = useQuery({
     queryKey: ["bridge-studio-members", actor.organizationId],
     queryFn: () => listStudioMembers(),
