@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getTitleProductionDetails, updateTitleProductionDetails } from "@/lib/bridge/titles";
 
-type CrewMember = { name: string; department: string; role: string };
 const stages = [
   ["NOT_RECORDED", "Not recorded"],
   ["PRE_PRODUCTION", "Pre-production"],
@@ -21,12 +20,12 @@ export function TitleProductionDetails({ titleId }: { titleId: string }) {
   });
   const details = query.data?.details;
   const [company, setCompany] = useState<string | undefined>(undefined);
-  const [start, setStart] = useState<string | null>(null);
-  const [end, setEnd] = useState<string | null>(null);
-  const [locations, setLocations] = useState<string | null>(null);
-  const [stage, setStage] = useState<string | null>(null);
-  const [notes, setNotes] = useState<string | null>(null);
-  const [crew, setCrew] = useState<string | null>(null);
+  const [start, setStart] = useState<string | undefined>(undefined);
+  const [end, setEnd] = useState<string | undefined>(undefined);
+  const [locations, setLocations] = useState<string | undefined>(undefined);
+  const [stage, setStage] = useState<string | undefined>(undefined);
+  const [notes, setNotes] = useState<string | undefined>(undefined);
+  const [crew, setCrew] = useState<string | undefined>(undefined);
   const save = useMutation({
     mutationFn: () => updateTitleProductionDetails({ data: {
       titleId,
@@ -43,7 +42,7 @@ export function TitleProductionDetails({ titleId }: { titleId: string }) {
     } }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["bridge-title-production", titleId] });
-      setCompany(null); setStart(null); setEnd(null); setLocations(null); setStage(null); setNotes(null); setCrew(null);
+      setCompany(undefined); setStart(undefined); setEnd(undefined); setLocations(undefined); setStage(undefined); setNotes(undefined); setCrew(undefined);
     },
   });
 
