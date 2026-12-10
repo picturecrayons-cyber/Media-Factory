@@ -317,10 +317,12 @@ describe("four-segment tenant resource scopes", () => {
     const sameOrg = { buyerUserId: "buyer-owner", buyerOrganizationId: "buyer-org-a" };
     const otherOrg = { buyerUserId: "buyer-owner", buyerOrganizationId: "buyer-org-b" };
     const legacy = { buyerUserId: "buyer-a", buyerOrganizationId: null };
+    const anotherBuyerLegacy = { buyerUserId: "buyer-b", buyerOrganizationId: null };
     assert.equal(canReadBuyerDeal(buyerOrg, sameOrg), true);
     assert.equal(canReadBuyerDeal(buyerOrg, otherOrg), false);
-    assert.equal(canReadBuyerDeal(buyerOrg, legacy), false);
+    assert.equal(canReadBuyerDeal(buyerOrg, legacy), true);
     assert.equal(canReadBuyerDeal(buyer(), legacy), true);
+    assert.equal(canReadBuyerDeal(buyerOrg, anotherBuyerLegacy), false);
     assert.equal(canReadBuyerDeal({ ...buyerOrg, organizationType: "studio" }, sameOrg), false);
     assert.equal(canReadBuyerDeal({ ...buyerOrg, emailVerified: false }, sameOrg), false);
     assert.equal(canReadBuyerDeal(admin(), sameOrg), false);
@@ -331,10 +333,12 @@ describe("four-segment tenant resource scopes", () => {
     const sameOrg = { investorUserId: "investor-owner", investorOrganizationId: "investor-org-a" };
     const otherOrg = { investorUserId: "investor-owner", investorOrganizationId: "investor-org-b" };
     const legacy = { investorUserId: "investor-a", investorOrganizationId: null };
+    const anotherInvestorLegacy = { investorUserId: "investor-b", investorOrganizationId: null };
     assert.equal(canReadInvestorAgreement(investorOrg, sameOrg), true);
     assert.equal(canReadInvestorAgreement(investorOrg, otherOrg), false);
-    assert.equal(canReadInvestorAgreement(investorOrg, legacy), false);
+    assert.equal(canReadInvestorAgreement(investorOrg, legacy), true);
     assert.equal(canReadInvestorAgreement(investor(), legacy), true);
+    assert.equal(canReadInvestorAgreement(investorOrg, anotherInvestorLegacy), false);
     assert.equal(canReadInvestorAgreement({ ...investorOrg, organizationType: "buyer" }, sameOrg), false);
     assert.equal(canReadInvestorAgreement({ ...investorOrg, emailVerified: false }, sameOrg), false);
     assert.equal(canReadInvestorAgreement(admin(), sameOrg), false);
