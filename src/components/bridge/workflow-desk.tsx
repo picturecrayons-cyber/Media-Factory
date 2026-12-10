@@ -237,7 +237,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       ["QC reviewer status", workflow.data?.qc?.status || "Pending", "Latest QC reviewer record", Boolean(workflow.data?.qc?.status)],
                       ["Legal reviewer status", workflow.data?.legal?.status || "Pending", "Latest Legal reviewer record", Boolean(workflow.data?.legal?.status)],
                     ].map(([label, value, source, present]) => (
-                      <div key={label} className="rounded-lg bg-elevated p-3">
+                      <div key={String(label)} className="rounded-lg bg-elevated p-3">
                         <div className="flex items-start justify-between gap-2">
                           <span className="text-xs text-muted">{label}</span>
                           <span className={`text-xs font-medium ${present ? "text-emerald-600" : "text-amber-600"}`}>{!present ? "Pending" : label === "QC reviewer status" && value === "PASSED" || label === "Legal reviewer status" && value === "APPROVED" ? "Verified" : "Recorded · not verified"}</span>
