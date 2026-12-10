@@ -29,25 +29,71 @@ export async function executeSystemVerification(source: "SCHEDULED" | "MANUAL" =
   }
 
   const config = integrationStatus();
-  const configItems: Array<[string, boolean]> = [
-    ["supabase", config.supabase],
-    ["razorpay", config.razorpay],
-    ["razorpay_webhook", config.razorpayWebhook],
-    ["oci_primary", config.oci],
-    ["oci_recovery", config.ociRecovery],
-    ["mail", config.mail],
-    ["hostinger_incoming", config.hostingerIncomingWebhook],
-  ];
-  for (const [key, configured] of configItems) {
-    checks.push({
-      key,
-      status: "NOT_VERIFIED",
-      summary: configured ? "Configuration is present; functional integration test is not yet certified." : "Required configuration is absent; integration is not verified.",
-      evidence: { configured },
-    });
+  const recordCheck = (key: string, status: VerificationCheck["status"], summary: string, evidence: VerificationCheck["evidence"] = {}) => {
+    checks.push({ key, status, summary, evidence });
+  };
+  const boundedFetch = async (url: string, init: RequestInit = {}) => fetch(url, { ...init, signal: AbortSignal.timeout(5000) });
+
+  if (!config.supabase) {
+    recordCheck("supabase", "NOT_VERIFIED", "Supabase endpoint or API key is not configured.", { configured: false });
+  } else {
+    try {
+      const url = bridgeEnv.supabaseUrl()!;
+      const key = bridgeEnv.supabaseService() || bridgeEnv.supabaseAnon()!;
+      const response = await boundedFetch(new URL("/rest/v1/", url).toString(), {
+        headers: { apikey: key, Authorization: "Bearer " + key, Accept: "application/openapi+json" },
+      });
+      recordCheck("supabase", response.ok ? "PASS" : "FAIL", response.ok ? "Supabase REST endpoint responded successfully." : "Supabase REST health request was rejected.", { httpStatus: response.status });
+    } catch {
+      recordCheck("supabase", "FAIL", "Supabase REST health request failed or timed out.", { timeoutMs: 5000 });
+    }
   }
 
-  const status = !databaseOk ? "FAIL" : "NOT_VERIFIED";
+  if (!config.razorpay) {
+    recordCheck("razorpay", "NOT_VERIFIED", "Razorpay read-only credentials are not configured.", { configured: false });
+  } else {
+    try {
+      const key = bridgeEnv.razorpayKeyId()!;
+      const secret = bridgeEnv.razorpayKeySecret()!;
+      const response = await boundedFetch("https://api.razorpay.com/v1/payments?count=1", {
+        headers: { Authorization: "Basic " + Buffer.from(key + ":" + secret).toString("base64") },
+      });
+      recordCheck("razorpay", response.ok ? "PASS" : "FAIL", response.ok ? "Razorpay read-only payments endpoint responded successfully." : "Razorpay read-only health request was rejected.", { httpStatus: response.status });
+    } catch {
+      recordCheck("razorpay", "FAIL", "Razorpay read-only health request failed or timed out.", { timeoutMs: 5000 });
+    }
+  }
+
+  if (!config.oci) {
+    recordCheck("oci_primary", "NOT_VERIFIED", "Primary OCI Object Storage configuration is incomplete.", { configured: false });
+  } else {
+    try {
+      const { verifyOciBucketAccess } = await import("./oci-object-storage.server");
+      await verifyOciBucketAccess();
+      recordCheck("oci_primary", "PASS", "OCI Primary bucket HEAD request succeeded.", { bucketConfigured: true, readOnly: true });
+    } catch {
+      recordCheck("oci_primary", "FAIL", "OCI Primary bucket health check failed or timed out.", { timeoutMs: 5000, readOnly: true });
+    }
+  }
+
+  if (!config.ociRecovery) {
+    recordCheck("oci_recovery", "NOT_VERIFIED", "A distinct OCI Recovery bucket is not configured.", { configured: false });
+  } else {
+    try {
+      const { verifyOciBucketAccess } = await import("./oci-object-storage.server");
+      await verifyOciBucketAccess(bridgeEnv.ociRecoveryBucket());
+      recordCheck("oci_recovery", "PASS", "OCI Recovery bucket HEAD request succeeded.", { distinctBucketConfigured: true, readOnly: true });
+    } catch {
+      recordCheck("oci_recovery", "FAIL", "OCI Recovery bucket health check failed or timed out.", { timeoutMs: 5000, readOnly: true });
+    }
+  }
+
+  recordCheck("razorpay_webhook", "NOT_VERIFIED", config.razorpayWebhook ? "Webhook secret is configured; signature delivery is not functionally tested by this read-only check." : "Webhook secret is not configured.", { configured: config.razorpayWebhook });
+  recordCheck("mail", "NOT_VERIFIED", config.mail ? "SMTP credentials are configured; no test email was sent." : "SMTP configuration is incomplete.", { configured: config.mail, noEmailSent: true });
+  recordCheck("hostinger_incoming", "NOT_VERIFIED", config.hostingerIncomingWebhook ? "Incoming-mail webhook secret is configured; provider delivery is not functionally tested." : "Incoming-mail webhook secret is not configured.", { configured: config.hostingerIncomingWebhook });
+  recordCheck("cron_secret", bridgeEnv.cronSecret() ? "NOT_VERIFIED" : "NOT_VERIFIED", bridgeEnv.cronSecret() ? "Cron authentication secret is configured; scheduled invocation has not yet been confirmed." : "CRON_SECRET is missing; scheduled checks will fail closed.", { configured: Boolean(bridgeEnv.cronSecret()) });
+
+  const status = checks.some((check) => check.status === "FAIL") ? "FAIL" : checks.every((check) => check.status === "PASS") ? "PASS" : "NOT_VERIFIED";
   const sql = await getSql();
   const [row] = await sql<{ id: string; checked_at: string; next_check_at: string }>`
     insert into bridge_system_verification_runs(source,status,checked_at,next_check_at,checks,error_summary)
