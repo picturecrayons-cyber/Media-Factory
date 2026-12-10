@@ -50,3 +50,10 @@ test("Loop evidence gate fails closed until every title requirement is VERIFIED"
   assert.equal(isTitleEvidenceChecklistReady(4, 4), true);
   assert.equal(isTitleEvidenceChecklistReady(4, 5), false);
 });
+
+test("final rights approval requires independently accepted ownership and executed agreement evidence", () => {
+  assert.equal(hasIndependentLegalEvidence({ ownership_accepted: false, agreement_accepted: false }), false);
+  assert.equal(hasIndependentLegalEvidence({ ownership_accepted: true, agreement_accepted: false }), false);
+  assert.equal(hasIndependentLegalEvidence({ ownership_accepted: false, agreement_accepted: true }), false);
+  assert.equal(hasIndependentLegalEvidence({ ownership_accepted: true, agreement_accepted: true }), true);
+});

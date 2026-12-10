@@ -273,6 +273,50 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
   const [grant] = await tx<{ status: string }>`select status from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
+  const [evidence] = await tx<{ ownership_accepted: boolean; agreement_accepted: boolean }>`
+    select
+      exists (
+        select 1
+        from jsonb_array_elements(coalesce(g.evidence, '[]'::jsonb)) item
+        join bridge_title_document_links dl on dl.title_id=g.title_id and dl.document_id=item->>'documentId'
+        join bridge_creator_documents d on d.id=dl.document_id and d.status='VERIFIED' and d.revoked_at is null
+        join lateral (
+          select r.decision,r.reviewer_user_id,r.reviewer_role
+          from bridge_legal_evidence_reviews r
+          where r.title_id=g.title_id and r.source_kind='creator_document' and r.document_id=dl.document_id
+          order by r.reviewed_at desc,r.id desc limit 1
+        ) latest on true
+        where item->>'type'='OWNERSHIP_CHAIN_OF_TITLE'
+          and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+          and latest.decision='ACCEPTED_AS_EVIDENCE'
+          and latest.reviewer_role in ('LEGAL','RIGHTS')
+          and latest.reviewer_user_id <> ${actor.userId}
+          and latest.reviewer_user_id <> ${lic.created_by}
+      ) as ownership_accepted,
+      exists (
+        select 1
+        from jsonb_array_elements(coalesce(g.evidence, '[]'::jsonb)) item
+        join bridge_title_document_links dl on dl.title_id=g.title_id and dl.document_id=item->>'documentId'
+        join bridge_creator_documents d on d.id=dl.document_id and d.status='VERIFIED' and d.revoked_at is null
+        join lateral (
+          select r.decision,r.reviewer_user_id,r.reviewer_role
+          from bridge_legal_evidence_reviews r
+          where r.title_id=g.title_id and r.source_kind='creator_document' and r.document_id=dl.document_id
+          order by r.reviewed_at desc,r.id desc limit 1
+        ) latest on true
+        where item->>'type'='EXECUTED_DISTRIBUTION_AGREEMENT'
+          and upper(dl.evidence_type) in ('FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT')
+          and latest.decision='ACCEPTED_AS_EVIDENCE'
+          and latest.reviewer_role in ('LEGAL','RIGHTS')
+          and latest.reviewer_user_id <> ${actor.userId}
+          and latest.reviewer_user_id <> ${lic.created_by}
+      ) as agreement_accepted
+    from bridge_rights_grants g
+    where g.id=${lic.rights_grant_id} and g.title_id=${lic.title_id}
+  `;
+  if (!hasIndependentLegalEvidence(evidence ?? { ownership_accepted: false, agreement_accepted: false })) {
+    throw new Error("Independent Legal acceptance is required for verified ownership-chain and executed-agreement documents before rights approval.");
+  }
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
   await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now() where id=${lic.id}`;
   await tx`insert into bridge_legal_cases(title_id,status,evidence,restrictions,reviewed_by,reviewed_at)

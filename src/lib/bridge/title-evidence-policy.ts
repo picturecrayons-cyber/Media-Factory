@@ -34,3 +34,10 @@ export function canReviewTitleEvidence(input: {
 export function isTitleEvidenceChecklistReady(total: number, verified: number): boolean {
   return Number.isInteger(total) && Number.isInteger(verified) && total > 0 && verified === total;
 }
+
+export function hasIndependentLegalEvidence(input: {
+  ownership_accepted: boolean;
+  agreement_accepted: boolean;
+}): boolean {
+  return input.ownership_accepted === true && input.agreement_accepted === true;
+}
