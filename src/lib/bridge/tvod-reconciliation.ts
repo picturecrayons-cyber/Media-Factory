@@ -316,8 +316,8 @@ export const listTvodReconciliationSnapshots = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     if (!canAccessDashboard(actor)) throw new Error("Super Admin access required");
     const sql = await getSql();
-    const rows = await sql<{ id: string; period_start: string; period_end: string; source_hash: string; status: string; snapshot: Record<string, unknown>; created_at: string }>`
-      select id::text,period_start::text,period_end::text,source_hash,status,snapshot,created_at::text
+    const rows = await sql<{ id: string; period_start: string; period_end: string; source_hash: string; status: string; snapshot_json: string; created_at: string }>`
+      select id::text,period_start::text,period_end::text,source_hash,status,snapshot::text as snapshot_json,created_at::text
       from bridge_tvod_reconciliation_snapshots where title_id=${data.titleId}
       order by created_at desc limit ${data.limit}
     `;
