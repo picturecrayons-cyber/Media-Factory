@@ -296,6 +296,12 @@ export async function verifyDistributionPreflight(
       l.effective_at,l.expires_at
     from bridge_title_licenses l
     where l.title_id=${titleId} and l.rights_grant_id=${rightsGrantId}
+      and exists (
+        select 1 from bridge_rights_grants g
+        where g.id=l.rights_grant_id and g.title_id=l.title_id and g.status='VALID'
+          and g.exclusivity=l.exclusivity
+          and g.window_start=l.effective_at and g.window_end=l.expires_at
+      )
       and l.status in ('APPROVED','AUTHORIZED')
       and l.owner_accepted_at is not null and l.approved_at is not null and l.approved_by is not null
       and l.agreement_document_id is not null
@@ -545,6 +551,12 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         select l.id,l.agreement_version,l.rights_owner_share_percent,l.distributor_share_percent
         from bridge_title_licenses l
         where l.id=p.title_license_id and l.title_id=b.id and l.rights_grant_id=p.rights_grant_id
+          and exists (
+            select 1 from bridge_rights_grants g
+            where g.id=l.rights_grant_id and g.title_id=l.title_id and g.status='VALID'
+              and g.exclusivity=l.exclusivity
+              and g.window_start=l.effective_at and g.window_end=l.expires_at
+          )
           and l.status in ('APPROVED','AUTHORIZED')
           and l.owner_accepted_at is not null and l.approved_at is not null and l.approved_by is not null
           and l.agreement_document_id is not null
@@ -769,6 +781,14 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           approved_term_type,approved_third_party_distribution_policy,agreement_document_id
         from bridge_title_licenses
         where title_id=${data.bridgeTitleId} and status in ('APPROVED','AUTHORIZED')
+          and exists (
+            select 1 from bridge_rights_grants g
+            where g.id=bridge_title_licenses.rights_grant_id
+              and g.title_id=bridge_title_licenses.title_id and g.status='VALID'
+              and g.exclusivity=bridge_title_licenses.exclusivity
+              and g.window_start=bridge_title_licenses.effective_at
+              and g.window_end=bridge_title_licenses.expires_at
+          )
           and owner_accepted_at is not null and approved_at is not null and approved_by is not null
           and agreement_document_id is not null
           and approved_rights_model = case
