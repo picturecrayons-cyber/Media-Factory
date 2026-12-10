@@ -14,7 +14,7 @@ function firstConfigured(...values: Array<string | undefined>): string | undefin
   return values.find((value) => typeof value === "string" && value.trim().length > 0);
 }
 
-function projectRefFromSupabaseUrl(value: string | undefined): string | null {
+export function projectRefFromSupabaseUrl(value: string | undefined): string | null {
   if (!value) return null;
   try {
     const hostname = new URL(value).hostname.toLowerCase();
