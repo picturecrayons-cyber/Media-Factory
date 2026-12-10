@@ -166,6 +166,12 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     const sql = await getSql();
     const canReadLegal = canReadLegalReviewData(actor);
     const canReadQc = canReadQcReviewData(actor);
+    const ownerProfile = canReadLegal ? await sql<{
+      display_name: string;
+      organization_name: string | null;
+      account_type: string;
+    }>`select display_name,organization_name,account_type
+      from bridge_profiles where user_id=${title.ownerUserId} limit 1` : [];
 
     // Do not query restricted data for actors without the corresponding
     // permission; response-field redaction after retrieval is insufficient.
@@ -251,6 +257,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
 
     return {
+      owner: ownerProfile[0] ?? null,
       licenses: licenses.map((row) => ({
         ...row,
         effective_at: safeIsoDate(row.effective_at),
