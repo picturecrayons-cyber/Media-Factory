@@ -11,7 +11,7 @@ export async function persistVerifiedAsset(sql: Pick<Sql, "query">, opts: {
   byteSize: number;
   contentType: string | null;
   checksum: string | null;
-  checksumSha256: string;
+  checksumSha256?: string | null;
   sourceKey: string;
   sealedKey: string;
 }): Promise<boolean> {
@@ -108,7 +108,7 @@ async function persistVerifiedAssetScoped(
     opts.sourceKey,
     opts.titleId,
     opts.checksum,
-    opts.checksumSha256,
+    opts.checksumSha256 ?? null,
   ]);
   return Boolean(rows[0]);
 }
