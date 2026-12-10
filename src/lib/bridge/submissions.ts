@@ -107,7 +107,7 @@ async function persistFilmDraft(
         and t.status = 'DRAFT'
         and t.archived_at is null
         and (
-          (s.owner_user_id = ${actor.userId} and s.owner_organization_id is null
+          (${actor.accountType === "independent_creator"} and s.owner_user_id = ${actor.userId} and s.owner_organization_id is null
             and s.owner_account_type = 'independent_creator'
             and t.owner_account_type = 'independent_creator')
           or
@@ -213,7 +213,7 @@ export const getLatestFilmSubmissionDraft = createServerFn({ method: "GET" })
         and t.status = 'DRAFT'
         and t.archived_at is null
         and (
-          (s.owner_user_id = ${actor.userId} and s.owner_organization_id is null
+          (${actor.accountType === "independent_creator"} and s.owner_user_id = ${actor.userId} and s.owner_organization_id is null
             and s.owner_account_type = 'independent_creator'
             and t.owner_account_type = 'independent_creator')
           or
