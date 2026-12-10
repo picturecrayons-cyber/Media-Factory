@@ -347,8 +347,24 @@ export const requestAssetReplacement = createServerFn({ method: "POST" })
           returning id
         ), new_version as (
           insert into bridge_asset_versions
-            (asset_id, lineage_root_asset_id, version_number, supersedes_asset_id, replacement_reason, created_by)
-          select id, ${source.version_root}, ${nextVersion}, ${source.id}, ${data.reason}, ${actor.userId}
+            (title_id, asset_group, asset_type, version, s3_key, checksum_sha256,
+             byte_size, technical_metadata, processing_state, created_by,
+             asset_id, lineage_root_asset_id, version_number, supersedes_asset_id, replacement_reason)
+          select
+            ${title.id},
+            case
+              when ${source.kind} in ('master','screener','trailer') then 'VIDEO'
+              when ${source.kind} in ('audio','audio_master') then 'AUDIO'
+              when ${source.kind} in ('subtitle','captions','closed_caption') then 'SUBTITLE'
+              when ${source.kind} in ('poster','poster_vertical','poster_horizontal','thumbnail') then 'ARTWORK'
+              when ${source.kind} in ('promo','promo_video') then 'PROMO'
+              when ${source.kind} in ('accessibility','audio_description') then 'ACCESSIBILITY'
+              else 'DOCUMENT'
+            end,
+            ${source.kind}, ${nextVersion}, ${key}, null, null,
+            jsonb_build_object('replacementFilename', ${data.filename}),
+            'PROCESSING', ${actor.userId}, id, ${source.version_root},
+            ${nextVersion}, ${source.id}, ${data.reason}
           from new_asset returning asset_id
         )
         select asset_id from new_version
