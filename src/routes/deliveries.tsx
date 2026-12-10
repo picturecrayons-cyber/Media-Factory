@@ -40,7 +40,7 @@ function Deliveries() {
 
 function VendorJobs({ actor }: { actor: Actor }) {
   const queryClient = useQueryClient();
-  const canRequest = hasPermission(actor, "title.deliver") || hasPermission(actor, "title.create");
+  const canRequest = Boolean(actor.internalRole && hasPermission(actor, "title.deliver"));
   const canManage = hasPermission(actor, "title.deliver");
   const canApprove = hasPermission(actor, "loop.publish");
   const [type, setType] = useState<VendorJobType>("human_qc");
@@ -112,7 +112,7 @@ function VendorJobs({ actor }: { actor: Actor }) {
           </button>
         </div>
       ) : (
-        <p className="mt-3 text-sm text-muted">You can view delivery jobs. New requests require an authorized Creator, Studio or delivery operator account.</p>
+        <p className="mt-3 text-sm text-muted">Vendor job requests and processing are managed by authorized Bridge operations.</p>
       )}
       {error ? <p className="mt-3 text-sm text-red-600" role="alert">{error}</p> : null}
       {jobsQuery.isError ? <p className="mt-3 text-sm text-red-600" role="alert">Delivery records could not be loaded.</p> : null}
