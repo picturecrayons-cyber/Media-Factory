@@ -246,7 +246,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         source?: string;
         declarant?: string;
         recorded_at?: string;
-        commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number; exploitationModel?: string; agreementVersion?: string };
+        commercialTerms?: { rightsOwnerSharePct: number; bridgePoolSharePct: number; bridgeShareOfBridgePoolPct: number; loopShareOfBridgePoolPct: number; effectiveSharePct?: { bridge: number; loop: number }; exploitationModel?: string; agreementVersion?: string };
       }>;
     }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
 
