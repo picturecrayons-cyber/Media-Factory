@@ -40,7 +40,7 @@ async function persistVerifiedAssetScoped(
     byteSize: number;
     contentType: string | null;
     checksum: string | null;
-    checksumSha256: string;
+    checksumSha256?: string | null;
     sourceKey: string;
     sealedKey: string;
   },
