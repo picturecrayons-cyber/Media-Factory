@@ -216,7 +216,7 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
       sourceKey: asset.s3_key,
       sealedKey,
     });
-    if (confirmed) {
+    if (confirmed && !asset.replacement_of_asset_id) {
       // UPLOADED is only recorded after persistVerifiedAsset succeeds.
       await sql`
         update loop_media_migration_queue
@@ -238,8 +238,9 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
         byte_size: number | null;
       }>`select byte_size from bridge_assets where id = ${asset.id}`;
       if (current[0]?.byte_size != null) {
-        // A concurrent confirmation persisted the asset successfully. Bring the
-        // queue into line with that durable state before returning idempotently.
+        // A concurrent confirmation persisted the asset successfully. Only
+        // ordinary ingest advances the migration queue; replacements do not.
+        if (!asset.replacement_of_asset_id) {
         await sql`
           update loop_media_migration_queue
           set status = 'UPLOADED', target_path = ${sealedKey}, updated_at = now()
@@ -254,6 +255,7 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
             and asset_kind = case when ${asset.kind} = 'screener' then 'TRAILER' else upper(${asset.kind}) end
             and status in ('UPLOADED', 'PENDING_REUPLOAD')
         `;
+        }
         return { assetId: asset.id, byteSize: Number(current[0].byte_size), verified: true };
       }
       throw new Error("Asset confirmation changed; retry after refreshing the title");
