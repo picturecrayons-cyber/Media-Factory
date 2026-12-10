@@ -33,6 +33,47 @@ export type CommercialTermsSummary = {
   agreementVersion?: string;
 };
 
+const JANANAM_TITLE_ID = "cb8c141dc72d727a53a4f35d8851e100";
+const JANANAM_AGREEMENT_VERSION = "jananam-digital-nonexclusive-tvod-80-20-v1";
+
+function validateLoopCommercialTerms(
+  titleId: string,
+  terms: CommercialTermsSummary | undefined,
+  requestedModels?: readonly string[],
+): { valid: boolean; reason: string } {
+  if (!terms) {
+    return { valid: false, reason: "Commercial terms are missing from the matching rights grant." };
+  }
+
+  const ownerShare = terms.rightsOwnerSharePct;
+  const distributorShare = terms.distributorSharePct;
+  const sharesValid =
+    typeof ownerShare === "number" && Number.isFinite(ownerShare) && ownerShare >= 0 && ownerShare <= 100 &&
+    typeof distributorShare === "number" && Number.isFinite(distributorShare) && distributorShare >= 0 && distributorShare <= 100 &&
+    ownerShare + distributorShare === 100;
+
+  if (titleId === JANANAM_TITLE_ID) {
+    const valid = sharesValid &&
+      ownerShare === 80 &&
+      distributorShare === 20 &&
+      terms.exploitationModel === "TVOD" &&
+      terms.agreementVersion === JANANAM_AGREEMENT_VERSION;
+    return {
+      valid,
+      reason: "Jananam requires its approved 80:20 TVOD commercial terms and matching agreement version.",
+    };
+  }
+
+  const model = terms.exploitationModel;
+  const modelValid = Boolean(model) &&
+    ["SVOD", "TVOD", "AVOD", "FREE", "PROMOTIONAL"].includes(model!) &&
+    (!requestedModels?.length || requestedModels.includes(model!));
+  return {
+    valid: sharesValid && modelValid,
+    reason: "This title requires its own recorded commercial split (totalling 100%) and a matching approved exploitation model.",
+  };
+}
+
 export type PublicationRow = {
   bridge_title_id: string;
   loop_title_id: string;
@@ -116,9 +157,9 @@ export async function verifyDistributionPreflight(
 
   const reasons: string[] = [];
   if (!rightsRequest || !rightsRequest.windowStart || !rightsRequest.windowEnd ||
-      rightsRequest.territories.length!==1 || rightsRequest.territories[0]!=="WORLDWIDE" ||
-      rightsRequest.exploitationModels.length!==1 || rightsRequest.exploitationModels[0]!=="TVOD")
-    reasons.push("Loop requires WORLDWIDE TVOD with explicit start and end dates.");
+      !rightsRequest.territories.includes("WORLDWIDE") ||
+      !rightsRequest.exploitationModels.length)
+    reasons.push("Loop requires an explicit WORLDWIDE rights scope, exploitation model and start/end dates.");
 
 
   // 1. QC & Master verification
@@ -199,14 +240,12 @@ export async function verifyDistributionPreflight(
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  if (
-    !commercialTerms ||
-    commercialTerms.rightsOwnerSharePct !== 80 ||
-    commercialTerms.distributorSharePct !== 20 ||
-    commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
-  )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+  const commercialValidation = validateLoopCommercialTerms(
+    titleId,
+    commercialTerms,
+    rightsRequest?.exploitationModels,
+  );
+  if (!commercialValidation.valid) reasons.push(commercialValidation.reason);
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -367,10 +406,12 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
-          commercialTerms?.distributorSharePct === 20 &&
-          commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+        const commercialValidation = validateLoopCommercialTerms(
+          r.id,
+          commercialTerms,
+          r.exploitation_models || [],
+        );
+        const commercialTermsValid = commercialValidation.valid;
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -412,7 +453,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (!commercialTermsValid) blockers.push(commercialValidation.reason);
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
@@ -544,13 +585,15 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) {
         throw new Error("Loop destination window must exactly match the owner-accepted Bridge licence term.");
       }
+      const ownerShare = Number(preflight.commercialTerms?.rightsOwnerSharePct);
+      const distributorShare = Number(preflight.commercialTerms?.distributorSharePct);
       if (
-        Number(activeLicense.rights_owner_share_percent) !== 80 ||
-        Number(activeLicense.distributor_share_percent) !== 20 ||
-        Number(preflight.commercialTerms?.rightsOwnerSharePct) !== 80 ||
-        Number(preflight.commercialTerms?.distributorSharePct) !== 20
+        !Number.isFinite(ownerShare) || !Number.isFinite(distributorShare) ||
+        ownerShare + distributorShare !== 100 ||
+        Number(activeLicense.rights_owner_share_percent) !== ownerShare ||
+        Number(activeLicense.distributor_share_percent) !== distributorShare
       ) {
-        throw new Error("Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms.");
+        throw new Error("Approved title licence and Bridge grant must contain matching commercial shares totalling 100%.");
       }
       const title = preflight.title;
       const [qcCase] = await sql<{ id: string }>`select id from bridge_qc_cases
