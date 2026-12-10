@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getSql } from "@/lib/db";
 import { writeAudit } from "./audit";
-import { authMiddleware } from "./auth";
+import { authMiddleware } from "@/lib/auth/middleware";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
 import {
