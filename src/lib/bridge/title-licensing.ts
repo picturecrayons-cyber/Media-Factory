@@ -273,7 +273,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
     status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string;
-  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status
+    scope: string; exclusivity: string; revenue_share_percent: number;
+  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,l.scope,l.exclusivity,l.revenue_share_percent,t.status as title_status
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
@@ -284,8 +285,26 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
-  const [grant] = await tx<{ status: string }>`select status from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
+  const [grant] = await tx<{
+    status: string; territories: string[]; languages: string[]; window_start: string; window_end: string;
+    exclusivity: string; media: string[]; evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }>;
+  }>`select status,territories,languages,window_start,window_end,exclusivity,media,evidence
+    from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
+  const grantTerms = grant.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
+  const rightsScopeStillMatches = ownerAcceptanceMatchesRightsScope({
+    territories: grant.territories, languages: grant.languages,
+    windowStart: grant.window_start, windowEnd: grant.window_end,
+  });
+  const licenseWindowStillMatches = new Date(lic.effective_at).getTime() === new Date(grant.window_start).getTime() &&
+    new Date(lic.expires_at).getTime() === new Date(grant.window_end).getTime();
+  if (!rightsScopeStillMatches || !licenseWindowStillMatches || lic.scope !== "DIGITAL_DISTRIBUTION" ||
+      lic.exclusivity !== "NON_EXCLUSIVE" || Number(lic.revenue_share_percent) !== 80 ||
+      grant.exclusivity !== "NON_EXCLUSIVE" || !grant.media.includes("TVOD") || !grant.media.includes("CRAYONS_LOOP") ||
+      grantTerms?.rightsOwnerSharePct !== 80 || grantTerms?.distributorSharePct !== 20 ||
+      grantTerms?.exploitationModel !== "TVOD" || grantTerms?.agreementVersion !== lic.agreement_version) {
+    throw new Error("Rights terms changed after owner acceptance. A new owner acceptance is required before legal approval.");
+  }
   const [evidence] = await tx<{ ownership_accepted: boolean; agreement_accepted: boolean }>`
     select
       exists (
@@ -345,7 +364,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     message: "Bridge has approved your title-specific digital licence. Your title remains unpublished until a destination-specific publication authorization is issued and its readiness checks pass.",
     targetPath: `/title/${lic.title_id}?tab=licensing`,
   });
-  await audit(tx, actor.userId, lic.title_id, "license.digital_approved", { licenseId: lic.id, grantId: lic.rights_grant_id, note: data.note });
+  await audit(tx, actor.userId, lic.title_id, "license.digital_approved", { licenseId: lic.id, grantId: lic.rights_grant_id, note: data.note, territories: grant.territories, languages: grant.languages, windowStart: grant.window_start, windowEnd: grant.window_end, scope: lic.scope, exclusivity: lic.exclusivity, revenueSharePercent: lic.revenue_share_percent, rightsOwnerSharePct: grantTerms?.rightsOwnerSharePct, distributorSharePct: grantTerms?.distributorSharePct });
   return { status: "APPROVED" as const };
 }
 
