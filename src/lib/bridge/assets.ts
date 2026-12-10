@@ -453,8 +453,25 @@ export const listTitleAssets = createServerFn({ method: "GET" })
       return true;
     });
     const page = visible.slice(0, data.pageSize);
+    const unmappedObjects = await sql<{
+      id: string; relative_path: string; byte_size: number | string; sha256: string | null; verified_at: string | Date;
+    }>`
+      select so.id, so.relative_path, f.byte_size, f.sha256, so.verified_at
+      from bridge_dit_storage_objects so
+      join bridge_dit_ingest_sessions ds on ds.id = so.session_id
+      join bridge_dit_ingest_files f on f.session_id = so.session_id and f.relative_path = so.relative_path
+      where ds.title_id = ${title.id}
+        and so.status = 'VERIFIED' and so.copy_type = 'PRIMARY'
+        and not exists (
+          select 1 from bridge_assets a
+          where a.title_id = ds.title_id and a.s3_key = so.object_key
+        )
+      order by so.verified_at desc, so.id
+      limit 500
+    `;
     return {
-      assets: page.map((r) => {
+      assets: [
+        ...page.map((r) => {
         const originalKey = r.s3_key.split(".verified/")[0];
         const fileName = originalKey.split("/").pop() || r.kind;
         const mismatch = Boolean(r.storage_object_id && (
@@ -477,6 +494,26 @@ export const listTitleAssets = createServerFn({ method: "GET" })
           hasOciProvenance: Boolean(r.storage_object_id && r.storage_bucket && r.verified_object_key),
         };
       }),
+        ...unmappedObjects.map((orphan) => ({
+          id: `unmapped:${orphan.id}`,
+          kind: "unmapped_storage_object",
+          fileName: orphan.relative_path.split("/").pop() || "Unmapped storage object",
+          contentType: null,
+          byteSize: Number(orphan.byte_size),
+          checksum: buyer ? null : orphan.sha256,
+          createdBy: null,
+          createdAt: orphan.verified_at instanceof Date ? orphan.verified_at.toISOString() : String(orphan.verified_at),
+          storageState: "VERIFIED_DIT_OBJECT",
+          restoreState: "NOT_LINKED",
+          verified: false,
+          associationStatus: "UNMAPPED",
+          versionNumber: 0,
+          lineageRootAssetId: null,
+          supersedesAssetId: null,
+          replacementReason: null,
+          hasOciProvenance: true,
+        })),
+      ],
       nextCursor: rows.length > data.pageSize ? String(offset + data.pageSize) : null,
       pageSize: data.pageSize,
     };
