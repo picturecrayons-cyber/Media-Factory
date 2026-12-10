@@ -91,9 +91,9 @@ export function TitleProductionDetails({ titleId }: { titleId: string }) {
           <div className="mt-3 space-y-2">
             {ditSessions.map((session) => (
               <article key={session.id} className="rounded-lg border border-line p-3 text-sm">
-                <p className="font-medium">{session.cameraLabel} · Unit {session.cameraUnit} · {session.cardLabel}</p>
-                <p className="mt-1 text-xs text-muted">{session.shootDate} · {session.sourceFileCount} source files · {session.status.replaceAll("_", " ")}</p>
-                <p className="text-xs text-muted">DIT session {session.id} · {session.signedOffAt ? "Signed off" : "Sign-off pending"}</p>
+                <p className="font-medium">{session.camera_label} · Unit {session.camera_unit} · {session.card_label}</p>
+                <p className="mt-1 text-xs text-muted">{session.shoot_date} · {session.source_file_count} source files · {session.status.replaceAll("_", " ")}</p>
+                <p className="text-xs text-muted">DIT session {session.id} · {session.signed_off_at ? "Signed off" : "Sign-off pending"}</p>
               </article>
             ))}
           </div>
