@@ -345,8 +345,10 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
     status: string; effective_at: string | null; expires_at: string | null; created_by: string;
     agreement_version: string; agreement_document_id: string | null; title_status: string;
+    owner_acceptance_method: string | null; owner_acceptance_terms_version: string | null; owner_acceptance_terms_hash: string | null;
   }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,
-      l.created_by,l.agreement_version,l.agreement_document_id,t.status as title_status
+      l.created_by,l.agreement_version,l.agreement_document_id,t.status as title_status,
+      l.owner_acceptance_method,l.owner_acceptance_terms_version,l.owner_acceptance_terms_hash
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
@@ -355,6 +357,10 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (!lic.agreement_document_id) throw new Error("An executed agreement document must be linked before legal approval");
   if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
+  if (lic.owner_acceptance_method !== "BRIDGE_ELECTRONIC_CLICK" ||
+      lic.owner_acceptance_terms_version !== lic.agreement_version ||
+      !lic.owner_acceptance_terms_hash || !/^[0-9a-f]{64}$/.test(lic.owner_acceptance_terms_hash))
+    throw new Error("Owner electronic acceptance must be recorded against this exact terms version before independent Legal approval");
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
   const [grant] = await tx<{
     status: string; languages: string[]; territories: string[]; exclusivity: string;
@@ -419,7 +425,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     targetPath: `/title/${lic.title_id}?tab=licensing`,
   });
   await audit(tx, actor.userId, lic.title_id, "license.digital_approved", {
-    licenseId: lic.id, grantId: lic.rights_grant_id, agreementVersion: lic.agreement_version, note: data.note,
+    licenseId: lic.id, grantId: lic.rights_grant_id, agreementVersion: lic.agreement_version, ownerAcceptanceTermsHash: lic.owner_acceptance_terms_hash, note: data.note,
   });
   return { status: "APPROVED" as const };
 }
