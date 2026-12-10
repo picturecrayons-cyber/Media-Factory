@@ -3,7 +3,8 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
+import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, canSubmitLegalEvidenceDecision, type Actor } from "./rbac";
+import { assertActiveTitleLegalReviewerAssignment, assertNoTitleLegalReviewerConflict } from "./legal-review-assignments";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
 import { loopLicenseInput } from "./workflow-policy";
@@ -165,13 +166,23 @@ const approveLicenseInput = z.object({
 export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer<typeof approveLicenseInput>) {
   data = approveLicenseInput.parse(data);
   assertPermission(actor, "title.rights_review");
+  if (!canSubmitLegalEvidenceDecision(actor)) {
+    throw new Error("Only an assigned Legal Reviewer may perform independent legal approval");
+  }
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
-    status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string;
-  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status
+    status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null;
+  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status,t.owner_user_id,t.owner_account_type,t.owner_organization_id
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
+  await assertActiveTitleLegalReviewerAssignment(tx, actor.userId, lic.title_id);
+  await assertNoTitleLegalReviewerConflict(tx, actor, {
+    id: lic.title_id,
+    ownerUserId: lic.owner_user_id,
+    ownerAccountType: lic.owner_account_type,
+    ownerOrganizationId: lic.owner_organization_id,
+  });
   if (lic.title_id !== "cb8c141dc72d727a53a4f35d8851e100")
     throw new Error("This approved 80:20 TVOD licence flow is scoped to Jananam");
   if (lic.title_status !== "RIGHTS_REVIEW")
@@ -273,12 +284,29 @@ const reviewInput = z.object({
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
   assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
+  if (data.stage === "LEGAL") {
+    if (!canSubmitLegalEvidenceDecision(actor)) {
+      throw new Error("Only an assigned Legal Reviewer may perform the independent legal review");
+    }
+    await assertActiveTitleLegalReviewerAssignment(tx, actor.userId, data.titleId);
+  }
   const [title] = await tx<{
     status: string;
     master_key: string | null;
     poster_key: string | null;
-  }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
+    owner_user_id: string;
+    owner_account_type: string;
+    owner_organization_id: string | null;
+  }>`select status,master_key,poster_key,owner_user_id,owner_account_type,owner_organization_id from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
+  if (data.stage === "LEGAL") {
+    await assertNoTitleLegalReviewerConflict(tx, actor, {
+      id: data.titleId,
+      ownerUserId: title.owner_user_id,
+      ownerAccountType: title.owner_account_type,
+      ownerOrganizationId: title.owner_organization_id,
+    });
+  }
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
   if (data.stage === "QC") {
@@ -303,8 +331,8 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       created_by: string;
     }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
-      throw new Error("Only the verified Super Admin may approve their own license draft");
+    if (grant.created_by === actor.userId)
+      throw new Error("A license draft author cannot perform its independent Legal Reviewer approval");
     if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
       throw new Error("License has expired");
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
