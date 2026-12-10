@@ -15,10 +15,13 @@ export function canInitiateExistingTitleClaim(input: {
   accountType: string;
   actorUserId: string;
   canonicalOwnerUserId: string;
+  actorOrganizationId?: string | null;
+  canonicalOwnerOrganizationId?: string | null;
 }): boolean {
   return input.actorRole === null
     && ["independent_creator", "studio"].includes(input.accountType)
-    && input.actorUserId !== input.canonicalOwnerUserId;
+    && input.actorUserId !== input.canonicalOwnerUserId
+    && !(input.actorOrganizationId && input.actorOrganizationId === input.canonicalOwnerOrganizationId);
 }
 
 export function canDecideOwnershipLegalPackage(input: {
