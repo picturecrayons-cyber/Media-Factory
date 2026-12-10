@@ -493,15 +493,12 @@ export const listTitleAssets = createServerFn({ method: "GET" })
       left join bridge_dit_storage_objects so on so.id = a.storage_object_id
       left join bridge_dit_ingest_sessions ds on ds.id = so.session_id
       where a.title_id = ${title.id}
+        and (not ${buyer} or a.kind not in ('master','technical','censor_certificate'))
+        and (${Boolean(actor.internalRole)} or a.kind not in ('censor_certificate','legal_evidence','ownership_document'))
       order by a.created_at desc, a.id desc
       limit ${data.pageSize + 1} offset ${offset}
     `;
-    const visible = rows.filter((r) => {
-      if (buyer && ["master", "technical", "censor_certificate"].includes(r.kind)) return false;
-      if (!actor.internalRole && ["censor_certificate", "legal_evidence", "ownership_document"].includes(r.kind)) return false;
-      return true;
-    });
-    const page = visible.slice(0, data.pageSize);
+    const page = rows.slice(0, data.pageSize);
     const unmappedObjects = await sql<{
       id: string; relative_path: string; byte_size: number | string; sha256: string | null; verified_at: string | Date;
     }>`
