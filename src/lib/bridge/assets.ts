@@ -28,6 +28,11 @@ function canReadTitleMedia(actor: Awaited<ReturnType<typeof requireVerifiedActor
   if (actor.internalRole) {
     return actor.internalRole === "super_admin" || actor.internalRole === "qc_reviewer";
   }
+  if (
+    actor.accountType === "studio" &&
+    actor.userId !== title.ownerUserId &&
+    !["owner", "admin", "producer"].includes(actor.studioMembershipRole ?? "")
+  ) return false;
   return canReadTitle(actor, title);
 }
 
