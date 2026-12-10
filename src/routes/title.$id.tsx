@@ -264,6 +264,13 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             </div>
             <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{title.status}</span>
           </div>
+          {ownerWorkspace || actor.internalRole === "super_admin" ? (
+            <MetadataEditor
+              key={title.id + ":" + title.updatedAt}
+              title={title}
+              locked={false}
+            />
+          ) : null}
           <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Metric label="Original title" value={title.nameMl || "—"} />
             <Metric label="Content type" value={loopStageType(title.contentType)} />
@@ -311,6 +318,77 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     </div>
   );
 }
+type EditableMetadataTitle = {
+  id: string;
+  name: string;
+  nameMl: string | null;
+  contentType: string;
+  language: string;
+  year: number | null;
+  runtimeMinutes: number | null;
+  countryOfOrigin: string | null;
+  releaseDate: string | null;
+  credits: Array<{ role: string; name: string }>;
+  updatedAt: string;
+};
+
+function MetadataEditor({ title }: { title: EditableMetadataTitle; locked: boolean }) {
+  const qc = useQueryClient();
+  const [originalTitle, setOriginalTitle] = useState(title.nameMl ?? "");
+  const [contentType, setContentType] = useState(loopStageType(title.contentType));
+  const [language, setLanguage] = useState(title.language);
+  const [year, setYear] = useState(title.year == null ? "" : String(title.year));
+  const [runtime, setRuntime] = useState(title.runtimeMinutes == null ? "" : String(title.runtimeMinutes));
+  const [country, setCountry] = useState(title.countryOfOrigin ?? "");
+  const [releaseDate, setReleaseDate] = useState(title.releaseDate ?? "");
+  const [director, setDirector] = useState(title.credits.filter((c) => c.role === "Director").map((c) => c.name).join(", "));
+  const [producer, setProducer] = useState(title.credits.filter((c) => c.role === "Producer").map((c) => c.name).join(", "));
+  const save = useMutation({
+    mutationFn: () => updateTitle({ data: {
+      id: title.id,
+      nameMl: originalTitle.trim() || null,
+      contentType,
+      language: language.trim(),
+      year: year.trim() ? Number(year) : null,
+      runtimeMinutes: runtime.trim() ? Number(runtime) : null,
+      countryOfOrigin: country.trim() || null,
+      releaseDate: releaseDate.trim() || null,
+      director: director.trim() || null,
+      producer: producer.trim() || null,
+    } }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["bridge-title", title.id] });
+    },
+  });
+  const field = "mt-1 h-10 w-full rounded-lg border border-line-strong bg-elevated px-3 text-sm";
+  return (
+    <section className="mt-5 rounded-xl border border-line bg-elevated/30 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold">Edit OTT metadata</h3>
+          <p className="mt-1 text-xs text-muted">Descriptive title information only. Rights, agreement, QC and publication records are not changed.</p>
+        </div>
+        <button type="button" disabled={save.isPending} onClick={() => save.mutate()} className="rounded-full bg-fg px-4 py-2 text-xs font-semibold text-bg disabled:opacity-50">
+          {save.isPending ? "Saving…" : "Save metadata"}
+        </button>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <label className="text-xs font-medium">Original title<input className={field} value={originalTitle} onChange={(e) => setOriginalTitle(e.target.value)} /></label>
+        <label className="text-xs font-medium">Content type<select className={field} value={contentType} onChange={(e) => setContentType(e.target.value)}><option value="Film">Film</option><option value="Series">Series</option><option value="Vertical drama">Vertical drama</option><option value="Shorts">Shorts</option></select></label>
+        <label className="text-xs font-medium">Language<input className={field} value={language} onChange={(e) => setLanguage(e.target.value)} /></label>
+        <label className="text-xs font-medium">Year<input className={field} inputMode="numeric" value={year} onChange={(e) => setYear(e.target.value)} /></label>
+        <label className="text-xs font-medium">Runtime (minutes)<input className={field} inputMode="numeric" value={runtime} onChange={(e) => setRuntime(e.target.value)} /></label>
+        <label className="text-xs font-medium">Country<input className={field} value={country} onChange={(e) => setCountry(e.target.value)} /></label>
+        <label className="text-xs font-medium">Release date<input className={field} type="date" value={releaseDate.slice(0, 10)} onChange={(e) => setReleaseDate(e.target.value)} /></label>
+        <label className="text-xs font-medium">Director<input className={field} value={director} onChange={(e) => setDirector(e.target.value)} /></label>
+        <label className="text-xs font-medium">Producer<input className={field} value={producer} onChange={(e) => setProducer(e.target.value)} /></label>
+      </div>
+      {save.isError ? <p role="alert" className="mt-3 text-xs text-red-600">{save.error instanceof Error ? save.error.message : "Metadata save failed."}</p> : null}
+      {save.isSuccess ? <p className="mt-3 text-xs text-emerald-600">Metadata saved to the canonical Bridge title.</p> : null}
+    </section>
+  );
+}
+
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-line bg-elevated/40 p-4">
