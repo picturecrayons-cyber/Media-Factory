@@ -65,11 +65,11 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
             </div>
             <p className="text-sm text-muted">Bridge distribution · {lic.exclusivity.toLowerCase().replaceAll("_", " ")}</p>
             <div className="rounded-lg border border-line bg-elevated p-3 text-sm">
-              <p>Bridge licence: **5 years** · Loop platform availability: **Ongoing until revoked**</p>
-              <p className="mt-1">Rights Owner: **50% of Net Receipts**</p>
-              <p>Bridge pool: **50% of Net Receipts**</p>
-              <p className="pl-3">Crayons Bridge: **80% of Bridge pool (40% total)**</p>
-              <p className="pl-3">Crayons Loop: **20% of Bridge pool (10% total)**</p>
+              <p>Bridge licence: <strong>5 years</strong> · Loop platform availability: <strong>Ongoing until revoked</strong></p>
+              <p className="mt-1">Rights Owner: <strong>{lic.commercialTerms?.effectiveSharePct?.rightsOwner ?? "Pending"}% of Net Receipts</strong></p>
+              <p>Bridge pool: <strong>{lic.commercialTerms?.bridgePoolSharePct ?? "Pending"}% of Net Receipts</strong></p>
+              <p className="pl-3">Crayons Bridge: <strong>{lic.commercialTerms?.bridgeShareOfBridgePoolPct ?? "Pending"}% of Bridge pool ({lic.commercialTerms?.effectiveSharePct?.bridge ?? "Pending"}% total)</strong></p>
+              <p className="pl-3">Crayons Loop: <strong>{lic.commercialTerms?.loopShareOfBridgePoolPct ?? "Pending"}% of Bridge pool ({lic.commercialTerms?.effectiveSharePct?.loop ?? "Pending"}% total)</strong></p>
             </div>
             <p className="text-xs text-muted">Third-party buyers receive separate, destination-specific five-year sublicences only within the scope approved by the rights owner and Bridge Legal. The Loop platform term does not make a buyer's licence perpetual.</p>
             <p className="text-xs text-muted">Territory: {lic.territories.join(", ")} · Language: {lic.languages.join(", ")}</p>
