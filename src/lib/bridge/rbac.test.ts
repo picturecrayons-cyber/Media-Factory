@@ -12,7 +12,7 @@ const actor = (
   studioMembershipRole?: Actor["studioMembershipRole"],
 ): Actor => ({ userId, emailVerified, accountType, internalRole, studioMembershipRole });
 const creator = (verified = true) => actor("creator-a", "independent_creator", null, verified);
-const studio = () => actor("studio-a", "studio");
+const studio = () => actor("studio-a", "studio", null, true, "owner");
 const buyer = () => actor("buyer-a", "buyer");
 const investor = () => actor("investor-a", "investor");
 const admin = () => actor("admin-a", "independent_creator", "admin");
