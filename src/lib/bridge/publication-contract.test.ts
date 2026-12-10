@@ -92,7 +92,7 @@ function harness(
     const query = strings.join("?");
     if (query.includes("from bridge_title_licenses"))
       return licenseAvailable ? [license] : [];
-    if (query.includes("from bridge_asset_versions")) return assetVersionRows ?? versionedAssets;
+    if (query.includes("bridge_asset_versions")) return assetVersionRows ?? versionedAssets;
     if (query.includes("select id from bridge_qc_cases")) return [{ id: String(values[0]) }];
     if (query.includes("select id from bridge_legal_cases")) return [{ id: "legal-1" }];
     if (query.includes("from bridge_assets")) return verifiedAssets;
