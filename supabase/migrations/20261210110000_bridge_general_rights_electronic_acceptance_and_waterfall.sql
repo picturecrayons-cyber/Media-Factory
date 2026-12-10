@@ -1,6 +1,6 @@
--- Versioned electronic owner acceptance and explicit revenue waterfall.
--- This schema supports new title-specific draft licences; it does not backfill
--- or activate existing rights grants, licences, or publication records.
+-- Versioned electronic owner acceptance and title-specific commercial terms.
+-- No default revenue percentage is assigned; each allocation must match the
+-- executed agreement for that title. Existing rights and publication records remain unchanged.
 
 alter table public.bridge_title_licenses
   add column if not exists owner_acceptance_method text,
@@ -30,8 +30,7 @@ alter table public.bridge_title_licenses
 create index if not exists bridge_title_licenses_owner_acceptance_idx
   on public.bridge_title_licenses (title_id, status, owner_accepted_at);
 
--- The gross-receipts allocation is explicitly two-level:
--- owner = 50%; Bridge pool = 50%; Bridge gets 80% of pool and Loop 20%.
--- Effective allocation = 50% owner / 40% Bridge / 10% Loop.
--- Per-title overrides must be recorded in the immutable grant evidence snapshot
--- and matched against the executed agreement before acceptance and approval.
+-- Revenue allocations remain intentionally unspecified at template level.
+-- Each title's commercial terms must be recorded in its immutable grant evidence
+-- snapshot and matched against the executed agreement before owner acceptance
+-- and independent legal approval.
