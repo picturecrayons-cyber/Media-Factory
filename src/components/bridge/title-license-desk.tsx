@@ -23,8 +23,8 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
     enabled,
   });
   const accept = useMutation({
-    mutationFn: (licenseId: string) => acceptBridgeDigitalLicense({
-      data: { licenseId, agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+    mutationFn: (input: { licenseId: string; agreementVersion: string }) => acceptBridgeDigitalLicense({
+      data: input,
     }),
     onSuccess: async () => {
       setError("");
@@ -58,14 +58,19 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
               <p className="text-sm font-semibold">{lic.scope.replaceAll("_", " ")}</p>
               <span className="rounded-full border border-line px-2 py-1 text-xs">{lic.status}</span>
             </div>
-            <p className="text-sm text-muted">Digital TVOD · {lic.exclusivity.toLowerCase().replaceAll("_", " ")} · {Number(lic.revenue_share_percent)}% rights-holder share / 20% Loop</p>
+            <p className="text-sm text-muted">
+              Digital {lic.commercialTerms?.exploitationModel ?? "terms pending"} · {lic.exclusivity.toLowerCase().replaceAll("_", " ")} ·{" "}
+              {lic.commercialTerms
+                ? `${lic.commercialTerms.rightsOwnerSharePct}% rights-holder / ${lic.commercialTerms.distributorSharePct}% Loop`
+                : "commercial split not recorded"}
+            </p>
             <p className="text-xs text-muted">Territory: {lic.territories.join(", ")} · Language: {lic.languages.join(", ")}</p>
             <p className="text-xs text-muted">Term: {lic.effective_at} to {lic.expires_at}</p>
             {lic.status === "PENDING_OWNER_ACCEPTANCE" ? (
               <button
                 type="button"
                 disabled={accept.isPending}
-                onClick={() => accept.mutate(lic.id)}
+                onClick={() => accept.mutate({ licenseId: lic.id, agreementVersion: lic.agreement_version })}
                 className="rounded-lg border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50"
               >
                 {accept.isPending ? "Recording acceptance…" : "Accept this title licence"}
