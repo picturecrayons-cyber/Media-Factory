@@ -490,7 +490,8 @@ export const listTitleAssets = createServerFn({ method: "GET" })
       limit ${data.pageSize + 1} offset ${offset}
     `;
     const page = rows.slice(0, data.pageSize);
-    const unmappedObjects = await sql<{
+    const canReconcileUnmapped = actor.internalRole === "super_admin" || actor.internalRole === "admin";
+    const unmappedObjects = canReconcileUnmapped ? await sql<{
       id: string; relative_path: string; object_key: string; byte_size: number | string; sha256: string | null; verified_at: string | Date;
     }>`
       select so.id, so.relative_path, so.object_key, f.byte_size, f.sha256, so.verified_at
@@ -506,7 +507,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
         )
       order by so.verified_at desc, so.id
       limit ${data.pageSize + 1} offset ${offset}
-    `;
+    ` : [];
     return {
       assets: [
         ...page.map((r) => {
