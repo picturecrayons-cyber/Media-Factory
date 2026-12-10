@@ -28,7 +28,7 @@ const ACCOUNT_LABELS: Record<PublicAccountType, string> = {
   buyer: "Buyer / Acquisitions",
 };
 
-const LANGUAGES = ["Malayalam", "Tamil", "Telugu", "Kannada", "Hindi", "English", "Bengali", "Marathi", "Other"];
+const LANGUAGES = ["All Languages", "Malayalam", "Tamil", "Telugu", "Kannada", "Hindi", "English", "Bengali", "Marathi", "Other"];
 const TERRITORIES = ["India", "Worldwide", "South Asia", "GCC", "North America", "United Kingdom", "Europe", "Australia / New Zealand", "Other"];
 const MEDIA = ["SVOD", "TVOD", "AVOD", "FAST", "Broadcast", "Theatrical", "Airline", "Educational", "Festival", "Crayons Loop"];
 const DESTINATIONS = ["Crayons Loop", "External OTT", "Broadcast / TV", "TVOD / EST", "FAST", "Festival / Educational", "Buyer delivery"];
@@ -116,11 +116,10 @@ function Onboarding() {
   const [director, setDirector] = useState("");
   const [producer, setProducer] = useState("");
 
-  const [territories, setTerritories] = useState<string[]>(["India"]);
-  const [rightsLanguages, setRightsLanguages] = useState<string[]>(["Malayalam"]);
+  const [territories, setTerritories] = useState<string[]>(["Worldwide"]);
+  const [rightsLanguages, setRightsLanguages] = useState<string[]>(["All Languages"]);
   const [media, setMedia] = useState<string[]>(["SVOD"]);
   const [windowStart, setWindowStart] = useState("");
-  const [windowEnd, setWindowEnd] = useState("");
   const [exclusivity, setExclusivity] = useState<"EXCLUSIVE" | "NON_EXCLUSIVE">("NON_EXCLUSIVE");
   const [sublicensingAllowed, setSublicensingAllowed] = useState(false);
   const [promotionalRights, setPromotionalRights] = useState(true);
@@ -222,6 +221,26 @@ function Onboarding() {
     setter(checked ? [...current, value] : current.filter((item) => item !== value));
   }
 
+  function toggleRightsLanguage(value: string, checked: boolean) {
+    if (value === "All Languages") {
+      setRightsLanguages(checked ? [value] : []);
+      return;
+    }
+    setRightsLanguages(checked
+      ? [...rightsLanguages.filter((item) => item !== "All Languages"), value]
+      : rightsLanguages.filter((item) => item !== value));
+  }
+
+  function toggleTerritory(value: string, checked: boolean) {
+    if (value === "Worldwide") {
+      setTerritories(checked ? [value] : []);
+      return;
+    }
+    setTerritories(checked
+      ? [...territories.filter((item) => item !== "Worldwide"), value]
+      : territories.filter((item) => item !== value));
+  }
+
   async function onCreateWorkspaceOnly() {
     if (unsupportedSignupRole) {
       setError("This account type needs an invitation or support review. Please contact Crayons Bridge before continuing.");
@@ -290,10 +309,9 @@ function Onboarding() {
       if (!territories.length || !rightsLanguages.length || !media.length || !destinations.length) {
         throw new Error("Select at least one value in each rights package group");
       }
-      if (!windowStart || !windowEnd) throw new Error("Rights window start and end are required");
+      if (windowStart && !Number.isFinite(new Date(windowStart).getTime())) throw new Error("Confirmed rights start date is invalid");
       if (!authorizationAttested) throw new Error("Confirm that you have authority to license the submitted rights");
       if (!authorizationEvidenceType) throw new Error("Select the authorization evidence you will provide");
-      if (new Date(windowEnd) <= new Date(windowStart)) throw new Error("Rights window end must be after start");
 
       const result = await createTitle({
         data: {
@@ -309,11 +327,10 @@ function Onboarding() {
           releaseDate: releaseDate || undefined,
           director: director.trim() || undefined,
           producer: producer.trim() || undefined,
-          territories,
-          rightsLanguages,
+          territories: territories.map((value) => value.toUpperCase() === "WORLDWIDE" ? "WORLDWIDE" : value),
+          rightsLanguages: rightsLanguages.includes("All Languages") ? ["ALL"] : rightsLanguages,
           media,
-          windowStart: new Date(windowStart).toISOString(),
-          windowEnd: new Date(windowEnd).toISOString(),
+          windowStart: windowStart ? new Date(windowStart).toISOString() : undefined,
           exclusivity,
           sublicensingAllowed,
           promotionalRights,
@@ -430,17 +447,19 @@ function Onboarding() {
 
             <section className="space-y-4 rounded-2xl border border-line p-5">
               <div><h2 className="font-display text-xl font-semibold">3. Rights package</h2><p className="mt-1 text-xs text-muted">These controls define what a buyer may license. No open-ended rights description is accepted.</p></div>
-              <CheckGroup label="Territories" values={TERRITORIES} selected={territories} onChange={(v, c) => toggle(setTerritories, territories, v, c)} required />
-              <CheckGroup label="Rights languages" values={LANGUAGES} selected={rightsLanguages} onChange={(v, c) => toggle(setRightsLanguages, rightsLanguages, v, c)} required />
+              <CheckGroup label="Territories" values={TERRITORIES} selected={territories} onChange={(v, c) => toggleTerritory(v, c)} required />
+              <CheckGroup label="Rights languages" values={LANGUAGES} selected={rightsLanguages} onChange={(v, c) => toggleRightsLanguage(v, c)} required />
               <CheckGroup label="Exploitation / media" values={MEDIA} selected={media} onChange={(v, c) => toggle(setMedia, media, v, c)} required />
               <div className="grid gap-4 sm:grid-cols-2">
-                <label className="text-sm font-medium">Rights window starts *
-                  <input required type="datetime-local" value={windowStart} onChange={(e) => setWindowStart(e.target.value)} className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5" />
+                <label className="text-sm font-medium">Confirmed rights start (optional until agreed)
+                  <input type="datetime-local" value={windowStart} onChange={(e) => setWindowStart(e.target.value)} className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5" />
                 </label>
-                <label className="text-sm font-medium">Rights window ends *
-                  <input required type="datetime-local" value={windowEnd} onChange={(e) => setWindowEnd(e.target.value)} className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5" />
-                </label>
+                <div className="rounded-xl border border-line bg-elevated p-3 text-sm">
+                  <span className="text-muted">Rights window ends · 5-year default</span>
+                  <p className="mt-1 font-medium">{windowStart ? (() => { const end = new Date(windowStart); end.setFullYear(end.getFullYear() + 5); return end.toLocaleString(); })() : "Pending start-date confirmation"}</p>
+                </div>
               </div>
+              <p className="text-xs text-muted">Worldwide, All Languages and Non-exclusive are proposed defaults. The five-year end date is calculated only after the owner confirms the start date.</p>
               <div className="grid gap-4 sm:grid-cols-3">
                 <label className="text-sm font-medium">Exclusivity *
                   <select value={exclusivity} onChange={(e) => setExclusivity(e.target.value as "EXCLUSIVE" | "NON_EXCLUSIVE")} className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5"><option value="NON_EXCLUSIVE">Non-exclusive</option><option value="EXCLUSIVE">Exclusive</option></select>
