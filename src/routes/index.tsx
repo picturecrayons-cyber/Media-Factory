@@ -328,18 +328,18 @@ function Home() {
           </div>
 
           <nav
-            aria-label="Footer Legal and External Links"
-            className="flex flex-wrap items-center gap-5 text-xs text-muted"
+            aria-label="Footer Legal and Contact Links"
+            className="flex flex-wrap items-center gap-x-5 gap-y-3 text-xs text-muted"
           >
-            <Link to="/privacy" className="hover:text-fg transition-colors">
-              Privacy
-            </Link>
-            <Link to="/terms" className="hover:text-fg transition-colors">
-              Terms
-            </Link>
-            <Link to="/contact" className="hover:text-fg transition-colors">
-              Contact
-            </Link>
+            <Link to="/terms" className="hover:text-fg transition-colors">Legal &amp; Compliance</Link>
+            <Link to="/privacy" className="hover:text-fg transition-colors">Privacy Policy</Link>
+            <Link to="/terms" className="hover:text-fg transition-colors">B2B Terms of Use</Link>
+            <a href="/legal/content-rights" className="hover:text-fg transition-colors">Content Rights Declaration</a>
+            <a href="/legal/licensing-deals" className="hover:text-fg transition-colors">Licensing &amp; Deal Terms</a>
+            <a href="/legal/acceptable-use" className="hover:text-fg transition-colors">Acceptable Use &amp; Security</a>
+            <a href="/legal/copyright-disputes" className="hover:text-fg transition-colors">Copyright &amp; Content Disputes</a>
+            <a href="/legal/grievance" className="hover:text-fg transition-colors">Grievance &amp; Legal Contact</a>
+            <Link to="/contact" className="hover:text-fg transition-colors">Contact</Link>
           </nav>
         </div>
       </footer>
