@@ -38,7 +38,7 @@ const WORKFLOW_STEPS = [
   {
     step: "06",
     title: "Earn",
-    description: "Track revenue activity.",
+    description: "Track approved revenue and settlement activity.",
   },
 ];
 
@@ -71,6 +71,12 @@ function Home() {
           <div className="flex min-w-0 items-center gap-6 lg:gap-8">
             <BrandMark />
           </div>
+
+          <nav aria-label="Main navigation" className="hidden items-center gap-5 text-xs font-semibold text-muted md:flex">
+            <a href="#partners" className="transition-colors hover:text-fg">Partners</a>
+            <a href="#how-it-works" className="transition-colors hover:text-fg">Workflow</a>
+            <a href="#audiences" className="transition-colors hover:text-fg">Who it’s for</a>
+          </nav>
 
           <div className="flex items-center gap-3 text-sm">
             <SignedOut>
@@ -113,7 +119,7 @@ function Home() {
           </div>
         </section>
 
-        <section aria-labelledby="distribution-partners-heading" className="border-b border-line bg-white py-10 sm:py-12">
+        <section id="partners" aria-labelledby="distribution-partners-heading" className="border-b border-line bg-white py-10 sm:py-12">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
             <div className="mx-auto max-w-5xl">
               <h2 id="distribution-partners-heading" className="text-center text-xs font-semibold uppercase tracking-[0.2em] text-muted">Distribution &amp; Technology Partners</h2>
@@ -130,7 +136,7 @@ function Home() {
                 </article>
                 <article className="flex min-h-32 items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
                   <a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" aria-label="Visit BookMyShow" className="flex h-16 w-28 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-3"><span className="text-sm font-bold tracking-tight text-fg">BOOKMYSHOW</span></a>
-                  <div><p className="font-semibold text-fg">BookMyShow STREAM</p><p className="mt-1 text-xs font-medium text-muted">Content Distribution Partner</p><p className="mt-1 text-[11px] leading-relaxed text-muted">Three-year agreement with Crayons Pictures; content review and delivery workflow.</p><a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">Visit BookMyShow ↗</a></div>
+                  <div><p className="font-semibold text-fg">BookMyShow STREAM</p><p className="mt-1 text-xs font-medium text-muted">Distribution destination</p><p className="mt-1 text-[11px] leading-relaxed text-muted">Content review and acceptance are subject to platform requirements and title-specific rights clearance.</p><a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">Visit BookMyShow ↗</a></div>
                 </article>
               </div>
             </div>
@@ -169,7 +175,7 @@ function Home() {
           </div>
         </section>
 
-        <section id="creators" className="border-b border-line bg-surface py-14 sm:py-20">
+        <section id="audiences" className="border-b border-line bg-surface py-14 sm:py-20">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
             <div className="max-w-2xl">
               <h2 className="font-display text-3xl font-semibold tracking-tight text-fg sm:text-4xl">
@@ -228,7 +234,7 @@ function Home() {
                 <div>
                   <h3 className="font-display text-2xl font-semibold text-fg">Investors</h3>
                   <p className="mt-3 text-sm leading-relaxed text-muted">
-                    Track approved title participation and investment records.
+                    Request access to approved participation records. Access is subject to review and separate written agreements.
                   </p>
                 </div>
                 <div className="mt-8 pt-5 border-t border-line">
