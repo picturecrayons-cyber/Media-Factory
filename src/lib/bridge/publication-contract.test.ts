@@ -6,7 +6,7 @@ import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
 import * as loopCommercialTerms from "./loop-commercial-terms.ts";
-import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
+import { loopLicenseInput, ownerAcceptanceMatchesRightsScope, producerSharePaise } from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
 // No database or AWS requests are made by this harness.
@@ -271,6 +271,22 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
   assert.equal(producerSharePaise(10000, 80), 8000);
   assert.equal(producerSharePaise(10000, 20), 2000);
+});
+
+test("WORLDWIDE and Malayalam publication dimensions are Jananam-specific", () => {
+  const regionalTeluguScope = {
+    territories: ["IN"],
+    languages: ["Telugu"],
+    windowStart: "2026-12-01T00:00:00.000Z",
+    windowEnd: "2027-12-01T00:00:00.000Z",
+  };
+  const regionalMalayalamScope = {
+    ...regionalTeluguScope,
+    languages: ["Malayalam"],
+  };
+  assert.equal(ownerAcceptanceMatchesRightsScope(regionalTeluguScope, Date.now(), "f15e0a5385aaf8365f6ad730de747da0"), true);
+  assert.equal(ownerAcceptanceMatchesRightsScope(regionalMalayalamScope, Date.now(), "858f0ec5a11bc9acd2e9c20266541a3a"), true);
+  assert.equal(ownerAcceptanceMatchesRightsScope(regionalTeluguScope, Date.now(), "cb8c141dc72d727a53a4f35d8851e100"), false);
 });
 
 test("exclusive commercial terms remain title-specific and do not inherit Jananam's non-exclusive rule", () => {
