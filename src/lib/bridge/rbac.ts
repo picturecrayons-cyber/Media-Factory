@@ -85,6 +85,8 @@ export type Actor = {
   internalRole: InternalRole | null;
   /** Server-resolved organization scope for Studio account collaboration. */
   organizationId?: string | null;
+  /** Active, server-resolved Studio membership role; null means no active membership. */
+  studioMembershipRole?: "owner" | "admin" | "producer" | "dit" | "member" | null;
 };
 
 const TRANSITION_PERMISSION: Record<string, Permission> = {
@@ -165,7 +167,19 @@ function sharesStudioOrganization(
     title.ownerAccountType === "studio" &&
     actorOrg &&
     ownerOrg &&
-    actorOrg === ownerOrg
+    actorOrg === ownerOrg &&
+    actor.studioMembershipRole &&
+    ["owner", "admin", "producer", "member"].includes(actor.studioMembershipRole)
+  );
+}
+
+/** Only active Owner/Admin/Producer memberships may mutate shared Studio titles. */
+function canManageStudioOrganization(actor: Actor): boolean {
+  return Boolean(
+    actor.accountType === "studio" &&
+    !actor.internalRole &&
+    actor.organizationId &&
+    ["owner", "admin", "producer"].includes(actor.studioMembershipRole ?? "")
   );
 }
 
@@ -229,7 +243,8 @@ export function canMutateTitle(
   if (!actor.emailVerified) return false;
   if (actor.internalRole) return hasPermission(actor, staffPermission);
   return (
-    (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
+    (title.ownerUserId === actor.userId ||
+      (sharesStudioOrganization(actor, title) && canManageStudioOrganization(actor))) &&
     hasPermission(actor, ownerPermission)
   );
 }
@@ -243,7 +258,8 @@ export function canOperateOnTitle(
   if (!actor.emailVerified) return false;
   if (actor.internalRole) return staffPermission ? hasPermission(actor, staffPermission) : false;
   return (
-    (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
+    (title.ownerUserId === actor.userId ||
+      (sharesStudioOrganization(actor, title) && canManageStudioOrganization(actor))) &&
     hasPermission(actor, ownerPermission)
   );
 }
@@ -257,6 +273,11 @@ export function canUploadTitleAssets(
   actor: Actor,
   title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
 ): boolean {
+  if (actor.accountType === "studio" && !actor.internalRole && title.ownerUserId !== actor.userId) {
+    // Shared Studio uploads are restricted to active Owner/Admin memberships.
+    // Producers may update permitted title metadata, but not upload arbitrary assets.
+    if (!actor.organizationId || !["owner", "admin"].includes(actor.studioMembershipRole ?? "")) return false;
+  }
   return canOperateOnTitle(actor, title, "asset.sign_upload");
 }
 
