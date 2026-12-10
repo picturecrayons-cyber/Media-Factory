@@ -91,14 +91,16 @@ async function openUploadAsset(userId: string, assetId: string) {
     s3_key: string;
     content_type: string | null;
     byte_size: number | null;
+    replacement_of_asset_id: string | null;
   }>`
-    select id, title_id, s3_key, content_type, byte_size
+    select id, title_id, s3_key, content_type, byte_size, replacement_of_asset_id
     from bridge_assets where id = ${assetId} limit 1
   `;
   const asset = rows[0];
   if (!asset) throw new Error("Asset not found");
   const title = await loadTitle(asset.title_id);
-  if (!title || !canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload") || !UPLOADABLE.has(title.status)) {
+  if (!title || !canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload") ||
+      (asset.replacement_of_asset_id ? actor.internalRole !== "super_admin" : !UPLOADABLE.has(title.status))) {
     throw new Error("Upload confirmation is closed for this title");
   }
   return asset;
@@ -171,14 +173,16 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
       created_by: string;
       content_type: string | null;
       byte_size: number | null;
+      replacement_of_asset_id: string | null;
     }>`
-      select id, title_id, kind, s3_key, created_by, content_type, byte_size
+      select id, title_id, kind, s3_key, created_by, content_type, byte_size, replacement_of_asset_id
       from bridge_assets where id = ${data.assetId} limit 1
     `;
     const asset = rows[0];
     if (!asset) throw new Error("Asset not found");
     const title = await loadTitle(asset.title_id);
-    if (!title || !canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload") || !UPLOADABLE.has(title.status)) {
+    if (!title || !canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload") ||
+        (asset.replacement_of_asset_id ? actor.internalRole !== "super_admin" : !UPLOADABLE.has(title.status))) {
       throw new Error("Upload confirmation is closed for this title");
     }
     if (asset.byte_size != null)
