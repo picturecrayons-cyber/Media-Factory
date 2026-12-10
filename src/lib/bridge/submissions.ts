@@ -97,7 +97,7 @@ async function persistFilmDraft(
   const snapshot = JSON.stringify({ kind: "film_submission_draft", step: input.step, payload: input.payload });
 
   if (input.draftId) {
-    const rows = await sql`
+    const rows = await sql<{ id: string; title_id: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null; status: string }>`
       select s.id, s.title_id, s.owner_user_id, t.owner_account_type,
         s.owner_organization_id::text as owner_organization_id, t.status
       from bridge_title_owner_submissions s
@@ -205,7 +205,7 @@ export const getLatestFilmSubmissionDraft = createServerFn({ method: "GET" })
       throw new Error("Creator or Studio workspace required");
     }
     const sql = await getSql();
-    const rows = await sql`
+    const rows = await sql<{ id: string; title_id: string; details: unknown; updated_at: string | Date }>`
       select s.id, s.title_id, s.details, s.updated_at
       from bridge_title_owner_submissions s
       join bridge_titles t on t.id = s.title_id
@@ -229,8 +229,8 @@ export const getLatestFilmSubmissionDraft = createServerFn({ method: "GET" })
     `;
     if (!rows[0]) return { draft: null };
     const details = typeof rows[0].details === "string"
-      ? JSON.parse(rows[0].details) as { kind?: string; step?: number; payload?: unknown }
-      : rows[0].details as { kind?: string; step?: number; payload?: unknown };
+      ? JSON.parse(rows[0].details) as { kind?: string; step?: number; payload?: z.infer<typeof draftPayloadSchema> }
+      : rows[0].details as { kind?: string; step?: number; payload?: z.infer<typeof draftPayloadSchema> };
     if (!details || details.kind !== "film_submission_draft" || !details.payload) return { draft: null };
     return {
       draft: {
@@ -294,7 +294,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
     });
 
     const sql = await getSql();
-    const titleRows = await sql`
+    const titleRows = await sql<{ id: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null; status: string }>`
       select id, owner_user_id, owner_account_type, owner_organization_id::text as owner_organization_id, status
       from bridge_titles where id = ${persisted.titleId} limit 1
     `;
