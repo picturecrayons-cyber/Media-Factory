@@ -125,7 +125,7 @@ select
   a.kind,
   1,
   a.s3_key,
-  coalesce(a.content_sha256, a.checksum_sha256, a.sha256),
+  coalesce(a.content_sha256, a.checksum_sha256),
   a.byte_size,
   jsonb_build_object('legacyBackfill', true, 'assetId', a.id),
   case when coalesce(a.byte_size, 0) > 0 then 'PASSED' else 'PROCESSING' end,
