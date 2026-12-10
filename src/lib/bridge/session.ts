@@ -15,6 +15,8 @@ export type BridgeActor = Actor & {
   organizationName: string | null;
   /** True when a stored internal-role assignment was rejected by the RBAC policy. */
   internalRoleAssignmentInvalid: boolean;
+  organizationType: "creator" | "studio" | "buyer" | "investor" | "internal" | null;
+  membershipRole: "owner" | "admin" | "member" | null;
 };
 
 type BridgeProfileRow = {
@@ -53,6 +55,8 @@ function mapRow(r: BridgeProfileRow): BridgeActor {
     organizationId: r.organization_id,
     internalRole,
     internalRoleAssignmentInvalid,
+    organizationType: null,
+    membershipRole: null,
     emailVerified: !!r.email_verified,
   };
 }
@@ -70,14 +74,14 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   if (!rows[0]) return null;
 
   const actor = mapRow(rows[0]);
-  if (actor.accountType !== "studio" || !actor.emailVerified) return actor;
+  if (!["studio", "buyer", "investor"].includes(actor.accountType) || !actor.emailVerified) return actor;
 
   // Organization scope is an optional, server-resolved capability. If its
   // schema is absent, keep the profile available but do not grant organization
   // scope. Never infer an ID from organization_name or use another environment's ID.
   try {
-    const memberships = await sql<{ organization_id: string }>`
-      select bp.organization_id
+    const memberships = await sql<{ organization_id: string; organization_type: string; membership_role: string }>`
+      select m.organization_id, o.organization_type, m.membership_role
       from bridge_profiles bp
       join bridge_organization_memberships m
         on m.organization_id = bp.organization_id
@@ -88,12 +92,17 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
        and o.status = 'active'
       where bp.user_id = ${userId}
         and bp.organization_id is not null
+        and bp.account_type in ('studio', 'buyer', 'investor')
       limit 1
     `;
     actor.organizationId = memberships[0]?.organization_id ?? null;
+    actor.organizationType = (memberships[0]?.organization_type as BridgeActor["organizationType"]) ?? null;
+    actor.membershipRole = (memberships[0]?.membership_role as BridgeActor["membershipRole"]) ?? null;
   } catch (error) {
     if (!isMissingOrganizationSchemaError(error)) throw error;
     actor.organizationId = null;
+    actor.organizationType = null;
+    actor.membershipRole = null;
     console.warn("[bridge-session] optional organization schema unavailable; profile loaded without organization scope", {
       code: workspaceFailureCode(error),
     });
