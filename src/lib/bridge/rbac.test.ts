@@ -344,6 +344,33 @@ describe("four-segment tenant resource scopes", () => {
     assert.equal(canReadInvestorAgreement(admin(), sameOrg), false);
   });
 
+  it("applies exact Investor organization authorization to portfolio investment records", () => {
+    const investorOrg: Actor = {
+      ...investor(),
+      organizationId: "investor-org-a",
+      organizationType: "investor",
+      membershipRole: "member",
+    };
+    const sameOrganizationInvestment = {
+      investorUserId: "investor-owner",
+      investorOrganizationId: "investor-org-a",
+    };
+    const otherOrganizationInvestment = {
+      investorUserId: "investor-owner",
+      investorOrganizationId: "investor-org-b",
+    };
+    assert.equal(canReadInvestorAgreement(investorOrg, sameOrganizationInvestment), true);
+    assert.equal(canReadInvestorAgreement(investorOrg, otherOrganizationInvestment), false);
+    assert.equal(
+      canReadInvestorAgreement({ ...investorOrg, organizationType: "buyer" }, sameOrganizationInvestment),
+      false,
+    );
+    assert.equal(
+      canReadInvestorAgreement({ ...investorOrg, organizationId: null }, sameOrganizationInvestment),
+      false,
+    );
+  });
+
   it("does not allow tenant type alone to grant organization resource access", () => {
     const noBuyerMembership: Actor = { ...buyer(), organizationType: "buyer", organizationId: null };
     assert.equal(canReadBuyerDeal(noBuyerMembership, { buyerUserId: "someone-else", buyerOrganizationId: "buyer-org-a" }), false);
