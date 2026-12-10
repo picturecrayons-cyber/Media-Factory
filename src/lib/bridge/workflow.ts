@@ -236,7 +236,8 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     const legal = canReadLegal ? await sql<{
       status: string;
       reviewed_at: string | Date;
-    }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
+      evidence: Array<{ grantId?: string }> | null;
+    }>`select status,reviewed_at,evidence from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 20` : [];
 
     return {
       owner: ownerProfile[0] ?? null,
@@ -261,7 +262,15 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         ? { ...qcFindings[0], reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString() }
         : qcStatus[0] ? { status: qcStatus[0].status, reviewer_findings: [] } : null,
       legal: canReadLegal && legal[0]
-        ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
+        ? {
+            status: legal[0].status,
+            reviewed_at: new Date(legal[0].reviewed_at).toISOString(),
+            grantIds: [...new Set(legal
+              .filter((item) => item.status === "APPROVED")
+              .flatMap((item) => Array.isArray(item.evidence)
+                ? item.evidence.map((entry) => entry.grantId).filter((id): id is string => typeof id === "string")
+                : []))],
+          }
         : null,
     };
   });
