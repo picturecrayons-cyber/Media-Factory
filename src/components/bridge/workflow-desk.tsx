@@ -219,7 +219,18 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
           ) : null}
           {stage === "Business" ? (
             <div className="space-y-4">
-              {title.id === "cb8c141dc72d727a53a4f35d8851e100" ? (
+              {title.id === "cb8c141dc72d727a53a4f35d8851e100" && grants.some((grant) => grant.status === "DRAFT") ? (
+                <section className="rounded-xl border border-line p-3">
+                  <h3 className="text-sm font-semibold">Existing Jananam licence draft</h3>
+                  <p className="mt-1 text-xs text-muted">
+                    Bridge has loaded the saved title and licence details below. Continue reviewing this record; a second proposal will not be created.
+                  </p>
+                  <p className="mt-2 text-xs">
+                    Territory, language, exclusivity, agreement dates and recorded evidence are displayed from the existing grant. Missing legal documents remain pending and must be attached or verified through the evidence workflow.
+                  </p>
+                </section>
+              ) : null}
+              {title.id === "cb8c141dc72d727a53a4f35d8851e100" && !grants.some((grant) => grant.status === "DRAFT") ? (
               <details className="rounded-xl border border-line p-3">
                 <summary className="cursor-pointer text-sm font-semibold">＋ Create digital licence proposal</summary>
                 <p className="mt-2 text-xs text-muted">Jananam · Digital TVOD · Non-exclusive · 80% rights holder / 20% Loop · agreement-defined window. Owner acceptance and evidence-based Bridge approval are required.</p>
