@@ -7,7 +7,6 @@ import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewDa
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
 import { loopLicenseInput } from "./workflow-policy";
-import { GENERAL_DEFAULT_RIGHTS_TEMPLATE, defaultRightsWindowEnd } from "./rights-template";
 import { GENERAL_DEFAULT_RIGHTS_TEMPLATE } from "./rights-template";
 import { createHash } from "node:crypto";
 
