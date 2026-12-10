@@ -115,6 +115,9 @@ export function AssetPreviewGallery({ assets, canReplace = false, hasMore = fals
         byteSize: replacementFile.size,
         reason: replacementReason.trim(),
       } });
+      // Keep the new pending version selected so an expired/failed upload can be resumed.
+      setReplacementTarget({ ...replacementTarget, id: signed.assetId, versionNumber: signed.version });
+      onReplaced?.();
       const uploaded = await fetch(signed.url, {
         method: "PUT",
         headers: { "Content-Type": contentType },
