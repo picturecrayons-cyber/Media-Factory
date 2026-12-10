@@ -19,7 +19,7 @@ const comingSoonModules = [
 const workspaceLinks = [
   { href: "#studio-titles", number: "01", title: "Titles", description: "Finished films and story concepts", detail: "Manage your catalogue" },
   { href: "#studio-dit", number: "02", title: "Production & DIT", description: "Camera-card ingest and media handover", detail: "Open ingest desk" },
-  { href: "#studio-members", number: "03", title: "Members", description: "View your verified studio roster", detail: "Review access" },
+  { href: "#studio-members", number: "03", title: "Members", description: "Manage verified studio membership and access", detail: "Manage team access" },
 ] as const;
 
 function Studio() {
@@ -139,9 +139,9 @@ function Studio() {
                 <div>
                   <p className="text-xs font-bold uppercase tracking-[0.16em] text-accent">Organization</p>
                   <h3 className="mt-1 font-display text-2xl font-semibold tracking-tight">Members & Roles</h3>
-                  <p className="mt-1 max-w-2xl text-sm leading-6 text-muted">View the verified membership roster for this Studio organization.</p>
+                  <p className="mt-1 max-w-2xl text-sm leading-6 text-muted">Manage verified membership, Studio roles and organization access.</p>
                 </div>
-                <span className="rounded-full border border-line bg-[#fafcfd] px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted">Read only</span>
+                <span className="rounded-full border border-line bg-[#fafcfd] px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted">Owner / Admin</span>
               </div>
               <StudioMemberDesk actor={actor} />
               <p className="border-t border-line pt-3 text-xs leading-5 text-muted">Invitations, role changes, suspensions and owner transfers are not enabled in this workspace.</p>
