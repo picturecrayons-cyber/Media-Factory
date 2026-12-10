@@ -101,7 +101,7 @@ export const Route = createFileRoute("/api/loop/media")({
           if (
             !publication ||
             !["AUTHORIZED", "LIVE"].includes(String(publication.authorization_status).toUpperCase()) ||
-            !["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(String(publication.title_status).toUpperCase()) ||
+            !["LICENSING_READY", "LIVE_FOR_BUYERS", "LICENSED", "DELIVERED"].includes(String(publication.title_status).toUpperCase()) ||
             publication.revoked_at || !publication.approved_at ||
             !publication.window_start || !publication.window_end ||
             new Date(String(publication.window_start)).getTime() > now ||
