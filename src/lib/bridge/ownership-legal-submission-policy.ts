@@ -10,6 +10,17 @@ export function canEditOwnershipLegalClaim(input: {
   return true;
 }
 
+export function canInitiateExistingTitleClaim(input: {
+  actorRole: string | null;
+  accountType: string;
+  actorUserId: string;
+  canonicalOwnerUserId: string;
+}): boolean {
+  return input.actorRole === null
+    && ["independent_creator", "studio"].includes(input.accountType)
+    && input.actorUserId !== input.canonicalOwnerUserId;
+}
+
 export function canDecideOwnershipLegalPackage(input: {
   actorRole: string | null;
   actorUserId: string;
