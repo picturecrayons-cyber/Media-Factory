@@ -65,6 +65,10 @@ testCase("verified Creator and Studio accounts can initiate claims only against 
   assert.equal(canInitiateExistingTitleClaim({
     actorRole: "super_admin", accountType: "independent_creator", actorUserId: "mathew", canonicalOwnerUserId: "other",
   }), false);
+  assert.equal(canInitiateExistingTitleClaim({
+    actorRole: null, accountType: "studio", actorUserId: "studio-user", canonicalOwnerUserId: "other",
+    actorOrganizationId: "org-1", canonicalOwnerOrganizationId: "org-1",
+  }), false);
 });
 
 testCase("only an independent Legal Reviewer may decide and cannot review their own claim", () => {
