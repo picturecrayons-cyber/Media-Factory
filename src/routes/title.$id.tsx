@@ -1,4 +1,4 @@
-import { canOperateOnTitle } from "@/lib/bridge/rbac";
+import { canOperateOnTitle, canUploadTitleAssets } from "@/lib/bridge/rbac";
 import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import { OwnerTitleLicenseDesk } from "@/components/bridge/title-license-desk";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
@@ -286,8 +286,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       ) : activeTab === "Files" && canViewFiles ? (
         <FilesPanel
           canUpload={
-            ownerWorkspace &&
-            canOperateOnTitle(actor, title, "asset.sign_upload") &&
+            canUploadTitleAssets(actor, title) &&
             ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
           }
           titleId={id}
