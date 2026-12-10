@@ -11,6 +11,7 @@ import * as policy from "./workflow-policy.ts";
 import * as rbac from "./rbac.ts";
 import * as assetRoles from "./asset-roles.ts";
 import * as rightsTemplate from "./rights-template.ts";
+import { requireActiveTitleLegalReviewerAssignment } from "./reviewer-assignment-policy.ts";
 import { submitTitleForQc } from "./title-submission.ts";
 import type { Sql } from "../db";
 
@@ -109,6 +110,13 @@ async function fixture() {
       decision text not null, reason text not null, reviewer_user_id text not null,
       reviewed_at timestamptz not null default now(), created_at timestamptz not null default now(),
       reviewer_role text not null default 'LEGAL'
+    );
+    create table bridge_title_legal_reviewer_assignments(
+      id text primary key, title_id text not null, reviewer_user_id text not null,
+      assigned_by text not null, reason text not null, status text not null default 'ACTIVE',
+      assigned_at timestamptz not null default now(), revoked_at timestamptz,
+      revoked_by text, revoke_reason text, created_at timestamptz not null default now(),
+      reviewer_role text not null default 'LEGAL'
     );`);
     await db.exec(
       readFileSync(
@@ -158,6 +166,7 @@ async function fixture() {
     "./env": {bridgeEnv:{}},
       "./workflow-policy": policy,
       "./rights-template": rightsTemplate,
+      "./reviewer-assignment-policy": { requireActiveTitleLegalReviewerAssignment },
     };
     const exports: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
     const source = readFileSync(new URL("./workflow.ts", import.meta.url), "utf8");
@@ -205,6 +214,13 @@ async function satisfyLegalGates(f: Awaited<ReturnType<typeof fixture>>, grantId
     ('title-123','creator_document','ownership-doc','ACCEPTED_AS_EVIDENCE','Ownership chain inspected','legal','LEGAL')`);
 }
 
+async function assignLegalReviewer(f: Awaited<ReturnType<typeof fixture>>, reviewerUserId = "legal") {
+  await f.sql.query(`insert into bridge_title_legal_reviewer_assignments
+    (id,title_id,reviewer_user_id,assigned_by,reason,status,reviewer_role)
+    values (${"assignment-" + reviewerUserId},'title-123',${reviewerUserId},'admin',
+      'Assigned for independent title rights review','ACTIVE','LEGAL')`);
+}
+
 const owner = {
   userId: "owner",
   emailVerified: true,
@@ -247,6 +263,7 @@ test("real SQL services persist QC, independently approved license, lifecycle an
       }),
     );
     await satisfyLegalGates(f, saved.grantId);
+    await assignLegalReviewer(f);
     await f.sql.transaction((tx) =>
       f.review(tx, legal, {
         titleId: "title-123",
@@ -375,6 +392,45 @@ test("concurrent reviewer calls cannot approve the same lifecycle twice", async 
   }
 });
 
+test("unassigned Legal Reviewer cannot approve a title", async () => {
+  const f = await fixture();
+  try {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as { grantId: string };
+    await f.sql.transaction((tx) => f.review(tx, qc, {
+      titleId: "title-123", stage: "QC", decision: "APPROVE", note: "QC passed",
+    }));
+    await satisfyLegalGates(f, saved.grantId);
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, legal, {
+        titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
+        note: "Review title agreement", grantId: saved.grantId,
+      })),
+      /active title-specific Legal Reviewer assignment is required/i,
+    );
+    assert.equal((await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status, "DRAFT");
+    assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 0);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("Admin cannot approve rights even when an assignment exists", async () => {
+  const f = await fixture();
+  try {
+    await assignLegalReviewer(f, "legal");
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, admin, {
+        titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
+        note: "Admin attempts legal approval",
+      })),
+      /Forbidden/,
+    );
+    assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 0);
+  } finally {
+    await f.db.close();
+  }
+});
+
 test("legal approval remains blocked until owner acceptance and independent evidence review", async () => {
   const f = await fixture();
   try {
@@ -389,6 +445,7 @@ test("legal approval remains blocked until owner acceptance and independent evid
         note: "QC passed",
       }),
     );
+    await assignLegalReviewer(f);
     await assert.rejects(
       f.sql.transaction((tx) =>
         f.review(tx, legal, {
@@ -436,7 +493,7 @@ test("Super Admin cannot self-approve a rights grant; an independent legal revie
           grantId: saved.grantId,
         }),
       ),
-      /licence author cannot independently approve/i,
+      /Only a Legal Reviewer can perform independent rights approval/i,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
@@ -463,6 +520,7 @@ test("license author cannot approve their own agreement", async () => {
     await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
     await f.sql.query("update bridge_rights_grants set window_start=now(), window_end=now() + interval '5 years' where id=$1", [saved.grantId]);
     await satisfyLegalGates(f, saved.grantId);
+    await assignLegalReviewer(f, "admin");
     await assert.rejects(
       f.sql.transaction((tx) =>
         f.review(tx, legalReviewer, {
