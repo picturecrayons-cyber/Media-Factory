@@ -24,13 +24,13 @@ export function StudioMemberDesk({ actor }: { actor: BridgeActor }) {
     await queryClient.invalidateQueries({ queryKey: ["bridge-studio-members", actor.organizationId] });
   };
   const roleMutation = useMutation({
-    mutationFn: (input: { targetUserId: string; role: "admin" | "member" | "producer" | "dit"; reason: string; confirmation: "CONFIRM ROLE CHANGE" }) =>
+    mutationFn: (input: { targetUserId: string; role: "admin" | "member" | "producer" | "dit"; reason: string; confirmation: string }) =>
       updateStudioMemberRole({ data: input }),
     onSuccess: refresh,
     onError: (cause) => setError(cause instanceof Error ? cause.message : "Role update failed"),
   });
   const statusMutation = useMutation({
-    mutationFn: (input: { targetUserId: string; status: "active" | "suspended" | "removed"; reason: string; confirmation: "CONFIRM ACCESS CHANGE" }) =>
+    mutationFn: (input: { targetUserId: string; status: "active" | "suspended" | "removed"; reason: string; confirmation: string }) =>
       updateStudioMemberStatus({ data: input }),
     onSuccess: refresh,
     onError: (cause) => setError(cause instanceof Error ? cause.message : "Access update failed"),
@@ -97,9 +97,9 @@ export function StudioMemberDesk({ actor }: { actor: BridgeActor }) {
                             <label className="block text-xs font-medium">Type CONFIRM ROLE CHANGE
                               <input value={confirmation[confirmKey] ?? ""} onChange={(event) => setConfirmation((current) => ({ ...current, [confirmKey]: event.target.value }))} className="mt-1 h-9 w-full rounded-md border border-line bg-white px-2 text-sm" />
                             </label>
-                            <button type="button" disabled={roleMutation.isPending || selectedRole === member.membershipRole || (confirmation[confirmKey] ?? "") !== "CONFIRM ROLE CHANGE" || (confirmation[`${member.userId}:reason`] ?? "").trim().length < 8} onClick={() => roleMutation.mutate({ targetUserId: member.userId, role: selectedRole as typeof roleOptions[number], reason: confirmation[`${member.userId}:reason`] ?? "", confirmation: "CONFIRM ROLE CHANGE" })} className="rounded-md bg-[#007291] px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Save role</button>
+                            <button type="button" disabled={roleMutation.isPending || selectedRole === member.membershipRole || (confirmation[confirmKey] ?? "") !== "CONFIRM ROLE CHANGE" || (confirmation[`${member.userId}:reason`] ?? "").trim().length < 8} onClick={() => roleMutation.mutate({ targetUserId: member.userId, role: selectedRole as typeof roleOptions[number], reason: confirmation[`${member.userId}:reason`] ?? "", confirmation: confirmation[confirmKey] ?? "" })} className="rounded-md bg-[#007291] px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Save role</button>
                             {member.status === "active" ? (
-                              <button type="button" disabled={statusMutation.isPending || (confirmation[`${member.userId}:access`] ?? "") !== "CONFIRM ACCESS CHANGE" || (confirmation[`${member.userId}:reason`] ?? "").trim().length < 8} onClick={() => statusMutation.mutate({ targetUserId: member.userId, status: "suspended", reason: confirmation[`${member.userId}:reason`] ?? "", confirmation: "CONFIRM ACCESS CHANGE" })} className="ml-2 rounded-md border border-line px-3 py-2 text-xs font-semibold disabled:opacity-40">Suspend</button>
+                              <button type="button" disabled={statusMutation.isPending || (confirmation[`${member.userId}:access`] ?? "") !== "CONFIRM ACCESS CHANGE" || (confirmation[`${member.userId}:reason`] ?? "").trim().length < 8} onClick={() => statusMutation.mutate({ targetUserId: member.userId, status: "suspended", reason: confirmation[`${member.userId}:reason`] ?? "", confirmation: confirmation[`${member.userId}:access`] ?? "" })} className="ml-2 rounded-md border border-line px-3 py-2 text-xs font-semibold disabled:opacity-40">Suspend</button>
                             ) : (
                               <button type="button" disabled={statusMutation.isPending || (confirmation[`${member.userId}:access`] ?? "") !== "CONFIRM ACCESS CHANGE" || (confirmation[`${member.userId}:reason`] ?? "").trim().length < 8} onClick={() => statusMutation.mutate({ targetUserId: member.userId, status: "active", reason: confirmation[`${member.userId}:reason`] ?? "", confirmation: "CONFIRM ACCESS CHANGE" })} className="ml-2 rounded-md border border-line px-3 py-2 text-xs font-semibold disabled:opacity-40">Reactivate</button>
                             )}
