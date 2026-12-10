@@ -184,8 +184,13 @@ const license = {
   exclusivity: "NON_EXCLUSIVE",
   agreementReference: "agreement-123",
   ownershipReference: "ownership-123",
-  rightsOwnerSharePct: 80,
-  distributorSharePct: 20,
+  rightsOwnerSharePct: 50,
+  bridgePoolSharePct: 50,
+  bridgeShareOfBridgePoolPct: 80,
+  loopShareOfBridgePoolPct: 20,
+  exploitationModel: "SVOD + TVOD",
+  netReceiptsDefinition: "Gross receipts less applicable taxes, refunds, chargebacks and payment processing fees.",
+  agreementVersion: "general-rights-v1",
 };
 
 test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
