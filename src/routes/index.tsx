@@ -1,4 +1,5 @@
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BrandMark } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
@@ -38,11 +39,12 @@ const WORKFLOW_STEPS = [
   {
     step: "06",
     title: "Earn",
-    description: "Track revenue activity.",
+    description: "Track approved revenue and settlement activity.",
   },
 ];
 
 function Home() {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { user, isPending } = useCurrentUserState();
   const sessionQ = useQuery({
     queryKey: ["bridge-session", user?.id],
@@ -72,19 +74,52 @@ function Home() {
             <BrandMark />
           </div>
 
-          <div className="flex items-center gap-3 text-sm">
+          <nav aria-label="Main navigation" className="hidden items-center gap-5 text-xs font-semibold text-muted md:flex">
+            <a href="#partners" className="transition-colors hover:text-fg">Partners</a>
+            <a href="#how-it-works" className="transition-colors hover:text-fg">Workflow</a>
+            <a href="#audiences" className="transition-colors hover:text-fg">Who it’s for</a>
+          </nav>
+
+          <div className="ml-auto flex items-center gap-3 text-sm">
             <SignedOut>
-              <Link to="/login" className="px-2 text-xs font-semibold text-muted transition-colors hover:text-fg">
+              <Link to="/login" className="hidden px-2 text-xs font-semibold text-muted transition-colors hover:text-fg sm:inline-flex">
                 Sign in
               </Link>
-              <Link to="/signup">
+              <Link to="/signup" className="hidden sm:inline-flex">
                 <Button size="sm" className="rounded-full px-4 py-1.5 text-xs font-semibold shadow-xs">
                   Create account
                 </Button>
               </Link>
             </SignedOut>
+            <button
+              type="button"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-line text-fg transition hover:border-line-strong md:hidden"
+              aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="bridge-mobile-navigation"
+              onClick={() => setMobileMenuOpen((open) => !open)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                {mobileMenuOpen ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+              </svg>
+            </button>
           </div>
         </div>
+        {mobileMenuOpen ? (
+          <nav id="bridge-mobile-navigation" aria-label="Mobile main navigation" className="border-t border-line bg-white px-5 py-4 md:hidden">
+            <div className="mx-auto flex max-w-7xl flex-col gap-3 text-sm font-semibold text-fg">
+              <a href="#partners" onClick={() => setMobileMenuOpen(false)} className="py-1">Partners</a>
+              <a href="#how-it-works" onClick={() => setMobileMenuOpen(false)} className="py-1">Workflow</a>
+              <a href="#audiences" onClick={() => setMobileMenuOpen(false)} className="py-1">Who it’s for</a>
+              <SignedOut>
+                <div className="flex gap-4 border-t border-line pt-3">
+                  <Link to="/login" onClick={() => setMobileMenuOpen(false)} className="py-1 text-muted">Sign in</Link>
+                  <Link to="/signup" onClick={() => setMobileMenuOpen(false)} className="py-1 text-accent">Create account</Link>
+                </div>
+              </SignedOut>
+            </div>
+          </nav>
+        ) : null}
       </header>
 
       <main>
@@ -113,11 +148,11 @@ function Home() {
           </div>
         </section>
 
-        <section aria-labelledby="distribution-partners-heading" className="border-b border-line bg-white py-10 sm:py-12">
+        <section id="partners" aria-labelledby="distribution-partners-heading" className="border-b border-line bg-white py-10 sm:py-12">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
             <div className="mx-auto max-w-5xl">
-              <h2 id="distribution-partners-heading" className="text-center text-xs font-semibold uppercase tracking-[0.2em] text-muted">Distribution &amp; Technology Partners</h2>
-              <div className="mt-5 grid gap-3 md:grid-cols-3">
+              <h2 id="distribution-partners-heading" className="text-center text-xs font-semibold uppercase tracking-[0.2em] text-muted">Distribution &amp; Streaming Destinations</h2>
+              <div className="mt-5 grid gap-3 md:grid-cols-2">
                 <article className="flex min-h-32 items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
                   <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" aria-label="Visit Crayons Loop" className="flex h-16 w-28 shrink-0 items-center justify-center">
                     <img src="/brand/crayons-loop-logo.png" alt="Crayons Loop" className="max-h-14 max-w-28 object-contain" loading="lazy" />
@@ -125,12 +160,8 @@ function Home() {
                   <div><p className="font-display text-lg font-semibold text-fg">Crayons Loop</p><p className="mt-1 text-xs text-muted">Consumer streaming destination</p><a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">Visit Loop ↗</a></div>
                 </article>
                 <article className="flex min-h-32 items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
-                  <a href="https://www.muvi.com/" target="_blank" rel="noreferrer" aria-label="Visit Muvi" className="flex h-16 w-28 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-3"><span className="text-xl font-semibold tracking-tight text-fg">Muvi</span></a>
-                  <div><p className="font-semibold text-fg">Muvi</p><p className="mt-1 text-xs font-medium text-muted">Streaming Technology &amp; Studio Infrastructure Partner</p><a href="https://www.muvi.com/marketplace/partners/crayons-bridge/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">View partnership ↗</a></div>
-                </article>
-                <article className="flex min-h-32 items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
                   <a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" aria-label="Visit BookMyShow" className="flex h-16 w-28 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-3"><span className="text-sm font-bold tracking-tight text-fg">BOOKMYSHOW</span></a>
-                  <div><p className="font-semibold text-fg">BookMyShow STREAM</p><p className="mt-1 text-xs font-medium text-muted">Content Distribution Partner</p><p className="mt-1 text-[11px] leading-relaxed text-muted">Three-year agreement with Crayons Pictures; content review and delivery workflow.</p><a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">Visit BookMyShow ↗</a></div>
+                  <div><p className="font-semibold text-fg">BookMyShow STREAM</p><p className="mt-1 text-xs font-medium text-muted">Distribution destination</p><p className="mt-1 text-[11px] leading-relaxed text-muted">Content review and acceptance are subject to platform requirements and title-specific rights clearance.</p><a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">Visit BookMyShow ↗</a></div>
                 </article>
               </div>
             </div>
@@ -169,7 +200,7 @@ function Home() {
           </div>
         </section>
 
-        <section id="creators" className="border-b border-line bg-surface py-14 sm:py-20">
+        <section id="audiences" className="border-b border-line bg-surface py-14 sm:py-20">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
             <div className="max-w-2xl">
               <h2 className="font-display text-3xl font-semibold tracking-tight text-fg sm:text-4xl">
@@ -228,7 +259,7 @@ function Home() {
                 <div>
                   <h3 className="font-display text-2xl font-semibold text-fg">Investors</h3>
                   <p className="mt-3 text-sm leading-relaxed text-muted">
-                    Track approved title participation and investment records.
+                    Request access to approved participation records. Access is subject to review and separate written agreements.
                   </p>
                 </div>
                 <div className="mt-8 pt-5 border-t border-line">

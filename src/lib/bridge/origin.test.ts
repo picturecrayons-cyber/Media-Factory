@@ -37,6 +37,7 @@ describe("Bridge canonical origin", () => {
 
   it("preserves approved Production and explicit Bridge Preview origins", () => {
     assert.equal(resolveBridgeCanonicalOrigin(BRIDGE_CANONICAL_ORIGIN), BRIDGE_CANONICAL_ORIGIN);
+    assert.equal(resolveBridgeCanonicalOrigin("https://bridge.crayonspictures.in"), "https://bridge.crayonspictures.in");
     assert.equal(resolveBridgeCanonicalOrigin(PREVIEW + "/dashboard"), PREVIEW);
   });
 

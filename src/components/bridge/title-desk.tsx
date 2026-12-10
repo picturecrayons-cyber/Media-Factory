@@ -46,32 +46,49 @@ export function TitlePosterGallery({ titles }: { titles: BridgeTitle[] }) {
 }
 
 function TitleGalleryCard({ title }: { title: BridgeTitle }) {
+  const [posterRetryKey, setPosterRetryKey] = useState(0);
   const assetsQ = useQuery({
     queryKey: ["bridge-title-gallery-assets", title.id],
     queryFn: () => listTitleAssets({ data: { titleId: title.id } }),
     staleTime: 60_000,
     retry: 1,
   });
+  const hasPoster = (assetsQ.data?.assets ?? []).some((asset) =>
+    asset.verified && ["poster_vertical", "poster"].includes(asset.kind)
+  );
   return (
-    <Link
-      to="/title/$id"
-      params={{ id: title.id }}
-      className="group min-w-0 overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-accent"
-      aria-label={`Open ${title.name}`}
-    >
-      {assetsQ.isPending ? (
-        <div className="grid aspect-[2/3] place-items-center bg-elevated text-xs text-muted">Loading poster…</div>
-      ) : assetsQ.isError ? (
-        <div className="grid aspect-[2/3] place-items-center bg-elevated px-3 text-center text-xs text-muted">Poster unavailable</div>
-      ) : (
-        <AssetPosterSlot assets={assetsQ.data?.assets ?? []} />
-      )}
-      <div className="space-y-1 p-3">
-        <p className="line-clamp-2 min-h-10 text-sm font-semibold group-hover:text-accent">{title.name}</p>
-        <p className="truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</p>
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</p>
-      </div>
-    </Link>
+    <article className="group min-w-0 overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-accent">
+      <Link
+        to="/title/$id"
+        params={{ id: title.id }}
+        className="block min-w-0"
+        aria-label={`Open ${title.name}`}
+      >
+        {assetsQ.isPending ? (
+          <div className="grid aspect-[2/3] place-items-center bg-elevated text-xs text-muted">Loading poster assets…</div>
+        ) : assetsQ.isError ? (
+          <div className="grid aspect-[2/3] place-items-center bg-elevated px-3 text-center text-xs text-muted">Poster assets unavailable</div>
+        ) : (
+          <AssetPosterSlot assets={assetsQ.data?.assets ?? []} retryKey={posterRetryKey} />
+        )}
+        <div className="space-y-1 p-3">
+          <p className="line-clamp-2 min-h-10 text-sm font-semibold group-hover:text-accent">{title.name}</p>
+          <p className="truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</p>
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</p>
+        </div>
+      </Link>
+      {hasPoster ? (
+        <div className="px-3 pb-3">
+          <button
+            type="button"
+            className="text-xs font-semibold text-muted underline underline-offset-2 hover:text-accent"
+            onClick={() => setPosterRetryKey((value) => value + 1)}
+          >
+            Retry poster preview
+          </button>
+        </div>
+      ) : null}
+    </article>
   );
 }
 

@@ -24,6 +24,7 @@ function Signup() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPasswords, setShowPasswords] = useState(false);
   const [accountType, setAccountType] = useState<AccountChoice>(initialChoice);
 
   const [error, setError] = useState<string | null>(null);
@@ -219,18 +220,18 @@ function Signup() {
 
   return (
     <main className="grid min-h-screen place-items-center bg-bg p-6">
-      <div className="w-full max-w-md space-y-6 rounded-2xl border border-line bg-surface p-7 shadow-sm">
+      <div className="w-full max-w-lg space-y-5 rounded-2xl border border-line bg-surface p-5 shadow-sm sm:p-7">
         <div className="flex flex-col items-center text-center">
           <BrandMark />
           <h1 className="mt-4 font-display text-2xl font-semibold tracking-tight text-fg">
             Create an account
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Join Crayons Bridge to clear rights, license content, and distribute.
+            Create your secure workspace.
           </p>
         </div>
 
-        <form className="space-y-4" onSubmit={(e) => void onSubmit(e)}>
+        <form className="space-y-3.5" onSubmit={(e) => void onSubmit(e)}>
           <label className="block text-sm font-medium text-fg">
             Full name
             <input
@@ -259,10 +260,7 @@ function Signup() {
 
           <fieldset className="space-y-1.5">
             <legend className="block text-sm font-medium text-fg">I am a:</legend>
-            <p id="account-type-help" className="text-xs text-muted">
-              Choose the workspace that matches your role. Access is restricted by permissions after sign-in.
-            </p>
-            <div role="radiogroup" aria-describedby="account-type-help" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div role="radiogroup" aria-label="Choose your workspace" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {[
                 { id: "independent_creator" as const, label: "Creator / Filmmaker", detail: "Submit and manage your own titles" },
                 { id: "studio" as const, label: "Studio / Production", detail: "Manage a company slate" },
@@ -270,7 +268,7 @@ function Signup() {
               ].map((opt) => (
                 <label
                   key={opt.id}
-                  className={`flex min-h-24 cursor-pointer flex-col items-start justify-center gap-1 rounded-xl border p-3 text-left transition focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 ${
+                  className={`flex min-h-20 cursor-pointer flex-col items-start justify-center gap-1 rounded-xl border p-3 text-left transition focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 ${
                     accountType === opt.id
                       ? "border-accent bg-accent-soft text-accent shadow-xs"
                       : "border-line bg-elevated text-muted hover:border-line-strong hover:text-fg"
@@ -286,20 +284,17 @@ function Signup() {
                   />
                   <span className="text-sm font-semibold">{opt.label}</span>
                   <span className="text-xs leading-relaxed">{opt.detail}</span>
-                  <span className="text-xs font-semibold" aria-live="polite">
-                    {accountType === opt.id ? "Selected" : "Select role"}
-                  </span>
                 </label>
               ))}
             </div>
           </fieldset>
 
           <label className="block text-sm font-medium text-fg">
-            Password
+            <span className="flex items-center justify-between">Password<button type="button" onClick={() => setShowPasswords((visible) => !visible)} aria-pressed={showPasswords} aria-label={showPasswords ? "Hide passwords" : "Show passwords"} className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-fg"><svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M2.5 12s3.4-7 9.5-7 9.5 7 9.5 7-3.4 7-9.5 7-9.5-7-9.5-7z"/><circle cx="12" cy="12" r="2.5"/></svg></button></span>
             <input
               required
               autoComplete="new-password"
-              type="password"
+              type={showPasswords ? "text" : "password"}
               minLength={8}
               value={password}
               onChange={(e) => setPassword(e.target.value)}

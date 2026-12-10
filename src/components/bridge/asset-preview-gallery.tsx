@@ -27,26 +27,56 @@ function prettySize(bytes: number | null) {
 }
 
 
-export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
+export function AssetPosterSlot({ assets, retryKey = 0 }: { assets: PreviewAsset[]; retryKey?: number }) {
   const poster = assets.find((asset) =>
     asset.verified && ["poster_vertical", "poster"].includes(asset.kind) && isImage(asset)
   );
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     let active = true;
+    const timeout = poster ? setTimeout(() => {
+      if (active) {
+        setLoading(false);
+        setFailed(true);
+      }
+    }, 15_000) : undefined;
     setUrl(null);
     setFailed(false);
+    setLoading(Boolean(poster));
     if (!poster) return () => { active = false; };
     void requestAssetDownload({ data: { assetId: poster.id } })
       .then((signed) => {
-        if (active && signed?.url) setUrl(previewUrlFor(signed.url, poster.kind, poster.contentType));
-        else if (active) setFailed(true);
+        if (!active) return;
+        if (timeout) clearTimeout(timeout);
+        if (signed?.url) {
+          try {
+            setUrl(previewUrlFor(signed.url, poster.kind, poster.contentType));
+            setFailed(false);
+            setLoading(false);
+          } catch {
+            setLoading(false);
+            setFailed(true);
+          }
+        } else {
+          setLoading(false);
+          setFailed(true);
+        }
       })
-      .catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
-  }, [poster?.id]);
+      .catch(() => {
+        if (active) {
+          if (timeout) clearTimeout(timeout);
+          setLoading(false);
+          setFailed(true);
+        }
+      });
+    return () => {
+      active = false;
+      if (timeout) clearTimeout(timeout);
+    };
+  }, [poster?.id, retryKey]);
 
   return (
     <div className="aspect-[2/3] overflow-hidden rounded-xl border border-line bg-elevated">
@@ -55,11 +85,11 @@ export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
           src={url}
           alt="Verified vertical poster"
           className="h-full w-full object-contain"
-          onError={() => setFailed(true)}
+          onError={() => { setLoading(false); setFailed(true); }}
         />
       ) : (
         <div className="grid h-full place-items-center px-4 text-center text-xs text-muted">
-          {poster && !failed ? "Loading poster preview…" : poster ? "Poster preview unavailable" : "Add vertical poster"}
+          {poster && loading ? "Loading poster preview…" : poster ? "Poster preview unavailable" : "Add vertical poster"}
         </div>
       )}
     </div>
