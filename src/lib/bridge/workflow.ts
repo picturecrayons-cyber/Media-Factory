@@ -45,7 +45,7 @@ export async function saveLoopLicense(
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
-      '["CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},${data.exclusivity},
+      ${JSON.stringify(["CRAYONS_LOOP",data.exploitationModel])}::jsonb,${data.windowStart},${data.windowEnd},${data.exclusivity},
       ${JSON.stringify([
         {
           agreementReference: data.agreementReference,
@@ -53,6 +53,8 @@ export async function saveLoopLicense(
           commercialTerms: {
             rightsOwnerSharePct: data.rightsOwnerSharePct,
             distributorSharePct: data.distributorSharePct,
+            exploitationModel: data.exploitationModel,
+            agreementVersion: data.agreementVersion,
           },
         },
       ])}::jsonb,'DRAFT',${actor.userId}) returning id`;
