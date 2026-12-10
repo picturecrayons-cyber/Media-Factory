@@ -95,9 +95,13 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
                 </button>
               </div>
             ) : null}
-            {lic.owner_accepted_at ? <p className="text-xs text-muted">Accepted: {lic.owner_accepted_at}</p>
-              <p className="text-xs text-muted">Acceptance method: {lic.owner_acceptance_method ?? "Not recorded"} · Terms version: {lic.agreement_version}</p>
-              <p className="text-xs text-muted">Terms hash: {lic.owner_acceptance_terms_hash ? `${lic.owner_acceptance_terms_hash.slice(0, 12)}…` : "Not recorded"}</p> : null}
+            {lic.owner_accepted_at ? (
+              <div className="space-y-1">
+                <p className="text-xs text-muted">Accepted: {lic.owner_accepted_at}</p>
+                <p className="text-xs text-muted">Acceptance method: {lic.owner_acceptance_method ?? "Not recorded"} · Terms version: {lic.agreement_version}</p>
+                <p className="text-xs text-muted">Terms hash: {lic.owner_acceptance_terms_hash ? `${lic.owner_acceptance_terms_hash.slice(0, 12)}…` : "Not recorded"}</p>
+              </div>
+            ) : null}
           </article>
         ))}
         {!licenses.isPending && licenses.data?.licenses.length === 0 ? <p className="text-sm text-muted">No licence proposals for this title.</p> : null}
