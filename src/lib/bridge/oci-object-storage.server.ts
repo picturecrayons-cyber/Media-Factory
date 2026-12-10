@@ -95,6 +95,7 @@ function signHeaders(opts: {
   url: URL;
   body?: string;
   contentType?: string;
+  headers?: Record<string, string>;
 }) {
   const method = opts.method.toLowerCase();
   const date = new Date().toUTCString();
@@ -103,6 +104,15 @@ function signHeaders(opts: {
   const lines = [`(request-target): ${requestTarget}`, `host: ${host}`, `date: ${date}`];
   const signedHeaders = ["(request-target)", "host", "date"];
   const headers: Record<string, string> = { host, date };
+  for (const [rawName, value] of Object.entries(opts.headers ?? {})) {
+    const name = rawName.toLowerCase();
+    if (!/^[a-z0-9-]+$/.test(name) || /[\r\n]/.test(value)) {
+      throw new Error("OCI request contains an invalid signed header");
+    }
+    headers[name] = value;
+    lines.push(`${name}: ${value}`);
+    signedHeaders.push(name);
+  }
 
   if (opts.body !== undefined) {
     const contentType = opts.contentType || "application/json";
@@ -135,6 +145,7 @@ async function signedFetch(opts: {
   path: string;
   body?: unknown;
   timeoutMs?: number;
+  headers?: Record<string, string>;
 }) {
   const url = new URL(opts.path, endpoint(opts.cfg.region));
   const body = opts.body === undefined ? undefined : JSON.stringify(opts.body);
@@ -144,6 +155,7 @@ async function signedFetch(opts: {
     url,
     body,
     contentType: body === undefined ? undefined : "application/json",
+    headers: opts.headers,
   });
   const safeHeaders = Object.fromEntries(
     Object.entries(headers).map(([key, value]) => [toLatin1(key), toLatin1(value)]),
@@ -432,7 +444,7 @@ export function titleAssetKey(opts: { ownerUserId: string; titleId: string; kind
  * The caller streams this response to an authorized client; no PAR URL or
  * object path is returned to the browser.
  */
-export async function fetchObjectResponse(key: string, bucket?: string) {
+export async function fetchObjectResponse(key: string, bucket?: string, range?: string) {
   const cfg = config();
   const targetBucket = bucket?.trim() || cfg.bucket;
   const namespace = await resolveNamespace(cfg);
@@ -440,5 +452,11 @@ export async function fetchObjectResponse(key: string, bucket?: string) {
   // The response body is streamed after fetch() resolves. Allow enough time
   // for a large poster to finish instead of aborting the body at the default
   // 15-second control-plane deadline.
-  return signedFetch({ cfg, method: "GET", path, timeoutMs: 120_000 });
+  return signedFetch({
+    cfg,
+    method: "GET",
+    path,
+    timeoutMs: 120_000,
+    headers: range ? { range } : undefined,
+  });
 }

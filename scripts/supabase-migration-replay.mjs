@@ -50,9 +50,19 @@ if (
   );
 }
 
-const names = (await readdir(MIGRATIONS_DIR))
+const CANDIDATE_MIGRATIONS = new Set([
+  "20261209123000_bridge_authoritative_rights_oci_provenance.sql",
+]);
+const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
+const candidateNames = allNames.filter((name) => CANDIDATE_MIGRATIONS.has(name));
+const names = allNames.filter((name) => !CANDIDATE_MIGRATIONS.has(name));
+if (candidateNames.length !== CANDIDATE_MIGRATIONS.size) {
+  throw new Error(
+    `Expected ${CANDIDATE_MIGRATIONS.size} candidate migrations; found ${candidateNames.length}`,
+  );
+}
 
 if (names.length !== EXPECTED_MIGRATIONS) {
   throw new Error(
@@ -445,6 +455,93 @@ try {
       throw new Error(`Migration failed: ${name}: ${error?.message || error}`);
     }
     console.log(`[migration-replay] applied ${name}`);
+  }
+
+  // Production has a verified creator-document vault table that predates the
+  // recovered 71-row migration ledger. Recreate its empty schema and deny-client
+  // baseline only in this disposable local replay database; never copy document rows.
+  const creatorDocumentsBaseline = await client.query(`
+    select to_regclass('public.bridge_creator_documents') is not null as exists
+  `);
+  if (!creatorDocumentsBaseline.rows[0].exists) {
+    await client.query(`
+      create table public.bridge_creator_documents (
+        id text primary key,
+        owner_user_id text not null
+          references public.bridge_profiles(user_id) on delete restrict,
+        owner_account_type text not null
+          check (owner_account_type in ('independent_creator','studio')),
+        owner_organization_id text,
+        document_type text not null
+          check (document_type in (
+            'FINISHED_FILM_AGREEMENT','STORY_CONCEPT_AGREEMENT','DISTRIBUTION_AGREEMENT',
+            'OWNERSHIP_CHAIN_OF_TITLE','AUTHOR_ASSIGNMENT','MUSIC_RIGHTS','OTHER'
+          )),
+        file_name text not null,
+        content_type text not null,
+        byte_size bigint,
+        storage_key text not null unique,
+        status text not null default 'PENDING_UPLOAD'
+          check (status in ('PENDING_UPLOAD','VERIFIED','REVOKED')),
+        created_by text not null
+          references public.bridge_profiles(user_id) on delete restrict,
+        verified_at timestamptz,
+        revoked_at timestamptz,
+        created_at timestamptz not null default now(),
+        updated_at timestamptz not null default now(),
+        constraint bridge_creator_documents_owner_scope_check
+          check (
+            (owner_account_type='independent_creator' and owner_organization_id is null)
+            or owner_account_type='studio'
+          )
+      );
+      alter table public.bridge_creator_documents enable row level security;
+      revoke all on table public.bridge_creator_documents from public,anon,authenticated;
+      grant all on table public.bridge_creator_documents to postgres,service_role;
+    `);
+    console.log("[migration-replay] restored verified empty creator-document vault baseline locally; no Production rows copied");
+  }
+
+  // Production already contains the verified title-document evidence link table,
+  // but this object predates the recovered migration ledger. Restore its empty,
+  // verified schema only in the disposable replay DB; never copy Production rows.
+  const titleDocumentLinksBaseline = await client.query(
+    "select to_regclass('public.bridge_title_document_links') is not null as exists",
+  );
+  if (!titleDocumentLinksBaseline.rows[0].exists) {
+    await client.query(`
+      create table public.bridge_title_document_links (
+        id uuid primary key default gen_random_uuid(),
+        title_id text not null references public.bridge_titles(id) on delete cascade,
+        document_id text not null references public.bridge_creator_documents(id) on delete restrict,
+        evidence_type text not null,
+        linked_by text not null references public.bridge_profiles(user_id) on delete restrict,
+        created_at timestamptz not null default now(),
+        unique (title_id, document_id, evidence_type)
+      );
+      create index bridge_title_document_links_title_idx
+        on public.bridge_title_document_links(title_id, created_at desc);
+      alter table public.bridge_title_document_links enable row level security;
+      revoke all on table public.bridge_title_document_links from public, anon, authenticated;
+      grant all on table public.bridge_title_document_links to postgres, service_role;
+    `);
+    console.log("[migration-replay] restored verified empty title-document link baseline locally; no Production rows copied");
+  }
+
+  // Replay the PR's additive candidate migration only after the immutable
+  // Production-ledger migrations have passed manifest verification. This runs
+  // exclusively against the disposable local Supabase database above.
+  for (const name of candidateNames) {
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(sql);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error(`Candidate migration failed: ${name}: ${error?.message || error}`);
+    }
+    console.log(`[migration-replay] applied candidate ${name} to local replay DB only`);
   }
 
   // Production's current Bridge Data API security baseline is not fully
