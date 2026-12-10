@@ -9,6 +9,7 @@ import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
+import { validateLoopCommercialTerms } from "./loop-commercial-terms";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -78,6 +79,104 @@ function iso(v: string | Date | null) {
   return v instanceof Date ? v.toISOString() : String(v);
 }
 
+type LoopPublicationAsset = {
+  asset_version_id: string;
+  title_id: string;
+  asset_group: string;
+  asset_type: string;
+  version: number;
+  s3_key: string;
+  checksum_sha256: string | null;
+  byte_size: number | string | null;
+  processing_state: string;
+  qc_case_id: string | null;
+  storage_provider: string | null;
+  storage_bucket: string | null;
+  verified_object_key: string | null;
+  storage_verified_at: string | Date | null;
+  storage_checksum_sha256: string | null;
+  storage_byte_size: number | string | null;
+  storage_business_state: string | null;
+  restore_state: string | null;
+  legal_hold: boolean | null;
+  commercial_hold: boolean | null;
+};
+
+type LoopPublicationAssetSet = {
+  master: LoopPublicationAsset | null;
+  poster: LoopPublicationAsset | null;
+};
+
+function isLoopPublicationAssetStorageVerified(asset: LoopPublicationAsset | null | undefined): boolean {
+  return Boolean(
+    asset &&
+    asset.processing_state === "PASSED" &&
+    /^[a-f0-9]{64}$/i.test(asset.checksum_sha256 || "") &&
+    Number.isSafeInteger(Number(asset.byte_size)) && Number(asset.byte_size) > 0 &&
+    asset.storage_provider === "OCI" &&
+    Boolean(asset.storage_bucket?.trim()) &&
+    asset.verified_object_key === asset.s3_key &&
+    asset.storage_verified_at &&
+    asset.storage_checksum_sha256?.toLowerCase() === asset.checksum_sha256?.toLowerCase() &&
+    Number(asset.storage_byte_size) === Number(asset.byte_size) &&
+    asset.storage_business_state?.toUpperCase() === "ACTIVE" &&
+    asset.restore_state?.toUpperCase() === "READY" &&
+    asset.legal_hold === false &&
+    asset.commercial_hold === false
+  );
+}
+
+async function loadLoopPublicationAssets(
+  sql: Sql,
+  titleIds: string[],
+): Promise<Map<string, LoopPublicationAssetSet>> {
+  const result = new Map<string, LoopPublicationAssetSet>();
+  if (titleIds.length === 0) return result;
+
+  const rows = await sql<LoopPublicationAsset>`
+    select distinct on (v.title_id, v.asset_group)
+      v.id as asset_version_id, v.title_id, v.asset_group, v.asset_type, v.version,
+      v.s3_key, v.checksum_sha256, v.byte_size, v.processing_state,
+      qc.id as qc_case_id,
+      a.storage_provider, a.storage_bucket, a.verified_object_key, a.storage_verified_at,
+      a.checksum_sha256 as storage_checksum_sha256, a.byte_size as storage_byte_size,
+      a.storage_business_state, a.restore_state, a.legal_hold, a.commercial_hold
+    from bridge_titles t
+    join bridge_asset_versions v on v.title_id=t.id and (
+      (v.asset_group='VIDEO' and t.master_key is not null and v.s3_key=t.master_key)
+      or
+      (v.asset_group='ARTWORK' and t.poster_key is not null and v.s3_key=t.poster_key)
+    )
+    left join lateral (
+      select a.storage_provider, a.storage_bucket, a.verified_object_key, a.storage_verified_at,
+        a.checksum_sha256, a.byte_size, a.storage_business_state, a.restore_state,
+        a.legal_hold, a.commercial_hold
+      from bridge_assets a
+      where a.title_id=v.title_id and a.s3_key=v.s3_key
+      order by a.created_at desc
+      limit 1
+    ) a on true
+    left join lateral (
+      select q.id
+      from bridge_qc_cases q
+      where q.title_id=v.title_id and q.asset_version_id=v.id
+        and q.status='PASSED' and q.reviewed_by is not null and q.reviewed_at is not null
+      order by q.reviewed_at desc
+      limit 1
+    ) qc on true
+    where t.id = any(${titleIds})
+    order by v.title_id, v.asset_group, v.version desc, v.created_at desc
+  `;
+
+  for (const row of rows) {
+    const current = result.get(row.title_id) ?? { master: null, poster: null };
+    if (row.asset_group === "VIDEO") current.master = row;
+    if (row.asset_group === "ARTWORK") current.poster = row;
+    result.set(row.title_id, current);
+  }
+  return result;
+}
+
 /** Pre-flight verification checking rights, assets, QC and operator authority */
 export async function verifyDistributionPreflight(
   sql: Sql,
@@ -115,6 +214,8 @@ export async function verifyDistributionPreflight(
   }
 
   const reasons: string[] = [];
+  const assetReadiness = await loadLoopPublicationAssets(sql, [titleId]);
+  const assetVersions = assetReadiness.get(titleId) ?? { master: null, poster: null };
   if (!rightsRequest || !rightsRequest.windowStart || !rightsRequest.windowEnd ||
       rightsRequest.territories.length!==1 || rightsRequest.territories[0]!=="WORLDWIDE" ||
       rightsRequest.exploitationModels.length!==1 || rightsRequest.exploitationModels[0]!=="TVOD")
@@ -161,15 +262,19 @@ export async function verifyDistributionPreflight(
     }
   }
 
-  const reviews = await sql<{ qc_ok: boolean; legal_ok: boolean }>`
-    select exists(select 1 from bridge_qc_cases q where q.title_id=${titleId} and q.status='PASSED'
-      and q.reviewer_findings->0->>'masterKey'=${title.master_key}
-      and q.reviewer_findings->0->>'posterKey'=${title.poster_key}) as qc_ok,
-    exists(select 1 from bridge_legal_cases l where l.title_id=${titleId} and l.status='APPROVED'
+  const reviews = await sql<{ legal_ok: boolean }>`
+    select exists(select 1 from bridge_legal_cases l where l.title_id=${titleId} and l.status='APPROVED'
       and l.evidence->0->>'grantId'=${rightsGrantId}) as legal_ok
   `;
-  if (!reviews[0]?.qc_ok) reasons.push("Recorded QC approval for the current assets is required.");
   if (!reviews[0]?.legal_ok) reasons.push("Recorded legal approval for this license is required.");
+  if (!assetVersions.master || !isLoopPublicationAssetStorageVerified(assetVersions.master))
+    reasons.push("A current immutable master asset version with matching OCI checksum and byte-size verification is required.");
+  else if (!assetVersions.master.qc_case_id)
+    reasons.push("QC approval must reference the current master asset version.");
+  if (!assetVersions.poster || !isLoopPublicationAssetStorageVerified(assetVersions.poster))
+    reasons.push("A current immutable poster/artwork asset version with matching OCI checksum and byte-size verification is required.");
+  else if (!assetVersions.poster.qc_case_id)
+    reasons.push("QC approval must reference the current poster/artwork asset version.");
 
   // Publication is blocked until every explicit consumer-release certification is recorded.
   const gateRows = await sql<{
@@ -199,14 +304,12 @@ export async function verifyDistributionPreflight(
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  if (
-    !commercialTerms ||
-    commercialTerms.rightsOwnerSharePct !== 80 ||
-    commercialTerms.distributorSharePct !== 20 ||
-    commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
-  )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+  const commercialValidation = validateLoopCommercialTerms(
+    titleId,
+    commercialTerms,
+    rightsRequest?.exploitationModels,
+  );
+  if (!commercialValidation.valid) reasons.push(commercialValidation.reason);
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -219,6 +322,7 @@ export async function verifyDistributionPreflight(
     title,
     rightsGrantId,
     commercialTerms,
+    assetVersions,
   };
 }
 
@@ -312,7 +416,6 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       listed: boolean | null;
       published: boolean | null;
       playback_path: string | null;
-      qc_approved: boolean;
       legal_grant_ids: string[] | null;
       ott_preparation_status: string | null;
       packaging_status: string | null;
@@ -324,12 +427,6 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
              p.loop_title_id, p.authorization_status, p.window_start, p.window_end,
              p.territories, p.languages, p.exploitation_models,
              l.status as loop_status, l.listed, l.published, l.playback_path,
-             exists(
-               select 1 from bridge_qc_cases q
-               where q.title_id=b.id and q.status='PASSED'
-                 and q.reviewer_findings->0->>'masterKey'=b.master_key
-                 and q.reviewer_findings->0->>'posterKey'=b.poster_key
-             ) as qc_approved,
              coalesce((
                select jsonb_agg(lc.evidence->0->>'grantId')
                from bridge_legal_cases lc
@@ -344,6 +441,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       limit 200
     `;
 
+    const assetReadiness = await loadLoopPublicationAssets(sql, rows.map((row) => row.id));
     const grants = await sql<BridgeRightsGrant & { title_id: string; evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null }>`
       select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
       from bridge_rights_grants where status = 'VALID'
@@ -367,10 +465,15 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
-          commercialTerms?.distributorSharePct === 20 &&
-          commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+        const commercialValidation = validateLoopCommercialTerms(r.id, commercialTerms, r.exploitation_models || []);
+        const commercialTermsValid = commercialValidation.valid;
+        const currentAssets = assetReadiness.get(r.id) ?? { master: null, poster: null };
+        const masterStorageVerified = isLoopPublicationAssetStorageVerified(currentAssets.master);
+        const posterStorageVerified = isLoopPublicationAssetStorageVerified(currentAssets.poster);
+        const qcApproved = Boolean(
+          masterStorageVerified && currentAssets.master?.qc_case_id &&
+          posterStorageVerified && currentAssets.poster?.qc_case_id
+        );
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -393,7 +496,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           publicationWindowOpen &&
           legalApproved &&
           commercialTermsValid &&
-          Boolean(r.qc_approved) &&
+          qcApproved &&
           gatesReady &&
           [
             "LICENSING_READY",
@@ -410,9 +513,16 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push("A matching rights grant and explicit publication dimensions are required");
         if (!publicationWindowOpen)
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
-        if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
+        if (!masterStorageVerified)
+          blockers.push("A current master asset version with matching OCI checksum and byte-size verification is required");
+        else if (!currentAssets.master?.qc_case_id)
+          blockers.push("QC approval must reference the current master asset version");
+        if (!posterStorageVerified)
+          blockers.push("A current poster/artwork asset version with matching OCI checksum and byte-size verification is required");
+        else if (!currentAssets.poster?.qc_case_id)
+          blockers.push("QC approval must reference the current poster/artwork asset version");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (!commercialTermsValid) blockers.push(commercialValidation.reason);
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
@@ -439,6 +549,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           language: r.language,
           hasMaster: Boolean(r.master_key),
           hasPoster: Boolean(r.poster_key),
+          hasMasterVersion: masterStorageVerified,
+          hasPosterVersion: posterStorageVerified,
           ready: isReady,
           blockers,
           publication: r.loop_title_id
@@ -486,10 +598,11 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         expires_at: string | Date; owner_user_id: string; exclusivity: string;
         rights_owner_share_percent: number | string | null;
         distributor_share_percent: number | string | null;
+        agreement_version: string;
         approved_rights_model: string; approved_term_type: string;
         approved_third_party_distribution_policy: string; agreement_document_id: string;
       }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id,exclusivity,
-          rights_owner_share_percent,distributor_share_percent,approved_rights_model,
+          rights_owner_share_percent,distributor_share_percent,agreement_version,approved_rights_model,
           approved_term_type,approved_third_party_distribution_policy,agreement_document_id
         from bridge_title_licenses
         where title_id=${data.bridgeTitleId} and status in ('APPROVED','AUTHORIZED')
@@ -544,58 +657,47 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) {
         throw new Error("Loop destination window must exactly match the owner-accepted Bridge licence term.");
       }
+      const ownerShare = Number(activeLicense.rights_owner_share_percent);
+      const distributorShare = Number(activeLicense.distributor_share_percent);
+      const commercialValidation = validateLoopCommercialTerms(
+        titleIdForCommercialValidation(data.bridgeTitleId),
+        preflight.commercialTerms,
+        data.exploitationModels,
+      );
       if (
-        Number(activeLicense.rights_owner_share_percent) !== 80 ||
-        Number(activeLicense.distributor_share_percent) !== 20 ||
-        Number(preflight.commercialTerms?.rightsOwnerSharePct) !== 80 ||
-        Number(preflight.commercialTerms?.distributorSharePct) !== 20
+        !commercialValidation.valid ||
+        !Number.isFinite(ownerShare) || !Number.isFinite(distributorShare) ||
+        Math.abs(ownerShare + distributorShare - 100) >= 0.0001 ||
+        ownerShare !== Number(preflight.commercialTerms?.rightsOwnerSharePct) ||
+        distributorShare !== Number(preflight.commercialTerms?.distributorSharePct) ||
+        activeLicense.agreement_version !== preflight.commercialTerms?.agreementVersion
       ) {
-        throw new Error("Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms.");
+        throw new Error("Approved title licence and matching Bridge grant must carry the same title-specific commercial terms and agreement version.");
       }
       const title = preflight.title;
-      const [qcCase] = await sql<{ id: string }>`select id from bridge_qc_cases
-        where title_id=${title.id} and status='PASSED'
-          and reviewer_findings->0->>'masterKey'=${title.master_key}
-          and reviewer_findings->0->>'posterKey'=${title.poster_key}
-        order by reviewed_at desc limit 1`;
+      const masterAsset = preflight.assetVersions.master;
+      const posterAsset = preflight.assetVersions.poster;
+      if (
+        !masterAsset || !posterAsset ||
+        !isLoopPublicationAssetStorageVerified(masterAsset) ||
+        !isLoopPublicationAssetStorageVerified(posterAsset)
+      ) {
+        throw new Error("Loop package requires current immutable, OCI-verified master and poster asset versions.");
+      }
+      const [masterQcCase] = await sql<{ id: string }>`select id from bridge_qc_cases
+        where id=${masterAsset.qc_case_id} and title_id=${title.id}
+          and asset_version_id=${masterAsset.asset_version_id}
+          and status='PASSED' and reviewed_by is not null and reviewed_at is not null`;
+      const [posterQcCase] = await sql<{ id: string }>`select id from bridge_qc_cases
+        where id=${posterAsset.qc_case_id} and title_id=${title.id}
+          and asset_version_id=${posterAsset.asset_version_id}
+          and status='PASSED' and reviewed_by is not null and reviewed_at is not null`;
       const [legalCase] = await sql<{ id: string }>`select id from bridge_legal_cases
         where title_id=${title.id} and status='APPROVED'
           and evidence->0->>'grantId'=${preflight.rightsGrantId}
         order by reviewed_at desc limit 1`;
-      if (!qcCase || !legalCase) {
-        throw new Error("Current asset QC and grant-specific Legal approval are required for the Loop destination package.");
-      }
-      const assetRows = await sql<{
-        asset_version_id: string; kind: string; verified_object_key: string | null;
-        storage_provider: string | null; storage_bucket: string | null;
-        storage_verified_at: string | Date | null; checksum_sha256: string | null;
-        byte_size: number | string | null; storage_business_state: string;
-        restore_state: string; legal_hold: boolean; commercial_hold: boolean;
-      }>`select id as asset_version_id,kind,verified_object_key,storage_provider,storage_bucket,
-          storage_verified_at,checksum_sha256,byte_size,storage_business_state,restore_state,
-          legal_hold,commercial_hold
-        from bridge_assets
-        where title_id=${title.id}
-          and (
-            (kind='master' and (s3_key=${title.master_key} or verified_object_key=${title.master_key}))
-            or
-            (kind in ('poster','poster_vertical') and (s3_key=${title.poster_key} or verified_object_key=${title.poster_key}))
-          )
-        order by created_at desc`;
-      const masterAsset = assetRows.find((asset) => asset.kind === "master");
-      const posterAsset = assetRows.find((asset) => asset.kind === "poster" || asset.kind === "poster_vertical");
-      const verifiedAsset = (asset: typeof assetRows[number] | undefined) =>
-        Boolean(
-          asset?.asset_version_id && asset.verified_object_key &&
-          asset.storage_provider === "OCI" && asset.storage_bucket &&
-          asset.storage_verified_at && /^[a-f0-9]{64}$/i.test(asset.checksum_sha256 || "") &&
-          Number.isSafeInteger(Number(asset.byte_size)) && Number(asset.byte_size) > 0 &&
-          asset.storage_business_state.toUpperCase() === "ACTIVE" &&
-          asset.restore_state.toUpperCase() === "READY" &&
-          !asset.legal_hold && !asset.commercial_hold
-        );
-      if (!masterAsset || !posterAsset || !verifiedAsset(masterAsset) || !verifiedAsset(posterAsset)) {
-        throw new Error("Loop package requires current OCI-verified Primary master and poster asset provenance.");
+      if (!masterQcCase || !posterQcCase || !legalCase) {
+        throw new Error("Current master and artwork version-bound QC plus grant-specific Legal approval are required for the Loop destination package.");
       }
       const existing = await sql<{ id: string }>`select id from loop_titles where bridge_title_id=${title.id} limit 1`;
       const loopTitleId = existing[0]?.id ?? randomUUID();
@@ -669,11 +771,23 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           authorized_at,commercial_model,distributor_exclusivity,revenue_share_percent
         ) values (
           ${randomUUID()},${title.id},'CRAYONS_LOOP',${packageVersion?.next_version ?? 1},
-          ${preflight.rightsGrantId},${qcCase.id},${legalCase.id},
+          ${preflight.rightsGrantId},${masterQcCase.id},${legalCase.id},
           ${JSON.stringify([masterAsset.asset_version_id,posterAsset.asset_version_id])}::jsonb,
-          ${JSON.stringify({titleId:title.id,loopTitleId,slug:title.slug,title:title.name,language:title.language})}::jsonb,
+          ${JSON.stringify({
+            manifestVersion: 1,
+            titleId: title.id,
+            loopTitleId,
+            slug: title.slug,
+            title: title.name,
+            language: title.language,
+            qcCaseIds: [masterQcCase.id, posterQcCase.id],
+            assets: [
+              { role: "MASTER", assetVersionId: masterAsset.asset_version_id, version: masterAsset.version, sha256: masterAsset.checksum_sha256, byteSize: Number(masterAsset.byte_size) },
+              { role: "POSTER", assetVersionId: posterAsset.asset_version_id, version: posterAsset.version, sha256: posterAsset.checksum_sha256, byteSize: Number(posterAsset.byte_size) },
+            ],
+          })}::jsonb,
           ${JSON.stringify({accessTier:data.accessTier,commercialTerms:preflight.commercialTerms || null})}::jsonb,
-          'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',20
+          'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',${distributorShare}
         ) returning id`;
       if (!destinationPackage?.id) throw new Error("Authorized Loop destination package was not created.");
       // Title licence approval remains distinct from each destination authorization.
@@ -683,7 +797,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) values (
         ${`title-license:${activeLicense.id}:destination:CRAYONS_LOOP:authorized:v1`},${owner.owner_user_id},'LICENSING',
         ${`Your title is licensed to Crayons Loop: ${title.name}`},
-        ${`Bridge authorized Crayons Loop. Digital TVOD, non-exclusive, 80% rights-holder share / 20% Loop commission, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
+        ${`Bridge authorized Crayons Loop. Digital TVOD, non-exclusive, ${ownerShare}% rights-holder share / ${distributorShare}% Loop commission, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
         ${`/title/${title.id}?tab=licensing`},'bridge_title',${title.id}
       ) on conflict(event_key) do nothing`;
       await writeAudit({
