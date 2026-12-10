@@ -22,7 +22,8 @@ export async function requireActiveTitleLegalReviewerAssignment(
       and reviewer_role='LEGAL'
       and status='ACTIVE'
       and revoked_at is null
-    limit 1`;
+    limit 1
+    for update`;
 
   if (!assignment) {
     throw new Error("An active title-specific Legal Reviewer assignment is required");
