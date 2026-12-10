@@ -94,7 +94,8 @@ async function persistVerifiedAssetScoped(
         'titleId', v.title_id,
         'kind', v.kind,
         'byteSize', $1,
-        'checksum', $9::text,\n        'checksumSha256', $10::text
+        'checksum', $9::text,
+        'checksumSha256', $10::text
       )
     from verified v
     returning entity_id
