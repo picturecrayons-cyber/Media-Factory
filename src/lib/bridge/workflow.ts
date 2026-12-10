@@ -472,6 +472,8 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
           Number.isInteger(loopShare) &&
           ownerShare >= 0 && bridgeShare >= 0 && loopShare >= 0 &&
           ownerShare + bridgeShare + loopShare === 100;
+        const effectiveBridgeShare = validSplit ? bridgeShare : null;
+        const effectiveLoopShare = validSplit ? loopShare : null;
         return {
           ...receipt,
           grossProducerSharePaise:
@@ -479,12 +481,12 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
               ? producerSharePaise(receipt.amountPaise, ownerShare)
               : null,
           grossBridgeSharePaise:
-            receipt.amountPaise !== null && validSplit
-              ? producerSharePaise(receipt.amountPaise, terms.effectiveSharePct.bridge)
+            receipt.amountPaise !== null && effectiveBridgeShare !== null
+              ? producerSharePaise(receipt.amountPaise, effectiveBridgeShare)
               : null,
           grossLoopCommissionPaise:
-            receipt.amountPaise !== null && validSplit
-              ? producerSharePaise(receipt.amountPaise, terms.effectiveSharePct.loop)
+            receipt.amountPaise !== null && effectiveLoopShare !== null
+              ? producerSharePaise(receipt.amountPaise, effectiveLoopShare)
               : null,
         };
       }),
