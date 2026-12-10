@@ -113,43 +113,70 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       values (${data.titleId},${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
       ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
   } else {
-    if (!data.grantId) throw new Error("Select a license draft");
+    if (!data.grantId) throw new Error("Select a licence draft");
     const [grant] = await tx<{
-      status: string;
-      window_start: string | null;
-      window_end: string | null;
-      created_by: string;
-    }>`select status,window_start,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
-    if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (data.decision === "APPROVE" && (!grant.window_start || !grant.window_end)) throw new Error("Confirmed licence start and end dates are required before independent legal approval");
-    const [acceptance] = await tx<{ accepted: boolean }>`select exists (
-      select 1
-      from bridge_title_licenses l
-      where l.title_id=${data.titleId}
-        and l.rights_grant_id=${data.grantId}
-        and l.status='OWNER_ACCEPTED'
-        and l.owner_accepted_at is not null
-        and l.owner_accepted_by=l.owner_user_id
-        and l.agreement_document_id is not null
-        and exists (
-          select 1 from bridge_legal_evidence_reviews r
-          where r.title_id=l.title_id and r.source_kind='creator_document'
-            and r.document_id=l.agreement_document_id and r.decision='ACCEPTED_AS_EVIDENCE'
-        )
-        and exists (
-          select 1
-          from bridge_title_document_links dl
-          join bridge_legal_evidence_reviews r
-            on r.title_id=dl.title_id and r.document_id=dl.document_id
-          where dl.title_id=l.title_id and dl.evidence_type='OWNERSHIP_CHAIN_OF_TITLE'
-            and r.source_kind='creator_document' and r.decision='ACCEPTED_AS_EVIDENCE'
-        )
-    ) as accepted`;
-    if (data.decision === "APPROVE" && !acceptance?.accepted) throw new Error("Owner acceptance, an executed agreement, and independently accepted agreement and ownership evidence are required before legal approval");
+      status: string; window_start: string | null; window_end: string | null;
+      created_by: string; title_id: string;
+    }>`select status,window_start,window_end,created_by,title_id
+      from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
+    if (!grant || grant.status !== "DRAFT") throw new Error("Licence draft is unavailable");
     if (grant.created_by === actor.userId)
       throw new Error("The licence author cannot independently approve their own rights grant");
-    if (data.decision === "APPROVE" && grant.window_end && new Date(grant.window_end) <= new Date())
-      throw new Error("License has expired");
+    if (data.decision === "APPROVE") {
+      const [accepted] = await tx<{ ready: boolean }>`select exists (
+        select 1 from bridge_title_licenses l
+        where l.title_id=${data.titleId} and l.rights_grant_id=${data.grantId}
+          and l.status='OWNER_ACCEPTED' and l.owner_accepted_by=l.owner_user_id
+          and l.owner_accepted_at is not null
+          and l.owner_acceptance_method='BRIDGE_ELECTRONIC_CLICK'
+          and l.owner_acceptance_terms_version=l.agreement_version
+          and l.owner_acceptance_terms_hash ~ '^[0-9a-f]{64}$'
+          and l.agreement_document_id is not null
+          and l.effective_at is not null and l.expires_at is not null
+          and l.expires_at > l.effective_at
+          and exists (
+            select 1 from bridge_legal_evidence_reviews r
+            where r.title_id=l.title_id and r.source_kind='creator_document'
+              and r.document_id=l.agreement_document_id and r.decision='ACCEPTED_AS_EVIDENCE'
+          )
+          and exists (
+            select 1 from bridge_title_document_links dl
+            join bridge_creator_documents d on d.id=dl.document_id
+            join bridge_legal_evidence_reviews r
+              on r.title_id=dl.title_id and r.document_id=dl.document_id
+            where dl.title_id=l.title_id and dl.evidence_type='OWNERSHIP_CHAIN_OF_TITLE'
+              and d.owner_user_id=l.owner_user_id and d.status='VERIFIED' and d.revoked_at is null
+              and r.source_kind='creator_document' and r.decision='ACCEPTED_AS_EVIDENCE'
+          )
+      ) as ready`;
+      if (!accepted?.ready) throw new Error("Owner electronic acceptance, executed agreement, confirmed five-year dates, and independently accepted agreement and ownership evidence are mandatory");
+      if (!grant.window_start || !grant.window_end || new Date(grant.window_end) <= new Date())
+        throw new Error("Confirmed unexpired five-year licence dates are required");
+      const [licenseRow] = await tx<{ effective_at: string; expires_at: string; agreement_version: string; created_by: string }>`select effective_at,expires_at,agreement_version,created_by
+        from bridge_title_licenses where title_id=${data.titleId} and rights_grant_id=${data.grantId}
+          and status='OWNER_ACCEPTED' for update`;
+      if (!licenseRow || licenseRow.created_by === actor.userId ||
+          new Date(licenseRow.effective_at).toISOString() !== new Date(grant.window_start).toISOString() ||
+          new Date(licenseRow.expires_at).toISOString() !== new Date(grant.window_end).toISOString())
+        throw new Error("Independent Legal reviewer and exact owner-accepted date alignment are required");
+      const [evidence] = await tx<{ terms: {
+        rightsOwnerSharePct?: number; bridgePoolSharePct?: number;
+        bridgeShareOfBridgePoolPct?: number; loopShareOfBridgePoolPct?: number;
+        exploitationModel?: string; agreementVersion?: string; netReceiptsDefinition?: string;
+        loopPlatformTerm?: string; buyerSublicenceTermYears?: number; thirdPartySublicensing?: string;
+      } }>`select e as terms from bridge_rights_grants g
+        cross join lateral jsonb_array_elements(g.evidence) e
+        where g.id=${data.grantId} and e ? 'commercialTerms' limit 1`;
+      const terms = evidence?.terms;
+      if (!terms || terms.agreementVersion !== licenseRow.agreement_version ||
+          !terms.exploitationModel || !terms.netReceiptsDefinition ||
+          Number(terms.rightsOwnerSharePct ?? -1) + Number(terms.bridgePoolSharePct ?? -1) !== 100 ||
+          Number(terms.bridgeShareOfBridgePoolPct ?? -1) + Number(terms.loopShareOfBridgePoolPct ?? -1) !== 100 ||
+          terms.loopPlatformTerm !== "ONGOING_UNTIL_REVOKED" ||
+          terms.buyerSublicenceTermYears !== 5 ||
+          terms.thirdPartySublicensing !== "ALLOW_WITHIN_APPROVED_SCOPE")
+        throw new Error("The complete nested commercial waterfall and ongoing Loop term must match owner-accepted terms");
+    }
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
       values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
       ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
