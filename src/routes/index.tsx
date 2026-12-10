@@ -121,8 +121,6 @@ function Home() {
           </nav>
         ) : null}
       </header>
-        </div>
-      </header>
 
       <main>
         <section className="bridge-home-hero border-b border-line bg-white">
