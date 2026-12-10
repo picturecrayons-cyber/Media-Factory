@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { RedirectToSignIn } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { createRightsReadySubmission } from "@/lib/bridge/submissions";
@@ -13,66 +13,156 @@ const LANGUAGES = ["Malayalam", "Tamil", "Telugu", "Kannada", "Hindi", "English"
 const TERRITORIES = ["IN", "GCC", "US", "CA", "GB", "AU", "Worldwide"];
 const EXPLOITATION = ["OTT / Streaming", "SVOD", "TVOD", "AVOD", "FAST", "Broadcast / TV", "Theatrical", "Educational", "Airline / Ancillary", "Festival / Screening"];
 const BUYERS = ["OTT platform", "Broadcaster", "Distributor", "Aggregator", "International buyer", "Educational buyer", "Festival / screening", "Crayons Loop", "Open to qualified buyers"];
+const STEPS = ["Film Details", "Rights & Ownership", "Documents", "Buyer & Screener", "Review & Submit"] as const;
+
+type AuthorityType = "RIGHTS_OWNER" | "PRODUCER" | "AUTHORIZED_REPRESENTATIVE" | "DISTRIBUTOR_SALES_AGENT" | "LICENSEE_WITH_ONWARD_RIGHTS" | "OTHER";
+type EvidenceType = "RIGHTS_AGREEMENT" | "CHAIN_OF_TITLE" | "AUTHORIZATION_LETTER" | "DISTRIBUTION_AGREEMENT" | "OTHER";
+type SubmissionDraft = {
+  name: string;
+  synopsis: string;
+  contentType: BridgeLoopLane;
+  originalLanguage: string;
+  rightsLanguages: string[];
+  country: string;
+  year: string;
+  runtime: string;
+  territories: string[];
+  exploitation: string[];
+  windowStart: string;
+  windowEnd: string;
+  exclusivity: "EXCLUSIVE" | "NON_EXCLUSIVE";
+  authorityType: AuthorityType;
+  evidenceType: EvidenceType;
+  buyers: string[];
+  screenerMode: "NONE" | "PRIVATE_BRIDGE" | "SECURE_EXTERNAL";
+  screenerUrl: string;
+  confirmed: boolean;
+};
+
+const EMPTY_DRAFT: SubmissionDraft = {
+  name: "",
+  synopsis: "",
+  contentType: "Film",
+  originalLanguage: "Malayalam",
+  rightsLanguages: ["Malayalam"],
+  country: "India",
+  year: String(new Date().getFullYear()),
+  runtime: "",
+  territories: ["IN"],
+  exploitation: ["OTT / Streaming"],
+  windowStart: "",
+  windowEnd: "",
+  exclusivity: "NON_EXCLUSIVE",
+  authorityType: "RIGHTS_OWNER",
+  evidenceType: "RIGHTS_AGREEMENT",
+  buyers: ["Open to qualified buyers"],
+  screenerMode: "PRIVATE_BRIDGE",
+  screenerUrl: "",
+  confirmed: false,
+};
 
 function RightsReadySubmission() {
   const { user, isPending } = useCurrentUserState();
   const navigate = useNavigate();
-  const [name, setName] = useState("");
-  const [synopsis, setSynopsis] = useState("");
-  const [contentType, setContentType] = useState<BridgeLoopLane>("Film");
-  const [originalLanguage, setOriginalLanguage] = useState("Malayalam");
-  const [rightsLanguages, setRightsLanguages] = useState<string[]>(["Malayalam"]);
-  const [country, setCountry] = useState("India");
-  const [year, setYear] = useState(String(new Date().getFullYear()));
-  const [runtime, setRuntime] = useState("");
-  const [territories, setTerritories] = useState<string[]>(["IN"]);
-  const [exploitation, setExploitation] = useState<string[]>(["OTT / Streaming"]);
-  const [windowStart, setWindowStart] = useState("");
-  const [windowEnd, setWindowEnd] = useState("");
-  const [exclusivity, setExclusivity] = useState<"EXCLUSIVE" | "NON_EXCLUSIVE">("NON_EXCLUSIVE");
-  const [authorityType, setAuthorityType] = useState("RIGHTS_OWNER");
-  const [evidenceType, setEvidenceType] = useState("RIGHTS_AGREEMENT");
-  const [buyers, setBuyers] = useState<string[]>(["Open to qualified buyers"]);
-  const [screenerMode, setScreenerMode] = useState<"NONE" | "PRIVATE_BRIDGE" | "SECURE_EXTERNAL">("PRIVATE_BRIDGE");
-  const [screenerUrl, setScreenerUrl] = useState("");
-  const [confirmed, setConfirmed] = useState(false);
+  const [draft, setDraft] = useState<SubmissionDraft>(EMPTY_DRAFT);
+  const [step, setStep] = useState(0);
+  const [draftLoaded, setDraftLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (isPending) return <main className="grid min-h-screen place-items-center bg-bg p-6"><p className="text-sm text-muted">Loading session…</p></main>;
+  const storageKey = user?.id ? `bridge:film-submission-draft:${user.id}` : null;
+
+  useEffect(() => {
+    if (!storageKey) return;
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw) {
+        const saved = JSON.parse(raw) as { draft?: Partial<SubmissionDraft>; step?: number };
+        if (saved.draft) setDraft({ ...EMPTY_DRAFT, ...saved.draft });
+        if (typeof saved.step === "number") setStep(Math.max(0, Math.min(STEPS.length - 1, saved.step)));
+      }
+    } catch {
+      window.localStorage.removeItem(storageKey);
+    }
+    setDraftLoaded(true);
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!storageKey || !draftLoaded) return;
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify({ draft, step }));
+    } catch {
+      // Keep the form usable if browser storage is unavailable or full.
+    }
+  }, [storageKey, draftLoaded, draft, step]);
+
+  if (isPending || (user && !draftLoaded)) {
+    return <main className="grid min-h-screen place-items-center bg-bg p-6"><p className="text-sm text-muted">Loading your submission…</p></main>;
+  }
   if (!user) return <RedirectToSignIn />;
 
-  const toggle = (value: string, values: string[], setValues: (v: string[]) => void) =>
-    setValues(values.includes(value) ? values.filter((v) => v !== value) : [...values, value]);
+  const update = <K extends keyof SubmissionDraft>(key: K, value: SubmissionDraft[K]) => {
+    setDraft((current) => ({ ...current, [key]: value }));
+  };
+  const toggle = (key: "rightsLanguages" | "territories" | "exploitation" | "buyers", value: string) => {
+    const values = draft[key];
+    update(key, values.includes(value) ? values.filter((item) => item !== value) : [...values, value]);
+  };
+  const rightsDatesValid = Boolean(
+    draft.windowStart &&
+    draft.windowEnd &&
+    new Date(draft.windowEnd) > new Date(draft.windowStart)
+  );
+  const stepValid = [
+    Boolean(draft.name.trim() && draft.synopsis.trim() && draft.originalLanguage && draft.country && Number(draft.year) >= 1895 && Number(draft.year) <= 2100 && Number(draft.runtime) >= 1 && Number(draft.runtime) <= 600),
+    Boolean(draft.rightsLanguages.length && draft.territories.length && draft.exploitation.length && rightsDatesValid),
+    Boolean(draft.authorityType && draft.evidenceType && draft.confirmed),
+    Boolean(draft.buyers.length && (draft.screenerMode !== "SECURE_EXTERNAL" || draft.screenerUrl.trim())),
+    Boolean(draft.name.trim() && draft.synopsis.trim() && draft.rightsLanguages.length && draft.territories.length && draft.exploitation.length && rightsDatesValid && draft.confirmed && draft.buyers.length && (draft.screenerMode !== "SECURE_EXTERNAL" || draft.screenerUrl.trim())),
+  ][step];
+
+  function next() {
+    if (!stepValid) {
+      setError("Complete the required information in this step before continuing.");
+      return;
+    }
+    setError(null);
+    setStep((current) => Math.min(STEPS.length - 1, current + 1));
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!stepValid) {
+      setError("Please complete the submission check before submitting.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const result = await createRightsReadySubmission({
         data: {
-          name,
-          synopsis,
-          contentType: contentType === "Series" ? "SERIES" : contentType === "Short" ? "SHORT" : contentType === "Vertical drama" ? "OTHER" : "FEATURE",
-          originalLanguage,
-          countryOfOrigin: country,
-          releaseYear: Number(year),
-          runtimeMinutes: Number(runtime),
-          rightsLanguages,
-          territories,
-          exploitation,
-          windowStart,
-          windowEnd,
-          exclusivity,
-          authorityType: authorityType as "RIGHTS_OWNER",
-          authorizationEvidenceType: evidenceType as "RIGHTS_AGREEMENT",
+          name: draft.name.trim(),
+          synopsis: draft.synopsis.trim(),
+          contentType: draft.contentType === "Series" ? "SERIES" : draft.contentType === "Short" ? "SHORT" : draft.contentType === "Vertical drama" ? "OTHER" : "FEATURE",
+          originalLanguage: draft.originalLanguage,
+          countryOfOrigin: draft.country,
+          releaseYear: Number(draft.year),
+          runtimeMinutes: Number(draft.runtime),
+          rightsLanguages: draft.rightsLanguages,
+          territories: draft.territories,
+          exploitation: draft.exploitation,
+          windowStart: draft.windowStart,
+          windowEnd: draft.windowEnd,
+          exclusivity: draft.exclusivity,
+          authorityType: draft.authorityType,
+          authorizationEvidenceType: draft.evidenceType,
           authorizationConfirmed: true,
-          buyerChannels: buyers,
-          screenerMode,
-          screenerUrl: screenerUrl || undefined,
+          buyerChannels: draft.buyers,
+          screenerMode: draft.screenerMode,
+          screenerUrl: draft.screenerUrl || undefined,
         },
       });
+      if (storageKey) window.localStorage.removeItem(storageKey);
       void navigate({ to: "/title/$id", params: { id: result.titleId } });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not submit title");
@@ -81,81 +171,129 @@ function RightsReadySubmission() {
     }
   }
 
-  const checks = [
-    ["Title identity", Boolean(name && synopsis && originalLanguage && country && year && runtime)],
-    ["Rights scope", rightsLanguages.length > 0 && territories.length > 0 && exploitation.length > 0 && Boolean(windowStart && windowEnd)],
-    ["Authorization", Boolean(authorityType && evidenceType && confirmed)],
-    ["Buyer intent", buyers.length > 0],
-    ["Screener", screenerMode !== "SECURE_EXTERNAL" || Boolean(screenerUrl)],
-  ];
-
   return (
-    <main className="min-h-screen bg-bg p-6">
-      <form onSubmit={(e) => void onSubmit(e)} className="mx-auto max-w-3xl space-y-6 rounded-3xl border border-line bg-surface p-6 md:p-8">
-        <BrandMark />
+    <main className="min-h-screen bg-bg p-4 sm:p-6">
+      <form onSubmit={(e) => void onSubmit(e)} className="mx-auto max-w-3xl space-y-6 rounded-3xl border border-line bg-surface p-5 sm:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <BrandMark />
+          <p className="text-xs text-muted">Draft saved on this device</p>
+        </div>
         <header>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">Crayons Bridge</p>
-          <h1 className="mt-2 font-display text-3xl">Submit a title for buyer review</h1>
-          <p className="mt-2 text-sm leading-relaxed text-muted">Prepare the rights scope once. Bridge verifies the evidence before a title can become Licensing Ready.</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">New film submission</p>
+          <h1 className="mt-2 font-display text-2xl font-semibold sm:text-3xl">Add a film</h1>
+          <p className="mt-2 text-sm leading-relaxed text-muted">Complete the steps below. Your progress is saved in this browser so you can return later.</p>
         </header>
 
-        <section className="space-y-4">
-          <h2 className="font-display text-xl">01 · Title</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-sm sm:col-span-2">Title<input required value={name} onChange={(e) => setName(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
-            <label className="text-sm">Loop lane<select value={contentType} onChange={(e) => setContentType(e.target.value as BridgeLoopLane)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3">{BRIDGE_LOOP_LANES.map((lane) => <option key={lane.id} value={lane.loopType}>{lane.label}</option>)}</select></label>
-            <label className="text-sm">Original language<select value={originalLanguage} onChange={(e) => setOriginalLanguage(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3">{LANGUAGES.map((x) => <option key={x}>{x}</option>)}</select></label>
-            <label className="text-sm">Country<select value={country} onChange={(e) => setCountry(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"><option>India</option><option>United Arab Emirates</option><option>United States</option><option>United Kingdom</option><option>Other</option></select></label>
-            <label className="text-sm">Release year<input required type="number" min="1895" max="2100" value={year} onChange={(e) => setYear(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
-            <label className="text-sm">Runtime (minutes)<input required type="number" min="1" max="600" value={runtime} onChange={(e) => setRuntime(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
-            <label className="text-sm sm:col-span-2">Synopsis<textarea required maxLength={4000} rows={4} value={synopsis} onChange={(e) => setSynopsis(e.target.value)} className="mt-1 w-full rounded-lg border border-line-strong bg-elevated px-3 py-2" /></label>
-          </div>
-        </section>
+        <nav aria-label="Submission progress" className="grid grid-cols-5 gap-1">
+          {STEPS.map((label, index) => (
+            <button key={label} type="button" onClick={() => index <= step && setStep(index)} className="min-w-0 text-left" aria-current={step === index ? "step" : undefined}>
+              <span className={`block h-1.5 rounded-full ${index <= step ? "bg-accent" : "bg-elevated"}`} />
+              <span className={`mt-2 hidden text-[10px] font-medium sm:block ${step === index ? "text-fg" : "text-muted"}`}>{label}</span>
+              <span className={`mt-2 block text-[10px] font-medium sm:hidden ${step === index ? "text-fg" : "text-muted"}`}>{index + 1}/5</span>
+            </button>
+          ))}
+        </nav>
 
-        <section className="space-y-4">
-          <h2 className="font-display text-xl">02 · Rights scope</h2>
-          <div className="space-y-3">
-            <div><p className="text-sm font-medium">Rights languages</p><div className="mt-2 flex flex-wrap gap-2">{LANGUAGES.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={rightsLanguages.includes(x)} onChange={() => toggle(x, rightsLanguages, setRightsLanguages)} />{x}</label>)}</div></div>
-            <div><p className="text-sm font-medium">Territories</p><div className="mt-2 flex flex-wrap gap-2">{TERRITORIES.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={territories.includes(x)} onChange={() => toggle(x, territories, setTerritories)} />{x}</label>)}</div></div>
-            <div><p className="text-sm font-medium">Exploitation</p><div className="mt-2 flex flex-wrap gap-2">{EXPLOITATION.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={exploitation.includes(x)} onChange={() => toggle(x, exploitation, setExploitation)} />{x}</label>)}</div></div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <label className="text-sm">Rights start<input required type="date" value={windowStart.slice(0, 10)} onChange={(e) => setWindowStart(e.target.value + "T00:00:00.000Z")} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
-              <label className="text-sm">Rights end<input required type="date" value={windowEnd.slice(0, 10)} onChange={(e) => setWindowEnd(e.target.value + "T23:59:59.999Z")} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
-              <label className="text-sm">Exclusivity<select value={exclusivity} onChange={(e) => setExclusivity(e.target.value as typeof exclusivity)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"><option value="NON_EXCLUSIVE">Non-exclusive</option><option value="EXCLUSIVE">Exclusive</option></select></label>
+        {step === 0 ? (
+          <section className="space-y-4">
+            <h2 className="font-display text-xl font-semibold">Film Details</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-sm sm:col-span-2">Film title<input required value={draft.name} onChange={(e) => update("name", e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+              <label className="text-sm">Film type<select value={draft.contentType} onChange={(e) => update("contentType", e.target.value as BridgeLoopLane)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3">{BRIDGE_LOOP_LANES.map((lane) => <option key={lane.id} value={lane.loopType}>{lane.label}</option>)}</select></label>
+              <label className="text-sm">Original language<select value={draft.originalLanguage} onChange={(e) => update("originalLanguage", e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3">{LANGUAGES.map((language) => <option key={language}>{language}</option>)}</select></label>
+              <label className="text-sm">Country<select value={draft.country} onChange={(e) => update("country", e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"><option>India</option><option>United Arab Emirates</option><option>United States</option><option>United Kingdom</option><option>Other</option></select></label>
+              <label className="text-sm">Release year<input required type="number" min="1895" max="2100" value={draft.year} onChange={(e) => update("year", e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+              <label className="text-sm">Runtime (minutes)<input required type="number" min="1" max="600" value={draft.runtime} onChange={(e) => update("runtime", e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+              <label className="text-sm sm:col-span-2">Synopsis<textarea required maxLength={4000} rows={4} value={draft.synopsis} onChange={(e) => update("synopsis", e.target.value)} className="mt-1 w-full rounded-lg border border-line-strong bg-elevated px-3 py-2" /></label>
             </div>
-          </div>
-        </section>
+          </section>
+        ) : null}
 
-        <section className="space-y-4">
-          <h2 className="font-display text-xl">03 · Authorization</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-sm">Your authority<select value={authorityType} onChange={(e) => setAuthorityType(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"><option value="RIGHTS_OWNER">Rights owner</option><option value="PRODUCER">Producer / production company</option><option value="AUTHORIZED_REPRESENTATIVE">Authorized representative</option><option value="DISTRIBUTOR_SALES_AGENT">Distributor / sales agent</option><option value="LICENSEE_WITH_ONWARD_RIGHTS">Licensee with onward rights</option><option value="OTHER">Other</option></select></label>
-            <label className="text-sm">Evidence type<select value={evidenceType} onChange={(e) => setEvidenceType(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"><option value="RIGHTS_AGREEMENT">Rights agreement</option><option value="CHAIN_OF_TITLE">Chain of title</option><option value="AUTHORIZATION_LETTER">Authorization letter</option><option value="DISTRIBUTION_AGREEMENT">Distribution agreement</option><option value="OTHER">Other</option></select></label>
-          </div>
-          <label className="flex items-start gap-3 rounded-xl border border-line p-3 text-sm"><input required type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-1" /><span>I confirm that I am authorized to submit this title and that the selected rights scope is accurate. Bridge will verify the supporting evidence before licensing.</span></label>
-          <p className="text-xs leading-relaxed text-muted">Authorization evidence remains private and must be attached in the Title Workspace before Rights Review can approve this submission.</p>
-        </section>
+        {step === 1 ? (
+          <section className="space-y-4">
+            <h2 className="font-display text-xl font-semibold">Rights & Ownership</h2>
+            <div><p className="text-sm font-medium">Rights languages</p><div className="mt-2 flex flex-wrap gap-2">{LANGUAGES.map((item) => <label key={item} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={draft.rightsLanguages.includes(item)} onChange={() => toggle("rightsLanguages", item)} />{item}</label>)}</div></div>
+            <div><p className="text-sm font-medium">Territories</p><div className="mt-2 flex flex-wrap gap-2">{TERRITORIES.map((item) => <label key={item} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={draft.territories.includes(item)} onChange={() => toggle("territories", item)} />{item}</label>)}</div></div>
+            <div><p className="text-sm font-medium">Rights / distribution scope</p><div className="mt-2 flex flex-wrap gap-2">{EXPLOITATION.map((item) => <label key={item} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={draft.exploitation.includes(item)} onChange={() => toggle("exploitation", item)} />{item}</label>)}</div></div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="text-sm">Rights start<input required type="date" value={draft.windowStart.slice(0, 10)} onChange={(e) => update("windowStart", e.target.value ? e.target.value + "T00:00:00.000Z" : "")} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+              <label className="text-sm">Rights end<input required type="date" value={draft.windowEnd.slice(0, 10)} onChange={(e) => update("windowEnd", e.target.value ? e.target.value + "T23:59:59.999Z" : "")} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+              <label className="text-sm">Exclusivity<select value={draft.exclusivity} onChange={(e) => update("exclusivity", e.target.value as SubmissionDraft["exclusivity"])} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"><option value="NON_EXCLUSIVE">Non-exclusive</option><option value="EXCLUSIVE">Exclusive</option></select></label>
+            </div>
+            {!rightsDatesValid && (draft.windowStart || draft.windowEnd) ? <p className="text-xs text-accent">Choose a valid end date after the start date.</p> : null}
+          </section>
+        ) : null}
 
-        <section className="space-y-4">
-          <h2 className="font-display text-xl">04 · Buyer access</h2>
-          <div><p className="text-sm font-medium">Buyer channels</p><div className="mt-2 flex flex-wrap gap-2">{BUYERS.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={buyers.includes(x)} onChange={() => toggle(x, buyers, setBuyers)} />{x}</label>)}</div></div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-sm">Screener<select value={screenerMode} onChange={(e) => setScreenerMode(e.target.value as typeof screenerMode)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"><option value="PRIVATE_BRIDGE">Private Bridge screener</option><option value="SECURE_EXTERNAL">Secure external screener</option><option value="NONE">No screener yet</option></select></label>
-            {screenerMode === "SECURE_EXTERNAL" ? <label className="text-sm">Secure screener URL<input required type="url" value={screenerUrl} onChange={(e) => setScreenerUrl(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label> : null}
-          </div>
-          <p className="text-xs text-muted">Screener access never grants master-download permission.</p>
-        </section>
+        {step === 2 ? (
+          <section className="space-y-4">
+            <h2 className="font-display text-xl font-semibold">Documents & Authorization</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-sm">Your role<select value={draft.authorityType} onChange={(e) => update("authorityType", e.target.value as AuthorityType)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"><option value="RIGHTS_OWNER">Rights owner</option><option value="PRODUCER">Producer / production company</option><option value="AUTHORIZED_REPRESENTATIVE">Authorized representative</option><option value="DISTRIBUTOR_SALES_AGENT">Distributor / sales agent</option><option value="LICENSEE_WITH_ONWARD_RIGHTS">Licensee with onward rights</option><option value="OTHER">Other</option></select></label>
+              <label className="text-sm">Supporting document type<select value={draft.evidenceType} onChange={(e) => update("evidenceType", e.target.value as EvidenceType)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"><option value="RIGHTS_AGREEMENT">Rights agreement</option><option value="CHAIN_OF_TITLE">Chain of title</option><option value="AUTHORIZATION_LETTER">Authorization letter</option><option value="DISTRIBUTION_AGREEMENT">Distribution agreement</option><option value="OTHER">Other</option></select></label>
+            </div>
+            <div className="rounded-xl border border-line bg-elevated p-4">
+              <p className="text-sm font-medium">Upload supporting documents in the film workspace</p>
+              <p className="mt-1 text-xs leading-relaxed text-muted">After creating this draft, open its Files section to upload agreements and ownership evidence securely. No document is uploaded or approved by this form.</p>
+            </div>
+            <label className="flex items-start gap-3 rounded-xl border border-line p-3 text-sm"><input required type="checkbox" checked={draft.confirmed} onChange={(e) => update("confirmed", e.target.checked)} className="mt-1" /><span>I confirm that I am authorized to submit this film and that the information I provide is accurate. Bridge reviewers will independently verify the supporting evidence.</span></label>
+          </section>
+        ) : null}
 
-        <section className="rounded-2xl border border-line bg-elevated p-4">
-          <h2 className="font-display text-lg">Submission check</h2>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">{checks.map(([label, ok]) => <p key={label as string} className="text-sm">{ok ? "✓" : "○"} {label as string}</p>)}</div>
-          <p className="mt-3 text-xs leading-relaxed text-muted">Submitting creates one canonical Bridge title in DRAFT. It does not make the title Licensing Ready or publish it to buyers or Loop.</p>
-        </section>
+        {step === 3 ? (
+          <section className="space-y-4">
+            <h2 className="font-display text-xl font-semibold">Buyer & Screener</h2>
+            <div><p className="text-sm font-medium">Intended buyer channels</p><div className="mt-2 flex flex-wrap gap-2">{BUYERS.map((item) => <label key={item} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={draft.buyers.includes(item)} onChange={() => toggle("buyers", item)} />{item}</label>)}</div></div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-sm">Screener access<select value={draft.screenerMode} onChange={(e) => update("screenerMode", e.target.value as SubmissionDraft["screenerMode"])} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"><option value="PRIVATE_BRIDGE">Private Bridge screener</option><option value="SECURE_EXTERNAL">Secure external screener</option><option value="NONE">No screener yet</option></select></label>
+              {draft.screenerMode === "SECURE_EXTERNAL" ? <label className="text-sm">Secure screener URL<input required type="url" value={draft.screenerUrl} onChange={(e) => update("screenerUrl", e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label> : null}
+            </div>
+            <p className="text-xs text-muted">Screener access does not grant master-file download permission.</p>
+          </section>
+        ) : null}
+
+        {step === 4 ? (
+          <section className="space-y-4">
+            <h2 className="font-display text-xl font-semibold">Review & Submit</h2>
+            <div className="divide-y divide-line rounded-xl border border-line">
+              <ReviewRow label="Film" value={draft.name || "Missing"} />
+              <ReviewRow label="Type / language" value={`${draft.contentType} · ${draft.originalLanguage}`} />
+              <ReviewRow label="Year / runtime" value={`${draft.year || "—"} · ${draft.runtime ? `${draft.runtime} min` : "—"}`} />
+              <ReviewRow label="Rights languages" value={draft.rightsLanguages.join(", ") || "Missing"} />
+              <ReviewRow label="Territories" value={draft.territories.join(", ") || "Missing"} />
+              <ReviewRow label="Scope" value={draft.exploitation.join(", ") || "Missing"} />
+              <ReviewRow label="Rights period" value={rightsDatesValid ? `${draft.windowStart.slice(0, 10)} to ${draft.windowEnd.slice(0, 10)}` : "Missing or invalid"} />
+              <ReviewRow label="Evidence" value={draft.evidenceType.replaceAll("_", " ")} />
+              <ReviewRow label="Buyer channels" value={draft.buyers.join(", ") || "Missing"} />
+              <ReviewRow label="Screener" value={draft.screenerMode.replaceAll("_", " ")} />
+            </div>
+            <div className="rounded-xl border border-line bg-elevated p-4">
+              <p className="text-sm font-semibold">What happens next?</p>
+              <p className="mt-1 text-sm leading-relaxed text-muted">Your film is created as a private Draft. Upload the supporting documents in its workspace. QC, Legal and Rights decisions remain with authorized Bridge reviewers. Submission does not publish the film or approve its rights.</p>
+            </div>
+            {!stepValid ? <p className="text-sm text-accent">Return to the earlier steps and complete all required information.</p> : null}
+          </section>
+        ) : null}
 
         {error ? <p role="alert" className="text-sm text-accent">{error}</p> : null}
-        <Button type="submit" disabled={busy || !confirmed} className="w-full rounded-full">{busy ? "Creating submission…" : "Submit for Bridge review"}</Button>
-        <p className="text-center text-xs text-muted">Crayons Bridge is operated by StreamVista OPC Pvt Ltd.</p>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+          <Button type="button" variant="outline" disabled={step === 0 || busy} onClick={() => { setError(null); setStep((current) => Math.max(0, current - 1)); }}>Back</Button>
+          {step < STEPS.length - 1 ? (
+            <Button type="button" disabled={!stepValid} onClick={next} className="rounded-full px-6">Continue</Button>
+          ) : (
+            <Button type="submit" disabled={busy || !stepValid} className="rounded-full px-6">{busy ? "Creating draft…" : "Create film draft"}</Button>
+          )}
+        </div>
+        <p className="text-center text-xs text-muted">Your draft is stored in this browser until submission. It is not a server-saved draft and does not include uploaded documents.</p>
       </form>
     </main>
+  );
+}
+
+function ReviewRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="grid gap-1 p-3 sm:grid-cols-[150px_1fr]">
+      <span className="text-xs text-muted">{label}</span>
+      <span className="break-words text-sm font-medium">{value}</span>
+    </div>
   );
 }
