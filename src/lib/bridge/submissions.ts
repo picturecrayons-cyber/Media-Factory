@@ -102,20 +102,20 @@ async function persistFilmDraft(
         s.owner_organization_id::text as owner_organization_id, t.status
       from bridge_title_owner_submissions s
       join bridge_titles t on t.id = s.title_id
-      where s.id = ${{input.draftId}
+      where s.id = ${input.draftId}
         and s.submission_status = 'DRAFT'
         and t.status = 'DRAFT'
         and t.archived_at is null
         and (
-          (s.owner_user_id = ${{actor.userId} and s.owner_organization_id is null
+          (s.owner_user_id = ${actor.userId} and s.owner_organization_id is null
             and t.owner_account_type = 'independent_creator')
           or
-          (${{actor.accountType === "studio"} and s.owner_organization_id = ${{actor.organizationId ?? null}::uuid
+          (${actor.accountType === "studio"} and s.owner_organization_id = ${actor.organizationId ?? null}::uuid
             and t.owner_account_type = 'studio'
             and exists (
               select 1 from bridge_organization_memberships m
               where m.organization_id = s.owner_organization_id
-                and m.user_id = ${{actor.userId} and m.status = 'active'
+                and m.user_id = ${actor.userId} and m.status = 'active'
             ))
         )
       limit 1
@@ -125,26 +125,26 @@ async function persistFilmDraft(
     await sql.transaction(async (tx) => {
       await tx`
         update bridge_title_owner_submissions
-        set details = ${{snapshot}::jsonb,
-            package_snapshot = ${{snapshot}::jsonb,
-            updated_by = ${{actor.userId},
+        set details = ${snapshot}::jsonb,
+            package_snapshot = ${snapshot}::jsonb,
+            updated_by = ${actor.userId},
             updated_at = now()
-        where id = ${{row.id} and submission_status = 'DRAFT'
+        where id = ${row.id} and submission_status = 'DRAFT'
       `;
       await tx`
         update bridge_titles
-        set name = ${{submissionTitleName(input.payload)},
-            original_title = ${{input.payload.name?.trim() || "Untitled film draft"},
-            synopsis = ${{input.payload.synopsis?.trim() || ""},
-            long_synopsis = ${{input.payload.synopsis?.trim() || ""},
-            language = ${{input.payload.originalLanguage || "Malayalam"},
-            original_language = ${{input.payload.originalLanguage || "Malayalam"},
-            year = ${{input.payload.year && /^\d{4}$/.test(input.payload.year) ? Number(input.payload.year) : null},
-            runtime_minutes = ${{input.payload.runtime && /^\d{1,3}$/.test(input.payload.runtime) ? Number(input.payload.runtime) : null},
-            content_type = ${{submissionContentType(input.payload.contentType)},
-            country_of_origin = ${{input.payload.country || "India"},
+        set name = ${submissionTitleName(input.payload)},
+            original_title = ${input.payload.name?.trim() || "Untitled film draft"},
+            synopsis = ${input.payload.synopsis?.trim() || ""},
+            long_synopsis = ${input.payload.synopsis?.trim() || ""},
+            language = ${input.payload.originalLanguage || "Malayalam"},
+            original_language = ${input.payload.originalLanguage || "Malayalam"},
+            year = ${input.payload.year && /^\d{4}$/.test(input.payload.year) ? Number(input.payload.year) : null},
+            runtime_minutes = ${input.payload.runtime && /^\d{1,3}$/.test(input.payload.runtime) ? Number(input.payload.runtime) : null},
+            content_type = ${submissionContentType(input.payload.contentType)},
+            country_of_origin = ${input.payload.country || "India"},
             updated_at = now()
-        where id = ${{row.title_id} and status = 'DRAFT'
+        where id = ${row.title_id} and status = 'DRAFT'
       `;
     });
     return { draftId: row.id, titleId: row.title_id };
@@ -161,14 +161,14 @@ async function persistFilmDraft(
         owner_organization_id, status, synopsis, long_synopsis, language,
         original_language, year, runtime_minutes, content_type, country_of_origin
       ) values (
-        ${{titleId}, ${{slug + "-" + titleId.slice(0, 6)}, ${{name}, ${{name},
-        ${{actor.userId}, ${{actor.accountType},
-        ${{actor.accountType === "studio" ? actor.organizationId ?? null : null},
-        'DRAFT', ${{input.payload.synopsis?.trim() || ""}, ${{input.payload.synopsis?.trim() || ""},
-        ${{input.payload.originalLanguage || "Malayalam"}, ${{input.payload.originalLanguage || "Malayalam"},
-        ${{input.payload.year && /^\d{4}$/.test(input.payload.year) ? Number(input.payload.year) : null},
-        ${{input.payload.runtime && /^\d{1,3}$/.test(input.payload.runtime) ? Number(input.payload.runtime) : null},
-        ${{submissionContentType(input.payload.contentType)}, ${{input.payload.country || "India"}
+        ${titleId}, ${slug + "-" + titleId.slice(0, 6)}, ${name}, ${name},
+        ${actor.userId}, ${actor.accountType},
+        ${actor.accountType === "studio" ? actor.organizationId ?? null : null},
+        'DRAFT', ${input.payload.synopsis?.trim() || ""}, ${input.payload.synopsis?.trim() || ""},
+        ${input.payload.originalLanguage || "Malayalam"}, ${input.payload.originalLanguage || "Malayalam"},
+        ${input.payload.year && /^\d{4}$/.test(input.payload.year) ? Number(input.payload.year) : null},
+        ${input.payload.runtime && /^\d{1,3}$/.test(input.payload.runtime) ? Number(input.payload.runtime) : null},
+        ${submissionContentType(input.payload.contentType)}, ${input.payload.country || "India"}
       )
     `;
     await tx`
@@ -176,14 +176,14 @@ async function persistFilmDraft(
         id, title_id, owner_user_id, owner_organization_id, details,
         submission_status, updated_by, created_at, updated_at, package_version, package_snapshot
       ) values (
-        ${{draftId}, ${{titleId}, ${{actor.userId},
-        ${{actor.accountType === "studio" ? actor.organizationId ?? null : null},
-        ${{snapshot}::jsonb, 'DRAFT', ${{actor.userId}, now(), now(), 1, ${{snapshot}::jsonb
+        ${draftId}, ${titleId}, ${actor.userId},
+        ${actor.accountType === "studio" ? actor.organizationId ?? null : null},
+        ${snapshot}::jsonb, 'DRAFT', ${actor.userId}, now(), now(), 1, ${snapshot}::jsonb
       )
     `;
     await tx`
       insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note)
-      values (${{titleId}, null, 'DRAFT', ${{actor.userId}, 'film submission draft created')
+      values (${titleId}, null, 'DRAFT', ${actor.userId}, 'film submission draft created')
     `;
   });
   await writeAudit({
@@ -213,15 +213,15 @@ export const getLatestFilmSubmissionDraft = createServerFn({ method: "GET" })
         and t.status = 'DRAFT'
         and t.archived_at is null
         and (
-          (s.owner_user_id = ${{actor.userId} and s.owner_organization_id is null
+          (s.owner_user_id = ${actor.userId} and s.owner_organization_id is null
             and t.owner_account_type = 'independent_creator')
           or
-          (${{actor.accountType === "studio"} and s.owner_organization_id = ${{actor.organizationId ?? null}::uuid
+          (${actor.accountType === "studio"} and s.owner_organization_id = ${actor.organizationId ?? null}::uuid
             and t.owner_account_type = 'studio'
             and exists (
               select 1 from bridge_organization_memberships m
               where m.organization_id = s.owner_organization_id
-                and m.user_id = ${{actor.userId} and m.status = 'active'
+                and m.user_id = ${actor.userId} and m.status = 'active'
             ))
         )
       order by s.updated_at desc
@@ -296,7 +296,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
     const sql = await getSql();
     const titleRows = await sql`
       select id, owner_user_id, owner_account_type, owner_organization_id::text as owner_organization_id, status
-      from bridge_titles where id = ${{persisted.titleId} limit 1
+      from bridge_titles where id = ${persisted.titleId} limit 1
     `;
     const title = titleRows[0];
     const ownsTitle = Boolean(title && title.status === "DRAFT" && (
@@ -310,13 +310,13 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
     await sql.transaction(async (tx) => {
       await tx`
         update bridge_titles set
-          name = ${{data.name}, original_title = ${{data.name},
-          synopsis = ${{data.synopsis}, long_synopsis = ${{data.synopsis},
-          language = ${{data.originalLanguage}, original_language = ${{data.originalLanguage},
-          year = ${{data.releaseYear}, runtime_minutes = ${{data.runtimeMinutes},
-          content_type = ${{data.contentType}, country_of_origin = ${{data.countryOfOrigin},
+          name = ${data.name}, original_title = ${data.name},
+          synopsis = ${data.synopsis}, long_synopsis = ${data.synopsis},
+          language = ${data.originalLanguage}, original_language = ${data.originalLanguage},
+          year = ${data.releaseYear}, runtime_minutes = ${data.runtimeMinutes},
+          content_type = ${data.contentType}, country_of_origin = ${data.countryOfOrigin},
           updated_at = now()
-        where id = ${{persisted.titleId} and status = 'DRAFT'
+        where id = ${persisted.titleId} and status = 'DRAFT'
       `;
 
       await tx`
@@ -324,19 +324,19 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
           title_id, grant_type, territories, languages, media, window_start, window_end,
           exclusivity, evidence, status, created_by
         ) values (
-          ${{persisted.titleId}, 'DISTRIBUTION', ${{JSON.stringify(data.territories)}::jsonb,
-          ${{JSON.stringify(data.rightsLanguages)}::jsonb, ${{JSON.stringify(data.exploitation)}::jsonb,
-          ${{data.windowStart}, ${{data.windowEnd}, ${{data.exclusivity},
-          ${{JSON.stringify([{ type: data.authorizationEvidenceType, status: "PENDING_REVIEW" }])}::jsonb,
-          'DRAFT', ${{actor.userId}
+          ${persisted.titleId}, 'DISTRIBUTION', ${JSON.stringify(data.territories)}::jsonb,
+          ${JSON.stringify(data.rightsLanguages)}::jsonb, ${JSON.stringify(data.exploitation)}::jsonb,
+          ${data.windowStart}, ${data.windowEnd}, ${data.exclusivity},
+          ${JSON.stringify([{ type: data.authorizationEvidenceType, status: "PENDING_REVIEW" }])}::jsonb,
+          'DRAFT', ${actor.userId}
         )
       `;
 
       await tx`
         insert into bridge_legal_cases (title_id, status, evidence)
         values (
-          ${{persisted.titleId}, 'PENDING',
-          ${{JSON.stringify([{
+          ${persisted.titleId}, 'PENDING',
+          ${JSON.stringify([{
             authorityType: data.authorityType,
             evidenceType: data.authorizationEvidenceType,
             authorizationConfirmed: data.authorizationConfirmed,
@@ -351,9 +351,9 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
           buyer_channels, screener_mode, screener_url, submitted_at, submitted_by,
           submission_status, updated_at
         ) values (
-          ${{persisted.titleId}, ${{data.authorityType}, ${{data.authorizationEvidenceType}, ${{data.authorizationConfirmed},
-          ${{JSON.stringify(data.buyerChannels)}::jsonb, ${{data.screenerMode}, ${{data.screenerUrl ?? null},
-          now(), ${{actor.userId}, 'SUBMITTED', now()
+          ${persisted.titleId}, ${data.authorityType}, ${data.authorizationEvidenceType}, ${data.authorizationConfirmed},
+          ${JSON.stringify(data.buyerChannels)}::jsonb, ${data.screenerMode}, ${data.screenerUrl ?? null},
+          now(), ${actor.userId}, 'SUBMITTED', now()
         )
         on conflict (title_id) do update set
           authority_type = excluded.authority_type,
@@ -370,21 +370,21 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
 
       await tx`
         update bridge_title_owner_submissions
-        set details = ${{JSON.stringify({ kind: "film_submission_draft", step: 4, payload: data })}::jsonb,
-            package_snapshot = ${{JSON.stringify({ kind: "film_submission_draft", step: 4, payload: data })}::jsonb,
+        set details = ${JSON.stringify({ kind: "film_submission_draft", step: 4, payload: data })}::jsonb,
+            package_snapshot = ${JSON.stringify({ kind: "film_submission_draft", step: 4, payload: data })}::jsonb,
             submission_status = 'SUBMITTED',
             submitted_at = now(),
-            submitted_by = ${{actor.userId},
-            updated_by = ${{actor.userId},
+            submitted_by = ${actor.userId},
+            updated_by = ${actor.userId},
             updated_at = now()
-        where id = ${{persisted.draftId}
-          and title_id = ${{persisted.titleId}
+        where id = ${persisted.draftId}
+          and title_id = ${persisted.titleId}
           and submission_status = 'DRAFT'
       `;
 
       await tx`
         insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note)
-        values (${{persisted.titleId}, 'DRAFT', 'DRAFT', ${{actor.userId}, 'submission details saved; independent QC, Legal and Rights review pending')
+        values (${persisted.titleId}, 'DRAFT', 'DRAFT', ${actor.userId}, 'submission details saved; independent QC, Legal and Rights review pending')
       `;
     });
 
