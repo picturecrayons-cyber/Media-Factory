@@ -100,7 +100,8 @@ export const updateStudioMemberStatus = createServerFn({ method: "POST" })
   .validator(statusInput)
   .handler(async ({ context, data }) => {
     const actor = await requireStudioManager(context.userId);
-    if (data.confirmation !== "CONFIRM ACCESS CHANGE") throw new Error("Explicit access-change confirmation is required");\n    if (data.targetUserId === actor.userId) throw new Error("You cannot suspend, reactivate or remove your own account");
+    if (data.confirmation !== "CONFIRM ACCESS CHANGE") throw new Error("Explicit access-change confirmation is required");
+    if (data.targetUserId === actor.userId) throw new Error("You cannot suspend, reactivate or remove your own account");
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const managerRole = await lockAndAuthorizeManager(tx, actor);
