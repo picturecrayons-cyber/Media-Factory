@@ -9,7 +9,7 @@ import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
-import { validateLoopCommercialTerms } from "./loop-commercial-terms";
+import { JANANAM_TITLE_ID, validateLoopCommercialTerms } from "./loop-commercial-terms";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -225,9 +225,15 @@ export async function verifyDistributionPreflight(
   const assetReadiness = await loadLoopPublicationAssets(sql, [titleId]);
   const assetVersions = assetReadiness.get(titleId) ?? { master: null, poster: null };
   if (!rightsRequest || !rightsRequest.windowStart || !rightsRequest.windowEnd ||
-      rightsRequest.territories.length!==1 || rightsRequest.territories[0]!=="WORLDWIDE" ||
-      rightsRequest.exploitationModels.length!==1 || rightsRequest.exploitationModels[0]!=="TVOD")
-    reasons.push("Loop requires WORLDWIDE TVOD with explicit start and end dates.");
+      !rightsRequest.territories.length || !rightsRequest.languages.length ||
+      rightsRequest.exploitationModels.length!==1 || rightsRequest.exploitationModels[0]!=="TVOD") {
+    reasons.push("Loop requires this title's recorded territory, language, TVOD exploitation and explicit start/end dates.");
+  }
+  if (titleId === JANANAM_TITLE_ID && rightsRequest &&
+      (rightsRequest.territories.length !== 1 || rightsRequest.territories[0] !== "WORLDWIDE" ||
+       rightsRequest.languages.length !== 1 || rightsRequest.languages[0] !== "Malayalam")) {
+    reasons.push("Jananam's Loop grant must be WORLDWIDE and Malayalam; this rule does not apply to other titles.");
+  }
 
 
   // 1. QC & Master verification
