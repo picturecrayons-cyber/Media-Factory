@@ -287,6 +287,9 @@ export const startMyOwnershipLegalClaim = createServerFn({ method: "POST" })
       `;
       const title = titles[0];
       if (!title || title.status === "ARCHIVED") throw new Error("Existing claimable title not found");
+      if (actor.accountType === "studio" && actor.organizationId && title.owner_organization_id === actor.organizationId) {
+        throw new Error("You cannot initiate a claim against a title already owned by your Studio organization");
+      }
       if (!canInitiateExistingTitleClaim({
         actorRole: actor.internalRole,
         accountType: actor.accountType,
