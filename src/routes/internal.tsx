@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
+import { ReviewerWorkspace } from "@/components/bridge/reviewer-workspace";
 import { Button } from "@/components/ui/button";
 import { inviteInternalRole } from "@/lib/bridge/profiles";
 import { listAuditLogs, listTitles } from "@/lib/bridge/titles";
@@ -25,11 +26,12 @@ function Internal() {
   return (
     <RequireBridge allow="internal">
       {(actor) => (
-        <BridgeShell actor={actor} title="Distribution & Operations Desk">
+        <BridgeShell actor={actor} title={["qc_reviewer", "legal_reviewer", "licensing_manager", "finance"].includes(actor.internalRole ?? "") ? "Reviewer Workspaces" : "Distribution & Operations Desk"}>
           <p className="mb-6 text-xs text-muted">
             {actor.internalRole?.replaceAll("_", " ")} · {actor.email}
           </p>
           <InternalBody
+            actor={actor}
             canInvite={hasPermission(actor, "users.invite_internal")}
             canPublish={hasPermission(actor, "loop.publish")}
             canRevoke={hasPermission(actor, "loop.revoke")}
@@ -41,14 +43,19 @@ function Internal() {
 }
 
 function InternalBody({
+  actor,
   canInvite,
   canPublish,
   canRevoke,
 }: {
+  actor: import("@/lib/bridge/session").BridgeActor;
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
 }) {
+  if (actor.internalRole && ["qc_reviewer", "legal_reviewer", "licensing_manager", "finance"].includes(actor.internalRole)) {
+    return <ReviewerWorkspace actor={actor} />;
+  }
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
   const titles = titlesQ.data?.titles ?? [];
