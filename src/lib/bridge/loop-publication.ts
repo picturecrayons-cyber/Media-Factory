@@ -440,11 +440,21 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
     } | null = null;
 
     for (const grant of grants) {
+      const territories = Array.isArray(grant.territories)
+        ? grant.territories.filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+        : [];
+      const languages = Array.isArray(grant.languages) && grant.languages.includes(title.language)
+        ? [title.language]
+        : [];
+      const grantedModels = Array.isArray(grant.media) && grant.media.includes("TVOD")
+        ? ["TVOD"]
+        : [];
+      if (!territories.length || !languages.length || !grantedModels.length) continue;
       const candidate = {
         destination: "CRAYONS_LOOP" as const,
-        territories: ["WORLDWIDE"],
-        languages: [title.language],
-        exploitationModels: ["TVOD"],
+        territories,
+        languages,
+        exploitationModels: grantedModels,
         windowStart: iso(grant.window_start)!,
         windowEnd: iso(grant.window_end)!,
       };
@@ -457,7 +467,7 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
     if (!request) {
       return {
         eligible: false,
-        reasons: ["No current VALID Bridge grant covers WORLDWIDE TVOD in the title's original language with an explicit active window."],
+        reasons: ["No current VALID Bridge grant covers this title's recorded territory, original language and TVOD exploitation with an explicit active window."],
         title,
         request: null,
       };
