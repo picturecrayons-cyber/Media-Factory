@@ -62,9 +62,15 @@ describe("PRD authorization matrix", () => {
 
   it("internal Reviewer Workspaces are role-scoped and never overlap with Buyer permissions", () => {
     assert.equal(canReadTitle(qc, { ownerUserId: "creator-a", status: "QC_REVIEW" }), true);
-    assert.equal(canReadTitle(qc, { ownerUserId: "creator-a", status: "RIGHTS_REVIEW" }), false);
+    assert.equal(canReadTitle(qc, { ownerUserId: "creator-a", status: "RIGHTS_REVIEW" }), true); // metadata/history only; queue and evidence remain role-scoped
     assert.equal(canReadTitle(legal, { ownerUserId: "creator-a", status: "RIGHTS_REVIEW" }), true);
-    assert.equal(canReadTitle(legal, { ownerUserId: "creator-a", status: "QC_REVIEW" }), false);
+    assert.equal(canReadTitle(legal, { ownerUserId: "creator-a", status: "QC_REVIEW" }), true); // metadata/history only; QC findings remain redacted
+    assert.equal(canReadQcReviewData(qc), true);
+    assert.equal(canReadLegalReviewData(qc), false);
+    assert.equal(canReadLegalReviewData(legal), true);
+    assert.equal(canReadQcReviewData(legal), false);
+    assert.equal(canReadQcReviewData(licensing), false);
+    assert.equal(canReadLegalReviewData(licensing), false);
     assert.equal(hasPermission(licensing, "title.commercial_review"), true);
     assert.equal(hasPermission(licensing, "title.qc_review"), false);
     assert.equal(hasPermission(licensing, "title.rights_review"), false);
