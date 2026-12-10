@@ -6,6 +6,7 @@ import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { canAccessDashboard } from "./rbac";
+import { writeAudit } from "./audit";
 import { bridgeEnv } from "./env";
 
 const periodInput = z.object({
@@ -291,6 +292,13 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
       where title_id=${data.titleId} and period_start=${data.periodStart}::timestamptz
         and period_end=${data.periodEnd}::timestamptz and source_hash=${sourceHash} limit 1
     `;
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "finance.tvod_reconciliation.snapshot_create",
+      entityType: "bridge_tvod_reconciliation_snapshot",
+      entityId: existing.id,
+      metadata: { titleId: data.titleId, periodStart: data.periodStart, periodEnd: data.periodEnd, sourceHash, status: "UNVERIFIED" },
+    });
     return { id: existing.id, createdAt: existing.created_at, status: "UNVERIFIED" as const, sourceHash, snapshot };
   });
 
