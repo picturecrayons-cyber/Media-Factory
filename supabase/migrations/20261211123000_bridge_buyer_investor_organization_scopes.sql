@@ -33,9 +33,13 @@ comment on column public.bridge_investment_agreements.investor_organization_id i
 comment on column public.bridge_title_investors.investor_organization_id is
   'Investor tenant associated with this title-level investment record; does not grant access to unrelated agreements.';
 
--- Sensitive deal and investment tables are server-only. Preserve fail-closed
--- browser access even if a prior environment is missing its explicit deny policy.
-do $$
+-- Sensitive deal and investment tables are server-only. Restrictive policies
+-- remain effective even if another permissive policy is added in the future.
+alter table public.bridge_deals enable row level security;
+alter table public.bridge_investment_agreements enable row level security;
+alter table public.bridge_title_investors enable row level security;
+
+do $
 begin
   if not exists (
     select 1 from pg_policies
@@ -43,7 +47,7 @@ begin
       and policyname = 'bridge_four_segment_deny_browser'
   ) then
     create policy bridge_four_segment_deny_browser on public.bridge_deals
-      for all to anon, authenticated using (false) with check (false);
+      as restrictive for all to anon, authenticated using (false) with check (false);
   end if;
 
   if not exists (
@@ -52,7 +56,7 @@ begin
       and policyname = 'bridge_four_segment_deny_browser'
   ) then
     create policy bridge_four_segment_deny_browser on public.bridge_investment_agreements
-      for all to anon, authenticated using (false) with check (false);
+      as restrictive for all to anon, authenticated using (false) with check (false);
   end if;
 
   if not exists (
@@ -61,7 +65,7 @@ begin
       and policyname = 'bridge_four_segment_deny_browser'
   ) then
     create policy bridge_four_segment_deny_browser on public.bridge_title_investors
-      for all to anon, authenticated using (false) with check (false);
+      as restrictive for all to anon, authenticated using (false) with check (false);
   end if;
 end $$;
 
