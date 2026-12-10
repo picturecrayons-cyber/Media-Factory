@@ -93,6 +93,7 @@ async function fixture() {
       agreement_version text, effective_at timestamptz, expires_at timestamptz, created_by text
     );
     create table bridge_title_document_links(title_id text, document_id text, evidence_type text);
+    create table bridge_creator_documents(id text primary key, owner_user_id text, status text, revoked_at timestamptz);
     create table bridge_legal_evidence_reviews(
       title_id text, source_kind text, document_id text, decision text
     );`);
