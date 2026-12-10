@@ -6,11 +6,13 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
-import { loopLicenseInput } from "./workflow-policy";
+import { loopLicenseInput, ownerAcceptanceMatchesRightsScope } from "./workflow-policy";
 import { hasIndependentLegalEvidence } from "./title-evidence-policy";
 
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
+  territories: ["WORLDWIDE"],
+  languages: ["Malayalam"],
   exclusivity: "NON_EXCLUSIVE",
   revenueSharePercent: 80,
   
@@ -221,13 +223,23 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
   if (!lic || lic.owner_user_id !== actor.userId || lic.agreement_version !== data.agreementVersion)
     throw new Error("Licence not found for this owner or agreement version");
   if (lic.status !== "PENDING_OWNER_ACCEPTANCE") throw new Error("Licence is not awaiting owner acceptance");
-  const [snapshot] = await tx<{ revenue_share_percent: number; scope: string; exclusivity: string; evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }> }>`select l.revenue_share_percent,l.scope,l.exclusivity,g.evidence from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id where l.id=${lic.id} for update`;
+  const [snapshot] = await tx<{
+    revenue_share_percent: number; scope: string; exclusivity: string;
+    territories: string[]; languages: string[]; window_start: string; window_end: string;
+    evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }>;
+  }>`select l.revenue_share_percent,l.scope,l.exclusivity,g.territories,g.languages,g.window_start,g.window_end,g.evidence
+    from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
+    where l.id=${lic.id} for update`;
   const terms = snapshot?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
-  if (snapshot?.scope !== "DIGITAL_DISTRIBUTION" || snapshot?.exclusivity !== "NON_EXCLUSIVE" ||
+  const rightsScopeValid = snapshot ? ownerAcceptanceMatchesRightsScope({
+    territories: snapshot.territories, languages: snapshot.languages,
+    windowStart: snapshot.window_start, windowEnd: snapshot.window_end,
+  }) : false;
+  if (!rightsScopeValid || snapshot?.scope !== "DIGITAL_DISTRIBUTION" || snapshot?.exclusivity !== "NON_EXCLUSIVE" ||
       Number(snapshot?.revenue_share_percent) !== 80 || terms?.rightsOwnerSharePct !== 80 ||
       terms?.distributorSharePct !== 20 || terms?.exploitationModel !== "TVOD" ||
       terms?.agreementVersion !== lic.agreement_version)
-    throw new Error("Owner acceptance requires the exact immutable 80:20 non-exclusive TVOD agreement snapshot");
+    throw new Error("Owner acceptance requires the exact immutable 80:20 non-exclusive TVOD snapshot, WORLDWIDE territory, Malayalam language and a valid future rights window");
   await tx`update bridge_title_licenses set status='OWNER_ACCEPTED',owner_accepted_at=now(),owner_accepted_by=${actor.userId},updated_at=now() where id=${lic.id}`;
   await notifyTitleOwner(tx, {
     titleId: lic.title_id,
@@ -237,7 +249,7 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
     message: "Your acceptance has been recorded. Bridge will complete its independent rights and publication review.",
     targetPath: `/title/${lic.title_id}?tab=licensing`,
   });
-  await audit(tx, actor.userId, lic.title_id, "license.owner_accepted", { licenseId: lic.id, agreementVersion: lic.agreement_version });
+  await audit(tx, actor.userId, lic.title_id, "license.owner_accepted", { licenseId: lic.id, agreementVersion: lic.agreement_version, territories: snapshot?.territories, languages: snapshot?.languages, windowStart: snapshot?.window_start, windowEnd: snapshot?.window_end, scope: snapshot?.scope, exclusivity: snapshot?.exclusivity, revenueSharePercent: snapshot?.revenue_share_percent, rightsOwnerSharePct: terms?.rightsOwnerSharePct, distributorSharePct: terms?.distributorSharePct, exploitationModel: terms?.exploitationModel });
   return { status: "OWNER_ACCEPTED" as const };
 }
 

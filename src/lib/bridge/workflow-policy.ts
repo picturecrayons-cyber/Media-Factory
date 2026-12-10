@@ -4,7 +4,7 @@ export const loopLicenseInput = z
   .object({
     titleId: z.string().min(8),
     territories: z.array(z.string().trim().min(2).max(32)).length(1),
-    languages: z.array(z.string().trim().min(2).max(40)).min(1).max(20),
+    languages: z.array(z.literal("Malayalam")).length(1),
     windowStart: z.string().datetime(),
     windowEnd: z.string().datetime(),
     exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
@@ -49,4 +49,17 @@ export function producerSharePaise(amount: number, sharePct: number) {
   )
     throw new Error("Invalid revenue calculation");
   return Number((BigInt(amount) * BigInt(sharePct)) / 100n);
+}
+
+export function ownerAcceptanceMatchesRightsScope(input: {
+  territories: string[];
+  languages: string[];
+  windowStart: string | Date | null;
+  windowEnd: string | Date | null;
+}, now = Date.now()): boolean {
+  const start = input.windowStart ? new Date(input.windowStart).getTime() : Number.NaN;
+  const end = input.windowEnd ? new Date(input.windowEnd).getTime() : Number.NaN;
+  return input.territories.length === 1 && input.territories[0] === "WORLDWIDE" &&
+    input.languages.length === 1 && input.languages[0] === "Malayalam" &&
+    Number.isFinite(start) && Number.isFinite(end) && end > start && end > now;
 }

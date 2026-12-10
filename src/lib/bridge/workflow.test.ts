@@ -169,6 +169,15 @@ const license = {
   distributorSharePct: 20,
 };
 
+test("owner acceptance locks WORLDWIDE, Malayalam and a valid future rights window", () => {
+  const now = Date.parse("2026-12-10T00:00:00.000Z");
+  const base = { territories: ["WORLDWIDE"], languages: ["Malayalam"], windowStart: "2026-01-01T00:00:00.000Z", windowEnd: "2031-01-01T00:00:00.000Z" };
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope(base, now), true);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, territories: ["IN"] }, now), false);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, languages: ["English"] }, now), false);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, windowEnd: "2026-06-01T00:00:00.000Z" }, now), false);
+});
+
 test("QC review advances to RIGHTS_REVIEW while generic Legal approval is disabled", async () => {
   const f = await fixture();
   try {
@@ -274,6 +283,7 @@ test("license constraints reject unsupported territory, bad window and invalid s
   assert.equal(policy.loopLicenseInput.safeParse(license).success, true);
   for (const data of [
     { ...license, territories: ["IN"] },
+    { ...license, languages: ["English"] },
     { ...license, windowEnd: license.windowStart },
     { ...license, distributorSharePct: 30 },
   ])
