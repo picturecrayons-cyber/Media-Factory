@@ -93,6 +93,10 @@ function buildWorkflowHandler() {
       },
     },
     "./workflow-policy": policy,
+    "./reviewer-assignment-policy": {
+      requireActiveTitleLegalReviewerAssignment: async () => undefined,
+    },
+    "./rights-template": { GENERAL_DEFAULT_RIGHTS_TEMPLATE: { id: "CRAYONS_BRIDGE_GENERAL_RIGHTS", version: "1.0.0", termYears: 5 } },
     "./env": { bridgeEnv: {} },
     "./asset-roles": assetRoles,
   };

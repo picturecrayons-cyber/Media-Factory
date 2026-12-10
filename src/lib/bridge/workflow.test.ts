@@ -10,6 +10,8 @@ import { z } from "zod";
 import * as policy from "./workflow-policy.ts";
 import * as rbac from "./rbac.ts";
 import * as assetRoles from "./asset-roles.ts";
+import * as rightsTemplate from "./rights-template.ts";
+import { requireActiveTitleLegalReviewerAssignment } from "./reviewer-assignment-policy.ts";
 import { submitTitleForQc } from "./title-submission.ts";
 import type { Sql } from "../db";
 
@@ -85,10 +87,46 @@ async function fixture() {
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
-    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);`);
+    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);
+    create table bridge_title_licenses(
+      title_id text, rights_grant_id uuid, owner_user_id text, status text,
+      owner_accepted_at timestamptz, owner_accepted_by text, agreement_document_id text,
+      agreement_version text, effective_at timestamptz, expires_at timestamptz, created_by text
+    );
+    create table bridge_title_document_links(
+      id text primary key, title_id text not null, document_id text not null,
+      evidence_type text not null, linked_by text not null, created_at timestamptz not null default now()
+    );
+    create table bridge_creator_documents(
+      id text primary key, owner_user_id text not null, owner_account_type text not null,
+      owner_organization_id text, document_type text not null, file_name text not null,
+      content_type text not null, byte_size bigint, storage_key text not null,
+      status text not null default 'PENDING_UPLOAD', created_by text not null,
+      verified_at timestamptz, revoked_at timestamptz, created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(), checksum_sha256 text
+    );
+    create table bridge_legal_evidence_reviews(
+      title_id text not null, source_kind text not null, document_id text not null,
+      decision text not null, reason text not null, reviewer_user_id text not null,
+      reviewed_at timestamptz not null default now(), created_at timestamptz not null default now(),
+      reviewer_role text not null default 'LEGAL'
+    );
+    create table bridge_title_legal_reviewer_assignments(
+      id text primary key, title_id text not null, reviewer_user_id text not null,
+      assigned_by text not null, reason text not null, status text not null default 'ACTIVE',
+      assigned_at timestamptz not null default now(), revoked_at timestamptz,
+      revoked_by text, revoke_reason text, created_at timestamptz not null default now(),
+      reviewer_role text not null default 'LEGAL'
+    );`);
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
+        "utf8",
+      ).replaceAll("public.", `${schema}.`),
+    );
+    await db.exec(
+      readFileSync(
+        new URL("../../../supabase/migrations/20261210110000_bridge_general_rights_electronic_acceptance_and_waterfall.sql", import.meta.url),
         "utf8",
       ).replaceAll("public.", `${schema}.`),
     );
@@ -127,6 +165,8 @@ async function fixture() {
       "./titles": {},
     "./env": {bridgeEnv:{}},
       "./workflow-policy": policy,
+      "./rights-template": rightsTemplate,
+      "./reviewer-assignment-policy": { requireActiveTitleLegalReviewerAssignment },
     };
     const exports: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
     const source = readFileSync(new URL("./workflow.ts", import.meta.url), "utf8");
@@ -147,6 +187,43 @@ async function fixture() {
     throw error;
   }
 }
+async function satisfyLegalGates(f: Awaited<ReturnType<typeof fixture>>, grantId: string) {
+  await f.sql.query(`insert into bridge_creator_documents(
+    id, owner_user_id, owner_account_type, document_type, file_name, content_type,
+    byte_size, storage_key, status, created_by, verified_at
+  ) values
+    ('agreement-doc','owner','independent_creator','DISTRIBUTION_AGREEMENT','executed-agreement.pdf',
+     'application/pdf',1024,'testing/agreement.pdf','VERIFIED','owner',now()),
+    ('ownership-doc','owner','independent_creator','OWNERSHIP_CHAIN_OF_TITLE','chain-of-title.pdf',
+     'application/pdf',1024,'testing/ownership.pdf','VERIFIED','owner',now())`);
+  await f.sql.query(`insert into bridge_title_licenses(
+    title_id,rights_grant_id,owner_user_id,status,owner_accepted_at,owner_accepted_by,
+    agreement_document_id,agreement_version,effective_at,expires_at,created_by,
+    owner_acceptance_method,owner_acceptance_terms_version,owner_acceptance_terms_hash
+  ) values (
+    'title-123',$1,'owner','OWNER_ACCEPTED',now(),'owner','agreement-doc','general-rights-v1',
+    '2026-01-01T00:00:00.000Z','2031-01-01T00:00:00.000Z','admin',
+    'BRIDGE_ELECTRONIC_CLICK','general-rights-v1',repeat('a',64)
+  )`, [grantId]);
+  await f.sql.query(`insert into bridge_title_document_links(id,title_id,document_id,evidence_type,linked_by)
+    values ('ownership-link','title-123','ownership-doc','OWNERSHIP_CHAIN_OF_TITLE','owner')`);
+  await f.sql.query(`insert into bridge_legal_evidence_reviews(
+    title_id,source_kind,document_id,decision,reason,reviewer_user_id,reviewer_role
+  ) values
+    ('title-123','creator_document','agreement-doc','ACCEPTED_AS_EVIDENCE','Executed agreement inspected','legal','LEGAL'),
+    ('title-123','creator_document','ownership-doc','ACCEPTED_AS_EVIDENCE','Ownership chain inspected','legal','LEGAL')`);
+}
+
+async function assignLegalReviewer(f: Awaited<ReturnType<typeof fixture>>, reviewerUserId = "legal") {
+  await f.sql.query(`insert into bridge_title_legal_reviewer_assignments
+    (id,title_id,reviewer_user_id,assigned_by,reason,status,reviewer_role)
+    values ($1,'title-123',$2,'admin',$3,'ACTIVE','LEGAL')`, [
+      "assignment-" + reviewerUserId,
+      reviewerUserId,
+      "Assigned for independent title rights review",
+    ]);
+}
+
 const owner = {
   userId: "owner",
   emailVerified: true,
@@ -165,8 +242,13 @@ const license = {
   exclusivity: "NON_EXCLUSIVE",
   agreementReference: "agreement-123",
   ownershipReference: "ownership-123",
-  rightsOwnerSharePct: 80,
-  distributorSharePct: 20,
+  rightsOwnerSharePct: 50,
+  bridgePoolSharePct: 50,
+  bridgeShareOfBridgePoolPct: 80,
+  loopShareOfBridgePoolPct: 20,
+  exploitationModel: "SVOD + TVOD",
+  netReceiptsDefinition: "Gross receipts less applicable taxes, refunds, chargebacks and payment processing fees.",
+  agreementVersion: "general-rights-v1",
 };
 
 test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
@@ -183,6 +265,8 @@ test("real SQL services persist QC, independently approved license, lifecycle an
         note: "Playback and codec checked",
       }),
     );
+    await satisfyLegalGates(f, saved.grantId);
+    await assignLegalReviewer(f);
     await f.sql.transaction((tx) =>
       f.review(tx, legal, {
         titleId: "title-123",
@@ -274,10 +358,17 @@ test("an audit failure rolls back review records and lifecycle", async () => {
 });
 test("license constraints reject unsupported territory, bad window and invalid share totals", () => {
   assert.equal(policy.loopLicenseInput.safeParse(license).success, true);
+  const waterfall = policy.loopLicenseInput.parse(license);
+  assert.equal(waterfall.rightsOwnerSharePct, 50);
+  assert.equal(waterfall.bridgePoolSharePct, 50);
+  assert.equal(waterfall.bridgeShareOfBridgePoolPct, 80);
+  assert.equal(waterfall.loopShareOfBridgePoolPct, 20);
+  assert.equal(waterfall.bridgePoolSharePct * waterfall.bridgeShareOfBridgePoolPct / 100, 40);
+  assert.equal(waterfall.bridgePoolSharePct * waterfall.loopShareOfBridgePoolPct / 100, 10);
   for (const data of [
     { ...license, territories: ["IN"] },
     { ...license, windowEnd: license.windowStart },
-    { ...license, distributorSharePct: 30 },
+    { ...license, bridgePoolSharePct: 60 },
   ])
     assert.equal(policy.loopLicenseInput.safeParse(data).success, false);
   assert.equal(policy.publicationIsActive("REVOKED", null, null), false);
@@ -304,7 +395,82 @@ test("concurrent reviewer calls cannot approve the same lifecycle twice", async 
   }
 });
 
-test("verified Super Admin can approve their own license draft as the single Bridge approval authority", async () => {
+test("unassigned Legal Reviewer cannot approve a title", async () => {
+  const f = await fixture();
+  try {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as { grantId: string };
+    await f.sql.transaction((tx) => f.review(tx, qc, {
+      titleId: "title-123", stage: "QC", decision: "APPROVE", note: "QC passed",
+    }));
+    await satisfyLegalGates(f, saved.grantId);
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, legal, {
+        titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
+        note: "Review title agreement", grantId: saved.grantId,
+      })),
+      /active title-specific Legal Reviewer assignment is required/i,
+    );
+    assert.equal((await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status, "DRAFT");
+    assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 0);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("Admin cannot approve rights even when an assignment exists", async () => {
+  const f = await fixture();
+  try {
+    await assignLegalReviewer(f, "legal");
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, admin, {
+        titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
+        note: "Admin attempts legal approval",
+      })),
+      /Forbidden/,
+    );
+    assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 0);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("legal approval remains blocked until owner acceptance and independent evidence review", async () => {
+  const f = await fixture();
+  try {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
+      grantId: string;
+    };
+    await f.sql.transaction((tx) =>
+      f.review(tx, qc, {
+        titleId: "title-123",
+        stage: "QC",
+        decision: "APPROVE",
+        note: "QC passed",
+      }),
+    );
+    await assignLegalReviewer(f);
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.review(tx, legal, {
+          titleId: "title-123",
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note: "Cannot approve without owner acceptance and evidence",
+          grantId: saved.grantId,
+        }),
+      ),
+      /owner electronic acceptance.*executed agreement.*ownership evidence/i,
+    );
+    assert.equal(
+      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
+      "DRAFT",
+    );
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("Super Admin cannot self-approve a rights grant; an independent legal reviewer is required", async () => {
   const f = await fixture();
   try {
     const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
@@ -319,26 +485,28 @@ test("verified Super Admin can approve their own license draft as the single Bri
         note: "Super Admin verified current master and artwork",
       }),
     );
-    await f.sql.transaction((tx) =>
-      f.review(tx, superAdmin, {
-        titleId: "title-123",
-        stage: "LEGAL",
-        decision: "APPROVE",
-        note: "Super Admin reviewed the recorded rights agreement evidence",
-        grantId: saved.grantId,
-      }),
+    await satisfyLegalGates(f, saved.grantId);
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.review(tx, superAdmin, {
+          titleId: "title-123",
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note: "Super Admin cannot approve the draft they authored",
+          grantId: saved.grantId,
+        }),
+      ),
+      /Only a Legal Reviewer can perform independent rights approval/i,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
-      "LICENSING_READY",
+      "RIGHTS_REVIEW",
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "VALID",
+      "DRAFT",
     );
-    assert.equal((await f.sql.query("select * from bridge_qc_cases where status='PASSED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
+    assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 0);
   } finally {
     await f.db.close();
   }
@@ -353,6 +521,9 @@ test("license author cannot approve their own agreement", async () => {
       grantId: string;
     };
     await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    await f.sql.query("update bridge_rights_grants set window_start=now(), window_end=now() + interval '5 years' where id=$1", [saved.grantId]);
+    await satisfyLegalGates(f, saved.grantId);
+    await assignLegalReviewer(f, "admin");
     await assert.rejects(
       f.sql.transaction((tx) =>
         f.review(tx, legalReviewer, {
@@ -363,7 +534,7 @@ test("license author cannot approve their own agreement", async () => {
           grantId: saved.grantId,
         }),
       ),
-      /Only the verified Super Admin may approve their own license draft/,
+      /licence author cannot independently approve/i,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,

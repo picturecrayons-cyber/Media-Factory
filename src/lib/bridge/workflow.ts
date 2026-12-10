@@ -6,8 +6,10 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
+import { GENERAL_DEFAULT_RIGHTS_TEMPLATE } from "./rights-template";
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+import { requireActiveTitleLegalReviewerAssignment } from "./reviewer-assignment-policy";
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
@@ -52,7 +54,20 @@ export async function saveLoopLicense(
           ownershipReference: data.ownershipReference,
           commercialTerms: {
             rightsOwnerSharePct: data.rightsOwnerSharePct,
-            distributorSharePct: data.distributorSharePct,
+            bridgePoolSharePct: data.bridgePoolSharePct,
+            bridgeShareOfBridgePoolPct: data.bridgeShareOfBridgePoolPct,
+            loopShareOfBridgePoolPct: data.loopShareOfBridgePoolPct,
+            effectiveSharePct: {
+              rightsOwner: data.rightsOwnerSharePct,
+              bridge: data.bridgePoolSharePct * data.bridgeShareOfBridgePoolPct / 100,
+              loop: data.bridgePoolSharePct * data.loopShareOfBridgePoolPct / 100,
+            },
+            agreementVersion: data.agreementVersion,
+            exploitationModel: data.exploitationModel,
+            netReceiptsDefinition: data.netReceiptsDefinition,
+            loopPlatformTerm: GENERAL_DEFAULT_RIGHTS_TEMPLATE.loopPlatformTerm,
+            buyerSublicenceTermYears: 5,
+            thirdPartySublicensing: "ALLOW_WITHIN_APPROVED_SCOPE",
           },
         },
       ])}::jsonb,'DRAFT',${actor.userId}) returning id`;
@@ -85,6 +100,9 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     poster_key: string | null;
   }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
+  if (data.stage === "LEGAL") {
+    await requireActiveTitleLegalReviewerAssignment(tx, actor, data.titleId);
+  }
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
   if (data.stage === "QC") {
@@ -102,17 +120,68 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       values (${data.titleId},${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
       ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
   } else {
-    if (!data.grantId) throw new Error("Select a license draft");
+    if (!data.grantId) throw new Error("Select a licence draft");
     const [grant] = await tx<{
-      status: string;
-      window_end: string;
-      created_by: string;
-    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
-    if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
-      throw new Error("Only the verified Super Admin may approve their own license draft");
-    if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
-      throw new Error("License has expired");
+      status: string; window_start: string | null; window_end: string | null;
+      created_by: string; title_id: string;
+    }>`select status,window_start,window_end,created_by,title_id
+      from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
+    if (!grant || grant.status !== "DRAFT") throw new Error("Licence draft is unavailable");
+    if (grant.created_by === actor.userId)
+      throw new Error("The licence author cannot independently approve their own rights grant");
+    if (data.decision === "APPROVE") {
+      const [accepted] = await tx<{ ready: boolean }>`select exists (
+        select 1 from bridge_title_licenses l
+        where l.title_id=${data.titleId} and l.rights_grant_id=${data.grantId}
+          and l.status='OWNER_ACCEPTED' and l.owner_accepted_by=l.owner_user_id
+          and l.owner_accepted_at is not null
+          and l.owner_acceptance_method='BRIDGE_ELECTRONIC_CLICK'
+          and l.owner_acceptance_terms_version=l.agreement_version
+          and l.owner_acceptance_terms_hash ~ '^[0-9a-f]{64}$'
+          and l.agreement_document_id is not null
+          and l.effective_at is not null and l.expires_at is not null
+          and l.expires_at > l.effective_at
+          and exists (
+            select 1 from bridge_legal_evidence_reviews r
+            where r.title_id=l.title_id and r.source_kind='creator_document'
+              and r.document_id=l.agreement_document_id and r.decision='ACCEPTED_AS_EVIDENCE'
+          )
+          and exists (
+            select 1 from bridge_title_document_links dl
+            join bridge_creator_documents d on d.id=dl.document_id
+            join bridge_legal_evidence_reviews r
+              on r.title_id=dl.title_id and r.document_id=dl.document_id
+            where dl.title_id=l.title_id and dl.evidence_type='OWNERSHIP_CHAIN_OF_TITLE'
+              and d.owner_user_id=l.owner_user_id and d.status='VERIFIED' and d.revoked_at is null
+              and r.source_kind='creator_document' and r.decision='ACCEPTED_AS_EVIDENCE'
+          )
+      ) as ready`;
+      if (!accepted?.ready) throw new Error("Owner electronic acceptance, executed agreement, confirmed five-year dates, and independently accepted agreement and ownership evidence are mandatory");
+      if (!grant.window_start || !grant.window_end || new Date(grant.window_end) <= new Date())
+        throw new Error("Confirmed unexpired five-year licence dates are required");
+      const [licenseRow] = await tx<{ effective_at: string; expires_at: string; agreement_version: string; created_by: string }>`select effective_at,expires_at,agreement_version,created_by
+        from bridge_title_licenses where title_id=${data.titleId} and rights_grant_id=${data.grantId}
+          and status='OWNER_ACCEPTED' for update`;
+      if (!licenseRow || licenseRow.created_by === actor.userId ||
+          new Date(licenseRow.effective_at).toISOString() !== new Date(grant.window_start).toISOString() ||
+          new Date(licenseRow.expires_at).toISOString() !== new Date(grant.window_end).toISOString())
+        throw new Error("Independent Legal reviewer and exact owner-accepted date alignment are required");
+      const [grantEvidence] = await tx<{ evidence: Array<{ commercialTerms?: {
+        rightsOwnerSharePct?: number; bridgePoolSharePct?: number;
+        bridgeShareOfBridgePoolPct?: number; loopShareOfBridgePoolPct?: number;
+        exploitationModel?: string; agreementVersion?: string; netReceiptsDefinition?: string;
+        loopPlatformTerm?: string; buyerSublicenceTermYears?: number; thirdPartySublicensing?: string;
+      } }> }>`select evidence from bridge_rights_grants where id=${data.grantId}`;
+      const terms = grantEvidence?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
+      if (!terms || terms.agreementVersion !== licenseRow.agreement_version ||
+          !terms.exploitationModel || !terms.netReceiptsDefinition ||
+          Number(terms.rightsOwnerSharePct ?? -1) + Number(terms.bridgePoolSharePct ?? -1) !== 100 ||
+          Number(terms.bridgeShareOfBridgePoolPct ?? -1) + Number(terms.loopShareOfBridgePoolPct ?? -1) !== 100 ||
+          terms.loopPlatformTerm !== "ONGOING_UNTIL_REVOKED" ||
+          terms.buyerSublicenceTermYears !== 5 ||
+          terms.thirdPartySublicensing !== "ALLOW_WITHIN_APPROVED_SCOPE")
+        throw new Error("The complete nested commercial waterfall and ongoing Loop term must match owner-accepted terms");
+    }
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
       values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
       ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
@@ -209,7 +278,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         source?: string;
         declarant?: string;
         recorded_at?: string;
-        commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number; exploitationModel?: string; agreementVersion?: string };
+        commercialTerms?: { rightsOwnerSharePct: number; bridgePoolSharePct: number; bridgeShareOfBridgePoolPct: number; loopShareOfBridgePoolPct: number; effectiveSharePct?: { bridge: number; loop: number }; exploitationModel?: string; agreementVersion?: string };
       }>;
     }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
 
@@ -379,7 +448,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
       window_start: string | Date | null;
       window_end: string | Date | null;
       reviewed_at: string | Date;
-      evidence: Array<{ commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number } }>;
+      evidence: Array<{ commercialTerms?: { rightsOwnerSharePct: number; effectiveSharePct?: { bridge: number; loop: number } } }>;
     }>`
       select g.window_start,g.window_end,l.reviewed_at,g.evidence from bridge_rights_grants g
         join bridge_legal_cases l on l.evidence->0->>'grantId'=g.id::text
@@ -399,24 +468,32 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
           ? candidates[0].evidence?.find((entry) => entry.commercialTerms)?.commercialTerms
           : null;
         const ownerShare = terms?.rightsOwnerSharePct;
-        const loopShare = terms?.distributorSharePct;
+        const bridgeShare = terms?.effectiveSharePct?.bridge;
+        const loopShare = terms?.effectiveSharePct?.loop;
         const validSplit =
           typeof ownerShare === "number" &&
+          typeof bridgeShare === "number" &&
           typeof loopShare === "number" &&
           Number.isInteger(ownerShare) &&
+          Number.isInteger(bridgeShare) &&
           Number.isInteger(loopShare) &&
-          ownerShare >= 0 &&
-          loopShare >= 0 &&
-          ownerShare + loopShare === 100;
+          ownerShare >= 0 && bridgeShare >= 0 && loopShare >= 0 &&
+          ownerShare + bridgeShare + loopShare === 100;
+        const effectiveBridgeShare = validSplit ? bridgeShare : null;
+        const effectiveLoopShare = validSplit ? loopShare : null;
         return {
           ...receipt,
           grossProducerSharePaise:
             receipt.amountPaise !== null && validSplit
               ? producerSharePaise(receipt.amountPaise, ownerShare)
               : null,
+          grossBridgeSharePaise:
+            receipt.amountPaise !== null && effectiveBridgeShare !== null
+              ? producerSharePaise(receipt.amountPaise, effectiveBridgeShare)
+              : null,
           grossLoopCommissionPaise:
-            receipt.amountPaise !== null && validSplit
-              ? producerSharePaise(receipt.amountPaise, loopShare)
+            receipt.amountPaise !== null && effectiveLoopShare !== null
+              ? producerSharePaise(receipt.amountPaise, effectiveLoopShare)
               : null,
         };
       }),

@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/submit-film")({ component: RightsReadySubmission });
 
-const LANGUAGES = ["Malayalam", "Tamil", "Telugu", "Kannada", "Hindi", "English"];
+const LANGUAGES = ["All Languages", "Malayalam", "Tamil", "Telugu", "Kannada", "Hindi", "English"];
 const TERRITORIES = ["IN", "GCC", "US", "CA", "GB", "AU", "Worldwide"];
 const EXPLOITATION = ["OTT / Streaming", "SVOD", "TVOD", "AVOD", "FAST", "Broadcast / TV", "Theatrical", "Educational", "Airline / Ancillary", "Festival / Screening"];
 const BUYERS = ["OTT platform", "Broadcaster", "Distributor", "Aggregator", "International buyer", "Educational buyer", "Festival / screening", "Crayons Loop", "Open to qualified buyers"];
@@ -21,14 +21,13 @@ function RightsReadySubmission() {
   const [synopsis, setSynopsis] = useState("");
   const [contentType, setContentType] = useState<BridgeLoopLane>("Film");
   const [originalLanguage, setOriginalLanguage] = useState("Malayalam");
-  const [rightsLanguages, setRightsLanguages] = useState<string[]>(["Malayalam"]);
+  const [rightsLanguages, setRightsLanguages] = useState<string[]>(["All Languages"]);
   const [country, setCountry] = useState("India");
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [runtime, setRuntime] = useState("");
-  const [territories, setTerritories] = useState<string[]>(["IN"]);
+  const [territories, setTerritories] = useState<string[]>(["Worldwide"]);
   const [exploitation, setExploitation] = useState<string[]>(["OTT / Streaming"]);
   const [windowStart, setWindowStart] = useState("");
-  const [windowEnd, setWindowEnd] = useState("");
   const [exclusivity, setExclusivity] = useState<"EXCLUSIVE" | "NON_EXCLUSIVE">("NON_EXCLUSIVE");
   const [authorityType, setAuthorityType] = useState("RIGHTS_OWNER");
   const [evidenceType, setEvidenceType] = useState("RIGHTS_AGREEMENT");
@@ -44,6 +43,15 @@ function RightsReadySubmission() {
 
   const toggle = (value: string, values: string[], setValues: (v: string[]) => void) =>
     setValues(values.includes(value) ? values.filter((v) => v !== value) : [...values, value]);
+  const toggleRightsLanguage = (value: string) => {
+    if (value === "All Languages") {
+      setRightsLanguages(rightsLanguages.includes(value) ? [] : [value]);
+      return;
+    }
+    setRightsLanguages(rightsLanguages.includes(value)
+      ? rightsLanguages.filter((item) => item !== value)
+      : [...rightsLanguages.filter((item) => item !== "All Languages"), value]);
+  };
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -59,11 +67,10 @@ function RightsReadySubmission() {
           countryOfOrigin: country,
           releaseYear: Number(year),
           runtimeMinutes: Number(runtime),
-          rightsLanguages,
-          territories,
+          rightsLanguages: rightsLanguages.includes("All Languages") ? ["ALL"] : rightsLanguages,
+          territories: territories.map((value) => value.toUpperCase() === "WORLDWIDE" ? "WORLDWIDE" : value),
           exploitation,
-          windowStart,
-          windowEnd,
+          windowStart: windowStart ? new Date(windowStart).toISOString() : undefined,
           exclusivity,
           authorityType: authorityType as "RIGHTS_OWNER",
           authorizationEvidenceType: evidenceType as "RIGHTS_AGREEMENT",
@@ -83,7 +90,8 @@ function RightsReadySubmission() {
 
   const checks = [
     ["Title identity", Boolean(name && synopsis && originalLanguage && country && year && runtime)],
-    ["Rights scope", rightsLanguages.length > 0 && territories.length > 0 && exploitation.length > 0 && Boolean(windowStart && windowEnd)],
+    ["Rights scope", rightsLanguages.length > 0 && territories.length > 0 && exploitation.length > 0],
+    ["Licence dates", Boolean(windowStart)],
     ["Authorization", Boolean(authorityType && evidenceType && confirmed)],
     ["Buyer intent", buyers.length > 0],
     ["Screener", screenerMode !== "SECURE_EXTERNAL" || Boolean(screenerUrl)],
@@ -115,14 +123,15 @@ function RightsReadySubmission() {
         <section className="space-y-4">
           <h2 className="font-display text-xl">02 · Rights scope</h2>
           <div className="space-y-3">
-            <div><p className="text-sm font-medium">Rights languages</p><div className="mt-2 flex flex-wrap gap-2">{LANGUAGES.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={rightsLanguages.includes(x)} onChange={() => toggle(x, rightsLanguages, setRightsLanguages)} />{x}</label>)}</div></div>
+            <div><p className="text-sm font-medium">Rights languages</p><div className="mt-2 flex flex-wrap gap-2">{LANGUAGES.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={rightsLanguages.includes(x)} onChange={() => toggleRightsLanguage(x)} />{x}</label>)}</div></div>
             <div><p className="text-sm font-medium">Territories</p><div className="mt-2 flex flex-wrap gap-2">{TERRITORIES.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={territories.includes(x)} onChange={() => toggle(x, territories, setTerritories)} />{x}</label>)}</div></div>
             <div><p className="text-sm font-medium">Exploitation</p><div className="mt-2 flex flex-wrap gap-2">{EXPLOITATION.map((x) => <label key={x} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={exploitation.includes(x)} onChange={() => toggle(x, exploitation, setExploitation)} />{x}</label>)}</div></div>
             <div className="grid gap-3 sm:grid-cols-3">
-              <label className="text-sm">Rights start<input required type="date" value={windowStart.slice(0, 10)} onChange={(e) => setWindowStart(e.target.value + "T00:00:00.000Z")} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
-              <label className="text-sm">Rights end<input required type="date" value={windowEnd.slice(0, 10)} onChange={(e) => setWindowEnd(e.target.value + "T23:59:59.999Z")} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+              <label className="text-sm">Confirmed rights start (optional until agreed)<input type="date" value={windowStart.slice(0, 10)} onChange={(e) => setWindowStart(e.target.value ? e.target.value + "T00:00:00.000Z" : "")} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+              <div className="rounded-lg border border-line bg-elevated p-3 text-sm"><span className="text-muted">Rights end · 5-year default</span><p className="mt-1 font-medium">{windowStart ? (() => { const end = new Date(windowStart); end.setUTCFullYear(end.getUTCFullYear() + 5); return end.toISOString().slice(0, 10); })() : "Pending start-date confirmation"}</p></div>
               <label className="text-sm">Exclusivity<select value={exclusivity} onChange={(e) => setExclusivity(e.target.value as typeof exclusivity)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"><option value="NON_EXCLUSIVE">Non-exclusive</option><option value="EXCLUSIVE">Exclusive</option></select></label>
             </div>
+            <p className="text-xs text-muted">Worldwide, All Languages and Non-exclusive are proposed defaults. The five-year end date is calculated only after the owner confirms the start date. Missing dates keep the rights draft pending.</p>
           </div>
         </section>
 

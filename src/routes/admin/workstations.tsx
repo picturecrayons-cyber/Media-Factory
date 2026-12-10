@@ -7,7 +7,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { StoryConceptDesk } from "@/components/bridge/story-concept-desk";
 import { hasPermission } from "@/lib/bridge/rbac";
 import type { BridgeActor } from "@/lib/bridge/session";
-import { listAdminWorkstations, reviewAdminTitle, setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
+import { listAdminWorkstations, reviewAdminTitle, setBuyerPublicationGate, listLegalReviewerAssignments, assignTitleLegalReviewer, revokeTitleLegalReviewer } from "@/lib/bridge/admin-workstations";
 import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from "@/lib/bridge/duplicate-reconciliation";
 
 export const Route = createFileRoute("/admin/workstations")({ component: AdminWorkstations });
@@ -81,8 +81,11 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
         <ReviewQueue title="QC Review" description="Review technical quality before rights review." titles={qcQueue}
           canAct={hasPermission(actor, "title.qc_review")} actions={[["PASS", "Approve → Rights"], ["FAIL", "Fail QC"]]} mutation={review} />
       ) : activeTab === "Rights" ? (
-        <ReviewQueue title="Rights Review" description="Clear ownership, territory, language and window before licensing." titles={rightsQueue}
-          canAct={hasPermission(actor, "title.rights_review")} actions={[["APPROVE", "Approve → Licensing"], ["REJECT", "Reject"]]} mutation={review} />
+        <div className="space-y-6">
+          <ReviewQueue title="Rights Review" description="Rights approval is completed only through the assigned Legal Reviewer workflow." titles={rightsQueue}
+            canAct={false} actions={[]} mutation={review} />
+          {canManageLegalAssignments(actor) ? <LegalReviewerAssignments /> : null}
+        </div>
       ) : activeTab === "Assets" ? (
         <SimpleTable title="Assets" description={data.assets.length + " base assets · " + data.assetVersions.length + " versioned assets"}
           rows={data.assets} fields={["kind", "s3_key", "content_type", "byte_size"]} />
@@ -105,6 +108,89 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
 
       {review.isError || gate.isError ? <p className="rounded-xl border border-line p-4 text-sm">Action failed: {String(review.error ?? gate.error)}</p> : null}
     </div>
+  );
+}
+
+function canManageLegalAssignments(actor: BridgeActor) {
+  return actor.emailVerified && (actor.internalRole === "admin" || actor.internalRole === "super_admin");
+}
+
+function LegalReviewerAssignments() {
+  const qc = useQueryClient();
+  const query = useQuery({ queryKey: ["legal-reviewer-assignments"], queryFn: () => listLegalReviewerAssignments() });
+  const [titleId, setTitleId] = useState("");
+  const [reviewerUserId, setReviewerUserId] = useState("");
+  const [reason, setReason] = useState("");
+  const [revokeReason, setRevokeReason] = useState("");
+  const assign = useMutation({
+    mutationFn: () => assignTitleLegalReviewer({ data: { titleId, reviewerUserId, reason } }),
+    onSuccess: async () => {
+      setReason("");
+      await qc.invalidateQueries({ queryKey: ["legal-reviewer-assignments"] });
+    },
+  });
+  const revoke = useMutation({
+    mutationFn: (assignmentId: string) => revokeTitleLegalReviewer({ data: { assignmentId, reason: revokeReason } }),
+    onSuccess: async () => {
+      setRevokeReason("");
+      await qc.invalidateQueries({ queryKey: ["legal-reviewer-assignments"] });
+    },
+  });
+  const data = query.data;
+  return (
+    <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
+      <div>
+        <h3 className="font-display text-xl font-semibold">Title-specific Legal Reviewer assignments</h3>
+        <p className="text-sm text-muted">Admin/Super Admin only. Assignments are written to the existing Bridge table and every change is audited. The assigned reviewer must independently approve the exact title.</p>
+      </div>
+      {query.isLoading ? <Empty text="Loading reviewer assignments…" /> : query.isError || !data ? <Empty text="Unable to load reviewer assignments." /> : (
+        <>
+          <div className="grid gap-3 md:grid-cols-3">
+            <label className="text-sm">Title in Rights Review
+              <select value={titleId} onChange={(e) => setTitleId(e.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-elevated px-3">
+                <option value="">Select title</option>
+                {data.titles.map((item: any) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            <label className="text-sm">Verified Legal Reviewer
+              <select value={reviewerUserId} onChange={(e) => setReviewerUserId(e.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-elevated px-3">
+                <option value="">Select reviewer</option>
+                {data.reviewers.map((item: any) => <option key={item.user_id} value={item.user_id}>{item.display_name || "Legal Reviewer"}</option>)}
+              </select>
+            </label>
+            <label className="text-sm">Assignment reason
+              <input value={reason} onChange={(e) => setReason(e.target.value)} minLength={8} maxLength={1000} placeholder="Reason for independent review" className="mt-1.5 h-10 w-full rounded-lg border border-line bg-elevated px-3" />
+            </label>
+          </div>
+          <Button size="sm" disabled={!titleId || !reviewerUserId || reason.trim().length < 8 || assign.isPending}
+            onClick={() => assign.mutate()}>
+            {assign.isPending ? "Assigning…" : "Assign Legal Reviewer"}
+          </Button>
+          {assign.isError ? <p className="text-sm text-red-600">Assignment failed: {String(assign.error)}</p> : null}
+          <div className="space-y-2">
+            <h4 className="text-sm font-semibold">Assignment history</h4>
+            {data.assignments.length ? data.assignments.map((item: any) => (
+              <div key={item.id} className="flex flex-col gap-2 rounded-xl border border-line p-3 md:flex-row md:items-center md:justify-between">
+                <div className="text-sm">
+                  <p className="font-medium">{data.titles.find((t: any) => t.id === item.title_id)?.name ?? item.title_id}</p>
+                  <p className="text-xs text-muted">{item.reviewer_role} · {item.status} · {item.assigned_at}</p>
+                  <p className="text-xs text-muted">Reason: {item.reason}</p>
+                  {item.revoke_reason ? <p className="text-xs text-muted">Revocation: {item.revoke_reason}</p> : null}
+                </div>
+                {item.status === "ACTIVE" ? <Button size="sm" variant="outline" disabled={revoke.isPending || revokeReason.trim().length < 8}
+                  onClick={() => revoke.mutate(item.id)}>Revoke active assignment</Button> : null}
+              </div>
+            )) : <Empty text="No reviewer assignments recorded." />}
+          </div>
+          {data.assignments.some((item: any) => item.status === "ACTIVE") ? (
+            <label className="block max-w-xl text-sm">Reason for revocation
+              <input value={revokeReason} onChange={(e) => setRevokeReason(e.target.value)} minLength={8} maxLength={1000} placeholder="Reason for revoking this assignment" className="mt-1.5 h-10 w-full rounded-lg border border-line bg-elevated px-3" />
+            </label>
+          ) : null}
+          {revoke.isError ? <p className="text-sm text-red-600">Revocation failed: {String(revoke.error)}</p> : null}
+        </>
+      )}
+    </section>
   );
 }
 

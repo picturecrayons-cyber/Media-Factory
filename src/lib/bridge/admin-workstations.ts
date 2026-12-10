@@ -48,6 +48,9 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
     const rows = await sql<{ id: string; status: string }>`select id, status from bridge_titles where id = ${data.titleId} limit 1`;
     const title = rows[0];
     if (!title) throw new Error("Title not found");
+    if (data.decision === "APPROVE" || data.decision === "REJECT") {
+      throw new Error("Legacy rights-review actions are disabled. Use the assigned Legal Reviewer workflow with a specific licence draft.");
+    }
     let next: string | null = null;
     let action = "admin.review";
     if (data.decision === "ACCEPT") {
@@ -64,23 +67,136 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
       await sql`insert into bridge_qc_cases (title_id, status, reviewer_findings, reviewed_by, reviewed_at) values (${title.id}, 'FAILED', ${JSON.stringify(data.notes ? [{ note: data.notes }] : [])}::jsonb, ${actor.userId}, now())`;
       await writeAudit({ actorUserId: actor.userId, action: "qc.fail", entityType: "bridge_title", entityId: title.id, metadata: { notes: data.notes ?? null } });
       return { ok: true, status: "QC_REVIEW" };
-    } else if (data.decision === "APPROVE") {
-      assertPermission(actor, "title.rights_review");
-      if (title.status !== "RIGHTS_REVIEW") throw new Error("Title is not in rights review");
-      next = "LICENSING_READY"; action = "rights.approve";
-    } else {
-      assertPermission(actor, "title.rights_review");
-      if (title.status !== "RIGHTS_REVIEW") throw new Error("Title is not in rights review");
-      await sql`insert into bridge_legal_cases (title_id, status, evidence, reviewed_by, reviewed_at) values (${title.id}, 'REJECTED', ${JSON.stringify(data.notes ? [{ note: data.notes }] : [])}::jsonb, ${actor.userId}, now())`;
-      await writeAudit({ actorUserId: actor.userId, action: "rights.reject", entityType: "bridge_title", entityId: title.id, metadata: { notes: data.notes ?? null } });
-      return { ok: true, status: "RIGHTS_REVIEW" };
     }
     await sql`update bridge_titles set status = ${next}, updated_at = now() where id = ${title.id}`;
     await sql`insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note) values (${title.id}, ${title.status}, ${next}, ${actor.userId}, ${data.notes ?? null})`;
     if (data.decision === "PASS") await sql`insert into bridge_qc_cases (title_id, status, reviewer_findings, reviewed_by, reviewed_at) values (${title.id}, 'PASSED', ${JSON.stringify(data.notes ? [{ note: data.notes }] : [])}::jsonb, ${actor.userId}, now())`;
-    if (data.decision === "APPROVE") await sql`insert into bridge_legal_cases (title_id, status, evidence, reviewed_by, reviewed_at) values (${title.id}, 'APPROVED', ${JSON.stringify(data.notes ? [{ note: data.notes }] : [])}::jsonb, ${actor.userId}, now())`;
+
     await writeAudit({ actorUserId: actor.userId, action, entityType: "bridge_title", entityId: title.id, metadata: { from: title.status, to: next, notes: data.notes ?? null } });
     return { ok: true, status: next };
+  });
+
+const reviewerAssignmentInput = z.object({
+  titleId: z.string().trim().min(8).max(160),
+  reviewerUserId: z.string().trim().min(8).max(160),
+  reason: z.string().trim().min(8).max(1000),
+});
+
+const revokeReviewerAssignmentInput = z.object({
+  assignmentId: z.string().uuid(),
+  reason: z.string().trim().min(8).max(1000),
+});
+
+/** Admin/Super Admin can manage assignments; only the assigned Legal Reviewer can approve rights. */
+export const listLegalReviewerAssignments = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await actorFor(context.userId);
+    if (!canAccessAdminWorkstations(actor)) throw new Error("Forbidden");
+    const sql = await getSql();
+    const [titles, reviewers, assignments] = await Promise.all([
+      sql`select id,name,status from bridge_titles where status='RIGHTS_REVIEW' order by updated_at desc limit 200`,
+      sql`select user_id,display_name from bridge_profiles
+        where internal_role='legal_reviewer' and email_verified=true
+        order by display_name asc limit 200`,
+      sql`select id,title_id,reviewer_user_id,reviewer_role,assigned_by,reason,status,
+          assigned_at,revoked_at,revoked_by,revoke_reason
+        from bridge_title_legal_reviewer_assignments
+        order by assigned_at desc limit 300`,
+    ]);
+    return JSON.parse(JSON.stringify({ titles, reviewers, assignments }));
+  });
+
+export const assignTitleLegalReviewer = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(reviewerAssignmentInput)
+  .handler(async ({ context, data }) => {
+    const actor = await actorFor(context.userId);
+    if (!canAccessAdminWorkstations(actor) ||
+        !["admin", "super_admin"].includes(actor.internalRole ?? "")) {
+      throw new Error("Only Admin or Super Admin can assign a Legal Reviewer");
+    }
+    const input = reviewerAssignmentInput.parse(data);
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [title] = await tx<{ id: string; status: string; owner_user_id: string }>`select id,status,owner_user_id
+        from bridge_titles where id=${input.titleId} for update`;
+      if (!title) throw new Error("Title not found");
+      if (title.status !== "RIGHTS_REVIEW") {
+        throw new Error("A Legal Reviewer can only be assigned after the title enters RIGHTS_REVIEW");
+      }
+      const [reviewer] = await tx<{ user_id: string; internal_role: string | null; email_verified: boolean }>`select user_id,internal_role,email_verified
+        from bridge_profiles where user_id=${input.reviewerUserId} limit 1`;
+      if (!reviewer || reviewer.internal_role !== "legal_reviewer" || reviewer.email_verified !== true) {
+        throw new Error("Select an email-verified Legal Reviewer account");
+      }
+      if (reviewer.user_id === title.owner_user_id) {
+        throw new Error("The title owner cannot be assigned as its independent Legal Reviewer");
+      }
+      const [existing] = await tx<{ id: string }>`select id
+        from bridge_title_legal_reviewer_assignments
+        where title_id=${input.titleId} and reviewer_user_id=${input.reviewerUserId}
+          and reviewer_role='LEGAL' and status='ACTIVE' and revoked_at is null
+        limit 1`;
+      if (existing) throw new Error("This Legal Reviewer is already actively assigned to the title");
+      const [assignment] = await tx<{ id: string }>`insert into bridge_title_legal_reviewer_assignments
+        (title_id,reviewer_user_id,assigned_by,reason,status,reviewer_role)
+        values (${input.titleId},${input.reviewerUserId},${actor.userId},${input.reason},'ACTIVE','LEGAL')
+        returning id`;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "legal_reviewer.assignment_created",
+        entityType: "bridge_title",
+        entityId: input.titleId,
+        metadata: {
+          assignmentId: assignment.id,
+          reviewerUserId: input.reviewerUserId,
+          reviewerRole: "LEGAL",
+          reason: input.reason,
+        },
+      }, tx);
+      return { assignmentId: assignment.id, status: "ACTIVE" as const };
+    });
+  });
+
+export const revokeTitleLegalReviewer = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(revokeReviewerAssignmentInput)
+  .handler(async ({ context, data }) => {
+    const actor = await actorFor(context.userId);
+    if (!canAccessAdminWorkstations(actor) ||
+        !["admin", "super_admin"].includes(actor.internalRole ?? "")) {
+      throw new Error("Only Admin or Super Admin can revoke a Legal Reviewer assignment");
+    }
+    const input = revokeReviewerAssignmentInput.parse(data);
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [assignment] = await tx<{
+        id: string; title_id: string; reviewer_user_id: string; status: string;
+      }>`select id,title_id,reviewer_user_id,status
+        from bridge_title_legal_reviewer_assignments
+        where id=${input.assignmentId}::uuid and reviewer_role='LEGAL'
+        for update`;
+      if (!assignment || assignment.status !== "ACTIVE") {
+        throw new Error("Active Legal Reviewer assignment not found");
+      }
+      await tx`update bridge_title_legal_reviewer_assignments
+        set status='REVOKED',revoked_at=now(),revoked_by=${actor.userId},revoke_reason=${input.reason}
+        where id=${assignment.id}::uuid and status='ACTIVE'`;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "legal_reviewer.assignment_revoked",
+        entityType: "bridge_title",
+        entityId: assignment.title_id,
+        metadata: {
+          assignmentId: assignment.id,
+          reviewerUserId: assignment.reviewer_user_id,
+          reviewerRole: "LEGAL",
+          reason: input.reason,
+        },
+      }, tx);
+      return { assignmentId: assignment.id, status: "REVOKED" as const };
+    });
   });
 
 const gateInput = z.object({
