@@ -843,6 +843,8 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           ${JSON.stringify({
             source: "crayons-bridge-master-distribution",
             lane: loopStageType(title.content_type),
+            titleId: title.id,
+            loopTitleId,
             rightsGrantId: preflight.rightsGrantId,
             titleLicenseId: activeLicense.id,
             authorizationVersion: 1,
@@ -872,8 +874,11 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           ${actor.userId}, now(),
           ${JSON.stringify({
             destination: "CRAYONS_LOOP", commercialTerms: preflight.commercialTerms || null,
-            authorizedOperator: actor.userId, rightsGrantId: preflight.rightsGrantId,
-            titleLicenseId: activeLicense.id, authorizationVersion: 1,
+            authorizedOperator: actor.userId, titleId: title.id, loopTitleId,
+            rightsGrantId: preflight.rightsGrantId, titleLicenseId: activeLicense.id,
+            authorizationVersion: 1, manifestVersion: 1,
+            assetVersionIds: [masterAsset.asset_version_id, posterAsset.asset_version_id],
+            qcCaseIds: [masterQcCase.id, posterQcCase.id],
           })}::jsonb,
           now(), ${preflight.rightsGrantId}, ${activeLicense.id}
         )
@@ -890,8 +895,10 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) values (
         ${activeLicense.id},${title.id},'CRAYONS_LOOP','AUTHORIZED',${actor.userId},now(),
         ${JSON.stringify({
+          titleId: title.id,
           loopTitleId,
           rightsGrantId: preflight.rightsGrantId,
+          titleLicenseId: activeLicense.id,
           authorizationVersion: 1,
           manifestVersion: 1,
           assetVersionIds: [masterAsset.asset_version_id, posterAsset.asset_version_id],
@@ -920,6 +927,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
             loopTitleId,
             rightsGrantId: preflight.rightsGrantId,
             titleLicenseId: activeLicense.id,
+            assetVersionIds: [masterAsset.asset_version_id, posterAsset.asset_version_id],
             territories: data.territories,
             languages: data.languages,
             exploitationModels: data.exploitationModels,
@@ -930,8 +938,8 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
             language: title.language,
             qcCaseIds: [masterQcCase.id, posterQcCase.id],
             assets: [
-              { role: "MASTER", assetVersionId: masterAsset.asset_version_id, version: masterAsset.version, sha256: masterAsset.checksum_sha256, byteSize: Number(masterAsset.byte_size) },
-              { role: "POSTER", assetVersionId: posterAsset.asset_version_id, version: posterAsset.version, sha256: posterAsset.checksum_sha256, byteSize: Number(posterAsset.byte_size) },
+              { role: "MASTER", assetVersionId: masterAsset.asset_version_id, version: masterAsset.version, sha256: masterAsset.checksum_sha256, byteSize: Number(masterAsset.byte_size), qcCaseId: masterQcCase.id },
+              { role: "POSTER", assetVersionId: posterAsset.asset_version_id, version: posterAsset.version, sha256: posterAsset.checksum_sha256, byteSize: Number(posterAsset.byte_size), qcCaseId: posterQcCase.id },
             ],
           })}::jsonb,
           ${JSON.stringify({accessTier:data.accessTier,commercialTerms:preflight.commercialTerms || null})}::jsonb,
