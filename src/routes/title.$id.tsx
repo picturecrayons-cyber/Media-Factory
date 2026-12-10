@@ -473,6 +473,7 @@ function FilesPanel({
     kind: string;
     contentType: string | null;
     byteSize: number | null;
+    uploaded: boolean;
     verified: boolean;
   }>;
   onAssetsChanged: () => Promise<unknown> | unknown;
@@ -763,13 +764,13 @@ function FilesPanel({
       assertAttemptActive();
 
       setProgress({ kind, phase: "refreshing", percent: null, etaSeconds: null, loaded: file.size, total: file.size });
-      announce("Storage verified. Refreshing the asset list…");
+      announce("Upload confirmation complete. Refreshing the verification status…");
       await withTimeout(Promise.resolve(onAssetsChanged()), 15_000, "Asset refresh");
       assertAttemptActive();
       clearUploadSession(titleId, kind);
       activeMultipart.current = null;
       setProgress(null);
-      announce(`${kindLabel(kind)} is ready.`, "success", true);
+      announce(`${kindLabel(kind)} uploaded. Storage verification is still pending.`, "status", true);
     } catch (error) {
       // A cancelled/superseded attempt must not overwrite the status of a newer upload.
       if (uploadAttemptRef.current !== attemptId) return;
@@ -920,12 +921,13 @@ function FilesPanel({
             <div className="grid gap-3 sm:grid-cols-2">
               {group.items.map(([kind, empty]) => {
                 const verified = verifiedFor(assets, kind);
+                const uploaded = assets.some((asset) => asset.uploaded && (asset.kind === kind || (kind === "poster_vertical" && asset.kind === "poster")));
                 return (
                   <FileTypeCard
                     key={kind}
                     kind={kind}
                     label={kindLabel(kind)}
-                    status={verified ? "Ready" : empty}
+                    status={verified ? "Ready" : uploaded ? "Uploaded · verification pending" : empty}
                     busy={uploading === kind}
                     locked={uploading !== null && uploading !== kind}
                     canUpload={canUpload}
