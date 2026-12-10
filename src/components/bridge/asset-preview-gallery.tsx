@@ -10,14 +10,14 @@ type PreviewAsset = {
   verified: boolean;
 };
 
-function isVideo(asset: PreviewAsset) {
-  return ["master", "screener", "trailer"].includes(asset.kind) ||
-    Boolean(asset.contentType?.toLowerCase().startsWith("video/"));
-}
-
-function isImage(asset: PreviewAsset) {
-  return ["poster", "poster_vertical", "poster_horizontal", "thumbnail"].includes(asset.kind) ||
-    Boolean(asset.contentType?.toLowerCase().startsWith("image/"));
+function mediaType(asset: PreviewAsset): "video" | "image" | "pdf" | "subtitle" | "other" {
+  const type = asset.contentType?.toLowerCase() ?? "";
+  if (type.startsWith("video/") || ["master", "screener", "trailer"].includes(asset.kind)) return "video";
+  if (type.startsWith("image/") || ["poster", "poster_vertical", "poster_horizontal", "thumbnail"].includes(asset.kind)) return "image";
+  if (type.includes("pdf") || asset.kind === "censor_certificate") return "pdf";
+  if (["subtitle", "captions", "closed_caption"].includes(asset.kind) ||
+      type.includes("subrip") || type.includes("vtt") || type.includes("text/")) return "subtitle";
+  return "other";
 }
 
 function prettySize(bytes: number | null) {
@@ -26,10 +26,13 @@ function prettySize(bytes: number | null) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function label(value: string) {
+  return value.replaceAll("_", " ");
+}
 
 export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
   const poster = assets.find((asset) =>
-    asset.verified && ["poster_vertical", "poster"].includes(asset.kind) && isImage(asset)
+    asset.verified && ["poster_vertical", "poster"].includes(asset.kind) && mediaType(asset) === "image"
   );
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -51,12 +54,7 @@ export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
   return (
     <div className="aspect-[2/3] overflow-hidden rounded-xl border border-line bg-elevated">
       {url && !failed ? (
-        <img
-          src={url}
-          alt="Verified vertical poster"
-          className="h-full w-full object-contain"
-          onError={() => setFailed(true)}
-        />
+        <img src={url} alt="Verified vertical poster" className="h-full w-full object-contain" onError={() => setFailed(true)} />
       ) : (
         <div className="grid h-full place-items-center px-4 text-center text-xs text-muted">
           {poster && !failed ? "Loading poster preview…" : poster ? "Poster preview unavailable" : "Add vertical poster"}
@@ -79,7 +77,7 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
     setFailedId(null);
     setLoadingId(asset.id);
     try {
-      // Resolve an expiring, server-authorized URL only after the user requests a preview.
+      // Resolve an expiring, server-authorized URL only after an explicit preview request.
       const signed = await requestAssetDownload({ data: { assetId: asset.id } });
       if (!signed?.url) throw new Error("Preview URL unavailable");
       setPreviewUrl(previewUrlFor(signed.url, asset.kind, asset.contentType));
@@ -97,52 +95,73 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
     setLoadingId(null);
   }
 
-  const mediaAssets = assets.filter((asset) => asset.verified && (isImage(asset) || isVideo(asset)));
-
-  if (!mediaAssets.length) {
-    return (
-      <section className="mt-6 rounded-2xl border border-line bg-surface p-5" aria-labelledby="asset-preview-heading">
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Preview Gallery</p>
-        <h3 id="asset-preview-heading" className="mt-1 text-lg font-semibold">Videos and images</h3>
-        <p className="mt-2 text-sm text-muted">Verified video and image assets will appear here when available.</p>
-      </section>
-    );
-  }
+  const visibleAssets = assets;
+  const verifiedCount = visibleAssets.filter((asset) => asset.verified).length;
 
   return (
     <>
       <section className="mt-6 rounded-2xl border border-line bg-surface p-5 sm:p-6" aria-labelledby="asset-preview-heading">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Media</p>
-            <h3 id="asset-preview-heading" className="mt-1 text-xl font-semibold">Preview Gallery</h3>
-            <p className="mt-1 text-sm text-muted">Secure previews · Verified assets only</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Title asset register</p>
+            <h3 id="asset-preview-heading" className="mt-1 text-xl font-semibold">Files & Preview Gallery</h3>
+            <p className="mt-1 text-sm text-muted">Images, video, PDF and subtitle previews use private, time-limited access.</p>
           </div>
-          <span className="text-xs text-muted">{mediaAssets.length} item{mediaAssets.length === 1 ? "" : "s"}</span>
+          <span className="text-xs text-muted">{visibleAssets.length} listed · {verifiedCount} storage-verified</span>
         </div>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {mediaAssets.map((asset) => (
-            <article key={asset.id} className="overflow-hidden rounded-xl border border-line bg-elevated/30">
-              <button
-                type="button"
-                onClick={() => void openPreview(asset)}
-                disabled={loadingId !== null}
-                className="group block w-full text-left disabled:cursor-wait"
-                aria-label={`Preview ${asset.kind.replaceAll("_", " ")}`}
-              >
-                <div className={`grid place-items-center bg-black/5 ${isVideo(asset) ? "aspect-video" : "aspect-[4/3]"}`}>
-                  <span className="rounded-full border border-line bg-surface px-4 py-2 text-sm font-semibold group-hover:border-accent">
-                    {loadingId === asset.id ? "Loading preview…" : isVideo(asset) ? "▶ Play video" : "View image"}
-                  </span>
-                </div>
-                <div className="p-4">
-                  <p className="text-sm font-semibold capitalize">{asset.kind.replaceAll("_", " ")}</p>
-                  <p className="mt-1 text-xs text-muted">{prettySize(asset.byteSize)} · Storage verified</p>
-                </div>
-              </button>
-            </article>
-          ))}
-        </div>
+
+        {!visibleAssets.length ? (
+          <p className="mt-4 rounded-xl border border-dashed border-line p-5 text-sm text-muted">
+            No verified asset records are available in this register.
+          </p>
+        ) : (
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[620px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-line text-xs text-muted">
+                  <th className="px-3 py-3 font-semibold">Asset</th>
+                  <th className="px-3 py-3 font-semibold">Format</th>
+                  <th className="px-3 py-3 font-semibold">Size</th>
+                  <th className="px-3 py-3 font-semibold">Storage status</th>
+                  <th className="px-3 py-3 text-right font-semibold">Preview</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleAssets.map((asset) => {
+                  const type = mediaType(asset);
+                  return (
+                    <tr key={asset.id} className="border-b border-line last:border-0">
+                      <td className="px-3 py-3">
+                        <p className="font-medium capitalize">{label(asset.kind)}</p>
+                        <p className="mt-1 font-mono text-[10px] text-muted">ID {asset.id}</p>
+                      </td>
+                      <td className="px-3 py-3 text-xs text-muted">{asset.contentType || type.toUpperCase()}</td>
+                      <td className="px-3 py-3 text-xs text-muted">{prettySize(asset.byteSize)}</td>
+                      <td className="px-3 py-3">
+                        <span className="rounded-full border border-line px-2 py-1 text-[11px] font-medium">
+                          {asset.verified ? "VERIFIED — object size recorded" : "NOT VERIFIED"}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => void openPreview(asset)}
+                          disabled={!asset.verified || loadingId !== null}
+                          className="rounded-full border border-line px-3 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {loadingId === asset.id ? "Opening…" : type === "video" ? "Play" : type === "image" ? "View" : type === "pdf" ? "Open PDF" : type === "subtitle" ? "View text" : "Open file"}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="mt-4 text-xs text-muted">
+          This view reports the fields currently supplied by the asset register. Checksum, asset-version lineage, source provenance and cross-title association certification are not exposed here yet; a positive size alone is not a complete integrity certification.
+        </p>
       </section>
 
       {selected ? (
@@ -153,15 +172,13 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
           aria-labelledby="asset-preview-title"
           onKeyDown={(event) => { if (event.key === "Escape") closePreview(); }}
         >
-          <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl">
+          <div className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl">
             <div className="flex items-center justify-between gap-3 border-b border-line p-4">
               <div className="min-w-0">
-                <h4 id="asset-preview-title" className="truncate text-base font-semibold capitalize">{selected.kind.replaceAll("_", " ")}</h4>
-                <p className="text-xs text-muted">Authorized, time-limited preview</p>
+                <h4 id="asset-preview-title" className="truncate text-base font-semibold capitalize">{label(selected.kind)}</h4>
+                <p className="text-xs text-muted">{prettySize(selected.byteSize)} · {selected.contentType || "Format not recorded"} · Private signed preview</p>
               </div>
-              <button type="button" onClick={closePreview} className="rounded-full border border-line px-4 py-2 text-sm font-semibold">
-                Close
-              </button>
+              <button type="button" onClick={closePreview} className="rounded-full border border-line px-4 py-2 text-sm font-semibold">Close</button>
             </div>
             <div className="grid min-h-48 flex-1 place-items-center overflow-auto bg-black p-3 sm:p-6">
               {loadingId === selected.id ? (
@@ -169,32 +186,22 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
               ) : failedId === selected.id ? (
                 <div className="text-center text-white">
                   <p className="text-sm font-semibold">Preview unavailable</p>
-                  <p className="mt-1 text-xs text-white/70">In-page playback failed. The stored file was not uploaded again.</p>
-                  <button type="button" onClick={() => void openPreview(selected)} className="mt-4 rounded-full bg-white px-4 py-2 text-sm font-semibold text-black">
-                    Retry preview
-                  </button>
+                  <p className="mt-1 text-xs text-white/70">The private preview link could not be opened. The stored file was not changed.</p>
+                  <button type="button" onClick={() => void openPreview(selected)} className="mt-4 rounded-full bg-white px-4 py-2 text-sm font-semibold text-black">Retry preview</button>
                 </div>
-              ) : previewUrl && isVideo(selected) ? (
-                <video
-                  key={previewUrl}
-                  src={previewUrl}
-                  controls
-                  playsInline
-                  preload="metadata"
-                  className="max-h-[75vh] w-full"
-                  onError={() => setFailedId(selected.id)}
-                  aria-label={`${selected.kind} preview`}
-                />
-              ) : previewUrl && isImage(selected) ? (
-                <img
-                  key={previewUrl}
-                  src={previewUrl}
-                  alt={`${selected.kind.replaceAll("_", " ")} preview`}
-                  className="max-h-[75vh] max-w-full object-contain"
-                  onError={() => setFailedId(selected.id)}
-                />
+              ) : previewUrl && mediaType(selected) === "video" ? (
+                <video key={previewUrl} src={previewUrl} controls playsInline preload="metadata" className="max-h-[78vh] w-full" onError={() => setFailedId(selected.id)} aria-label={`${selected.kind} preview`} />
+              ) : previewUrl && mediaType(selected) === "image" ? (
+                <img key={previewUrl} src={previewUrl} alt={`${selected.kind} preview`} className="max-h-[78vh] max-w-full object-contain" onError={() => setFailedId(selected.id)} />
+              ) : previewUrl && mediaType(selected) === "pdf" ? (
+                <iframe key={previewUrl} src={previewUrl} title={`${selected.kind} PDF preview`} className="h-[78vh] w-full rounded bg-white" onError={() => setFailedId(selected.id)} />
+              ) : previewUrl && mediaType(selected) === "subtitle" ? (
+                <iframe key={previewUrl} src={previewUrl} title={`${selected.kind} subtitle text preview`} className="h-[78vh] w-full rounded bg-white" onError={() => setFailedId(selected.id)} />
               ) : previewUrl ? (
-                <p className="text-sm text-white">Preview is not supported for this file type.</p>
+                <div className="text-center text-white">
+                  <p className="text-sm">Inline preview is not supported for this file type.</p>
+                  <a href={previewUrl} target="_blank" rel="noreferrer" className="mt-3 inline-block underline">Open authorized file in a new tab</a>
+                </div>
               ) : null}
             </div>
           </div>
