@@ -39,7 +39,7 @@ alter table public.bridge_deals enable row level security;
 alter table public.bridge_investment_agreements enable row level security;
 alter table public.bridge_title_investors enable row level security;
 
-do $
+do $tenant_scope$ 
 begin
   if not exists (
     select 1 from pg_policies
@@ -67,7 +67,7 @@ begin
     create policy bridge_four_segment_deny_browser on public.bridge_title_investors
       as restrictive for all to anon, authenticated using (false) with check (false);
   end if;
-end $$;
+end $tenant_scope$;
 
 revoke all privileges on table public.bridge_deals from public, anon, authenticated;
 revoke all privileges on table public.bridge_investment_agreements from public, anon, authenticated;
