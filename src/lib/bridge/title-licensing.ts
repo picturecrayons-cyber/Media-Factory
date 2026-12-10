@@ -198,7 +198,17 @@ export async function attachEvidenceToExistingDraft(
     select 1 from jsonb_array_elements(coalesce((select evidence from bridge_rights_grants where id=${grant.id}), '[]'::jsonb)) item
     where item->>'documentId'=${document.id}
   ) as exists`;
-  if (alreadyAttached[0]?.exists) return { grantId: grant.id, documentId: document.id, status: "DRAFT" as const, alreadyAttached: true };
+  if (alreadyAttached[0]?.exists) {
+    if (data.evidenceType === "EXECUTED_DISTRIBUTION_AGREEMENT") {
+      const [license] = await tx<{ id: string }>`update bridge_title_licenses
+        set agreement_document_id=${document.id},updated_at=now()
+        where title_id=${grant.title_id} and rights_grant_id=${grant.id}
+          and status='PENDING_OWNER_ACCEPTANCE'
+        returning id`;
+      if (!license) throw new Error("The matching pending title licence must exist before attaching the executed agreement");
+    }
+    return { grantId: grant.id, documentId: document.id, status: "DRAFT" as const, alreadyAttached: true };
+  }
 
   const referenceKey = data.evidenceType === "OWNERSHIP_CHAIN_OF_TITLE"
     ? "ownershipReference"
