@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import testCase from "node:test";
 import {
   canEditOwnershipLegalClaim,
+  canInitiateExistingTitleClaim,
   canDecideOwnershipLegalPackage,
   canDecideOwnershipLegalIntake,
   canReadOwnershipLegalEvidence,
@@ -48,6 +49,21 @@ testCase("Pending, final, rejected and non-claim submissions remain locked", () 
     submissionStatus: "SUBMITTED",
     legalStatus: null,
     intakeStatus: null,
+  }), false);
+});
+
+testCase("verified Creator and Studio accounts can initiate claims only against titles they do not own", () => {
+  assert.equal(canInitiateExistingTitleClaim({
+    actorRole: null, accountType: "independent_creator", actorUserId: "mathew", canonicalOwnerUserId: "other",
+  }), true);
+  assert.equal(canInitiateExistingTitleClaim({
+    actorRole: null, accountType: "studio", actorUserId: "studio-user", canonicalOwnerUserId: "other",
+  }), true);
+  assert.equal(canInitiateExistingTitleClaim({
+    actorRole: null, accountType: "independent_creator", actorUserId: "mathew", canonicalOwnerUserId: "mathew",
+  }), false);
+  assert.equal(canInitiateExistingTitleClaim({
+    actorRole: "super_admin", accountType: "independent_creator", actorUserId: "mathew", canonicalOwnerUserId: "other",
   }), false);
 });
 
