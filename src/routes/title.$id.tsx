@@ -96,6 +96,7 @@ function TitlePage() {
 }
 
 function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
+  const qc = useQueryClient();
   const [chosenTab, setChosenTab] = useState<WorkspaceTab | null>(null);
   const buyerView = actor.accountType === "buyer" && !actor.internalRole;
 
@@ -127,6 +128,19 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   });
   const title = titleQ.data?.title;
   const assets = assetsQ.data?.assets ?? [];
+  async function loadMoreAssets() {
+    const cursor = assetsQ.data?.nextCursor;
+    if (!cursor || assetsQ.isFetching) return;
+    const next = await listTitleAssets({ data: { titleId: id, cursor } });
+    qc.setQueryData<Awaited<ReturnType<typeof listTitleAssets>>>(
+      ["bridge-assets", id, actor.userId],
+      (current) => current ? {
+        ...current,
+        assets: [...current.assets, ...next.assets],
+        nextCursor: next.nextCursor,
+      } : next,
+    );
+  }
   const productionAssets = productionAssetsQ.data?.assets ?? [];
   const pub = pubQ.data?.publication;
   const activeTab: WorkspaceTab = buyerView
@@ -972,7 +986,7 @@ function FilesPanel({
           Still processing: {assets.filter((asset) => !asset.verified).map((asset) => displayKind(asset.kind)).join(", ")}. For a large film, choose the same file to continue. Do not upload it again from the start.
         </p>
       ) : null}
-      <AssetPreviewGallery assets={assets} canReplace={actor.internalRole === "super_admin"} onReplaced={() => void qc.invalidateQueries({ queryKey: ["bridge-assets", id, actor.userId] })} />
+      <AssetPreviewGallery assets={assets} canReplace={actor.internalRole === "super_admin"} hasMore={Boolean(assetsQ.data?.nextCursor)} loadingMore={assetsQ.isFetching} onLoadMore={() => void loadMoreAssets()} onReplaced={() => void qc.invalidateQueries({ queryKey: ["bridge-assets", id, actor.userId] })} />
     </section>
   );
 }
