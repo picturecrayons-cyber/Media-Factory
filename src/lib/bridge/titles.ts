@@ -438,6 +438,7 @@ export const updateTitle = createServerFn({ method: "POST" })
       releaseDate: z.string().max(40).nullable().optional(),
       director: z.string().max(160).nullable().optional(),
       producer: z.string().max(200).nullable().optional(),
+      cast: z.array(z.string().trim().min(1).max(160)).max(100).optional(),
     }),
   )
   .handler(async ({ context, data }) => {
@@ -450,7 +451,7 @@ export const updateTitle = createServerFn({ method: "POST" })
       throw new Error("Forbidden");
     // Owners may correct descriptive metadata at any lifecycle stage, but cannot
     // use this exception to change commercial terms or other title-control fields.
-    const metadataKeys = new Set(["id", "nameMl", "language", "year", "runtimeMinutes", "contentType", "countryOfOrigin", "releaseDate", "director", "producer"]);
+    const metadataKeys = new Set(["id", "nameMl", "synopsis", "language", "year", "runtimeMinutes", "contentType", "countryOfOrigin", "releaseDate", "director", "producer", "cast"]);
     if (owns && Object.keys(data).some((key) => !metadataKeys.has(key))) {
       throw new Error("Only descriptive metadata can be edited after title submission.");
     }
@@ -469,13 +470,16 @@ export const updateTitle = createServerFn({ method: "POST" })
         country_of_origin = ${data.countryOfOrigin === undefined ? title.countryOfOrigin : data.countryOfOrigin},
         release_date = ${data.releaseDate === undefined ? title.releaseDate : data.releaseDate},
         credits = ${JSON.stringify([
-          ...(title.credits.filter((credit) => !["Director", "Producer"].includes(credit.role))),
+          ...(title.credits.filter((credit) => !["Director", "Producer", "Cast"].includes(credit.role))),
           ...(data.director === undefined
             ? title.credits.filter((credit) => credit.role === "Director")
             : data.director ? [{ role: "Director", name: data.director }] : []),
           ...(data.producer === undefined
             ? title.credits.filter((credit) => credit.role === "Producer")
             : data.producer ? [{ role: "Producer", name: data.producer }] : []),
+          ...(data.cast === undefined
+            ? title.credits.filter((credit) => credit.role === "Cast")
+            : data.cast.map((name) => ({ role: "Cast", name })),
         ])}::jsonb,
         updated_at = now()
       where id = ${title.id}
