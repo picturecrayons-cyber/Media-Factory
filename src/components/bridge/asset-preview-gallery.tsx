@@ -7,6 +7,7 @@ type PreviewAsset = {
   kind: string;
   contentType: string | null;
   byteSize: number | null;
+  uploaded: boolean;
   verified: boolean;
 };
 
