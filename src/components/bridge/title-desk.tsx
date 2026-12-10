@@ -90,7 +90,6 @@ export function CreateTitleForm() {
   const [producer, setProducer] = useState("");
   const [cast, setCast] = useState("");
   const [year, setYear] = useState("");
-  const [fee, setFee] = useState("");
   const mut = useMutation({
     mutationFn: () =>
       createTitle({
@@ -101,7 +100,6 @@ export function CreateTitleForm() {
           language: language || undefined,
           year: year ? Number(year) : undefined,
           runtimeMinutes: runtimeMinutes ? Number(runtimeMinutes) : undefined,
-          licensingFeePaise: fee ? Math.round(Number(fee) * 100) : undefined,
           contentType: contentType || undefined,
           countryOfOrigin: country || undefined,
           releaseDate: releaseDate || undefined,
@@ -120,11 +118,6 @@ export function CreateTitleForm() {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const feeInr = fee ? Number(fee) : undefined;
-    if (feeInr !== undefined && (!Number.isFinite(feeInr) || feeInr < 0 || feeInr > 20_000_000)) {
-      toast("License fee must be between ₹0 and ₹2,00,00,000");
-      return;
-    }
     mut.mutate();
   }
 
@@ -138,7 +131,7 @@ export function CreateTitleForm() {
         </select>
       </label>
       <>
-        <label className="text-sm">Malayalam title<input value={nameMl} onChange={(e) => setNameMl(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+        <label className="text-sm">Original / Malayalam title<input value={nameMl} onChange={(e) => setNameMl(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
         <label className="text-sm">Year<input inputMode="numeric" value={year} onChange={(e) => setYear(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
         <label className="text-sm">Country<input value={country} onChange={(e) => setCountry(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
         <label className="text-sm">Release date<input type="date" value={releaseDate} onChange={(e) => setReleaseDate(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
@@ -146,8 +139,7 @@ export function CreateTitleForm() {
         <label className="text-sm">Director<input value={director} onChange={(e) => setDirector(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
         <label className="text-sm">Producer / Production<input value={producer} onChange={(e) => setProducer(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
         <label className="text-sm sm:col-span-2">Cast<textarea value={cast} onChange={(e) => setCast(e.target.value)} rows={2} placeholder="Comma-separated names" className="mt-1 w-full rounded-lg border border-line-strong bg-elevated px-3 py-2" /></label>
-        <label className="text-sm sm:col-span-2">Synopsis<textarea value={synopsis} onChange={(e) => setSynopsis(e.target.value)} rows={3} className="mt-1 w-full rounded-lg border border-line-strong bg-elevated px-3 py-2" /></label>
-        <label className="text-sm">License fee (INR)<input inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} placeholder="Optional" className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+        <label className="text-sm sm:col-span-2">Synopsis<textarea required minLength={20} maxLength={4000} value={synopsis} onChange={(e) => setSynopsis(e.target.value)} rows={3} className="mt-1 w-full rounded-lg border border-line-strong bg-elevated px-3 py-2" /></label>
       </>
       <div className="flex items-end sm:col-span-2"><Button type="submit" disabled={mut.isPending} className="rounded-full px-6">{mut.isPending ? "Creating…" : "Create Title"}</Button></div>
     </form>
