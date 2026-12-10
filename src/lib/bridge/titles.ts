@@ -6,7 +6,7 @@ import { getSql, type Sql } from "@/lib/db";
 import type { AccountType, MasterLanguage, TitleStatus } from "./types";
 import { MASTER_LANGUAGES, TITLE_STATUSES, type BridgeTitle } from "./types";
 import { assertTransition, nextStatus } from "./lifecycle";
-import { assertPermission, canMutateTitle, canReadTitle, hasPermission, hasStaffPermission, permissionForTransition } from "./rbac";
+import { assertPermission, canMutateTitle, canReadTitle, canReadInvestorAgreement, hasPermission, hasStaffPermission, permissionForTransition } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
@@ -388,9 +388,21 @@ export const getTitle = createServerFn({ method: "GET" })
       // on direct listing access, not only when the catalogue is queried.
       await assertBuyerPublishable(title.id);
     } else if (actor.accountType === "investor" && !actor.internalRole) {
-      const assigned = await sql<{ id: string }>
-        `select id from bridge_title_investors where title_id = ${title.id} and investor_user_id = ${actor.userId} limit 1`;
-      if (!assigned[0]) throw new Error("Not found");
+      const assigned = await sql<{ investor_user_id: string; investor_organization_id: string | null }>`
+        select investor_user_id, null::uuid as investor_organization_id
+        from bridge_title_investors
+        where title_id = ${title.id} and investor_user_id = ${actor.userId}
+        union all
+        select investor_user_id, investor_organization_id
+        from bridge_investment_agreements
+        where title_id = ${title.id}
+          and investor_organization_id = ${actor.organizationId ?? null}::uuid
+        limit 1
+      `;
+      if (!assigned[0] || !canReadInvestorAgreement(actor, {
+        investorUserId: assigned[0].investor_user_id,
+        investorOrganizationId: assigned[0].investor_organization_id,
+      })) throw new Error("Not found");
     } else if (!canReadTitle(actor, title)) {
       throw new Error("Not found");
     }
