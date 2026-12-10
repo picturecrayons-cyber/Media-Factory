@@ -84,7 +84,7 @@ async function persistVerifiedAssetScoped(
         poster_key = case when v.replacement_of_asset_id is not null then t.poster_key when v.kind in ('poster', 'poster_vertical') then v.s3_key else t.poster_key end,
         master_key = case when v.replacement_of_asset_id is not null then t.master_key when v.kind = 'master' then v.s3_key else t.master_key end,
         updated_at = now()
-      from verified v where t.id = v.title_id returning t.id
+      from verified v where t.id = v.title_id and v.replacement_of_asset_id is null returning t.id
     )
     insert into bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
     select $4, 'asset.upload_verified', 'bridge_asset', v.id,
@@ -94,7 +94,7 @@ async function persistVerifiedAssetScoped(
         'byteSize', $1,
         'checksum', $9::text
       )
-    from verified v join title_set t on t.id = v.title_id
+    from verified v
     returning entity_id
   `, [
     opts.byteSize,
