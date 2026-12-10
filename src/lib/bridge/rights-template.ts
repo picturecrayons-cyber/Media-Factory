@@ -10,14 +10,26 @@ export const GENERAL_DEFAULT_RIGHTS_TEMPLATE = {
   languages: ["ALL"] as const,
   exclusivity: "NON_EXCLUSIVE" as const,
   revenueShare: {
-    mode: "CUSTOM" as const,
-    status: "PENDING_TITLE_SPECIFIC_TERMS" as const,
+    mode: "WATERFALL" as const,
+    rightsOwnerPct: 50,
+    bridgePoolPct: 50,
+    bridgeShareOfPoolPct: 80,
+    loopShareOfPoolPct: 20,
+    effective: {
+      rightsOwnerPct: 50,
+      bridgePct: 40,
+      loopPct: 10,
+    },
   },
+  loopPlatformTerm: "ONGOING_UNTIL_REVOKED" as const,
+  buyerSublicenceTermYears: 5,
+  thirdPartySublicensing: "ALLOW_WITHIN_APPROVED_SCOPE" as const,
   mandatoryGates: [
     "EXECUTED_AGREEMENT",
     "OWNER_ACCEPTANCE",
     "CONFIRMED_LICENCE_DATES",
     "INDEPENDENT_LEGAL_APPROVAL",
+    "DESTINATION_SPECIFIC_BUYER_APPROVAL",
   ] as const,
 } as const;
 
