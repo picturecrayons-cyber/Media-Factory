@@ -630,7 +630,7 @@ export const decideOwnershipLegalPackage = createServerFn({ method: "POST" })
       if (data.decision === "REQUEST_CORRECTIONS" && item.status !== "UNDER_LEGAL_REVIEW") throw new Error("Start Legal review before requesting corrections");
       if (["APPROVE","REJECT"].includes(data.decision) && item.status !== "UNDER_LEGAL_REVIEW") throw new Error("Start Legal review before making a final decision");
       if (!["SUBMITTED","UNDER_LEGAL_REVIEW"].includes(item.status)) throw new Error("Package is not in a reviewable state");
-      const action = data.decision === "START_REVIEW" ? "LEGAL_REVIEW_STARTED" : data.decision === "REQUEST_CORRECTIONS" ? "CORRECTIONS_REQUESTED" : data.decision;
+      const action = data.decision === "START_REVIEW" ? "LEGAL_REVIEW_STARTED" : data.decision === "REQUEST_CORRECTIONS" ? "CORRECTIONS_REQUESTED" : data.decision === "APPROVE" ? "APPROVED" : "REJECTED";
       await tx`
         insert into bridge_owner_legal_package_events(package_id,actor_user_id,action,from_status,to_status,reason)
         values(${item.id}::uuid,${actor.userId},${action},${item.status},${next},${data.reason || null})
