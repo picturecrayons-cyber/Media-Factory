@@ -210,7 +210,11 @@ export async function verifyDistributionPreflight(
   `;
   const title = titles[0];
   if (!title) {
-    return { eligible: false, reasons: ["Title record does not exist in Crayons Bridge."] };
+    return {
+      eligible: false,
+      reasons: ["Title record does not exist in Crayons Bridge."],
+      assetVersions: { master: null, poster: null },
+    };
   }
 
   const reasons: string[] = [];
