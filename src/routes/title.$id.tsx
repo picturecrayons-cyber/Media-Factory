@@ -306,6 +306,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           onAssetsChanged={() => assetsQ.refetch()}
         />
       ) : activeTab === "Production" && canViewProduction ? (
+        <>
         <ProductionAssetsPanel
           titleId={title.id}
           masterLanguage={title.masterLanguage ?? null}
@@ -315,6 +316,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           error={productionAssetsQ.error instanceof Error ? productionAssetsQ.error.message : null}
         />
         {ownerWorkspace || actor.internalRole === "super_admin" ? <TitleProductionDetails titleId={title.id} /> : null}
+        </>
       ) : null}
     </div>
   );
