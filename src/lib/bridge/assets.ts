@@ -463,7 +463,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
       checksum: string | null; storage_business_state: string | null; restore_state: string | null;
       storage_object_id: string | null; storage_bucket: string | null; verified_object_key: string | null;
       storage_verified_at: string | Date | null; checksum_sha256: string | null; content_sha256: string | null;
-      source_title_id: string | null; verified_object_without_provenance: boolean; version_number: number | null;
+      source_title_id: string | null; verified_object_without_provenance: boolean; cross_title_object_mismatch: boolean; version_number: number | null;
       lineage_root_asset_id: string | null; supersedes_asset_id: string | null;
       replacement_reason: string | null;
     }>`
@@ -480,6 +480,14 @@ export const listTitleAssets = createServerFn({ method: "GET" })
             and orphan.status = 'VERIFIED'
             and orphan.copy_type = 'PRIMARY'
         ) as verified_object_without_provenance,
+        exists (
+          select 1 from bridge_dit_storage_objects cross_object
+          join bridge_dit_ingest_sessions cross_session on cross_session.id = cross_object.session_id
+          where cross_object.object_key = a.s3_key
+            and cross_session.title_id <> a.title_id
+            and cross_object.status = 'VERIFIED'
+            and cross_object.copy_type = 'PRIMARY'
+        ) as cross_title_object_mismatch,
         av.version_number, av.lineage_root_asset_id, av.supersedes_asset_id, av.replacement_reason,
         (
           select nullif(al.metadata::jsonb ->> 'checksum', '')
@@ -520,9 +528,9 @@ export const listTitleAssets = createServerFn({ method: "GET" })
         ...page.map((r) => {
         const originalKey = r.s3_key.split(".verified/")[0];
         const fileName = originalKey.split("/").pop() || r.kind;
-        const mismatch = Boolean(r.storage_object_id && (
+        const mismatch = Boolean(r.cross_title_object_mismatch || (r.storage_object_id && (
           !r.source_title_id || r.source_title_id !== title.id || r.verified_object_key !== r.s3_key
-        ));
+        )));
         const verified = !mismatch && Number(r.byte_size) > 0 &&
           /^[a-f0-9]{64}$/i.test(r.content_sha256 || r.checksum_sha256 || "") &&
           r.s3_key.includes(".verified/");
