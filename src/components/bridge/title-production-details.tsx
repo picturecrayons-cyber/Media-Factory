@@ -20,7 +20,7 @@ export function TitleProductionDetails({ titleId }: { titleId: string }) {
     retry: 1,
   });
   const details = query.data?.details;
-  const [company, setCompany] = useState<string | null>(null);
+  const [company, setCompany] = useState<string | undefined>(undefined);
   const [start, setStart] = useState<string | null>(null);
   const [end, setEnd] = useState<string | null>(null);
   const [locations, setLocations] = useState<string | null>(null);
@@ -30,12 +30,12 @@ export function TitleProductionDetails({ titleId }: { titleId: string }) {
   const save = useMutation({
     mutationFn: () => updateTitleProductionDetails({ data: {
       titleId,
-      productionCompany: company ?? details?.productionCompany ?? null,
-      productionStartDate: start ?? details?.productionStartDate ?? null,
-      productionEndDate: end ?? details?.productionEndDate ?? null,
+      productionCompany: company === undefined ? details?.productionCompany ?? null : company.trim() || null,
+      productionStartDate: start === undefined ? details?.productionStartDate ?? null : start || null,
+      productionEndDate: end === undefined ? details?.productionEndDate ?? null : end || null,
       productionLocations: (locations ?? (details?.productionLocations ?? []).join("\n")).split("\n").map((v) => v.trim()).filter(Boolean),
       productionStage: (stage ?? details?.productionStage ?? "NOT_RECORDED") as typeof stages[number][0],
-      productionNotes: notes ?? details?.productionNotes ?? null,
+      productionNotes: notes === undefined ? details?.productionNotes ?? null : notes || null,
       productionCrew: (crew ?? (details?.productionCrew ?? []).map((m) => [m.department, m.role, m.name].join(" | ")).join("\n"))
         .split("\n").map((line) => line.split("|").map((v) => v.trim()))
         .filter((parts) => parts.length === 3 && parts.every(Boolean))
@@ -49,6 +49,7 @@ export function TitleProductionDetails({ titleId }: { titleId: string }) {
 
   if (query.isPending) return <p className="text-sm text-muted">Loading production details…</p>;
   if (query.isError || !details) return <p role="alert" className="text-sm text-muted">Production details are unavailable. No production status is assumed.</p>;
+  const ditSessions = query.data?.ditSessions ?? [];
   const crewText = crew ?? details.productionCrew.map((m) => [m.department, m.role, m.name].join(" | ")).join("\n");
   return (
     <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-5">
@@ -67,10 +68,10 @@ export function TitleProductionDetails({ titleId }: { titleId: string }) {
           </select>
         </label>
         <label className="text-sm">Production start date
-          <input type="date" className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-elevated px-3" value={start ?? details.productionStartDate ?? ""} onChange={(e) => setStart(e.target.value || null)} />
+          <input type="date" className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-elevated px-3" value={start ?? details.productionStartDate ?? ""} onChange={(e) => setStart(e.target.value)} />
         </label>
         <label className="text-sm">Production end date
-          <input type="date" className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-elevated px-3" value={end ?? details.productionEndDate ?? ""} onChange={(e) => setEnd(e.target.value || null)} />
+          <input type="date" className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-elevated px-3" value={end ?? details.productionEndDate ?? ""} onChange={(e) => setEnd(e.target.value)} />
         </label>
         <label className="text-sm sm:col-span-2">Shooting locations (one per line)
           <textarea rows={2} className="mt-1 w-full rounded-lg border border-line-strong bg-elevated px-3 py-2" value={locations ?? details.productionLocations.join("\n")} onChange={(e) => setLocations(e.target.value)} />
@@ -87,9 +88,9 @@ export function TitleProductionDetails({ titleId }: { titleId: string }) {
       <button type="button" disabled={save.isPending} onClick={() => save.mutate()} className="rounded-full bg-fg px-5 py-2.5 text-sm font-semibold text-bg disabled:opacity-50">{save.isPending ? "Saving…" : "Save production details"}</button>
       <div className="border-t border-line pt-4">
         <h3 className="text-sm font-semibold">Linked DIT handovers</h3>
-        {query.data.ditSessions.length ? (
+        {ditSessions.length ? (
           <div className="mt-3 space-y-2">
-            {query.data.ditSessions.map((session) => (
+            {ditSessions.map((session) => (
               <article key={session.id} className="rounded-lg border border-line p-3 text-sm">
                 <p className="font-medium">{session.cameraLabel} · Unit {session.cameraUnit} · {session.cardLabel}</p>
                 <p className="mt-1 text-xs text-muted">{session.shootDate} · {session.sourceFileCount} source files · {session.status.replaceAll("_", " ")}</p>
