@@ -144,3 +144,82 @@ export const setBuyerPublicationGate = createServerFn({ method: "POST" })
     const result=await sql<{ok:boolean}>`select public.bridge_title_buyer_visibility(${data.titleId}) as ok`;
     return {ok:true,gate:data.gate,decision:data.decision,publishable:result[0]?.ok===true};
   });
+
+
+/**
+ * Narrow internal Reviewer Workspaces API.
+ * It returns only the queue belonging to the caller's explicit Bridge staff role.
+ * Buyer and public Loop identities are rejected even if they know this endpoint.
+ */
+export const listReviewerWorkspace = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await actorFor(context.userId);
+    if (!actor.internalRole) throw new Error("Bridge internal account required");
+    const sql = await getSql();
+
+    if (actor.internalRole === "qc_reviewer") {
+      assertPermission(actor, "title.qc_review");
+      const titles = await sql`
+        select t.id,t.name,t.status,t.language,t.year,t.runtime_minutes,t.updated_at,
+          coalesce((select count(*)::int from bridge_assets a where a.title_id=t.id),0) as asset_count,
+          q.id as qc_case_id,q.status as qc_status,q.automated_findings,q.reviewer_findings
+        from bridge_titles t
+        left join lateral (
+          select id,status,automated_findings,reviewer_findings
+          from bridge_qc_cases where title_id=t.id order by created_at desc limit 1
+        ) q on true
+        where t.status='QC_REVIEW'
+        order by t.updated_at asc limit 100
+      `;
+      return JSON.parse(JSON.stringify({ role: actor.internalRole, titles }, (_, value) => typeof value === "bigint" ? value.toString() : value));
+    }
+
+    if (actor.internalRole === "legal_reviewer") {
+      assertPermission(actor, "title.rights_review");
+      const titles = await sql`
+        select t.id,t.name,t.status,t.language,t.year,t.updated_at,
+          l.id as legal_case_id,l.status as legal_status,l.classification,l.evidence,l.restrictions,l.reviewed_at
+        from bridge_titles t
+        left join lateral (
+          select id,status,classification,evidence,restrictions,reviewed_at
+          from bridge_legal_cases where title_id=t.id order by created_at desc limit 1
+        ) l on true
+        where t.status='RIGHTS_REVIEW'
+        order by t.updated_at asc limit 100
+      `;
+      return JSON.parse(JSON.stringify({ role: actor.internalRole, titles }));
+    }
+
+    if (actor.internalRole === "licensing_manager") {
+      assertPermission(actor, "title.commercial_review");
+      const titles = await sql`
+        select t.id,t.name,t.status,t.language,t.year,
+          g.id as grant_id,g.grant_type,g.territories,g.languages,g.media,
+          g.window_start,g.window_end,g.exclusivity,g.status as grant_status,g.evidence
+        from bridge_titles t
+        left join lateral (
+          select id,grant_type,territories,languages,media,window_start,window_end,exclusivity,status,evidence
+          from bridge_rights_grants where title_id=t.id order by created_at desc limit 1
+        ) g on true
+        where t.status in ('LICENSING_READY','LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED')
+        order by t.updated_at asc limit 100
+      `;
+      return JSON.parse(JSON.stringify({ role: actor.internalRole, titles }));
+    }
+
+    if (actor.internalRole === "finance") {
+      assertPermission(actor, "finance.read");
+      const snapshots = await sql`
+        select s.id,s.title_id,t.name as title_name,s.period_start,s.period_end,s.status,
+          s.snapshot,s.created_at
+        from bridge_tvod_reconciliation_snapshots s
+        join bridge_titles t on t.id=s.title_id
+        where t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+        order by s.created_at desc limit 100
+      `;
+      return JSON.parse(JSON.stringify({ role: actor.internalRole, snapshots }, (_, value) => typeof value === "bigint" ? value.toString() : value));
+    }
+
+    throw new Error("This internal role has no Reviewer Workspace");
+  });
