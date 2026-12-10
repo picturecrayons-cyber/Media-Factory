@@ -186,6 +186,14 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   if (actor.accountType === "buyer" && !actor.internalRole) return null;
   return (
     <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
+      {actor.internalRoleAssignmentInvalid ? (
+        <p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+          This profile has a stored Super Admin assignment that does not match its Studio account type.
+          Bridge has restricted this session to account-level permissions, so Super Admin-only rights
+          fields are hidden. Have an authorized administrator correct the account-role assignment;
+          do not change title rights or evidence to work around this restriction.
+        </p>
+      ) : null}
       <h2 className="font-display text-xl">Title operations</h2>
       <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
         {stages.map((s) => (
