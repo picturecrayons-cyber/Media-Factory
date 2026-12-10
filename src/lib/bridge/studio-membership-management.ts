@@ -36,7 +36,7 @@ const changeRoleInput = z.object({
   targetUserId: targetSchema,
   role: roleSchema,
   reason: reasonSchema,
-  confirmation: z.literal("CONFIRM ROLE CHANGE"),
+  confirmation: z.string().trim().min(1).max(80),
 });
 
 export const updateStudioMemberRole = createServerFn({ method: "POST" })
@@ -44,7 +44,7 @@ export const updateStudioMemberRole = createServerFn({ method: "POST" })
   .validator(changeRoleInput)
   .handler(async ({ context, data }) => {
     const actor = await requireStudioManager(context.userId);
-    if (data.targetUserId === actor.userId) throw new Error("You cannot change your own Studio role");
+    if (data.confirmation !== "CONFIRM ROLE CHANGE") throw new Error("Explicit role-change confirmation is required");\n    if (data.targetUserId === actor.userId) throw new Error("You cannot change your own Studio role");
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const managerRole = await lockAndAuthorizeManager(tx, actor);
@@ -91,7 +91,7 @@ const statusInput = z.object({
   targetUserId: targetSchema,
   status: z.enum(["suspended", "active", "removed"]),
   reason: reasonSchema,
-  confirmation: z.literal("CONFIRM ACCESS CHANGE"),
+  confirmation: z.string().trim().min(1).max(80),
 });
 
 export const updateStudioMemberStatus = createServerFn({ method: "POST" })
@@ -99,7 +99,7 @@ export const updateStudioMemberStatus = createServerFn({ method: "POST" })
   .validator(statusInput)
   .handler(async ({ context, data }) => {
     const actor = await requireStudioManager(context.userId);
-    if (data.targetUserId === actor.userId) throw new Error("You cannot suspend, reactivate or remove your own account");
+    if (data.confirmation !== "CONFIRM ACCESS CHANGE") throw new Error("Explicit access-change confirmation is required");\n    if (data.targetUserId === actor.userId) throw new Error("You cannot suspend, reactivate or remove your own account");
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const managerRole = await lockAndAuthorizeManager(tx, actor);
