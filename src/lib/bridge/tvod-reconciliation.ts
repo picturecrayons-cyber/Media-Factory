@@ -6,6 +6,7 @@ import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { canAccessDashboard } from "./rbac";
+import { bridgeEnv } from "./env";
 
 const periodInput = z.object({
   titleId: z.string().min(8),
@@ -43,6 +44,15 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
       select id::text,payment_id,entry_type,amount_paise,currency,reference,metadata,created_at::text
       from bridge_financial_ledger
       where title_id = ${data.titleId}
+        and payment_id in (
+          select bp.id from bridge_payments bp
+          where bp.title_id = ${data.titleId}
+            and bp.provider_payment_id in (
+              select e.razorpay_payment_id from loop_payment_events e
+              left join loop_titles lt on lt.id::text = e.payload->>'title_id'
+              where lt.bridge_title_id = ${data.titleId} or bp.title_id = ${data.titleId}
+            )
+        )
         and created_at >= ${data.periodStart}::timestamptz
         and created_at < ${data.periodEnd}::timestamptz
       order by created_at,id
@@ -56,6 +66,14 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         refunded_amount_paise,chargeback_amount_paise,verified_at::text
       from bridge_payments
       where title_id = ${data.titleId}
+        and provider_payment_id in (
+          select e.razorpay_payment_id from loop_payment_events e
+          left join loop_titles lt on lt.id::text = e.payload->>'title_id'
+          where lt.bridge_title_id = ${data.titleId}
+             or e.razorpay_payment_id in (
+               select p.provider_payment_id from bridge_payments p where p.title_id = ${data.titleId}
+             )
+        )
         and created_at >= ${data.periodStart}::timestamptz
         and created_at < ${data.periodEnd}::timestamptz
       order by created_at,id
@@ -74,6 +92,51 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         and e.received_at < ${data.periodEnd}::timestamptz
       order by e.received_at,e.event_id
     `;
+    const providerEvidence: Array<{
+      paymentId: string; orderId: string | null; status: string | null; currency: string | null;
+      amountPaise: number | null; refundedAmountPaise: number | null; feePaise: number | null;
+      feeTaxPaise: number | null; verified: boolean; reason: string;
+    }> = [];
+    const razorpayKey = bridgeEnv.razorpayKeyId();
+    const razorpaySecret = bridgeEnv.razorpayKeySecret();
+    const uniqueLoopPayments = [...new Map(loopEvents.filter((event) => event.razorpay_payment_id)
+      .map((event) => [event.razorpay_payment_id!, event])).values()].slice(0, 20);
+    for (const event of uniqueLoopPayments) {
+      const paymentId = event.razorpay_payment_id!;
+      const expectedOrderId = typeof event.payload.order_id === "string" ? event.payload.order_id : null;
+      if (!razorpayKey || !razorpaySecret) {
+        providerEvidence.push({ paymentId, orderId: expectedOrderId, status: null, currency: null, amountPaise: null, refundedAmountPaise: null, feePaise: null, feeTaxPaise: null, verified: false, reason: "Razorpay read-only verification is not configured." });
+        continue;
+      }
+      try {
+        const response = await fetch("https://api.razorpay.com/v1/payments/" + encodeURIComponent(paymentId), {
+          headers: { Authorization: "Basic " + Buffer.from(razorpayKey + ":" + razorpaySecret).toString("base64") },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!response.ok) {
+          providerEvidence.push({ paymentId, orderId: expectedOrderId, status: null, currency: null, amountPaise: null, refundedAmountPaise: null, feePaise: null, feeTaxPaise: null, verified: false, reason: "Provider payment lookup did not return a successful response." });
+          continue;
+        }
+        const payment = await response.json() as {
+          id?: string; order_id?: string; status?: string; currency?: string;
+          amount?: number; amount_refunded?: number; fee?: number; tax?: number;
+        };
+        const identityOk = payment.id === paymentId && (!expectedOrderId || payment.order_id === expectedOrderId);
+        const amountOk = Number.isSafeInteger(payment.amount) && Number(payment.amount) >= 0;
+        const verified = identityOk && amountOk && payment.currency === "INR" && ["captured", "refunded"].includes(payment.status ?? "");
+        providerEvidence.push({
+          paymentId, orderId: payment.order_id ?? expectedOrderId, status: payment.status ?? null, currency: payment.currency ?? null,
+          amountPaise: verified ? Number(payment.amount) : null,
+          refundedAmountPaise: verified && Number.isSafeInteger(payment.amount_refunded) ? Number(payment.amount_refunded) : null,
+          feePaise: verified && Number.isSafeInteger(payment.fee) ? Number(payment.fee) : null,
+          feeTaxPaise: verified && Number.isSafeInteger(payment.tax) ? Number(payment.tax) : null,
+          verified,
+          reason: verified ? "Provider payment identity, order, status and INR amount verified." : "Provider payment evidence did not satisfy identity, status, currency and amount checks.",
+        });
+      } catch {
+        providerEvidence.push({ paymentId, orderId: expectedOrderId, status: null, currency: null, amountPaise: null, refundedAmountPaise: null, feePaise: null, feeTaxPaise: null, verified: false, reason: "Provider payment lookup failed or timed out." });
+      }
+    }
     const entitlements = await sql<{
       access_type: string; purchased_at: string; expires_at: string | null;
       payment_transaction_id: string; status: string;
@@ -96,10 +159,12 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
     `;
     const terms = grant?.evidence?.map((item) => item.commercialTerms as Record<string, unknown> | undefined).find(Boolean);
     const amount = (type: string) => ledger.filter((row) => row.entry_type === type).reduce((sum, row) => sum + Number(row.amount_paise), 0);
-    const providerFeesFromPayments = payments.reduce((sum, row) => sum + Number(row.provider_fee_paise ?? 0), 0);
-    const providerFeeTaxFromPayments = payments.reduce((sum, row) => sum + Number(row.provider_tax_paise ?? 0), 0);
-    const refundedFromPayments = payments.reduce((sum, row) => sum + Number(row.refunded_amount_paise ?? 0), 0);
+    const verifiedProvider = providerEvidence.filter((row) => row.verified);
+    const providerFeesFromPayments = verifiedProvider.reduce((sum, row) => sum + Number(row.feePaise ?? 0), 0);
+    const providerFeeTaxFromPayments = verifiedProvider.reduce((sum, row) => sum + Number(row.feeTaxPaise ?? 0), 0);
+    const refundedFromPayments = verifiedProvider.reduce((sum, row) => sum + Number(row.refundedAmountPaise ?? 0), 0);
     const chargebacksFromPayments = payments.reduce((sum, row) => sum + Number(row.chargeback_amount_paise ?? 0), 0);
+    const grossFromProvider = verifiedProvider.reduce((sum, row) => sum + Number(row.amountPaise ?? 0), 0);
     const snapshot = {
       title: { id: title.id, name: title.name },
       period: { start: data.periodStart, end: data.periodEnd },
@@ -112,7 +177,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         ledgerEntryIds: ledger.map((row) => row.id),
       },
       totalsPaise: {
-        revenue: amount("REVENUE"),
+        revenue: amount("REVENUE") || grossFromProvider,
         refunds: amount("REFUND") || refundedFromPayments,
         tax: amount("TAX"),
         providerFees: amount("PAYMENT_FEE") || providerFeesFromPayments,
@@ -138,6 +203,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         paymentTransactionId: row.payment_transaction_id,
         status: row.status,
       })),
+      providerEvidence,
       paymentEvidence: payments.map((row) => ({
         paymentId: row.id, purpose: row.purpose, status: row.status,
         amountPaise: Number(row.amount_paise), currency: row.currency,
@@ -163,7 +229,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         note: "Snapshot is not a payout instruction. External settlement evidence and independent reconciliation are still required.",
       },
     };
-    const canonical = JSON.stringify({ ledger: ledger.map((row) => [row.id, row.entry_type, row.amount_paise]), payments: payments.map((row) => [row.id, row.status, row.amount_paise, row.provider_fee_paise, row.provider_tax_paise, row.refunded_amount_paise, row.chargeback_amount_paise]), loopEvents: loopEvents.map((row) => [row.event_id, row.status, row.razorpay_payment_id, row.payload]), entitlements: entitlements.map((row) => [row.payment_transaction_id, row.status, row.purchased_at, row.expires_at]) });
+    const canonical = JSON.stringify({ ledger: ledger.map((row) => [row.id, row.entry_type, row.amount_paise]), payments: payments.map((row) => [row.id, row.status, row.amount_paise, row.provider_fee_paise, row.provider_tax_paise, row.refunded_amount_paise, row.chargeback_amount_paise]), loopEvents: loopEvents.map((row) => [row.event_id, row.status, row.razorpay_payment_id, row.payload]), providerEvidence: providerEvidence.map((row) => [row.paymentId,row.orderId,row.status,row.amountPaise,row.refundedAmountPaise,row.feePaise,row.feeTaxPaise,row.verified]), entitlements: entitlements.map((row) => [row.payment_transaction_id, row.status, row.purchased_at, row.expires_at]) });
     const sourceHash = createHash("sha256").update(canonical).digest("hex");
     const [saved] = await sql<{ id: string; created_at: string }>`
       insert into bridge_tvod_reconciliation_snapshots(title_id,period_start,period_end,source_hash,status,snapshot,created_by)
