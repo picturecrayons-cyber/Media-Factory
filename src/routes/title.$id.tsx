@@ -98,6 +98,14 @@ function TitlePage() {
 function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const [chosenTab, setChosenTab] = useState<WorkspaceTab | null>(null);
   const buyerView = actor.accountType === "buyer" && !actor.internalRole;
+  // Internal reviewers work from their dedicated review desks. Owner ingest is
+  // limited to the Creator/Studio account that owns the title (or its Studio org).
+  const ownerWorkspace = !actor.internalRole &&
+    (actor.accountType === "independent_creator" || actor.accountType === "studio");
+  const canViewFiles = ownerWorkspace ||
+    actor.internalRole === "qc_reviewer" ||
+    actor.internalRole === "super_admin";
+  const canViewProduction = ownerWorkspace || actor.internalRole === "super_admin";
 
   const titleQ = useQuery({
     // The same title has a redacted Buyer DTO and a full internal DTO.
@@ -131,8 +139,12 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const pub = pubQ.data?.publication;
   const activeTab: WorkspaceTab = buyerView
     ? "Overview"
-    : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
-  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS;
+    : chosenTab ?? (ownerWorkspace && title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
+  const visibleTabs: readonly WorkspaceTab[] = [
+    "Overview",
+    ...(canViewFiles ? ["Files" as const] : []),
+    ...(canViewProduction ? ["Production" as const] : []),
+  ];
 
   if (titleQ.isPending) return <p className="text-sm text-muted">Loading title workspace…</p>;
   if (titleQ.isError)
@@ -207,7 +219,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 </span>
               ) : null}
             </div>
-            {!buyerView ? (
+            {ownerWorkspace ? (
               <div className="mt-5 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
@@ -216,7 +228,6 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 >
                   Upload Files
                 </button>
-                
               </div>
             ) : null}
           </div>
@@ -261,7 +272,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           </div>
           {!buyerView ? (
             <>
-              <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
+              {ownerWorkspace ? <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} /> : null}
               {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
@@ -272,21 +283,22 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             </>
           ) : null}
         </section>
-      ) : activeTab === "Files" && !buyerView ? (
+      ) : activeTab === "Files" && canViewFiles ? (
         <FilesPanel
           canUpload={
-            canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal") &&
+            ownerWorkspace &&
+            canOperateOnTitle(actor, title, "asset.sign_upload") &&
             ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
           }
           titleId={id}
           assets={assets}
           onAssetsChanged={() => assetsQ.refetch()}
         />
-      ) : activeTab === "Production" && !buyerView ? (
+      ) : activeTab === "Production" && canViewProduction ? (
         <ProductionAssetsPanel
           titleId={title.id}
           masterLanguage={title.masterLanguage ?? null}
-          locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)}
+          locked={!ownerWorkspace || !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)}
           assets={productionAssets}
           loading={productionAssetsQ.isPending}
           error={productionAssetsQ.error instanceof Error ? productionAssetsQ.error.message : null}
