@@ -307,36 +307,38 @@ export const requestAssetReplacement = createServerFn({ method: "POST" })
     });
     if (!ingestValidation.ok) throw new Error(ingestValidation.message);
     const { signUpload, titleAssetKey } = await import("./oci-object-storage.server");
+    const assetId = randomBytes(16).toString("hex");
     const key = titleAssetKey({
       ownerUserId: title.ownerUserId,
       titleId: title.id,
       kind: source.kind,
-      filename: data.filename,
+      filename: `${data.filename}.${assetId.slice(0, 8)}`,
     });
-    const assetId = randomBytes(16).toString("hex");
     const nextVersion = Number(source.version_number) + 1;
-    const inserted = await sql<{ asset_id: string }>`
-      with new_asset as (
-        insert into bridge_assets
-          (id, title_id, kind, s3_key, content_type, created_by, replacement_of_asset_id)
-        values
-          (${assetId}, ${title.id}, ${source.kind}, ${key}, ${data.contentType}, ${actor.userId}, ${source.id})
-        returning id
-      ), new_version as (
-        insert into bridge_asset_versions
-          (asset_id, lineage_root_asset_id, version_number, supersedes_asset_id, replacement_reason, created_by)
-        select id, ${source.version_root}, ${nextVersion}, ${source.id}, ${data.reason}, ${actor.userId}
-        from new_asset returning asset_id
-      )
-      select asset_id from new_version
-    `;
-    if (!inserted[0]) throw new Error("Replacement version could not be recorded");
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "asset.replacement_requested",
-      entityType: "bridge_asset",
-      entityId: assetId,
-      metadata: { titleId: title.id, replacesAssetId: source.id, version: nextVersion, reason: data.reason },
+    await sql.transaction(async (tx) => {
+      const inserted = await tx<{ asset_id: string }>`
+        with new_asset as (
+          insert into bridge_assets
+            (id, title_id, kind, s3_key, content_type, created_by, replacement_of_asset_id)
+          values
+            (${assetId}, ${title.id}, ${source.kind}, ${key}, ${data.contentType}, ${actor.userId}, ${source.id})
+          returning id
+        ), new_version as (
+          insert into bridge_asset_versions
+            (asset_id, lineage_root_asset_id, version_number, supersedes_asset_id, replacement_reason, created_by)
+          select id, ${source.version_root}, ${nextVersion}, ${source.id}, ${data.reason}, ${actor.userId}
+          from new_asset returning asset_id
+        )
+        select asset_id from new_version
+      `;
+      if (!inserted[0]) throw new Error("Replacement version could not be recorded");
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "asset.replacement_requested",
+        entityType: "bridge_asset",
+        entityId: assetId,
+        metadata: { titleId: title.id, replacesAssetId: source.id, version: nextVersion, reason: data.reason },
+      }, tx);
     });
     const signed = await signUpload({ key, contentType: data.contentType, expiresIn: uploadUrlLifetimeSeconds(data.byteSize) });
     return { assetId, replacesAssetId: source.id, version: nextVersion, ...signed };
