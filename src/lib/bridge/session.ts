@@ -93,6 +93,7 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
       where bp.user_id = ${userId}
         and bp.organization_id is not null
         and bp.account_type in ('studio', 'buyer', 'investor')
+        and o.organization_type = bp.account_type
       limit 1
     `;
     actor.organizationId = memberships[0]?.organization_id ?? null;
