@@ -34,6 +34,9 @@ export const listBridgeDeliveryJobs = createServerFn({ method: "GET" })
     const actor = await actorFor(context.userId);
     const sql = await getSql();
     const internal = Boolean(actor.internalRole && (actor.internalRole === "admin" || actor.internalRole === "super_admin"));
+    if (!internal && actor.accountType === "studio" && !actor.organizationId) {
+      return { jobs: [] };
+    }
     if (!internal && !actor.organizationId && !["independent_creator", "studio"].includes(actor.accountType)) {
       throw new Error("Delivery workspace access required");
     }
@@ -73,7 +76,6 @@ export const listBridgeDeliveryJobs = createServerFn({ method: "GET" })
                   and m.user_id = ${actor.userId}
                   and m.status = 'active'
               )
-            )
             )
           order by j.created_at desc limit 200
         `;
