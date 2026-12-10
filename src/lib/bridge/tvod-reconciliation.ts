@@ -100,6 +100,9 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
     }> = [];
     const razorpayKey = bridgeEnv.razorpayKeyId();
     const razorpaySecret = bridgeEnv.razorpayKeySecret();
+    const eligibleLoopPaymentCount = new Set(loopEvents.filter((event) =>
+      event.razorpay_payment_id && ["captured", "processed", "refunded"].includes(event.status)
+    ).map((event) => event.razorpay_payment_id)).size;
     const uniqueLoopPayments = [...new Map(loopEvents.filter((event) =>
       event.razorpay_payment_id && ["captured", "processed", "refunded"].includes(event.status)
     ).map((event) => [event.razorpay_payment_id!, event])).values()].slice(0, 12);
@@ -169,7 +172,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
     const refundedFromPayments = verifiedProvider.reduce((sum, row) => sum + Number(row.refundedAmountPaise ?? 0), 0);
     const chargebacksFromPayments = payments.reduce((sum, row) => sum + Number(row.chargeback_amount_paise ?? 0), 0);
     const grossFromProvider = verifiedProvider.reduce((sum, row) => sum + Number(row.amountPaise ?? 0), 0);
-    const providerEvidenceComplete = providerEvidence.length > 0 && verifiedProvider.length === providerEvidence.filter((row) => ["captured", "processed", "refunded"].includes(row.status ?? "")).length;
+    const providerEvidenceComplete = providerEvidence.length > 0 && providerEvidence.length === eligibleLoopPaymentCount && verifiedProvider.length === providerEvidence.length;
     const snapshot = {
       title: { id: title.id, name: title.name },
       period: { start: data.periodStart, end: data.periodEnd },
