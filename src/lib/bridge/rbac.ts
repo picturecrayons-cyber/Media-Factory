@@ -263,7 +263,9 @@ export function canMutateTitle(
   const ownsWithinScope = actor.accountType === "studio"
     ? sharesStudioOrganization(actor, title)
     : title.ownerUserId === actor.userId;
-  return ownsWithinScope && hasPermission(actor, ownerPermission);
+  return ownsWithinScope &&
+    (actor.accountType !== "studio" || canManageStudioOrganization(actor)) &&
+    hasPermission(actor, ownerPermission);
 }
 
 export function canOperateOnTitle(
@@ -277,7 +279,9 @@ export function canOperateOnTitle(
   const ownsWithinScope = actor.accountType === "studio"
     ? sharesStudioOrganization(actor, title)
     : title.ownerUserId === actor.userId;
-  return ownsWithinScope && hasPermission(actor, ownerPermission);
+  return ownsWithinScope &&
+    (actor.accountType !== "studio" || canManageStudioOrganization(actor)) &&
+    hasPermission(actor, ownerPermission);
 }
 
 /**
