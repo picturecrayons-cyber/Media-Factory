@@ -273,6 +273,31 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
   assert.equal(producerSharePaise(10000, 20), 2000);
 });
 
+test("exclusive commercial terms remain title-specific and do not inherit Jananam's non-exclusive rule", () => {
+  const exclusivePranayam = {
+    ...valid,
+    titleId: "f15e0a5385aaf8365f6ad730de747da0",
+    territories: ["INDIA"],
+    languages: ["Telugu"],
+    exclusivity: "EXCLUSIVE" as const,
+    rightsOwnerSharePct: 70,
+    distributorSharePct: 30,
+    agreementVersion: "pranayam-exclusive-tvod-agreement-v1",
+  };
+  const exclusiveMalayalakkara = {
+    ...exclusivePranayam,
+    titleId: "858f0ec5a11bc9acd2e9c20266541a3a",
+    languages: ["Malayalam"],
+    agreementVersion: "malayalakkara-exclusive-tvod-agreement-v1",
+  };
+  assert.equal(loopLicenseInput.safeParse(exclusivePranayam).success, true);
+  assert.equal(loopLicenseInput.safeParse(exclusiveMalayalakkara).success, true);
+  assert.equal(loopLicenseInput.safeParse({
+    ...exclusivePranayam,
+    titleId: "cb8c141dc72d727a53a4f35d8851e100",
+  }).success, false);
+});
+
 test("publication fails closed when immutable asset versions are absent", async () => {
   const h = harness(
     [grant],
