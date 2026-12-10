@@ -37,5 +37,6 @@ test("organization scope is resolved only from an active membership and active o
   assert.match(source, /o\.status = 'active'/);
   assert.match(source, /m\.user_id = bp\.user_id/);
   assert.match(source, /m\.organization_id = bp\.organization_id/);
+  assert.match(source, /o\.organization_type = bp\.account_type/);
   assert.match(source, /actor\.organizationId = null/);
 });
