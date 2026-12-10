@@ -1,5 +1,18 @@
 import { useEffect, useState } from "react";
-import { confirmAssetUpload, requestAssetDownload, requestAssetReplacement } from "@/lib/bridge/assets";
+import {
+  abortAssetMultipart,
+  beginAssetMultipart,
+  commitAssetMultipart,
+  confirmAssetUpload,
+  requestAssetDownload,
+  requestAssetReplacement,
+} from "@/lib/bridge/assets";
+import {
+  MULTIPART_MIN_FILE,
+  MULTIPART_PART_SIZE,
+  partCount,
+  partSlice,
+} from "@/lib/bridge/multipart-upload";
 import { previewUrlFor } from "@/lib/bridge/preview-url";
 
 type PreviewAsset = {
@@ -126,13 +139,42 @@ export function AssetPreviewGallery({ assets, canReplace = false, hasMore = fals
       // Keep the new pending version selected so an expired/failed upload can be resumed.
       setReplacementTarget({ ...replacementTarget, id: signed.assetId, versionNumber: signed.version });
       onReplaced?.();
-      const uploaded = await fetch(signed.url, {
-        method: "PUT",
-        headers: { "Content-Type": contentType },
-        body: replacementFile,
-        redirect: "error",
-      });
-      if (!uploaded.ok) throw new Error(`Private storage upload failed (${uploaded.status})`);
+      if (replacementFile.size > MULTIPART_MIN_FILE) {
+        const started = await beginAssetMultipart({
+          data: { assetId: signed.assetId, byteSize: replacementFile.size },
+        });
+        if (!started.alreadyVerified) {
+          try {
+            const totalParts = partCount(replacementFile.size, MULTIPART_PART_SIZE);
+            for (let part = 1; part <= totalParts; part += 1) {
+              const { start, end } = partSlice(replacementFile.size, part, MULTIPART_PART_SIZE);
+              const uploaded = await fetch(`${started.partBaseUrl}${part}`, {
+                method: "PUT",
+                headers: { "Content-Type": contentType },
+                body: replacementFile.slice(start, end),
+                redirect: "error",
+              });
+              if (!uploaded.ok) throw new Error(`Multipart part ${part} failed (${uploaded.status})`);
+            }
+            await commitAssetMultipart({
+              data: { assetId: signed.assetId, partBaseUrl: started.partBaseUrl },
+            });
+          } catch (error) {
+            await abortAssetMultipart({
+              data: { assetId: signed.assetId, partBaseUrl: started.partBaseUrl },
+            }).catch(() => undefined);
+            throw error;
+          }
+        }
+      } else {
+        const uploaded = await fetch(signed.url, {
+          method: "PUT",
+          headers: { "Content-Type": contentType },
+          body: replacementFile,
+          redirect: "error",
+        });
+        if (!uploaded.ok) throw new Error(`Private storage upload failed (${uploaded.status})`);
+      }
       await confirmAssetUpload({ data: { assetId: signed.assetId, expectedByteSize: replacementFile.size } });
       setReplacementMessage(`Version ${signed.version} uploaded and recorded. It has not been promoted or approved.`);
       setReplacementTarget(null);
