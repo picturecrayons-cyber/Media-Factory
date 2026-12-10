@@ -109,6 +109,10 @@ export async function verifyDistributionPreflight(
   }
 
   const reasons: string[] = [];
+  if (!title.name.trim() || !title.synopsis.trim() || !title.language.trim() ||
+      !title.content_type || !title.year || !title.runtime_minutes || title.runtime_minutes <= 0) {
+    reasons.push("Complete title metadata (name, synopsis, language, type, year and runtime) is required before Loop publication.");
+  }
   if (!rightsRequest || !rightsRequest.windowStart || !rightsRequest.windowEnd ||
       !rightsRequest.territories.includes("WORLDWIDE") ||
       !rightsRequest.exploitationModels.length)
@@ -153,6 +157,34 @@ export async function verifyDistributionPreflight(
         "No active Bridge rights grant covers the requested Loop destination, territory, language, exploitation model, and window.",
       );
     }
+  }
+
+  if (rightsGrantId) {
+    const [license] = await sql<{ id: string }>`
+      select l.id::text
+      from bridge_title_licenses l
+      where l.title_id = ${titleId} and l.rights_grant_id = ${rightsGrantId}
+        and l.status in ('APPROVED','AUTHORIZED')
+        and l.owner_accepted_at is not null and l.approved_at is not null and l.approved_by is not null
+        and l.agreement_document_id is not null
+        and l.effective_at <= now() and l.expires_at > now()
+        and exists (
+          select 1 from bridge_legal_evidence_reviews r
+          where r.title_id=l.title_id and r.source_kind='creator_document'
+            and r.document_id=l.agreement_document_id and r.decision='ACCEPTED_AS_EVIDENCE'
+        )
+        and exists (
+          select 1 from bridge_title_document_links dl
+          join bridge_legal_evidence_reviews r on r.title_id=dl.title_id and r.document_id=dl.document_id
+          where dl.title_id=l.title_id
+            and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+            and r.source_kind='creator_document' and r.decision='ACCEPTED_AS_EVIDENCE'
+        )
+      order by l.approved_at desc limit 1
+    `;
+    if (!license) reasons.push("Owner-accepted, independently approved, unexpired Bridge title licence and accepted agreement/ownership evidence are required.");
+  } else {
+    reasons.push("A matching Bridge rights grant is required before checking owner acceptance.");
   }
 
   const reviews = await sql<{ qc_ok: boolean; legal_ok: boolean }>`
