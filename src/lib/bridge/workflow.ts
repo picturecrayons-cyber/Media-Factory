@@ -6,6 +6,7 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
+import { GENERAL_DEFAULT_RIGHTS_TEMPLATE } from "./rights-template";
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 
@@ -52,7 +53,17 @@ export async function saveLoopLicense(
           ownershipReference: data.ownershipReference,
           commercialTerms: {
             rightsOwnerSharePct: data.rightsOwnerSharePct,
-            distributorSharePct: data.distributorSharePct,
+            bridgePoolSharePct: data.bridgePoolSharePct,
+            bridgeShareOfBridgePoolPct: data.bridgeShareOfBridgePoolPct,
+            loopShareOfBridgePoolPct: data.loopShareOfBridgePoolPct,
+            effectiveSharePct: {
+              rightsOwner: data.rightsOwnerSharePct,
+              bridge: data.bridgePoolSharePct * data.bridgeShareOfBridgePoolPct / 100,
+              loop: data.bridgePoolSharePct * data.loopShareOfBridgePoolPct / 100,
+            },
+            loopPlatformTerm: GENERAL_DEFAULT_RIGHTS_TEMPLATE.loopPlatformTerm,
+            buyerSublicenceTermYears: 5,
+            thirdPartySublicensing: "ALLOW_WITHIN_APPROVED_SCOPE",
           },
         },
       ])}::jsonb,'DRAFT',${actor.userId}) returning id`;
