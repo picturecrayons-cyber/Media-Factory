@@ -309,7 +309,7 @@ test("license constraints reject unsupported territory, bad window and invalid s
   for (const data of [
     { ...license, territories: ["IN"] },
     { ...license, windowEnd: license.windowStart },
-    { ...license, distributorSharePct: 30 },
+    { ...license, bridgePoolSharePct: 60 },
   ])
     assert.equal(policy.loopLicenseInput.safeParse(data).success, false);
   assert.equal(policy.publicationIsActive("REVOKED", null, null), false);
