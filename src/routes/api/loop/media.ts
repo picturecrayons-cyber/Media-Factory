@@ -380,7 +380,7 @@ export const Route = createFileRoute("/api/loop/media")({
             Number(asset.storage_byte_size) !== Number(asset.byte_size) ||
             String(asset.storage_business_state).toUpperCase() !== "ACTIVE" ||
             String(asset.restore_state).toUpperCase() !== "READY" ||
-            asset.legal_hold || asset.commercial_hold || !objectKey
+            asset.legal_hold !== false || asset.commercial_hold !== false || !objectKey
           ) return Response.json({ error: "Exact manifest asset version is not OCI-verified and available" }, { status: 404 });
 
           const upstream = await fetchObjectResponse(objectKey, bucket, range || undefined);
