@@ -303,18 +303,22 @@ export const requestAssetReplacement = createServerFn({ method: "POST" })
     });
     const assetId = randomBytes(16).toString("hex");
     const nextVersion = Number(source.version_number) + 1;
-    await sql`
-      insert into bridge_assets
-        (id, title_id, kind, s3_key, content_type, created_by, replacement_of_asset_id)
-      values
-        (${assetId}, ${title.id}, ${source.kind}, ${key}, ${data.contentType}, ${actor.userId}, ${source.id})
+    const inserted = await sql<{ asset_id: string }>`
+      with new_asset as (
+        insert into bridge_assets
+          (id, title_id, kind, s3_key, content_type, created_by, replacement_of_asset_id)
+        values
+          (${assetId}, ${title.id}, ${source.kind}, ${key}, ${data.contentType}, ${actor.userId}, ${source.id})
+        returning id
+      ), new_version as (
+        insert into bridge_asset_versions
+          (asset_id, lineage_root_asset_id, version_number, supersedes_asset_id, replacement_reason, created_by)
+        select id, ${source.version_root}, ${nextVersion}, ${source.id}, ${data.reason}, ${actor.userId}
+        from new_asset returning asset_id
+      )
+      select asset_id from new_version
     `;
-    await sql`
-      insert into bridge_asset_versions
-        (asset_id, lineage_root_asset_id, version_number, supersedes_asset_id, replacement_reason, created_by)
-      values
-        (${assetId}, ${source.version_root}, ${nextVersion}, ${source.id}, ${data.reason}, ${actor.userId})
-    `;
+    if (!inserted[0]) throw new Error("Replacement version could not be recorded");
     await writeAudit({
       actorUserId: actor.userId,
       action: "asset.replacement_requested",
