@@ -690,3 +690,110 @@ export const listAuditLogs = createServerFn({ method: "GET" })
       })),
     };
   });
+
+
+const productionDetailsSchema = z.object({
+  titleId: z.string().min(8),
+  productionCompany: z.string().trim().max(200).nullable(),
+  productionStartDate: z.string().date().nullable(),
+  productionEndDate: z.string().date().nullable(),
+  productionLocations: z.array(z.string().trim().min(2).max(160)).max(50),
+  productionStage: z.enum(["NOT_RECORDED", "PRE_PRODUCTION", "PRINCIPAL_PHOTOGRAPHY", "POST_PRODUCTION", "COMPLETED", "ON_HOLD"]),
+  productionNotes: z.string().max(4000).nullable(),
+  productionCrew: z.array(z.object({
+    name: z.string().trim().min(1).max(160),
+    department: z.string().trim().min(1).max(80),
+    role: z.string().trim().min(1).max(100),
+  })).max(100),
+}).superRefine((data, ctx) => {
+  if (data.productionStartDate && data.productionEndDate && data.productionEndDate < data.productionStartDate) {
+    ctx.addIssue({ code: "custom", path: ["productionEndDate"], message: "Production end date must not be before start date." });
+  }
+});
+
+async function assertProductionTitleAccess(userId: string, titleId: string) {
+  assertNotDevUser(userId);
+  const actor = await requireVerifiedActor(userId);
+  assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "title.update_own");
+  const title = await loadTitle(titleId);
+  if (!title || !canMutateTitle(actor, title, "title.update_own", "title.license")) throw new Error("Forbidden");
+  return { actor, title };
+}
+
+export const getTitleProductionDetails = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    const { title } = await assertProductionTitleAccess(context.userId, data.titleId);
+    const sql = await getSql();
+    const [row] = await sql<{
+      production_company: string | null;
+      production_start_date: string | null;
+      production_end_date: string | null;
+      production_locations: string[] | null;
+      production_stage: string;
+      production_notes: string | null;
+      production_crew: Array<{ name: string; department: string; role: string }> | null;
+    }>`
+      select production_company, production_start_date::text, production_end_date::text,
+        production_locations, production_stage, production_notes, production_crew
+      from bridge_titles where id = ${title.id} limit 1
+    `;
+    const ditSessions = await sql<{
+      id: string;
+      camera_unit: string;
+      camera_label: string;
+      card_label: string;
+      shoot_date: string;
+      status: string;
+      source_file_count: number;
+      source_total_bytes: number;
+      signed_off_at: string | null;
+      created_at: string;
+    }>`
+      select id::text, camera_unit, camera_label, card_label, shoot_date::text, status,
+        source_file_count, source_total_bytes, signed_off_at::text, created_at::text
+      from bridge_dit_ingest_sessions where title_id = ${title.id}
+      order by created_at desc limit 100
+    `;
+    return {
+      details: {
+        productionCompany: row?.production_company ?? null,
+        productionStartDate: row?.production_start_date ?? null,
+        productionEndDate: row?.production_end_date ?? null,
+        productionLocations: row?.production_locations ?? [],
+        productionStage: row?.production_stage ?? "NOT_RECORDED",
+        productionNotes: row?.production_notes ?? null,
+        productionCrew: row?.production_crew ?? [],
+      },
+      ditSessions,
+    };
+  });
+
+export const updateTitleProductionDetails = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(productionDetailsSchema)
+  .handler(async ({ context, data }) => {
+    const { actor, title } = await assertProductionTitleAccess(context.userId, data.titleId);
+    const sql = await getSql();
+    await sql`
+      update bridge_titles set
+        production_company = ${data.productionCompany},
+        production_start_date = ${data.productionStartDate}::date,
+        production_end_date = ${data.productionEndDate}::date,
+        production_locations = ${JSON.stringify(data.productionLocations)}::jsonb,
+        production_stage = ${data.productionStage},
+        production_notes = ${data.productionNotes},
+        production_crew = ${JSON.stringify(data.productionCrew)}::jsonb,
+        updated_at = now()
+      where id = ${title.id}
+    `;
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "title.production_details.update",
+      entityType: "bridge_title",
+      entityId: title.id,
+      metadata: { productionStage: data.productionStage, crewCount: data.productionCrew.length, locationCount: data.productionLocations.length },
+    });
+    return { saved: true };
+  });
