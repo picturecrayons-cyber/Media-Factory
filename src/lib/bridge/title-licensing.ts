@@ -53,14 +53,23 @@ export async function saveLoopLicense(
   ) throw new Error("Forbidden");
   if (title.submission_type !== "finished_film")
     throw new Error("The fast digital licence template is only available for finished-film submissions");
-  if (new Date(data.windowEnd) <= new Date() || new Date(data.windowEnd) <= new Date(data.windowStart))
-    throw new Error("License window must be in the future and end after its start");
-  if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
-    throw new Error("The fast digital licence template is non-exclusive only");
+  if (new Date(data.windowStart).toISOString() !== data.windowStart || new Date(data.windowEnd).toISOString() !== data.windowEnd ||
+      new Date(data.windowEnd) <= new Date() || new Date(data.windowEnd) <= new Date(data.windowStart))
+    throw new Error("Confirmed ISO licence dates must be in the future and end after start");
+  if (data.exclusivity !== "NON_EXCLUSIVE")
+    throw new Error("The General Default Rights Template is non-exclusive");
   const start = new Date(data.windowStart);
-  const end = new Date(data.windowEnd);
-  const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
-  if (!Number.isFinite(termYears) || termYears <= 0) throw new Error("A valid agreement term is required");
+  const expectedEnd = new Date(start);
+  expectedEnd.setUTCFullYear(expectedEnd.getUTCFullYear() + GENERAL_DEFAULT_RIGHTS_TEMPLATE.termYears);
+  if (expectedEnd.toISOString() !== data.windowEnd)
+    throw new Error("The licence end date must match the five-year General Default Rights Template");
+  const termYears = GENERAL_DEFAULT_RIGHTS_TEMPLATE.termYears;
+  const shares = [data.rightsOwnerSharePct, data.loopSharePct, data.bridgeSharePct];
+  if (shares.some((value) => !Number.isInteger(value) || value < 0 || value > 100) ||
+      shares.reduce((sum, value) => sum + value, 0) !== 100)
+    throw new Error("Custom revenue shares must be explicitly allocated and total 100%");
+  if (!data.exploitationModel.trim() || !data.netReceiptsDefinition.trim() || !data.agreementVersion.trim())
+    throw new Error("Exploitation model, Net Receipts definition and agreement version are required");
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
@@ -68,7 +77,7 @@ export async function saveLoopLicense(
       ${JSON.stringify([{
         agreementReference: data.agreementReference,
         ownershipReference: data.ownershipReference,
-        template: DEFAULT_DIGITAL_LICENSE,
+        template: GENERAL_DEFAULT_RIGHTS_TEMPLATE,
         commercialTerms: {
           rightsOwnerSharePct: data.rightsOwnerSharePct,
           loopSharePct: data.loopSharePct ?? 0,
