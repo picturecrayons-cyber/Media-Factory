@@ -54,7 +54,7 @@ function Buyer() {
       {(actor) => (
         <BridgeShell actor={actor} title="Buyer Screening Room">
           <p className="mb-6 max-w-2xl text-sm leading-relaxed text-muted">
-            Buyer-only catalogue and licensing workspace. Private screening is for commercial evaluation only; it is never Bridge QC, Legal, rights or publication approval.
+            Buyer-only catalogue and licensing workspace. Per-title Private Screener access is a separate, explicitly granted workflow; it never creates Bridge QC, Legal, rights or publication approval.
           </p>
           <BuyerBody userId={actor.userId} />
         </BridgeShell>
