@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, canUploadTitleAssets, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -269,6 +269,18 @@ it("reserves final approval, duplicate merge, and Loop publication to Super Admi
   assert.equal(hasPermission(legal, "title.qc_review"), false);
 });
 
+
+describe("owner-only title asset upload controls", () => {
+  it("allows only the owning Creator/Studio account to use the title workspace uploader", () => {
+    assert.equal(canUploadTitleAssets(creator(), { ownerUserId: "creator-a" }), true);
+    assert.equal(canUploadTitleAssets(studio(), { ownerUserId: "studio-a" }), true);
+    assert.equal(canUploadTitleAssets(admin(), { ownerUserId: "creator-a" }), false);
+    assert.equal(canUploadTitleAssets(superAdmin(), { ownerUserId: "creator-a" }), false);
+    assert.equal(canUploadTitleAssets(legal, { ownerUserId: "creator-a" }), false);
+    assert.equal(canUploadTitleAssets(qc, { ownerUserId: "creator-a" }), false);
+    assert.equal(canUploadTitleAssets(creator(), { ownerUserId: "creator-b" }), false);
+  });
+});
 
 describe("server-side reviewer data isolation", () => {
   it("isolates legal evidence and QC findings across all seven non-super-admin roles", () => {
