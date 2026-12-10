@@ -171,15 +171,15 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   }
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
-    status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null;
-  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status,t.owner_user_id,t.owner_account_type,t.owner_organization_id
+    status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string; title_owner_user_id: string; owner_account_type: string; owner_organization_id: string | null;
+  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status,t.owner_user_id as title_owner_user_id,t.owner_account_type,t.owner_organization_id
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
   await assertActiveTitleLegalReviewerAssignment(tx, actor.userId, lic.title_id);
   await assertNoTitleLegalReviewerConflict(tx, actor, {
     id: lic.title_id,
-    ownerUserId: lic.owner_user_id,
+    ownerUserId: lic.title_owner_user_id,
     ownerAccountType: lic.owner_account_type,
     ownerOrganizationId: lic.owner_organization_id,
   });
