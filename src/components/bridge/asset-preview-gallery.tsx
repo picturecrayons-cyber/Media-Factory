@@ -37,17 +37,16 @@ export function AssetPosterSlot({ assets, retryKey = 0 }: { assets: PreviewAsset
 
   useEffect(() => {
     let active = true;
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    setUrl(null);
-    setFailed(false);
-    setLoading(Boolean(poster));
-    if (!poster) return () => { active = false; };
-    timeout = setTimeout(() => {
+    const timeout = poster ? setTimeout(() => {
       if (active) {
         setLoading(false);
         setFailed(true);
       }
-    }, 15_000);
+    }, 15_000) : undefined;
+    setUrl(null);
+    setFailed(false);
+    setLoading(Boolean(poster));
+    if (!poster) return () => { active = false; };
     void requestAssetDownload({ data: { assetId: poster.id } })
       .then((signed) => {
         if (!active) return;
