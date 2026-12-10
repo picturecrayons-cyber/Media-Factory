@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
+import * as loopCommercialTerms from "./loop-commercial-terms.ts";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
@@ -108,26 +109,7 @@ function harness(
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
-    "./loop-commercial-terms": {
-      JANANAM_TITLE_ID: "cb8c141dc72d727a53a4f35d8851e100",
-      JANANAM_AGREEMENT_VERSION: "jananam-digital-nonexclusive-tvod-80-20-v1",
-      validateLoopCommercialTerms: (titleId: string, terms: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } | undefined, requestedModels?: readonly string[]) => {
-        if (!terms) return { valid: false, reason: "Commercial terms are missing from the matching rights grant." };
-        const owner = terms.rightsOwnerSharePct;
-        const distributor = terms.distributorSharePct;
-        const sharesValid = typeof owner === "number" && Number.isFinite(owner) && owner >= 0 && owner <= 100 &&
-          typeof distributor === "number" && Number.isFinite(distributor) && distributor >= 0 && distributor <= 100 && owner + distributor === 100;
-        if (titleId === "cb8c141dc72d727a53a4f35d8851e100") {
-          const valid = sharesValid && owner === 80 && distributor === 20 && terms.exploitationModel === "TVOD" &&
-            terms.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
-          return { valid, reason: "Jananam requires its approved 80:20 TVOD commercial terms and matching agreement version." };
-        }
-        const model = terms.exploitationModel;
-        const modelValid = Boolean(model) && ["SVOD", "TVOD", "AVOD", "FREE", "PROMOTIONAL"].includes(model!) &&
-          (!requestedModels?.length || requestedModels.includes(model!));
-        return { valid: sharesValid && modelValid, reason: "This title requires its own recorded commercial split (totalling 100%) and a matching approved exploitation model." };
-      },
-    },
+    "./loop-commercial-terms": loopCommercialTerms,
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
