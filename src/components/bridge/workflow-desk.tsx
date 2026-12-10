@@ -371,7 +371,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           }
                           return titleLicense?.status === "OWNER_ACCEPTED" &&
                             hasEvidence &&
-                            hasPermission(actor, "title.rights_review") ? (
+                            actor.internalRole === "legal_reviewer" ? (
                               <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                                 {button(
                                   "Approve owner-accepted title licence",
@@ -385,7 +385,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         })()}
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
-                        hasPermission(actor, "title.rights_review") ? (
+                        actor.internalRole === "legal_reviewer" ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                             {button(
                               "Review existing rights grant",
