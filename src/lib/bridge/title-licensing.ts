@@ -259,11 +259,29 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   assertPermission(actor, "title.rights_review");
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
-    status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string;
-  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status
+    status: string; effective_at: string | null; expires_at: string | null; created_by: string; agreement_version: string; agreement_document_id: string | null; title_status: string;
+  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,l.agreement_document_id,t.status as title_status
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
+  if (!lic.effective_at || !lic.expires_at) throw new Error("Confirmed licence start and end dates are required before legal approval");
+  if (!lic.agreement_document_id) throw new Error("An executed agreement document must be linked before legal approval");
+  const [evidenceGate] = await tx<{ ready: boolean }>`select (
+    exists (
+      select 1 from bridge_legal_evidence_reviews r
+      where r.title_id=${lic.title_id} and r.source_kind='creator_document'
+        and r.document_id=${lic.agreement_document_id} and r.decision='ACCEPTED_AS_EVIDENCE'
+    )
+    and exists (
+      select 1
+      from bridge_title_document_links dl
+      join bridge_legal_evidence_reviews r
+        on r.title_id=dl.title_id and r.document_id=dl.document_id
+      where dl.title_id=${lic.title_id} and dl.evidence_type='OWNERSHIP_CHAIN_OF_TITLE'
+        and r.source_kind='creator_document' and r.decision='ACCEPTED_AS_EVIDENCE'
+    )
+  ) as ready`;
+  if (!evidenceGate?.ready) throw new Error("Independent Legal acceptance of the executed agreement and ownership evidence is required");
   if (lic.title_id !== "cb8c141dc72d727a53a4f35d8851e100")
     throw new Error("This approved 80:20 TVOD licence flow is scoped to Jananam");
   if (lic.title_status !== "RIGHTS_REVIEW")
