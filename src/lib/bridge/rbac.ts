@@ -262,7 +262,8 @@ export function canOperateOnTitle(
   if (!actor.emailVerified) return false;
   if (actor.internalRole) return staffPermission ? hasPermission(actor, staffPermission) : false;
   return (
-    (title.ownerUserId === actor.userId ||
+    ((title.ownerUserId === actor.userId &&
+      (actor.accountType !== "studio" || canManageStudioOrganization(actor))) ||
       (sharesStudioOrganization(actor, title) && canManageStudioOrganization(actor))) &&
     hasPermission(actor, ownerPermission)
   );
