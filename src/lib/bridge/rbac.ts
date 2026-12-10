@@ -226,7 +226,10 @@ export function canReadTitle(
 ): boolean {
   if (!actor.emailVerified) return false;
   if (
-    (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
+    ((title.ownerUserId === actor.userId &&
+      (actor.accountType !== "studio" || Boolean(actor.studioMembershipRole &&
+        ["owner", "admin", "producer", "member"].includes(actor.studioMembershipRole)))) ||
+      sharesStudioOrganization(actor, title)) &&
     !actor.internalRole
   ) return hasPermission(actor, "title.read_own");
   if (actor.internalRole) return hasPermission(actor, "title.read_catalog");
@@ -243,7 +246,8 @@ export function canMutateTitle(
   if (!actor.emailVerified) return false;
   if (actor.internalRole) return hasPermission(actor, staffPermission);
   return (
-    (title.ownerUserId === actor.userId ||
+    ((title.ownerUserId === actor.userId &&
+      (actor.accountType !== "studio" || canManageStudioOrganization(actor))) ||
       (sharesStudioOrganization(actor, title) && canManageStudioOrganization(actor))) &&
     hasPermission(actor, ownerPermission)
   );
@@ -273,10 +277,10 @@ export function canUploadTitleAssets(
   actor: Actor,
   title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
 ): boolean {
-  if (actor.accountType === "studio" && !actor.internalRole && title.ownerUserId !== actor.userId) {
-    // Shared Studio uploads are restricted to active Owner/Admin memberships.
-    // Producers may update permitted title metadata, but not upload arbitrary assets.
-    if (!actor.organizationId || !["owner", "admin"].includes(actor.studioMembershipRole ?? "")) return false;
+  if (actor.accountType === "studio" && !actor.internalRole) {
+    // Studio uploads are restricted to active Owner/Admin memberships,
+    // including when the actor is the title's recorded owner.
+    if (!["owner", "admin"].includes(actor.studioMembershipRole ?? "")) return false;
   }
   return canOperateOnTitle(actor, title, "asset.sign_upload");
 }
