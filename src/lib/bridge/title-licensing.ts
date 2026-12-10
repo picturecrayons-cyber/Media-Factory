@@ -6,16 +6,17 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
-import { loopLicenseInput, ownerAcceptanceMatchesRightsScope } from "./workflow-policy";
+import { JANANAM_TITLE_ID, loopLicenseInput, ownerAcceptanceMatchesRightsScope } from "./workflow-policy";
 import { hasIndependentLegalEvidence } from "./title-evidence-policy";
 
-const DEFAULT_DIGITAL_LICENSE = {
+const JANANAM_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
   exclusivity: "NON_EXCLUSIVE",
-  revenueSharePercent: 80,
-  
+  rightsOwnerSharePct: 80,
+  distributorSharePct: 20,
+  exploitationModel: "TVOD",
   agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
 } as const;
 
@@ -66,12 +67,16 @@ export async function saveLoopLicense(
     throw new Error("The fast digital licence template is only available for finished-film submissions");
   if (new Date(data.windowEnd) <= new Date() || new Date(data.windowEnd) <= new Date(data.windowStart))
     throw new Error("License window must be in the future and end after its start");
-  if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
-    throw new Error("The fast digital licence template is non-exclusive only");
-  if (data.titleId !== "cb8c141dc72d727a53a4f35d8851e100")
-    throw new Error("The approved 80:20 TVOD template is currently scoped to Jananam only");
-  if (data.rightsOwnerSharePct !== 80 || data.distributorSharePct !== 20)
-    throw new Error("Jananam's approved split is 80% rights holder / 20% Crayons Loop");
+  // Jananam's fixed 80:20 TVOD terms are scoped to Jananam only.
+  // Other titles retain their independently recorded rights and commercial terms.
+  if (data.titleId === JANANAM_TITLE_ID &&
+      (data.exclusivity !== JANANAM_DIGITAL_LICENSE.exclusivity ||
+       data.rightsOwnerSharePct !== JANANAM_DIGITAL_LICENSE.rightsOwnerSharePct ||
+       data.distributorSharePct !== JANANAM_DIGITAL_LICENSE.distributorSharePct ||
+       data.exploitationModel !== JANANAM_DIGITAL_LICENSE.exploitationModel ||
+       data.agreementVersion !== JANANAM_DIGITAL_LICENSE.agreementVersion)) {
+    throw new Error("Jananam requires its exact non-exclusive 80:20 TVOD agreement terms");
+  }
   const start = new Date(data.windowStart);
   const end = new Date(data.windowEnd);
   const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
@@ -79,12 +84,16 @@ export async function saveLoopLicense(
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
-      '["DIGITAL","CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},'NON_EXCLUSIVE',
+      ${JSON.stringify(["DIGITAL","CRAYONS_LOOP",data.exploitationModel])}::jsonb,${data.windowStart},${data.windowEnd},${data.exclusivity},
       ${JSON.stringify([{
         agreementReference: data.agreementReference,
         ownershipReference: data.ownershipReference,
-        template: DEFAULT_DIGITAL_LICENSE,
-        commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: DEFAULT_DIGITAL_LICENSE.agreementVersion }, 
+        commercialTerms: {
+          rightsOwnerSharePct: data.rightsOwnerSharePct,
+          distributorSharePct: data.distributorSharePct,
+          exploitationModel: data.exploitationModel,
+          agreementVersion: data.agreementVersion,
+        },
         ownerAcceptanceRequired: true,
       }])}::jsonb,'DRAFT',${actor.userId}) returning id`;
   const [license] = await tx<{ id: string }>`insert into bridge_title_licenses(
@@ -92,19 +101,28 @@ export async function saveLoopLicense(
     effective_at,expires_at,agreement_version,created_by
   ) values (
     ${data.titleId},${grant.id},${title.owner_user_id},'PENDING_OWNER_ACCEPTANCE',
-    'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',80,${termYears},${data.windowStart},${data.windowEnd},
-    ${DEFAULT_DIGITAL_LICENSE.agreementVersion},${actor.userId}
+    'DIGITAL_DISTRIBUTION',${data.exclusivity},${data.rightsOwnerSharePct},${termYears},${data.windowStart},${data.windowEnd},
+    ${data.agreementVersion},${actor.userId}
   ) returning id`;
   await notifyTitleOwner(tx, {
     titleId: data.titleId,
     eventKey: `title-license:${license.id}:owner-acceptance`,
     category: "LICENSING",
     title: "Digital licence proposed",
-    message: "Bridge has prepared a non-exclusive digital TVOD licence proposal with 80% rights-holder share and 20% Crayons Loop share of eligible TVOD receipts, subject to the executed agreement's definition of Net Receipts and applicable tax, refund and payment-fee adjustments. Review the exact title, destination, rights, territory, language, term and commercial terms. Accept only if authorized to bind the rights owner. Bridge approval remains separate.",
+    message: "Bridge has prepared a " + data.exclusivity.toLowerCase() + " digital " + data.exploitationModel +
+      " licence proposal with " + data.rightsOwnerSharePct + "% rights-holder share and " + data.distributorSharePct +
+      "% Crayons Loop share. Review the exact title, destination, rights, territory, language, term and commercial terms. " +
+      "Accept only if authorized to bind the rights owner. Bridge approval remains separate.",
     targetPath: `/title/${data.titleId}?tab=licensing`,
   });
   await audit(tx, actor.userId, data.titleId, "license.digital_draft_created", {
-    grantId: grant.id, licenseId: license.id, template: DEFAULT_DIGITAL_LICENSE,
+    grantId: grant.id, licenseId: license.id,
+    commercialTerms: {
+      rightsOwnerSharePct: data.rightsOwnerSharePct,
+      distributorSharePct: data.distributorSharePct,
+      exploitationModel: data.exploitationModel,
+      agreementVersion: data.agreementVersion,
+    },
     ownerAcceptanceRequired: true,
   });
   return { grantId: grant.id, licenseId: license.id, status: "PENDING_OWNER_ACCEPTANCE" as const };
@@ -212,7 +230,7 @@ export const attachDraftEvidence = createServerFn({ method: "POST" })
 
 const acceptLicenseInput = z.object({
   licenseId: z.string().uuid(),
-  agreementVersion: z.literal(DEFAULT_DIGITAL_LICENSE.agreementVersion),
+  agreementVersion: z.string().trim().min(8).max(128),
 });
 
 export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<typeof acceptLicenseInput>) {
@@ -227,19 +245,27 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
     revenue_share_percent: number; scope: string; exclusivity: string;
     territories: string[]; languages: string[]; window_start: string; window_end: string;
     evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }>;
-  }>`select l.revenue_share_percent,l.scope,l.exclusivity,g.territories,g.languages,g.window_start,g.window_end,g.evidence
+    media: string[];
+    title_id: string;
+  }>`select l.revenue_share_percent,l.scope,l.exclusivity,l.title_id,g.territories,g.languages,g.window_start,g.window_end,g.evidence,g.media
     from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
     where l.id=${lic.id} for update`;
   const terms = snapshot?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
   const rightsScopeValid = snapshot ? ownerAcceptanceMatchesRightsScope({
     territories: snapshot.territories, languages: snapshot.languages,
     windowStart: snapshot.window_start, windowEnd: snapshot.window_end,
-  }) : false;
-  if (!rightsScopeValid || snapshot?.scope !== "DIGITAL_DISTRIBUTION" || snapshot?.exclusivity !== "NON_EXCLUSIVE" ||
-      Number(snapshot?.revenue_share_percent) !== 80 || terms?.rightsOwnerSharePct !== 80 ||
-      terms?.distributorSharePct !== 20 || terms?.exploitationModel !== "TVOD" ||
-      terms?.agreementVersion !== lic.agreement_version)
-    throw new Error("Owner acceptance requires the exact immutable 80:20 non-exclusive TVOD snapshot, WORLDWIDE territory, Malayalam language and a valid future rights window");
+  }, Date.now(), lic.title_id) : false;
+  const termsMatch = Boolean(
+    terms &&
+    Number(snapshot?.revenue_share_percent) === terms.rightsOwnerSharePct &&
+    Number(terms.rightsOwnerSharePct) + Number(terms.distributorSharePct) === 100 &&
+    terms.agreementVersion === lic.agreement_version &&
+    typeof terms.exploitationModel === "string" &&
+    snapshot?.media.includes(terms.exploitationModel)
+  );
+  if (!rightsScopeValid || snapshot?.scope !== "DIGITAL_DISTRIBUTION" ||
+      !snapshot?.media.includes("CRAYONS_LOOP") || !termsMatch)
+    throw new Error("Owner acceptance requires the exact saved title-specific territory, language, commercial split, exploitation model, agreement version and a valid future rights window");
   await tx`update bridge_title_licenses set status='OWNER_ACCEPTED',owner_accepted_at=now(),owner_accepted_by=${actor.userId},updated_at=now() where id=${lic.id}`;
   await notifyTitleOwner(tx, {
     titleId: lic.title_id,
@@ -278,8 +304,6 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
-  if (lic.title_id !== "cb8c141dc72d727a53a4f35d8851e100")
-    throw new Error("This approved 80:20 TVOD licence flow is scoped to Jananam");
   if (lic.title_status !== "RIGHTS_REVIEW")
     throw new Error("Jananam must remain in RIGHTS_REVIEW until this independent legal approval");
   if (lic.created_by === actor.userId)
@@ -295,14 +319,19 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   const rightsScopeStillMatches = ownerAcceptanceMatchesRightsScope({
     territories: grant.territories, languages: grant.languages,
     windowStart: grant.window_start, windowEnd: grant.window_end,
-  });
+  }, Date.now(), lic.title_id);
   const licenseWindowStillMatches = new Date(lic.effective_at).getTime() === new Date(grant.window_start).getTime() &&
     new Date(lic.expires_at).getTime() === new Date(grant.window_end).getTime();
+  const sharesValid = Boolean(
+    grantTerms &&
+    Number(grantTerms.rightsOwnerSharePct) === Number(lic.revenue_share_percent) &&
+    Number(grantTerms.rightsOwnerSharePct) + Number(grantTerms.distributorSharePct) === 100
+  );
   if (!rightsScopeStillMatches || !licenseWindowStillMatches || lic.scope !== "DIGITAL_DISTRIBUTION" ||
-      lic.exclusivity !== "NON_EXCLUSIVE" || Number(lic.revenue_share_percent) !== 80 ||
-      grant.exclusivity !== "NON_EXCLUSIVE" || !grant.media.includes("TVOD") || !grant.media.includes("CRAYONS_LOOP") ||
-      grantTerms?.rightsOwnerSharePct !== 80 || grantTerms?.distributorSharePct !== 20 ||
-      grantTerms?.exploitationModel !== "TVOD" || grantTerms?.agreementVersion !== lic.agreement_version) {
+      lic.exclusivity !== grant.exclusivity ||
+      !grant.media.includes("CRAYONS_LOOP") ||
+      !grantTerms?.exploitationModel || !grant.media.includes(grantTerms.exploitationModel) ||
+      !sharesValid || grantTerms?.agreementVersion !== lic.agreement_version) {
     throw new Error("Rights terms changed after owner acceptance. A new owner acceptance is required before legal approval.");
   }
   const [evidence] = await tx<{ ownership_accepted: boolean; agreement_accepted: boolean }>`
