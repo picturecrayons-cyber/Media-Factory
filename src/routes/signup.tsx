@@ -268,7 +268,7 @@ function Signup() {
               ].map((opt) => (
                 <label
                   key={opt.id}
-                  className={`flex min-h-24 cursor-pointer flex-col items-start justify-center gap-1 rounded-xl border p-3 text-left transition focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 ${
+                  className={`flex min-h-20 cursor-pointer flex-col items-start justify-center gap-1 rounded-xl border p-3 text-left transition focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 ${
                     accountType === opt.id
                       ? "border-accent bg-accent-soft text-accent shadow-xs"
                       : "border-line bg-elevated text-muted hover:border-line-strong hover:text-fg"
@@ -290,7 +290,7 @@ function Signup() {
           </fieldset>
 
           <label className="block text-sm font-medium text-fg">
-            <span className="flex items-center justify-between">Password<button type="button" onClick={() => setShowPasswords((visible) => !visible)} aria-pressed={showPasswords} aria-label={showPasswords ? "Hide passwords" : "Show passwords"} className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-fg"><svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M2.5 12s3.4-7 9.5-7 9.5 7 9.5 7-3.4 7-9.5 7-9.5-7-9.5-7z"/><circle cx="12" cy="12" r="2.5"/></svg>{showPasswords ? "Hide" : "Show"}</button></span>
+            <span className="flex items-center justify-between">Password<button type="button" onClick={() => setShowPasswords((visible) => !visible)} aria-pressed={showPasswords} aria-label={showPasswords ? "Hide passwords" : "Show passwords"} className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-fg"><svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M2.5 12s3.4-7 9.5-7 9.5 7 9.5 7-3.4 7-9.5 7-9.5-7-9.5-7z"/><circle cx="12" cy="12" r="2.5"/></svg></button></span>
             <input
               required
               autoComplete="new-password"
