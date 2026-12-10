@@ -53,6 +53,9 @@ function InternalBody({
   canPublish: boolean;
   canRevoke: boolean;
 }) {
+  if (actor.internalRole === "viewer") {
+    return <p role="alert" className="rounded-xl border border-line p-6 text-sm text-muted">This internal account has no QC, Legal, Licensing or Finance workspace assignment. Contact a Bridge Admin for the correct role.</p>;
+  }
   if (actor.internalRole && ["qc_reviewer", "legal_reviewer", "licensing_manager", "finance"].includes(actor.internalRole)) {
     return <ReviewerWorkspace actor={actor} />;
   }
