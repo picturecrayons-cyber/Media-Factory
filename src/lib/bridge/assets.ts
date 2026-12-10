@@ -257,6 +257,75 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
     return { assetId: asset.id, byteSize: sealed.byteSize, verified: true };
   });
 
+
+/** Super Admin replacement creates a new immutable version; it never mutates the prior row/object. */
+export const requestAssetReplacement = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    assetId: z.string().min(8),
+    filename: z.string().min(1).max(120),
+    contentType: z.string().min(3).max(120),
+    reason: z.string().trim().min(10).max(1000),
+    byteSize: z.number().int().positive().max(200 * 1024 * 1024 * 1024).optional(),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") throw new Error("Forbidden");
+    assertPermission(actor, "title.approve");
+    const sql = await getSql();
+    const sourceRows = await sql<{
+      id: string; title_id: string; kind: string; created_by: string | null;
+      version_root: string; version_number: number; latest_asset_id: string;
+    }>`
+      select a.id, a.title_id, a.kind, a.created_by,
+        v.lineage_root_asset_id as version_root,
+        v.version_number,
+        (select v2.asset_id from bridge_asset_versions v2
+          where v2.lineage_root_asset_id = v.lineage_root_asset_id
+          order by v2.version_number desc limit 1) as latest_asset_id
+      from bridge_assets a
+      join bridge_asset_versions v on v.asset_id = a.id
+      where a.id = ${data.assetId}
+      limit 1
+    `;
+    const source = sourceRows[0];
+    if (!source) throw new Error("Asset version not found");
+    if (source.latest_asset_id !== source.id) throw new Error("Only the latest asset version can be replaced");
+    const title = await loadTitle(source.title_id);
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    const { signUpload, titleAssetKey } = await import("./oci-object-storage.server");
+    const key = titleAssetKey({
+      ownerUserId: title.ownerUserId,
+      titleId: title.id,
+      kind: source.kind,
+      filename: data.filename,
+    });
+    const assetId = randomBytes(16).toString("hex");
+    const nextVersion = Number(source.version_number) + 1;
+    await sql`
+      insert into bridge_assets
+        (id, title_id, kind, s3_key, content_type, created_by, replacement_of_asset_id)
+      values
+        (${assetId}, ${title.id}, ${source.kind}, ${key}, ${data.contentType}, ${actor.userId}, ${source.id})
+    `;
+    await sql`
+      insert into bridge_asset_versions
+        (asset_id, lineage_root_asset_id, version_number, supersedes_asset_id, replacement_reason, created_by)
+      values
+        (${assetId}, ${source.version_root}, ${nextVersion}, ${source.id}, ${data.reason}, ${actor.userId})
+    `;
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "asset.replacement_requested",
+      entityType: "bridge_asset",
+      entityId: assetId,
+      metadata: { titleId: title.id, replacesAssetId: source.id, version: nextVersion, reason: data.reason },
+    });
+    const signed = await signUpload({ key, contentType: data.contentType, expiresIn: uploadUrlLifetimeSeconds(data.byteSize) });
+    return { assetId, replacesAssetId: source.id, version: nextVersion, ...signed };
+  });
+
 export const requestAssetDownload = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ assetId: z.string().min(8) }))
