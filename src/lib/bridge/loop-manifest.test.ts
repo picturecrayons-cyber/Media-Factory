@@ -24,6 +24,7 @@ const metadata = {
   windowStart: "2026-01-01T00:00:00.000Z",
   windowEnd: "2031-01-01T00:00:00.000Z",
   qcCaseIds: [masterQc, posterQc],
+  assetVersionIds: [masterId, posterId],
   assets: [
     { role: "MASTER", assetVersionId: masterId, version: 1, sha256: "a".repeat(64), byteSize: 1000, qcCaseId: masterQc },
     { role: "POSTER", assetVersionId: posterId, version: 2, sha256: "b".repeat(64), byteSize: 200, qcCaseId: posterQc },
@@ -94,6 +95,7 @@ test("requires Loop catalog metadata to carry the same versioned manifest", () =
     rightsGrantId: "grant-1",
     loopTitleId: "loop-title",
     assetVersionIds: [masterId, posterId],
+    qcCaseIds: [masterQc, posterQc],
   }, manifest), true);
   assert.equal(isLoopCatalogManifestConsistent({
     source: "crayons-bridge-master-distribution",
@@ -102,5 +104,6 @@ test("requires Loop catalog metadata to carry the same versioned manifest", () =
     rightsGrantId: "grant-1",
     loopTitleId: "loop-title",
     assetVersionIds: [masterId],
+    qcCaseIds: [masterQc, posterQc],
   }, manifest), false);
 });
