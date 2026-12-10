@@ -89,11 +89,11 @@ const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
 export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
   // Internal reviewers see only the workflow stage assigned to their role.
   // Creator, Studio, Admin and Super Admin retain the existing full title workflow.
-  const reviewerStage =
+  const reviewerStage: (typeof stages)[number] | null =
     actor.internalRole === "qc_reviewer" ? "Prepare" :
     actor.internalRole === "legal_reviewer" || actor.internalRole === "licensing_manager" ? "Business" :
     actor.internalRole === "finance" ? "Revenue" : null;
-  const visibleStages = reviewerStage ? [reviewerStage] : stages;
+  const visibleStages: readonly (typeof stages)[number][] = reviewerStage ? [reviewerStage] : stages;
   const [stage, setStage] = useState<(typeof stages)[number]>(reviewerStage ?? "Prepare");
   const [settlementRef, setSettlementRef] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
