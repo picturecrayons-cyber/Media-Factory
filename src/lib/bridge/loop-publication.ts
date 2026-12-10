@@ -660,7 +660,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       const ownerShare = Number(activeLicense.rights_owner_share_percent);
       const distributorShare = Number(activeLicense.distributor_share_percent);
       const commercialValidation = validateLoopCommercialTerms(
-        titleIdForCommercialValidation(data.bridgeTitleId),
+        data.bridgeTitleId,
         preflight.commercialTerms,
         data.exploitationModels,
       );
