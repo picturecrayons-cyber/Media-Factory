@@ -300,6 +300,12 @@ export const requestAssetReplacement = createServerFn({ method: "POST" })
     if (source.latest_asset_id !== source.id) throw new Error("Only the latest asset version can be replaced");
     const title = await loadTitle(source.title_id);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    const ingestValidation = validateOttIngestFile({
+      kind: source.kind as OttIngestKind,
+      filename: data.filename,
+      contentType: data.contentType,
+    });
+    if (!ingestValidation.ok) throw new Error(ingestValidation.message);
     const { signUpload, titleAssetKey } = await import("./oci-object-storage.server");
     const key = titleAssetKey({
       ownerUserId: title.ownerUserId,
