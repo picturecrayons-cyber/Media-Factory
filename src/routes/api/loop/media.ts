@@ -123,8 +123,9 @@ export const Route = createFileRoute("/api/loop/media")({
             window_start: string | Date | null;
             window_end: string | Date | null;
             exclusivity: string;
+            evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }> | null;
           }>`
-            select id, status, territories, languages, media, window_start, window_end, exclusivity
+            select id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
             from bridge_rights_grants
             where title_id = ${input.bridgeTitleId} and status = 'VALID'
               and id = ${publication.rights_grant_id}
@@ -140,26 +141,57 @@ export const Route = createFileRoute("/api/loop/media")({
           });
           if (!grant) return Response.json({ error: "Current Bridge rights grant does not cover playback" }, { status: 403 });
 
-          const license = await sql<{ ok: boolean }>`
-            select exists (
-              select 1 from bridge_title_licenses l
-              join bridge_title_license_destinations d on d.license_id = l.id
-              where l.id = ${publication.title_license_id}
-                and l.title_id = ${input.bridgeTitleId}
-                and l.rights_grant_id = ${grant.id}
-                and l.status in ('APPROVED','AUTHORIZED')
-                and l.owner_accepted_at is not null
-                and l.approved_at is not null and l.approved_by is not null
-                and l.agreement_document_id is not null
-                and l.approved_rights_model = 'DIGITAL_NON_EXCLUSIVE'
-                and l.approved_term_type = 'FIXED_TERM'
-                and l.approved_third_party_distribution_policy = 'BRIDGE_APPROVAL_REQUIRED'
-                and l.exclusivity = 'NON_EXCLUSIVE'
-                and l.effective_at <= now() and l.expires_at > now()
-                and d.title_id = l.title_id and d.destination = 'CRAYONS_LOOP'
-                and d.status = 'AUTHORIZED' and d.authorized_at is not null and d.revoked_at is null
-            ) as ok
+          const [license] = await sql<{
+            id: string;
+            agreement_version: string;
+            rights_owner_share_percent: number | string;
+            distributor_share_percent: number | string;
+            scope: string;
+            exclusivity: string;
+            approved_rights_model: string;
+            approved_term_type: string;
+            approved_third_party_distribution_policy: string;
+            effective_at: string | Date;
+            expires_at: string | Date;
+          }>`
+            select l.id,l.agreement_version,l.rights_owner_share_percent,l.distributor_share_percent,
+              l.scope,l.exclusivity,l.approved_rights_model,l.approved_term_type,
+              l.approved_third_party_distribution_policy,l.effective_at,l.expires_at
+            from bridge_title_licenses l
+            join bridge_title_license_destinations d on d.license_id = l.id
+            where l.id = ${publication.title_license_id}
+              and l.title_id = ${input.bridgeTitleId}
+              and l.rights_grant_id = ${grant.id}
+              and l.status in ('APPROVED','AUTHORIZED')
+              and l.owner_accepted_at is not null
+              and l.approved_at is not null and l.approved_by is not null
+              and l.agreement_document_id is not null
+              and l.approved_rights_model = 'DIGITAL_NON_EXCLUSIVE'
+              and l.approved_term_type = 'FIXED_TERM'
+              and l.approved_third_party_distribution_policy = 'BRIDGE_APPROVAL_REQUIRED'
+              and l.scope = 'DIGITAL_DISTRIBUTION' and l.exclusivity = 'NON_EXCLUSIVE'
+              and l.effective_at <= now() and l.expires_at > now()
+              and d.title_id = l.title_id and d.destination = 'CRAYONS_LOOP'
+              and d.status = 'AUTHORIZED' and d.authorized_at is not null and d.revoked_at is null
+            order by l.approved_at desc limit 1
           `;
+          const grantTerms = license
+            ? grant.evidence?.find((entry) => entry?.commercialTerms?.agreementVersion === license.agreement_version)?.commercialTerms
+            : undefined;
+          const licenseWindowMatches = Boolean(
+            license &&
+            new Date(license.effective_at).getTime() === new Date(publication.window_start).getTime() &&
+            new Date(license.expires_at).getTime() === new Date(publication.window_end).getTime()
+          );
+          const licenseTermsMatch = Boolean(
+            license && grantTerms &&
+            Number(license.rights_owner_share_percent) === Number(grantTerms.rightsOwnerSharePct) &&
+            Number(license.distributor_share_percent) === Number(grantTerms.distributorSharePct) &&
+            Number(grantTerms.rightsOwnerSharePct) + Number(grantTerms.distributorSharePct) === 100 &&
+            grantTerms.agreementVersion === license.agreement_version &&
+            license.exclusivity === grant.exclusivity
+          );
+          const licenseValid = Boolean(license && licenseWindowMatches && licenseTermsMatch);
           const packages = await sql<{
             asset_version_ids: string[];
             consumer_metadata: unknown;
@@ -187,7 +219,7 @@ export const Route = createFileRoute("/api/loop/media")({
             titleId: input.bridgeTitleId,
             loopTitleId: input.loopTitleId,
             rightsGrantId: grant.id,
-            titleLicenseId: publication.title_license_id || "",
+            titleLicenseId: license?.id || "",
             territories: publication.territories,
             languages: publication.languages,
             exploitationModels: publication.exploitation_models,
@@ -252,7 +284,7 @@ export const Route = createFileRoute("/api/loop/media")({
             limit 1
           `;
           if (
-            !license[0]?.ok || !destinationPackage ||
+            !licenseValid || !destinationPackage ||
             !["AUTHORIZED", "DELIVERED"].includes(destinationPackage.readiness_state) ||
             !destinationPackage.authorized_by || !destinationPackage.authorized_at ||
             !manifest || !manifestAsset || !manifestBound ||
