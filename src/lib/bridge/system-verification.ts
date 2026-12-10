@@ -20,10 +20,10 @@ export async function executeSystemVerification(source: "SCHEDULED" | "MANUAL" =
   let databaseOk = false;
   try {
     const sql = await getSql();
-    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 5000));
+    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 4000));
     await Promise.race([sql`select 1 as healthy`, timeout]);
     databaseOk = true;
-    checks.push({ key: "database", status: "PASS", summary: "Database connection and bounded SELECT check passed.", evidence: { query: "SELECT 1", timeoutMs: 5000 } });
+    checks.push({ key: "database", status: "PASS", summary: "Database connection and bounded SELECT check passed.", evidence: { query: "SELECT 1", timeoutMs: 4000 } });
   } catch {
     checks.push({ key: "database", status: "FAIL", summary: "Database connection check failed or timed out.", evidence: { timeoutMs: 5000 } });
   }
@@ -32,65 +32,60 @@ export async function executeSystemVerification(source: "SCHEDULED" | "MANUAL" =
   const recordCheck = (key: string, status: VerificationCheck["status"], summary: string, evidence: VerificationCheck["evidence"] = {}) => {
     checks.push({ key, status, summary, evidence });
   };
-  const boundedFetch = async (url: string, init: RequestInit = {}) => fetch(url, { ...init, signal: AbortSignal.timeout(5000) });
+  const boundedFetch = async (url: string, init: RequestInit = {}) => fetch(url, { ...init, signal: AbortSignal.timeout(4000) });
 
-  if (!config.supabase) {
-    recordCheck("supabase", "NOT_VERIFIED", "Supabase endpoint or API key is not configured.", { configured: false });
-  } else {
-    try {
-      const url = bridgeEnv.supabaseUrl()!;
-      const key = bridgeEnv.supabaseService() || bridgeEnv.supabaseAnon()!;
-      const response = await boundedFetch(new URL("/rest/v1/", url).toString(), {
-        headers: { apikey: key, Authorization: "Bearer " + key, Accept: "application/openapi+json" },
-      });
-      const httpStatus = response.status;
-      await response.body?.cancel();
-      recordCheck("supabase", response.ok ? "PASS" : "FAIL", response.ok ? "Supabase REST endpoint responded successfully." : "Supabase REST health request was rejected.", { httpStatus });
-    } catch {
-      recordCheck("supabase", "FAIL", "Supabase REST health request failed or timed out.", { timeoutMs: 5000 });
-    }
-  }
-
-  if (!config.razorpay) {
-    recordCheck("razorpay", "NOT_VERIFIED", "Razorpay read-only credentials are not configured.", { configured: false });
-  } else {
-    try {
-      const key = bridgeEnv.razorpayKeyId()!;
-      const secret = bridgeEnv.razorpayKeySecret()!;
-      const response = await boundedFetch("https://api.razorpay.com/v1/payments?count=1", {
-        headers: { Authorization: "Basic " + Buffer.from(key + ":" + secret).toString("base64") },
-      });
-      const httpStatus = response.status;
-      await response.body?.cancel();
-      recordCheck("razorpay", response.ok ? "PASS" : "FAIL", response.ok ? "Razorpay read-only payments endpoint responded successfully." : "Razorpay read-only health request was rejected.", { httpStatus });
-    } catch {
-      recordCheck("razorpay", "FAIL", "Razorpay read-only health request failed or timed out.", { timeoutMs: 5000 });
-    }
-  }
-
-  if (!config.oci) {
-    recordCheck("oci_primary", "NOT_VERIFIED", "Primary OCI Object Storage configuration is incomplete.", { configured: false });
-  } else {
-    try {
-      const { verifyOciBucketAccess } = await import("./oci-object-storage.server");
-      await verifyOciBucketAccess();
-      recordCheck("oci_primary", "PASS", "OCI Primary bucket HEAD request succeeded.", { bucketConfigured: true, readOnly: true });
-    } catch {
-      recordCheck("oci_primary", "FAIL", "OCI Primary bucket health check failed or timed out.", { timeoutMs: 5000, readOnly: true });
-    }
-  }
-
-  if (!config.ociRecovery) {
-    recordCheck("oci_recovery", "NOT_VERIFIED", "A distinct OCI Recovery bucket is not configured.", { configured: false });
-  } else {
-    try {
-      const { verifyOciBucketAccess } = await import("./oci-object-storage.server");
-      await verifyOciBucketAccess(bridgeEnv.ociRecoveryBucket());
-      recordCheck("oci_recovery", "PASS", "OCI Recovery bucket HEAD request succeeded.", { distinctBucketConfigured: true, readOnly: true });
-    } catch {
-      recordCheck("oci_recovery", "FAIL", "OCI Recovery bucket health check failed or timed out.", { timeoutMs: 5000, readOnly: true });
-    }
-  }
+  await Promise.all([
+    (async () => {
+      if (!config.supabase) return recordCheck("supabase", "NOT_VERIFIED", "Supabase endpoint or API key is not configured.", { configured: false });
+      try {
+        const url = bridgeEnv.supabaseUrl()!;
+        const key = bridgeEnv.supabaseService() || bridgeEnv.supabaseAnon()!;
+        const response = await boundedFetch(new URL("/rest/v1/", url).toString(), {
+          headers: { apikey: key, Authorization: "Bearer " + key, Accept: "application/openapi+json" },
+        });
+        const httpStatus = response.status;
+        await response.body?.cancel();
+        recordCheck("supabase", response.ok ? "PASS" : "FAIL", response.ok ? "Supabase REST endpoint responded successfully." : "Supabase REST health request was rejected.", { httpStatus });
+      } catch {
+        recordCheck("supabase", "FAIL", "Supabase REST health request failed or timed out.", { timeoutMs: 4000 });
+      }
+    })(),
+    (async () => {
+      if (!config.razorpay) return recordCheck("razorpay", "NOT_VERIFIED", "Razorpay read-only credentials are not configured.", { configured: false });
+      try {
+        const key = bridgeEnv.razorpayKeyId()!;
+        const secret = bridgeEnv.razorpayKeySecret()!;
+        const response = await boundedFetch("https://api.razorpay.com/v1/payments?count=1", {
+          headers: { Authorization: "Basic " + Buffer.from(key + ":" + secret).toString("base64") },
+        });
+        const httpStatus = response.status;
+        await response.body?.cancel();
+        recordCheck("razorpay", response.ok ? "PASS" : "FAIL", response.ok ? "Razorpay read-only payments endpoint responded successfully." : "Razorpay read-only health request was rejected.", { httpStatus });
+      } catch {
+        recordCheck("razorpay", "FAIL", "Razorpay read-only health request failed or timed out.", { timeoutMs: 4000 });
+      }
+    })(),
+    (async () => {
+      if (!config.oci) return recordCheck("oci_primary", "NOT_VERIFIED", "Primary OCI Object Storage configuration is incomplete.", { configured: false });
+      try {
+        const { verifyOciBucketAccess } = await import("./oci-object-storage.server");
+        await verifyOciBucketAccess();
+        recordCheck("oci_primary", "PASS", "OCI Primary bucket HEAD request succeeded.", { bucketConfigured: true, readOnly: true });
+      } catch {
+        recordCheck("oci_primary", "FAIL", "OCI Primary bucket health check failed or timed out.", { timeoutMs: 4000, readOnly: true });
+      }
+    })(),
+    (async () => {
+      if (!config.ociRecovery) return recordCheck("oci_recovery", "NOT_VERIFIED", "A distinct OCI Recovery bucket is not configured.", { configured: false });
+      try {
+        const { verifyOciBucketAccess } = await import("./oci-object-storage.server");
+        await verifyOciBucketAccess(bridgeEnv.ociRecoveryBucket());
+        recordCheck("oci_recovery", "PASS", "OCI Recovery bucket HEAD request succeeded.", { distinctBucketConfigured: true, readOnly: true });
+      } catch {
+        recordCheck("oci_recovery", "FAIL", "OCI Recovery bucket health check failed or timed out.", { timeoutMs: 4000, readOnly: true });
+      }
+    })(),
+  ]);
 
   recordCheck("razorpay_webhook", "NOT_VERIFIED", config.razorpayWebhook ? "Webhook secret is configured; signature delivery is not functionally tested by this read-only check." : "Webhook secret is not configured.", { configured: config.razorpayWebhook });
   recordCheck("mail", "NOT_VERIFIED", config.mail ? "SMTP credentials are configured; no test email was sent." : "SMTP configuration is incomplete.", { configured: config.mail, noEmailSent: true });
