@@ -232,13 +232,14 @@ export function canReadTitle(
   title: { ownerUserId: string; status: TitleStatus; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
 ): boolean {
   if (!actor.emailVerified) return false;
-  if (
-    ((title.ownerUserId === actor.userId &&
-      (actor.accountType !== "studio" || Boolean(actor.studioMembershipRole &&
-        ["owner", "admin", "producer", "member"].includes(actor.studioMembershipRole)))) ||
-      sharesStudioOrganization(actor, title)) &&
-    !actor.internalRole
-  ) return hasPermission(actor, "title.read_own");
+  if (!actor.internalRole && actor.accountType === "studio") {
+    // Studio access is organization-scoped. A matching owner_user_id must
+    // never expose an unassociated or differently-owned title to a Studio workspace.
+    return sharesStudioOrganization(actor, title) && hasPermission(actor, "title.read_own");
+  }
+  if (title.ownerUserId === actor.userId && !actor.internalRole) {
+    return hasPermission(actor, "title.read_own");
+  }
   if (actor.internalRole) {
     if (!hasPermission(actor, "title.read_catalog")) return false;
     // Reviewer queues are stage-scoped in listReviewerWorkspace. Title detail remains available for audit/history, while workflow.ts redacts legal evidence and QC findings by role.
@@ -259,12 +260,10 @@ export function canMutateTitle(
 ): boolean {
   if (!actor.emailVerified) return false;
   if (actor.internalRole) return hasPermission(actor, staffPermission);
-  return (
-    ((title.ownerUserId === actor.userId &&
-      (actor.accountType !== "studio" || canManageStudioOrganization(actor))) ||
-      (sharesStudioOrganization(actor, title) && canManageStudioOrganization(actor))) &&
-    hasPermission(actor, ownerPermission)
-  );
+  const ownsWithinScope = actor.accountType === "studio"
+    ? sharesStudioOrganization(actor, title)
+    : title.ownerUserId === actor.userId;
+  return ownsWithinScope && hasPermission(actor, ownerPermission);
 }
 
 export function canOperateOnTitle(
@@ -275,12 +274,10 @@ export function canOperateOnTitle(
 ): boolean {
   if (!actor.emailVerified) return false;
   if (actor.internalRole) return staffPermission ? hasPermission(actor, staffPermission) : false;
-  return (
-    ((title.ownerUserId === actor.userId &&
-      (actor.accountType !== "studio" || canManageStudioOrganization(actor))) ||
-      (sharesStudioOrganization(actor, title) && canManageStudioOrganization(actor))) &&
-    hasPermission(actor, ownerPermission)
-  );
+  const ownsWithinScope = actor.accountType === "studio"
+    ? sharesStudioOrganization(actor, title)
+    : title.ownerUserId === actor.userId;
+  return ownsWithinScope && hasPermission(actor, ownerPermission);
 }
 
 /**

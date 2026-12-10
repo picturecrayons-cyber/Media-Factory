@@ -49,18 +49,7 @@ async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, title
     from bridge_titles
     where id = ${titleId}
       and owner_account_type = 'studio'
-      and (
-        owner_organization_id = ${organizationId}
-        or (
-          owner_organization_id is null
-          and exists (
-            select 1 from bridge_profiles owner_profile
-            where owner_profile.user_id = bridge_titles.owner_user_id
-              and owner_profile.account_type = 'studio'
-              and owner_profile.organization_id = ${organizationId}
-          )
-        )
-      )
+      and owner_organization_id = ${organizationId}
       and submission_type = 'finished_film'
       and merged_into_title_id is null
     limit 1
@@ -135,14 +124,7 @@ export const getStudioOperationsWorkspace = createServerFn({ method: "GET" })
       select id,name,status,year,runtime_minutes
       from bridge_titles
       where owner_account_type='studio'
-        and (
-          owner_organization_id=${organizationId}
-          or (owner_organization_id is null and exists (
-            select 1 from bridge_profiles p
-            where p.user_id=bridge_titles.owner_user_id
-              and p.account_type='studio' and p.organization_id=${organizationId}
-          ))
-        )
+        and owner_organization_id=${organizationId}
         and submission_type='finished_film' and merged_into_title_id is null
       order by updated_at desc limit 100
     `;
@@ -224,14 +206,7 @@ export const getStudioOperationsWorkspace = createServerFn({ method: "GET" })
         jsonb_array_length(coalesce(s.evidence,'[]'::jsonb))::int as evidence_count
       from bridge_title_settlements s join bridge_titles t on t.id=s.title_id
       where t.owner_account_type='studio'
-        and (
-          t.owner_organization_id=${organizationId}
-          or (t.owner_organization_id is null and exists (
-            select 1 from bridge_profiles p
-            where p.user_id=t.owner_user_id and p.account_type='studio'
-              and p.organization_id=${organizationId}
-          ))
-        )
+        and t.owner_organization_id=${organizationId}
       order by s.created_at desc limit 150
     ` : [];
 
@@ -240,14 +215,7 @@ export const getStudioOperationsWorkspace = createServerFn({ method: "GET" })
         r.status,r.source_hash,r.created_at
       from bridge_tvod_reconciliation_snapshots r join bridge_titles t on t.id=r.title_id
       where r.status='RECONCILED' and t.owner_account_type='studio'
-        and (
-          t.owner_organization_id=${organizationId}
-          or (t.owner_organization_id is null and exists (
-            select 1 from bridge_profiles p
-            where p.user_id=t.owner_user_id and p.account_type='studio'
-              and p.organization_id=${organizationId}
-          ))
-        )
+        and t.owner_organization_id=${organizationId}
       order by r.period_start desc limit 150
     ` : [];
 

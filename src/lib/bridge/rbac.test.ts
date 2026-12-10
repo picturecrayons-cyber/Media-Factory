@@ -12,7 +12,7 @@ const actor = (
   studioMembershipRole?: Actor["studioMembershipRole"],
 ): Actor => ({ userId, emailVerified, accountType, internalRole, studioMembershipRole });
 const creator = (verified = true) => actor("creator-a", "independent_creator", null, verified);
-const studio = () => actor("studio-a", "studio", null, true, "owner");
+const studio = (): Actor => ({ ...actor("studio-a", "studio", null, true, "owner"), organizationId: "studio-org-a" });
 const buyer = () => actor("buyer-a", "buyer");
 const investor = () => actor("investor-a", "investor");
 const admin = () => actor("admin-a", "independent_creator", "admin");
@@ -33,7 +33,9 @@ describe("PRD authorization matrix", () => {
     for (const owner of [creator(), studio()]) {
       assert.equal(hasPermission(owner, "title.create"), true);
       assert.equal(hasPermission(owner, "asset.sign_upload"), true);
-      assert.equal(canReadTitle(owner, { ownerUserId: owner.userId, status: "DRAFT" }), true);
+      assert.equal(canReadTitle(owner, owner.accountType === "studio"
+        ? { ownerUserId: owner.userId, ownerAccountType: "studio", ownerOrganizationId: owner.organizationId, status: "DRAFT" }
+        : { ownerUserId: owner.userId, ownerAccountType: "independent_creator", status: "DRAFT" }), true);
       assert.equal(canReadTitle(owner, { ownerUserId: "other-org-user", status: "DRAFT" }), false);
       assert.equal(
         canReadTitle(owner, { ownerUserId: "other-org-user", status: "LIVE_FOR_BUYERS" }),
@@ -249,6 +251,31 @@ describe("PRD authorization matrix", () => {
     assert.equal(canReadTitle({ ...member, emailVerified: false }, sameOrgTitle), false);
     assert.equal(canReadTitle({ ...member, accountType: "buyer" }, sameOrgTitle), false);
     assert.equal(canReadTitle(member, creatorOwnedSameName), false);
+  });
+
+  it("does not let Studio owner_user_id bypass organization scope for reads or writes", () => {
+    const studioMember: Actor = {
+      ...actor("shared-user", "studio"),
+      organizationId: "11111111-1111-4111-8111-111111111111",
+    };
+    const unrelatedCreatorTitle = {
+      ownerUserId: "shared-user",
+      ownerAccountType: "independent_creator" as const,
+      ownerOrganizationId: null,
+      status: "DRAFT" as const,
+    };
+    const otherStudioTitle = {
+      ownerUserId: "shared-user",
+      ownerAccountType: "studio" as const,
+      ownerOrganizationId: "22222222-2222-4222-8222-222222222222",
+      status: "DRAFT" as const,
+    };
+    assert.equal(canReadTitle(studioMember, unrelatedCreatorTitle), false);
+    assert.equal(canMutateTitle(studioMember, unrelatedCreatorTitle, "title.update_own", "title.license"), false);
+    assert.equal(canOperateOnTitle(studioMember, unrelatedCreatorTitle, "asset.sign_upload"), false);
+    assert.equal(canReadTitle(studioMember, otherStudioTitle), false);
+    assert.equal(canMutateTitle(studioMember, otherStudioTitle, "title.update_own", "title.license"), false);
+    assert.equal(canOperateOnTitle(studioMember, otherStudioTitle, "asset.sign_upload"), false);
   });
 
   it("enforces active Studio membership roles for shared title access and mutation", () => {
