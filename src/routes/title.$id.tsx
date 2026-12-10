@@ -334,7 +334,7 @@ type EditableMetadataTitle = {
 function MetadataEditor({ title }: { title: EditableMetadataTitle }) {
   const qc = useQueryClient();
   const [originalTitle, setOriginalTitle] = useState(title.nameMl ?? "");
-  const [contentType, setContentType] = useState(loopStageType(title.contentType));
+  const [contentType, setContentType] = useState<"Film" | "Series" | "Vertical drama" | "Short">(loopStageType(title.contentType));
   const [language, setLanguage] = useState(title.language);
   const [year, setYear] = useState(title.year == null ? "" : String(title.year));
   const [runtime, setRuntime] = useState(title.runtimeMinutes == null ? "" : String(title.runtimeMinutes));
@@ -373,7 +373,7 @@ function MetadataEditor({ title }: { title: EditableMetadataTitle }) {
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label className="text-xs font-medium">Original title<input className={field} value={originalTitle} onChange={(e) => setOriginalTitle(e.target.value)} /></label>
-        <label className="text-xs font-medium">Content type<select className={field} value={contentType} onChange={(e) => setContentType(e.target.value)}><option value="Film">Film</option><option value="Series">Series</option><option value="Vertical drama">Vertical drama</option><option value="Short">Short</option></select></label>
+        <label className="text-xs font-medium">Content type<select className={field} value={contentType} onChange={(e) => setContentType(e.target.value as "Film" | "Series" | "Vertical drama" | "Short")}><option value="Film">Film</option><option value="Series">Series</option><option value="Vertical drama">Vertical drama</option><option value="Short">Short</option></select></label>
         <label className="text-xs font-medium">Language<input className={field} value={language} onChange={(e) => setLanguage(e.target.value)} /></label>
         <label className="text-xs font-medium">Year<input className={field} inputMode="numeric" value={year} onChange={(e) => setYear(e.target.value)} /></label>
         <label className="text-xs font-medium">Runtime (minutes)<input className={field} inputMode="numeric" value={runtime} onChange={(e) => setRuntime(e.target.value)} /></label>
