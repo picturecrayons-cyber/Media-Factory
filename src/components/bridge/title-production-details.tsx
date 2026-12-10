@@ -38,7 +38,7 @@ export function TitleProductionDetails({ titleId }: { titleId: string }) {
       productionCrew: (crew ?? (details?.productionCrew ?? []).map((m) => [m.department, m.role, m.name].join(" | ")).join("\n"))
         .split("\n").map((line) => line.split("|").map((v) => v.trim()))
         .filter((parts) => parts.length === 3 && parts.every(Boolean))
-        .map(([department, role, name]) => ({ department, role, name })),
+        .map((parts) => ({ department: parts[0] ?? "", role: parts[1] ?? "", name: parts[2] ?? "" })),
     } }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["bridge-title-production", titleId] });
