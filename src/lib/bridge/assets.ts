@@ -188,7 +188,7 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
     if (asset.byte_size != null)
       return { assetId: asset.id, byteSize: Number(asset.byte_size), verified: true };
 
-    const { verifyObject, sealVerifiedObject } = await import("./oci-object-storage.server");
+    const { verifyObject, sealVerifiedObject, computeObjectSha256 } = await import("./oci-object-storage.server");
     const object = await verifyObject(asset.s3_key, asset.content_type);
     if (data.expectedByteSize != null && object.byteSize !== data.expectedByteSize) {
       throw new Error("Uploaded object size does not match the file that was sent");
@@ -202,7 +202,7 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
     if (sealed.byteSize !== object.byteSize || !sealed.etag) {
       throw new Error("Verified copy differs from the uploaded object");
     }
-    // Persist asset/title/audit state first. Do not advance the migration queue
+    const digest = await computeObjectSha256(sealedKey, sealed.byteSize);\n    // Persist asset/title/audit state first. Do not advance the migration queue
     // if persistence fails: its prior state remains the truthful state.
     const confirmed = await persistVerifiedAsset(sql, {
       assetId: asset.id,
@@ -421,7 +421,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
       select
         a.id, a.kind, a.s3_key, a.content_type, a.byte_size, a.created_by, a.created_at,
         a.storage_business_state, a.restore_state, a.storage_object_id, a.storage_bucket,
-        a.verified_object_key, a.storage_verified_at, a.checksum_sha256,
+        a.verified_object_key, a.storage_verified_at, a.checksum_sha256, a.content_sha256,
         ds.title_id as source_title_id,
         exists (
           select 1 from bridge_dit_storage_objects orphan
@@ -483,7 +483,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
             r.storage_verified_at && /^[a-f0-9]{64}$/i.test(r.checksum_sha256 || ""));
         return {
           id: r.id, kind: r.kind, fileName, contentType: r.content_type, byteSize: r.byte_size,
-          checksum: buyer ? null : (r.checksum_sha256 || r.checksum),
+          checksum: buyer ? null : (r.content_sha256 || r.checksum_sha256 || r.checksum),
           createdBy: buyer ? null : r.created_by,
           createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
           storageState: r.storage_business_state, restoreState: r.restore_state,
@@ -491,7 +491,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
           versionNumber: r.version_number ?? 1, lineageRootAssetId: r.lineage_root_asset_id ?? r.id,
           supersedesAssetId: r.supersedes_asset_id,
           replacementReason: actor.internalRole ? r.replacement_reason : null,
-          hasOciProvenance: Boolean(r.storage_object_id && r.storage_bucket && r.verified_object_key),
+          hasOciProvenance: Boolean((r.storage_object_id && r.storage_bucket && r.verified_object_key) || (r.content_sha256 && r.s3_key.includes(".verified/"))),
         };
       }),
         ...unmappedObjects.map((orphan) => ({
