@@ -140,6 +140,7 @@ export const Route = createFileRoute("/api/loop/media")({
             windowEnd: publication.window_end ? new Date(publication.window_end).toISOString() : null,
           });
           if (!grant) return Response.json({ error: "Current Bridge rights grant does not cover playback" }, { status: 403 });
+          const grantRecord = grants.find((candidate) => candidate.id === grant.id);
 
           const [license] = await sql<{
             id: string;
@@ -176,7 +177,7 @@ export const Route = createFileRoute("/api/loop/media")({
             order by l.approved_at desc limit 1
           `;
           const grantTerms = license
-            ? grant.evidence?.find((entry) => entry?.commercialTerms?.agreementVersion === license.agreement_version)?.commercialTerms
+            ? grantRecord?.evidence?.find((entry) => entry?.commercialTerms?.agreementVersion === license.agreement_version)?.commercialTerms
             : undefined;
           const licenseWindowMatches = Boolean(
             license &&
