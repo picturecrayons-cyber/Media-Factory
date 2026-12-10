@@ -49,6 +49,10 @@ type GrantEvidenceRecord = {
     exploitationModel?: string;
     agreementVersion?: string;
   };
+  templateId?: string;
+  templateVersion?: string;
+  termYears?: number;
+  revenueShare?: { mode?: string; status?: string };
 };
 
 function summarizeGrantEvidence(
@@ -60,6 +64,7 @@ function summarizeGrantEvidence(
   const ownership = entries.find((entry) => entry.ownershipReference?.trim());
   const declaration = entries.find((entry) => entry.declarationReference?.trim());
   const terms = entries.find((entry) => entry.commercialTerms)?.commercialTerms;
+  const template = entries.find((entry) => entry.type === "GENERAL_DEFAULT_RIGHTS_TEMPLATE");
   const agreementDocument = documents.find((document) =>
     ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.evidence_type) &&
     document.status === "VERIFIED" && !document.revoked_at,
@@ -76,6 +81,7 @@ function summarizeGrantEvidence(
     agreementDocument,
     ownershipDocument,
     commercialTerms: terms,
+    template,
   };
 }
 
@@ -299,9 +305,10 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       ["Language", title.language || "Pending", "Title metadata", Boolean(title.language)],
                       ["Territory", latestGrant?.territories?.join(", ") || "Pending", "Saved rights grant", Boolean(latestGrant?.territories?.length)],
                       ["Exclusivity", latestGrant?.exclusivity || "Pending", "Saved rights grant", Boolean(latestGrant?.exclusivity)],
+                      ["Licence period", latestGrantEvidence.template?.termYears ? `${latestGrantEvidence.template.termYears} years · proposed default` : "Pending", "General Default Rights Template", false],
                       ["Revenue split", latestGrantEvidence.commercialTerms
                         ? `${latestGrantEvidence.commercialTerms.rightsOwnerSharePct ?? "?"}% rights holder / ${latestGrantEvidence.commercialTerms.distributorSharePct ?? "?"}% distributor`
-                        : "Pending", "Recorded commercial terms · all evidence entries", Boolean(latestGrantEvidence.commercialTerms?.rightsOwnerSharePct !== undefined && latestGrantEvidence.commercialTerms?.distributorSharePct !== undefined)],
+                        : latestGrantEvidence.template?.revenueShare?.mode === "CUSTOM" ? "Custom · title-specific terms required" : "Pending", "Commercial terms · confirm against executed agreement", Boolean(latestGrantEvidence.commercialTerms?.rightsOwnerSharePct !== undefined && latestGrantEvidence.commercialTerms?.distributorSharePct !== undefined)],
                       ["Exploitation model", latestGrantEvidence.commercialTerms?.exploitationModel || "Pending", "Recorded commercial terms · all evidence entries", Boolean(latestGrantEvidence.commercialTerms?.exploitationModel)],
                       ["Start date", safeDateLabel(latestGrant?.window_start), "Saved rights-grant window", Boolean(latestGrant?.window_start && safeDateLabel(latestGrant.window_start) !== "Not recorded")],
                       ["End date", safeDateLabel(latestGrant?.window_end), "Saved rights-grant window", Boolean(latestGrant?.window_end && safeDateLabel(latestGrant.window_end) !== "Not recorded")],
