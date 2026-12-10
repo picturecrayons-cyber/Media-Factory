@@ -4,7 +4,6 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
-import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
@@ -19,7 +18,6 @@ const comingSoonModules = [
 const workspaceLinks = [
   { href: "#studio-titles", number: "01", title: "Titles", description: "Finished films and story concepts", detail: "Manage your catalogue" },
   { href: "#studio-dit", number: "02", title: "Production & DIT", description: "Camera-card ingest and media handover", detail: "Open ingest desk" },
-  { href: "#studio-members", number: "03", title: "Members", description: "View your verified studio roster", detail: "Review access" },
 ] as const;
 
 function Studio() {
@@ -58,7 +56,7 @@ function Studio() {
               </div>
             </section>
 
-            <section aria-label="Studio workspace shortcuts" className="grid gap-3 md:grid-cols-3">
+            <section aria-label="Studio workspace shortcuts" className="grid gap-3 md:grid-cols-2">
               {workspaceLinks.map((item) => (
                 <a key={item.href} href={item.href} className="group rounded-xl border border-line bg-surface p-4 transition duration-150 hover:-translate-y-0.5 hover:border-[#9bcddd] hover:shadow-[0_10px_28px_rgba(8,80,120,0.08)] sm:p-5">
                   <div className="flex items-center justify-between">
@@ -132,19 +130,6 @@ function Studio() {
                 <span className="rounded-full border border-[#cde8f3] bg-[#f3fbfe] px-3 py-1.5 text-xs font-semibold text-[#28647a]">OCI Primary + Recovery</span>
               </div>
               <DitAgentDesk actor={actor} />
-            </section>
-
-            <section id="studio-members" className="scroll-mt-24 space-y-4 rounded-xl border border-line bg-surface p-4 sm:p-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-accent">Organization</p>
-                  <h3 className="mt-1 font-display text-2xl font-semibold tracking-tight">Members & Roles</h3>
-                  <p className="mt-1 max-w-2xl text-sm leading-6 text-muted">View the verified membership roster for this Studio organization.</p>
-                </div>
-                <span className="rounded-full border border-line bg-[#fafcfd] px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted">Read only</span>
-              </div>
-              <StudioMemberDesk />
-              <p className="border-t border-line pt-3 text-xs leading-5 text-muted">Invitations, role changes, suspensions and owner transfers are not enabled in this workspace.</p>
             </section>
 
             <section id="studio-operations" className="scroll-mt-24 space-y-4">
