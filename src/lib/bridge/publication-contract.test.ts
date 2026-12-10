@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
+import * as evidencePolicy from "./title-evidence-policy.ts";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
@@ -21,10 +22,11 @@ function harness(
   },
   licenseAvailable = true,
   commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+  evidenceCounts = { total: 1, verified: 1 },
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
-    id: "title-1",
+    id: "cb8c141dc72d727a53a4f35d8851e100",
     slug: "film",
     name: "Film",
     status: "LICENSED",
@@ -52,6 +54,7 @@ function harness(
     if (query.includes("from bridge_rights_grants")) return grants;
     if (query.includes("as qc_ok")) return [{ qc_ok: true, legal_ok: true }];
     if (query.includes("from bridge_title_gate_certifications")) return [gates];
+    if (query.includes("from bridge_title_evidence_requirements")) return [evidenceCounts];
     if (query.includes("select id from bridge_titles")) return [title];
     if (query.includes("select id from loop_titles"))
       return existing ? [{ id: "loop-existing" }] : [];
@@ -79,6 +82,7 @@ function harness(
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
+    "./title-evidence-policy": evidencePolicy,
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
@@ -110,7 +114,7 @@ const grant = {
   exclusivity: "NON_EXCLUSIVE",
 };
 const data = {
-  bridgeTitleId: "title-1",
+  bridgeTitleId: "cb8c141dc72d727a53a4f35d8851e100",
   destination: "CRAYONS_LOOP",
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
@@ -181,6 +185,20 @@ test("publication requires all four release certifications", async () => {
   }
 });
 
+
+test("Loop publication requires every title evidence requirement to be VERIFIED", async () => {
+  for (const evidenceCounts of [
+    { total: 0, verified: 0 },
+    { total: 13, verified: 12 },
+  ]) {
+    const h = harness([grant], true, false, undefined, true, undefined, evidenceCounts);
+    await assert.rejects(
+      h.authorize({ context, data }),
+      /Title-specific owner evidence checklist has not been initialized|Owner evidence review is incomplete/,
+    );
+    assert.equal(h.writes.length, 0);
+  }
+});
 
 test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () => {
   const valid = {

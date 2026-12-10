@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { generateKeyPairSync, verify } from "node:crypto";
-import { sealVerifiedObject, verifyObject } from "./oci-object-storage.server.ts";
+import { createHash, generateKeyPairSync, verify } from "node:crypto";
+import { sealVerifiedObject, verifyObject, verifyObjectSha256 } from "./oci-object-storage.server.ts";
 
 test("OCI private key normalization accepts escaped and quoted PEM secrets", async () => {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -430,6 +430,38 @@ test("OCI SHA-256 read-back rejects a byte-for-byte mismatch", async () => {
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
+    }
+  }
+});
+
+test("OCI checksum verification can require a PDF file signature", async () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const values = {
+    OCI_TENANCY_OCID: "test-tenancy", OCI_USER_OCID: "test-user",
+    OCI_PRIVATE_KEY: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    OCI_FINGERPRINT: "test-fingerprint", OCI_REGION: "ap-mumbai-1",
+    OCI_NAMESPACE: "test-namespace", OCI_BUCKET_NAME: "test-bucket",
+  };
+  const saved = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  const originalFetch = globalThis.fetch;
+  Object.assign(process.env, values);
+  const pdf = Buffer.from("%PDF-1.7\nowner-evidence");
+  const digest = createHash("sha256").update(pdf).digest("hex");
+  globalThis.fetch = async () => new Response(pdf, {
+    status: 200,
+    headers: { "content-length": String(pdf.length), etag: '"pdf-etag"' },
+  });
+  try {
+    const verified = await verifyObjectSha256("evidence-key", digest, pdf.length, undefined, "%PDF-");
+    assert.equal(verified.verified, true);
+    await assert.rejects(
+      verifyObjectSha256("evidence-key", digest, pdf.length, undefined, "PNG"),
+      /content signature/,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
   }
 });

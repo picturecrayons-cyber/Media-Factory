@@ -85,9 +85,28 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     poster_key: string | null;
   }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
+  const [submission] = await tx<{ submission_status: string; receipt_reference: string | null }>`
+    select submission_status, receipt_reference
+    from bridge_title_submission_intake where title_id = ${data.titleId} for update
+  `;
+  if (submission?.submission_status !== "SUBMITTED" || !submission.receipt_reference) {
+    throw new Error("A genuine owner Finished Film receipt is required before independent QC or Rights review");
+  }
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
   if (data.stage === "QC") {
+    if (data.decision === "APPROVE") {
+      const evidence = await tx<{ required: number; verified: number }>`
+        select count(*) filter (where reviewer_role = 'QC')::int as required,
+          count(*) filter (where reviewer_role = 'QC' and status = 'VERIFIED')::int as verified
+        from bridge_title_evidence_requirements where title_id = ${data.titleId}
+      `;
+      const required = Number(evidence[0]?.required ?? 0);
+      const verified = Number(evidence[0]?.verified ?? 0);
+      if (required < 1 || verified !== required) {
+        throw new Error("Independent QC evidence review must be fully verified before QC approval");
+      }
+    }
     const assets = await tx<{
       id: string;
       kind: string;
@@ -102,6 +121,18 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       values (${data.titleId},${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
       ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
   } else {
+    if (data.decision === "APPROVE") {
+      const evidence = await tx<{ required: number; verified: number }>`
+        select count(*) filter (where reviewer_role in ('LEGAL','RIGHTS'))::int as required,
+          count(*) filter (where reviewer_role in ('LEGAL','RIGHTS') and status = 'VERIFIED')::int as verified
+        from bridge_title_evidence_requirements where title_id = ${data.titleId}
+      `;
+      const required = Number(evidence[0]?.required ?? 0);
+      const verified = Number(evidence[0]?.verified ?? 0);
+      if (required < 1 || verified !== required) {
+        throw new Error("Independent Legal and Rights evidence reviews must both be fully verified before rights approval");
+      }
+    }
     if (!data.grantId) throw new Error("Select a license draft");
     const [grant] = await tx<{
       status: string;

@@ -25,6 +25,7 @@ function Signup() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [accountType, setAccountType] = useState<AccountChoice>(initialChoice);
+  const [legalAccepted, setLegalAccepted] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,6 +39,11 @@ function Signup() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+
+    if (!legalAccepted) {
+      setError("Please accept the Terms & Conditions and Privacy Policy to create your account.");
+      return;
+    }
 
     if (password !== confirmPassword) {
       setError("Passwords do not match.");
@@ -57,6 +63,7 @@ function Signup() {
         password,
         name: name.trim(),
         accountType,
+        legalAcceptedAt: new Date().toISOString(),
       });
 
       const signupState = classifySignupResult(result);
@@ -161,6 +168,13 @@ function Signup() {
               {resendStatus}
             </div>
           ) : null}
+
+          <label className="flex items-start gap-3 rounded-xl border border-line bg-elevated p-3 text-sm text-muted">
+            <input type="checkbox" required checked={legalAccepted} onChange={(e) => setLegalAccepted(e.target.checked)} className="mt-0.5 accent-current" />
+            <span>
+              I have read and accept the <Link to="/terms" className="font-semibold text-accent underline">Terms &amp; Conditions</Link> and <Link to="/privacy" className="font-semibold text-accent underline">Privacy Policy</Link> (both updated 27 November 2026).
+            </span>
+          </label>
 
           {error ? (
             <div

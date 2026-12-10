@@ -5,9 +5,11 @@ import { toast } from "sonner";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
+import { BuyerDealsPanel } from "@/components/bridge/buyer-deals-panel";
 import { Button } from "@/components/ui/button";
 import { getBearerToken } from "@/lib/auth/client";
 import { listTitles } from "@/lib/bridge/titles";
+import { createBuyerDealRequest, listOwnBuyerDeals } from "@/lib/bridge/deals";
 import {
   createLicenseOrder,
   listOwnEntitlements,
@@ -153,7 +155,7 @@ async function withTimeout<T>(operation: Promise<T>, label: string, timeoutMs = 
 
 function BuyerBody({ userId }: { userId: string }) {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<"discover" | "listing" | "licenses">("discover");
+  const [tab, setTab] = useState<"discover" | "listing" | "licenses" | "deals">("discover");
   const [query, setQuery] = useState("");
   const [galleryPage, setGalleryPage] = useState(0);
   // Buyer-sensitive responses must never share a React Query cache entry across accounts.
@@ -167,6 +169,20 @@ function BuyerBody({ userId }: { userId: string }) {
   const titles = titlesQ.data?.titles ?? [];
   const needle = query.trim().toLowerCase();
   const visible = titles.filter((t) => !needle || `${t.name} ${t.language}`.toLowerCase().includes(needle));
+  const dealsKey = ["bridge-buyer-deals", userId] as const;
+  const dealsQ = useQuery({
+    queryKey: dealsKey,
+    queryFn: () => withTimeout(listOwnBuyerDeals(), "Buyer deal requests"),
+    retry: 1,
+  });
+  const dealRequest = useMutation({
+    mutationFn: createBuyerDealRequest,
+    onSuccess: () => {
+      toast("Deal request submitted. No rights or playback access have been granted.");
+      void qc.invalidateQueries({ queryKey: dealsKey });
+    },
+    onError: (error) => toast(error instanceof Error ? error.message : "Deal request could not be submitted."),
+  });
   const entQ = useQuery({
     queryKey: entitlementsKey,
     queryFn: () => withTimeout(listOwnEntitlements(), "Buyer licenses"),
@@ -253,16 +269,23 @@ function BuyerBody({ userId }: { userId: string }) {
         <Stat label="Licenses" value={String(licensed.length)} note="Captured entitlements" />
       </div>
       <div className="flex flex-wrap gap-2">
-        {(["discover", "listing", "licenses"] as const).map((id) => (
+        {(["discover", "listing", "licenses", "deals"] as const).map((id) => (
           <button key={id} type="button" onClick={() => setTab(id)} className={`rounded-sm border px-3 py-1.5 text-sm capitalize ${tab === id ? "border-accent text-accent" : "border-line text-muted"}`}>
-            {id}
+            {id === "deals" ? "Deal requests" : id}
           </button>
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      {tab === "deals" ? (
+        <BuyerDealsPanel titles={titles} deals={dealsQ.data?.deals ?? []}
+          loading={dealsQ.isPending}
+          error={dealsQ.error instanceof Error ? dealsQ.error.message : null}
+          submitting={dealRequest.isPending}
+          onSubmit={(data) => dealRequest.mutate({ data })} />
+      ) : null}
+      {tab !== "deals" ? <div className="flex flex-wrap items-center gap-3">
         <input value={query} onChange={(e) => { setQuery(e.target.value); setGalleryPage(0); }} placeholder="Search title or language" className="w-full max-w-md rounded-sm border border-line bg-transparent px-3 py-2 text-sm" />
-      </div>
-      {!titles.length ? (
+      </div> : null}
+      {tab !== "deals" ? (!titles.length ? (
         <BuyerEmptyState />
       ) : (
         <div className="space-y-4">
@@ -275,8 +298,8 @@ function BuyerBody({ userId }: { userId: string }) {
             </div>
           ) : null}
         </div>
-      )}
-      {tab !== "licenses" && postersQ.isError && titles.length > 0 ? (
+      )) : null}
+      {tab !== "deals" && tab !== "licenses" && postersQ.isError && titles.length > 0 ? (
         <p role="status" className="text-xs text-muted">Poster artwork is temporarily unavailable. You can still open title details.</p>
       ) : null}
     </div>

@@ -17,7 +17,7 @@ const { Pool } = pg;
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
-const EXPECTED_MIGRATIONS = 71;
+const EXPECTED_PRODUCTION_MIGRATIONS = 71;
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -54,11 +54,6 @@ const names = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
 
-if (names.length !== EXPECTED_MIGRATIONS) {
-  throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
-  );
-}
 if (new Set(names).size !== names.length) {
   throw new Error("Duplicate migration filenames detected");
 }
@@ -86,24 +81,40 @@ for (const line of manifest.split(String.fromCharCode(10))) {
   }
   manifestRows.set(`${version}_${migrationName}.sql`, { bytes, sha256 });
 }
-if (manifestRows.size !== EXPECTED_MIGRATIONS) {
+if (manifestRows.size !== EXPECTED_PRODUCTION_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} manifest rows; found ${manifestRows.size}`,
+    `Expected ${EXPECTED_PRODUCTION_MIGRATIONS} reconciled Production manifest rows; found ${manifestRows.size}`,
   );
 }
 
-for (const name of names) {
+// The manifest is a snapshot of the reconciled Production migration ledger.
+// Feature branches may add new migrations that are not in that historical
+// manifest. Verify every manifest entry byte-for-byte, then replay both the
+// reconciled ledger and all additional branch migrations in timestamp order.
+const productionNames = names.filter((name) => manifestRows.has(name));
+const branchNames = names.filter((name) => !manifestRows.has(name));
+if (productionNames.length !== EXPECTED_PRODUCTION_MIGRATIONS) {
+  const missing = [...manifestRows.keys()].filter((name) => !names.includes(name));
+  throw new Error(
+    `Expected ${EXPECTED_PRODUCTION_MIGRATIONS} reconciled Production migrations in the active directory; found ${productionNames.length}. Missing: ${missing.join(", ")}`,
+  );
+}
+
+for (const name of productionNames) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
-  if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
+  if (!expected) throw new Error(`Production migration missing from manifest: ${name}`);
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
   if (actualBytes !== expected.bytes || actualSha256 !== expected.sha256) {
     throw new Error(
-      `Source integrity mismatch for ${name}: ${actualBytes} bytes / ${actualSha256}`,
+      `Production source integrity mismatch for ${name}: ${actualBytes} bytes / ${actualSha256}`,
     );
   }
 }
+console.log(
+  `[migration-replay] verified ${productionNames.length} reconciled Production sources; replaying ${branchNames.length} additional branch migrations separately from the historical manifest`,
+);
 
 const pool = new Pool({
   connectionString: DATABASE_URL,
@@ -732,7 +743,7 @@ try {
   }
 
   console.log(
-    `[migration-replay] PASS: all ${names.length} Production-ledger migrations replayed in a fresh local Supabase stack.`,
+    `[migration-replay] PASS: ${productionNames.length} reconciled Production-ledger migrations and ${branchNames.length} additional branch migrations replayed in a fresh local Supabase stack.`,
   );
 } finally {
   client.release();

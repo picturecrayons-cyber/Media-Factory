@@ -18,8 +18,15 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
     const actor = await actorFor(context.userId);
     if (!canAccessAdminWorkstations(actor)) throw new Error("Forbidden");
     const sql = await getSql();
-    const [titles, assets, assetVersions, qc, legal, rights, packages, publications, audit] = await Promise.all([
+    const [titles, submissions, assets, assetVersions, qc, legal, rights, packages, publications, audit] = await Promise.all([
       sql`select id, name, owner_user_id, owner_account_type, status, language, updated_at from bridge_titles order by updated_at desc limit 200`,
+      sql`select i.title_id, t.name, t.status, t.language, i.authority_type, i.authorization_evidence_type,
+        i.authorization_confirmed, i.buyer_channels, i.screener_mode, i.screener_url,
+        i.receipt_reference, i.submitted_at
+        from bridge_title_submission_intake i
+        join bridge_titles t on t.id = i.title_id
+        where i.submission_status = 'SUBMITTED' and i.receipt_reference is not null
+        order by i.submitted_at desc limit 200`,
       sql`select id, title_id, kind, s3_key, content_type, byte_size, created_at from bridge_assets order by created_at desc limit 300`,
       sql`select id, title_id, asset_group, asset_type, version, language, codec, s3_key, processing_state, created_at from bridge_asset_versions order by created_at desc limit 300`,
       sql`select id, title_id, asset_version_id, status, automated_findings, reviewer_findings, reviewed_by, reviewed_at, created_at from bridge_qc_cases order by created_at desc limit 200`,
@@ -29,7 +36,7 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
       sql`select id, bridge_title_id, loop_title_id, authorization_status, territories, languages, exploitation_models, window_start, window_end, approved_by, approved_at, revoked_at, updated_at from bridge_loop_publications order by updated_at desc limit 200`,
       sql`select id, actor_user_id, action, entity_type, entity_id, metadata, created_at from bridge_audit_logs order by created_at desc limit 200`,
     ]);
-    return JSON.parse(JSON.stringify({ titles, assets, assetVersions, qc, legal, rights, packages, publications, audit }, (_, value) => typeof value === "bigint" ? value.toString() : value));
+    return JSON.parse(JSON.stringify({ titles, submissions, assets, assetVersions, qc, legal, rights, packages, publications, audit }, (_, value) => typeof value === "bigint" ? value.toString() : value));
   });
 
 const reviewInput = z.object({
@@ -53,10 +60,25 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
     if (data.decision === "ACCEPT") {
       assertPermission(actor, "title.advance_upload");
       if (title.status !== "PREPARING") throw new Error("Submission is not awaiting acceptance");
+      const [submission] = await sql<{ submission_status: string; receipt_reference: string | null }>`
+        select submission_status, receipt_reference
+        from bridge_title_submission_intake where title_id = ${title.id} limit 1
+      `;
+      if (submission?.submission_status !== "SUBMITTED" || !submission.receipt_reference) {
+        throw new Error("A genuine owner submission receipt is required before Admin can accept the package for QC");
+      }
       next = "QC_REVIEW"; action = "submission.accept";
     } else if (data.decision === "PASS") {
       assertPermission(actor, "title.qc_review");
       if (title.status !== "QC_REVIEW") throw new Error("Title is not in QC review");
+      const evidence = await sql<{ required: number; verified: number }>`
+        select count(*) filter (where reviewer_role = 'QC')::int as required,
+          count(*) filter (where reviewer_role = 'QC' and status = 'VERIFIED')::int as verified
+        from bridge_title_evidence_requirements where title_id = ${title.id}
+      `;
+      if (Number(evidence[0]?.required ?? 0) < 1 || Number(evidence[0]?.verified ?? 0) !== Number(evidence[0]?.required ?? 0)) {
+        throw new Error("Independent QC evidence review must be fully verified before QC approval");
+      }
       next = "RIGHTS_REVIEW"; action = "qc.pass";
     } else if (data.decision === "FAIL") {
       assertPermission(actor, "title.qc_review");
@@ -67,6 +89,14 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
     } else if (data.decision === "APPROVE") {
       assertPermission(actor, "title.rights_review");
       if (title.status !== "RIGHTS_REVIEW") throw new Error("Title is not in rights review");
+      const evidence = await sql<{ required: number; verified: number }>`
+        select count(*) filter (where reviewer_role in ('LEGAL','RIGHTS'))::int as required,
+          count(*) filter (where reviewer_role in ('LEGAL','RIGHTS') and status = 'VERIFIED')::int as verified
+        from bridge_title_evidence_requirements where title_id = ${title.id}
+      `;
+      if (Number(evidence[0]?.required ?? 0) < 1 || Number(evidence[0]?.verified ?? 0) !== Number(evidence[0]?.required ?? 0)) {
+        throw new Error("Independent Legal and Rights evidence reviews must both be fully verified before rights approval");
+      }
       next = "LICENSING_READY"; action = "rights.approve";
     } else {
       assertPermission(actor, "title.rights_review");

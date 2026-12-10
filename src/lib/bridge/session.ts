@@ -166,7 +166,15 @@ export const getBridgeSession = createServerFn({ method: "GET" })
       if (!actor) {
         return { userId: context.userId, profile: null, home: "/onboarding" };
       }
-      return { userId: context.userId, profile: actor, home: workspaceHome(actor) };
+      return {
+        userId: context.userId,
+        profile: actor,
+        home: workspaceHome(actor),
+        access: {
+          internal: Boolean(actor.internalRole),
+          superAdmin: actor.internalRole === "super_admin",
+        },
+      };
     } catch (error) {
       const code = workspaceFailureCode(error);
       console.error("[bridge-session] workspace session resolution failed", { code, error });
@@ -174,14 +182,6 @@ export const getBridgeSession = createServerFn({ method: "GET" })
     }
   });
 
-export const getDashboardSession = createServerFn({ method: "GET" })
-  .middleware([authMiddleware])
-  .handler(async ({ context }) => {
-    assertNotDevUser(context.userId);
-    const actor = await requireVerifiedActor(context.userId);
-    if (!canAccessDashboard(actor)) throw new Error("Super admin access required");
-    return { profile: actor };
-  });
 
 export const getBridgePublicStatus = createServerFn({ method: "GET" }).handler(async () => {
   return {

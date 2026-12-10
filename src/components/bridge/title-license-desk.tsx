@@ -11,7 +11,9 @@ import type { BridgeActor } from "@/lib/bridge/session";
 export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; titleId: string }) {
   const qc = useQueryClient();
   const [error, setError] = useState("");
-  const enabled = !actor.internalRole && (actor.accountType === "studio" || actor.accountType === "independent_creator");
+  const isOwnerAccountType = actor.accountType === "studio" || actor.accountType === "independent_creator";
+  const hasConflictingStaffRole = Boolean(actor.internalRole);
+  const enabled = isOwnerAccountType && !hasConflictingStaffRole;
   const licenses = useQuery({
     queryKey: ["bridge-owner-licenses", titleId, actor.userId],
     queryFn: () => getOwnTitleLicenses({ data: { titleId } }),
@@ -40,7 +42,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
     mutationFn: (notificationId: string) => markOwnTitleNotificationRead({ data: { notificationId } }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["bridge-owner-notifications", actor.userId] }),
   });
-  if (!enabled) return null;
+  if (!isOwnerAccountType) return null;
   return (
     <section className="space-y-4 rounded-xl border border-line bg-surface p-4">
       <div>
@@ -48,10 +50,25 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
         <p className="mt-1 text-sm text-muted">Bridge controls title licences and destination publication. An owner acceptance is separate from Bridge's independent rights approval and publication authorization.</p>
       </div>
       {error ? <p role="alert" className="text-sm text-red-500">{error}</p> : null}
+      {hasConflictingStaffRole ? (
+        <div role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+          <p className="text-sm font-semibold">Owner action is unavailable on this staff login.</p>
+          <p className="mt-1 text-sm text-muted">
+            This account also has the internal role “{actor.internalRole}”. Keep owner acceptance separate from reviewer duties. Use the verified rights-owner Studio/Creator login to review and accept the licence; an internal reviewer must not accept it on the owner’s behalf.
+          </p>
+        </div>
+      ) : null}
       <div className="space-y-3">
         <h3 className="text-sm font-semibold">Your licence proposals</h3>
-        {licenses.isPending ? <p className="text-sm text-muted">Loading licence proposals…</p> : null}
-        {licenses.isError ? <p role="alert" className="text-sm">Licence proposals are unavailable.</p> : null}
+        {enabled && licenses.isFetching ? <p className="text-sm text-muted">Loading licence proposals…</p> : null}
+        {enabled && licenses.isError ? (
+          <div role="alert" className="rounded-lg border border-amber-500/30 p-3">
+            <p className="text-sm font-semibold">Licence proposals could not be loaded.</p>
+            <p className="mt-1 text-sm text-muted">
+              Only the verified account recorded as this title’s rights owner can view or accept its proposal. Check the title-owner account and organization mapping before retrying.
+            </p>
+          </div>
+        ) : null}
         {licenses.data?.licenses.map((lic) => (
           <article key={lic.id} className="space-y-2 rounded-lg border border-line p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -74,7 +91,14 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
             {lic.owner_accepted_at ? <p className="text-xs text-muted">Accepted: {lic.owner_accepted_at}</p> : null}
           </article>
         ))}
-        {!licenses.isPending && licenses.data?.licenses.length === 0 ? <p className="text-sm text-muted">No licence proposals for this title.</p> : null}
+        {enabled && !licenses.isFetching && !licenses.isError && licenses.data?.licenses.length === 0 ? (
+          <div className="rounded-lg border border-line bg-elevated/30 p-3">
+            <p className="text-sm font-semibold">No licence proposal has been created for this title.</p>
+            <p className="mt-1 text-sm text-muted">
+              That is why it is not yet in Crayons Loop. The title appears only after the rights owner accepts a proposal, Bridge completes its independent rights approval, and a separate Loop publication authorization is issued.
+            </p>
+          </div>
+        ) : null}
       </div>
       <div className="space-y-2 border-t border-line pt-3">
         <h3 className="text-sm font-semibold">Title updates</h3>
