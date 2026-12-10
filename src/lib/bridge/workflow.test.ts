@@ -217,8 +217,11 @@ async function satisfyLegalGates(f: Awaited<ReturnType<typeof fixture>>, grantId
 async function assignLegalReviewer(f: Awaited<ReturnType<typeof fixture>>, reviewerUserId = "legal") {
   await f.sql.query(`insert into bridge_title_legal_reviewer_assignments
     (id,title_id,reviewer_user_id,assigned_by,reason,status,reviewer_role)
-    values (${"assignment-" + reviewerUserId},'title-123',${reviewerUserId},'admin',
-      'Assigned for independent title rights review','ACTIVE','LEGAL')`);
+    values ($1,'title-123',$2,'admin',$3,'ACTIVE','LEGAL')`, [
+      "assignment-" + reviewerUserId,
+      reviewerUserId,
+      "Assigned for independent title rights review",
+    ]);
 }
 
 const owner = {
