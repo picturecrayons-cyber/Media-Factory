@@ -188,6 +188,10 @@ export const createTitle = createServerFn({ method: "POST" })
       runtimeMinutes: z.number().int().min(1).max(600).optional(),
       licensingFeePaise: z.number().int().min(0).max(2_000_000_000).optional(),
       contentType: z.string().min(1).max(80).optional(),
+      countryOfOrigin: z.string().max(80).nullable().optional(),
+      releaseDate: z.string().max(40).nullable().optional(),
+      director: z.string().max(160).nullable().optional(),
+      producer: z.string().max(200).nullable().optional(),
       countryOfOrigin: z.string().max(80).optional(),
       releaseDate: z.string().max(40).optional(),
       director: z.string().max(160).optional(),
@@ -444,14 +448,9 @@ export const updateTitle = createServerFn({ method: "POST" })
     const owns = !actor.internalRole && canMutateTitle(actor, title, "title.update_own", "title.license");
     if (!canMutateTitle(actor, title, "title.update_own", "title.license"))
       throw new Error("Forbidden");
-    if (
-      owns &&
-      title.status !== "DRAFT" &&
-      title.status !== "UPLOADING" &&
-      title.status !== "PREPARING"
-    ) {
-      throw new Error("Title is locked after prepare");
-    }
+    // Metadata corrections are separate from rights, QC and publication decisions.
+    // The authorized title owner may correct descriptive metadata at any lifecycle stage.
+    // Internal users still pass canMutateTitle permission checks above.
     const sql = await getSql();
     await sql`
       update bridge_titles set
@@ -464,6 +463,17 @@ export const updateTitle = createServerFn({ method: "POST" })
         runtime_minutes = ${data.runtimeMinutes === undefined ? title.runtimeMinutes : data.runtimeMinutes},
         licensing_fee_paise = ${data.licensingFeePaise ?? title.licensingFeePaise},
         content_type = ${data.contentType ? loopStageType(data.contentType) : title.contentType},
+        country_of_origin = ${data.countryOfOrigin === undefined ? title.countryOfOrigin : data.countryOfOrigin},
+        release_date = ${data.releaseDate === undefined ? title.releaseDate : data.releaseDate},
+        credits = ${JSON.stringify([
+          ...(title.credits.filter((credit) => !["Director", "Producer"].includes(credit.role))),
+          ...(data.director === undefined
+            ? title.credits.filter((credit) => credit.role === "Director")
+            : data.director ? [{ role: "Director", name: data.director }] : []),
+          ...(data.producer === undefined
+            ? title.credits.filter((credit) => credit.role === "Producer")
+            : data.producer ? [{ role: "Producer", name: data.producer }] : []),
+        ])}::jsonb,
         updated_at = now()
       where id = ${title.id}
     `;
