@@ -158,6 +158,7 @@ export function isLoopCatalogManifestConsistent(
 ): boolean {
   if (!isRecord(loopMetadata) || !manifest || loopMetadata.manifestVersion !== manifest.manifestVersion) return false;
   if (
+    loopMetadata.titleId !== manifest.titleId ||
     loopMetadata.titleLicenseId !== manifest.titleLicenseId ||
     loopMetadata.rightsGrantId !== manifest.rightsGrantId ||
     loopMetadata.loopTitleId !== manifest.loopTitleId ||
