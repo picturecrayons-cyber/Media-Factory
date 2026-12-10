@@ -24,8 +24,11 @@ test("password lookup sends only the five-character SHA-1 prefix and uses respon
 
   assert.equal(requestedUrl, "https://api.pwnedpasswords.com/range/5BAA6");
   assert.equal(new Headers(requestHeaders).get("Add-Padding"), "true");
-  assert.equal(requestedUrl.includes("password"), false);
-  assert.equal(requestedUrl.length, "https://api.pwnedpasswords.com/range/".length + 5);
+  const parsedUrl = new URL(requestedUrl);
+  assert.equal(parsedUrl.pathname, "/range/5BAA6");
+  assert.equal(parsedUrl.search, "");
+  assert.equal(parsedUrl.hash, "");
+  assert.equal(requestedUrl.includes(PASSWORD_HASH_SUFFIX), false);
 });
 
 test("a password present in the breach corpus is rejected", async () => {
