@@ -36,6 +36,34 @@ export const loopLicenseInput = z
     
   });
 
+
+/**
+ * Legacy Jananam-specific TVOD contract retained for its existing rights package.
+ * New finished-film submissions must use loopLicenseInput and the General Default
+ * Rights Template; this validator is never applied to new title submissions.
+ */
+export const jananamLegacyLicenseInput = z
+  .object({
+    titleId: z.literal("cb8c141dc72d727a53a4f35d8851e100"),
+    territories: z.array(z.string().trim().min(2).max(32)).length(1),
+    languages: z.array(z.string().trim().min(2).max(40)).min(1).max(20),
+    windowStart: z.string().datetime(),
+    windowEnd: z.string().datetime(),
+    exclusivity: z.literal("NON_EXCLUSIVE"),
+    agreementReference: z.string().trim().min(8).max(500),
+    ownershipReference: z.string().trim().min(8).max(500),
+    rightsOwnerSharePct: z.literal(80),
+    distributorSharePct: z.literal(20),
+    exploitationModel: z.literal("TVOD").optional(),
+    agreementVersion: z.literal("jananam-digital-nonexclusive-tvod-80-20-v1").optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.territories[0] !== "WORLDWIDE")
+      ctx.addIssue({ code: "custom", message: "Jananam's legacy TVOD grant requires WORLDWIDE territory" });
+    if (new Date(v.windowEnd) <= new Date(v.windowStart))
+      ctx.addIssue({ code: "custom", message: "Jananam's legacy TVOD licence end must follow start" });
+  });
+
 export function publicationIsActive(
   status: string | undefined,
   start: string | null,
