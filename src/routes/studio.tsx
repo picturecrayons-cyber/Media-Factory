@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitleList } from "@/components/bridge/title-desk";
+import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
@@ -9,7 +10,6 @@ import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 export const Route = createFileRoute("/studio")({ component: Studio });
 
 const comingSoonModules = [
-  ["Productions", "Project-level production tracking and milestone management."],
   ["Schedule", "Shared production and delivery calendar."],
   ["Statements", "Studio licensing statements and settlement reporting."],
   ["Insights", "Verified portfolio and performance analytics."],
@@ -43,16 +43,7 @@ function Studio() {
                   <h3 className="font-display text-xl font-semibold">New submission</h3>
                   <p className="mt-1 text-sm text-muted">Choose a dedicated submission workflow. Every title remains subject to Bridge QC, Legal and Rights approvals.</p>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Link to="/submit-film" className="rounded-sm border border-line p-4 hover:border-accent">
-                    <strong>New Finished Film</strong>
-                    <p className="mt-1 text-sm text-muted">Submit a completed film for rights and buyer review</p>
-                  </Link>
-                  <Link to="/submit-concept" className="rounded-sm border border-line p-4 hover:border-accent">
-                    <strong>Story / Concept</strong>
-                    <p className="mt-1 text-sm text-muted">Submit a story or concept for separate curation</p>
-                  </Link>
-                </div>
+                <NewSubmissionPanel />
               </div>
 
               <div className="border-t border-line pt-5">
@@ -85,8 +76,8 @@ function Studio() {
 
             <section id="studio-operations" className="space-y-3">
               <div>
-                <h3 className="font-display text-xl font-semibold">Coming soon</h3>
-                <p className="mt-1 text-sm text-muted">These modules are not connected yet. They are shown for visibility only and are not presented as active services.</p>
+                <h3 className="font-display text-xl font-semibold">Studio operations</h3>
+                <p className="mt-1 text-sm text-muted">Production details are maintained inside each title workspace. The remaining modules are not connected yet.</p>
               </div>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {comingSoonModules.map(([name, description]) => (
