@@ -14,6 +14,8 @@ import { loopStageType } from "./loop-lanes";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
 
+type TitleRow = {
+  id: string;
   slug: string;
   name: string;
   submission_type?: "finished_film" | "story_concept" | null;
