@@ -237,20 +237,32 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
   data = acceptLicenseInput.parse(data);
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; status: string; agreement_version: string;
-  }>`select id,title_id,owner_user_id,status,agreement_version from bridge_title_licenses where id=${data.licenseId} for update`;
+    exclusivity: string; revenue_share_percent: number | string;
+  }>`select id,title_id,owner_user_id,status,agreement_version,exclusivity,revenue_share_percent
+    from bridge_title_licenses where id=${data.licenseId} for update`;
   if (!lic || lic.owner_user_id !== actor.userId || lic.agreement_version !== data.agreementVersion)
     throw new Error("Licence not found for this owner or agreement version");
   if (lic.status !== "PENDING_OWNER_ACCEPTANCE") throw new Error("Licence is not awaiting owner acceptance");
   const [snapshot] = await tx<{
     revenue_share_percent: number; scope: string; exclusivity: string;
     territories: string[]; languages: string[]; window_start: string; window_end: string;
-    evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }>;
+    evidence: Array<{
+      agreementReference?: string;
+      ownershipReference?: string;
+      commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string };
+    }>;
     media: string[];
     title_id: string;
   }>`select l.revenue_share_percent,l.scope,l.exclusivity,l.title_id,g.territories,g.languages,g.window_start,g.window_end,g.evidence,g.media
     from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
     where l.id=${lic.id} for update`;
-  const terms = snapshot?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
+  const matchingEvidence = snapshot?.evidence?.find(
+    (entry) => entry.commercialTerms?.agreementVersion === lic.agreement_version,
+  );
+  const terms = matchingEvidence?.commercialTerms;
+  const referencesRecorded = Boolean(
+    matchingEvidence?.agreementReference?.trim() && matchingEvidence?.ownershipReference?.trim(),
+  );
   const rightsScopeValid = snapshot ? ownerAcceptanceMatchesRightsScope({
     territories: snapshot.territories, languages: snapshot.languages,
     windowStart: snapshot.window_start, windowEnd: snapshot.window_end,
@@ -258,13 +270,15 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
   const termsMatch = Boolean(
     terms &&
     Number(snapshot?.revenue_share_percent) === terms.rightsOwnerSharePct &&
+    Number(lic.revenue_share_percent) === terms.rightsOwnerSharePct &&
+    snapshot?.exclusivity === lic.exclusivity &&
     Number(terms.rightsOwnerSharePct) + Number(terms.distributorSharePct) === 100 &&
     terms.agreementVersion === lic.agreement_version &&
     typeof terms.exploitationModel === "string" &&
     snapshot?.media.includes(terms.exploitationModel)
   );
   if (!rightsScopeValid || snapshot?.scope !== "DIGITAL_DISTRIBUTION" ||
-      !snapshot?.media.includes("CRAYONS_LOOP") || !termsMatch)
+      !snapshot?.media.includes("CRAYONS_LOOP") || !referencesRecorded || !termsMatch)
     throw new Error("Owner acceptance requires the exact saved title-specific territory, language, commercial split, exploitation model, agreement version and a valid future rights window");
   await tx`update bridge_title_licenses set status='OWNER_ACCEPTED',owner_accepted_at=now(),owner_accepted_by=${actor.userId},updated_at=now() where id=${lic.id}`;
   await notifyTitleOwner(tx, {
@@ -315,7 +329,9 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   }>`select status,territories,languages,window_start,window_end,exclusivity,media,evidence
     from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
-  const grantTerms = grant.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
+  const grantTerms = grant.evidence?.find(
+    (entry) => entry.commercialTerms?.agreementVersion === lic.agreement_version,
+  )?.commercialTerms;
   const rightsScopeStillMatches = ownerAcceptanceMatchesRightsScope({
     territories: grant.territories, languages: grant.languages,
     windowStart: grant.window_start, windowEnd: grant.window_end,
