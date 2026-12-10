@@ -23,17 +23,24 @@ StreamVista OPC Pvt Ltd operates Crayons Bridge as the SaaS platform owner. Its 
 7. Crayons Bridge remains the publication authority. Loop must not infer publication eligibility from CMS records.
 8. OCI object access is private and tenant-scoped; object paths are not authorization tokens.
 
-## Migration in this phase
+## Implemented foundation
 
-The migration 20261211120000_bridge_organization_tenant_types.sql adds the organization type column, classifies the existing Production StreamVista organization as internal only when its type is missing, preserves existing explicit types, and supports creator/studio/buyer/investor/internal values. The migration is additive and does not alter membership, title, rights, QC, Legal, deal, investment, payment, entitlement or publication records.
+- `20261211120000_bridge_organization_tenant_types.sql` adds organization type classification and supports creator/studio/buyer/investor/internal values. Existing explicit types are preserved.
+- `20261211123000_bridge_buyer_investor_organization_scopes.sql` adds optional Buyer organization ownership to deals and Investor organization ownership to individual agreements and title-investor records.
+- Session loading resolves Studio, Buyer and Investor organization context only from an active membership joined to an active organization whose type matches the profile account type. Missing schema fails closed with no organization scope.
+- Buyer Deal Room listing is filtered by the authenticated Buyer user or matching Buyer organization membership.
+- Investor agreement listing is filtered by the authenticated Investor user or matching Investor organization membership, agreement by agreement.
+- Deal and investment tables remain server-only. Restrictive RLS deny policies block browser-role access even if another permissive policy is introduced. Server handlers must still enforce the matching authorization helpers.
+
+Testing migration 1 has been applied and read-back verified. Migration 2 is queued for Testing after its exact-head CI and replay checks pass. No organization memberships, deals, agreements or investor records were created or reassigned.
 
 ## Rollout order
 
 1. Verify the migration against a disposable local Supabase replay.
 2. Apply the additive migration to Testing only and inspect resulting classifications.
-3. Implement and test a shared organization context for Studio, Buyer and Investor accounts without weakening Creator ownership.
-4. Add Buyer organization deal-room membership and Investor organization participation membership only after schema/API contracts are reviewed.
-5. Align RLS with the same server-side authorization model.
+3. Complete exact-head CI/replay for the Buyer/Investor organization scope migration, then apply it to Testing only.
+4. Verify the shared organization context and Buyer/Investor server-side resource scopes against real authenticated identities.
+5. Review and complete membership administration and internal reviewer separation before any customer onboarding.
 6. Run real authenticated cross-tenant tests for every customer segment and internal reviewer role.
 7. Complete storage, OTP, Razorpay and protected playback gates.
 8. Only after independent review and exact-head CI, prepare a controlled Production migration/deployment with backup and rollback plan.
