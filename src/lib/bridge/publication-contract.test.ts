@@ -290,6 +290,20 @@ test("WORLDWIDE and Malayalam publication dimensions are Jananam-specific", () =
 });
 
 test("exclusive commercial terms remain title-specific and do not inherit Jananam's non-exclusive rule", () => {
+  const valid = {
+    titleId: "f15e0a5385aaf8365f6ad730de747da0",
+    territories: ["WORLDWIDE"],
+    languages: ["Telugu"],
+    windowStart: "2026-12-08T00:00:00.000Z",
+    windowEnd: "2027-12-08T00:00:00.000Z",
+    exclusivity: "NON_EXCLUSIVE",
+    agreementReference: "pranayam-executed-agreement",
+    ownershipReference: "pranayam-ownership-evidence",
+    rightsOwnerSharePct: 80,
+    distributorSharePct: 20,
+    exploitationModel: "TVOD",
+    agreementVersion: "pranayam-base-tv-terms-v1",
+  };
   const exclusivePranayam = {
     ...valid,
     titleId: "f15e0a5385aaf8365f6ad730de747da0",
