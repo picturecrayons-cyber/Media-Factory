@@ -3,9 +3,25 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { persistVerifiedAsset } from "./asset-confirmation.ts";
+import { hasVerifiedStorageEvidence, persistVerifiedAsset } from "./asset-confirmation.ts";
 
-test("only a verified upload sets the master reference, once, with an audit event", async () => {
+test("storage verification requires timestamp, SHA-256, verified key and active ready state", () => {
+  const complete = {
+    storage_verified_at: "2026-12-11T00:00:00.000Z",
+    checksum_sha256: "a".repeat(64),
+    verified_object_key: "oci/verified/title/poster.jpg",
+    storage_business_state: "ACTIVE",
+    restore_state: "READY",
+  };
+  assert.equal(hasVerifiedStorageEvidence(complete), true);
+  assert.equal(hasVerifiedStorageEvidence({ ...complete, storage_verified_at: null }), false);
+  assert.equal(hasVerifiedStorageEvidence({ ...complete, checksum_sha256: "etag-value" }), false);
+  assert.equal(hasVerifiedStorageEvidence({ ...complete, verified_object_key: null }), false);
+  assert.equal(hasVerifiedStorageEvidence({ ...complete, storage_business_state: "DELETED" }), false);
+  assert.equal(hasVerifiedStorageEvidence({ ...complete, restore_state: "PENDING" }), false);
+});
+
+ async () => {
   const db = new PGlite();
   try {
     await db.waitReady;
