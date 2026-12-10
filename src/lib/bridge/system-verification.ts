@@ -5,7 +5,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { canAccessDashboard } from "./rbac";
-import { bridgeEnv, integrationStatus } from "./env";
+import { integrationStatus } from "./env";
 
 type VerificationCheck = {
   key: string;
