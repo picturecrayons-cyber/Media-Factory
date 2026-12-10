@@ -285,6 +285,10 @@ export async function verifyDistributionPreflight(
       and l.status in ('APPROVED','AUTHORIZED')
       and l.owner_accepted_at is not null and l.approved_at is not null and l.approved_by is not null
       and l.agreement_document_id is not null
+      and l.approved_rights_model='DIGITAL_NON_EXCLUSIVE'
+      and l.approved_term_type='FIXED_TERM'
+      and l.approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED'
+      and l.exclusivity='NON_EXCLUSIVE'
       and l.effective_at <= now() and l.expires_at > now()
       and exists (
         select 1 from bridge_legal_evidence_reviews r
@@ -515,6 +519,10 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           and l.status in ('APPROVED','AUTHORIZED')
           and l.owner_accepted_at is not null and l.approved_at is not null and l.approved_by is not null
           and l.agreement_document_id is not null
+          and l.approved_rights_model='DIGITAL_NON_EXCLUSIVE'
+          and l.approved_term_type='FIXED_TERM'
+          and l.approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED'
+          and l.exclusivity='NON_EXCLUSIVE'
           and l.effective_at <= now() and l.expires_at > now()
           and l.effective_at=p.window_start and l.expires_at=p.window_end
           and exists (
