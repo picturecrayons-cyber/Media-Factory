@@ -20,6 +20,7 @@ export type LoopDestinationManifest = {
   windowStart: string;
   windowEnd: string;
   qcCaseIds: string[];
+  assetVersionIds: string[];
   assets: LoopManifestAsset[];
 };
 
@@ -66,6 +67,8 @@ export function parseLoopDestinationManifest(
     !nonEmptyString(metadata.windowStart) ||
     !nonEmptyString(metadata.windowEnd) ||
     !stringArray(metadata.qcCaseIds) ||
+    !stringArray(metadata.assetVersionIds) ||
+    !sameSet(metadata.assetVersionIds, packageIds) ||
     !Array.isArray(metadata.assets)
   ) return null;
 
@@ -98,7 +101,9 @@ export function parseLoopDestinationManifest(
     });
   }
   if (!assets.some((asset) => asset.role === "MASTER") ||
-      !assets.some((asset) => asset.role === "POSTER")) return null;
+      !assets.some((asset) => asset.role === "POSTER") ||
+      !sameSet(assets.map((asset) => asset.assetVersionId), metadata.assetVersionIds) ||
+      !sameSet(assets.map((asset) => asset.qcCaseId), metadata.qcCaseIds)) return null;
 
   return {
     manifestVersion: 1,
@@ -113,6 +118,7 @@ export function parseLoopDestinationManifest(
     windowStart: metadata.windowStart,
     windowEnd: metadata.windowEnd,
     qcCaseIds: metadata.qcCaseIds,
+    assetVersionIds: metadata.assetVersionIds,
     assets,
   };
 }
@@ -163,11 +169,13 @@ export function isLoopCatalogManifestConsistent(
     loopMetadata.rightsGrantId !== manifest.rightsGrantId ||
     loopMetadata.loopTitleId !== manifest.loopTitleId ||
     loopMetadata.source !== "crayons-bridge-master-distribution" ||
-    !Array.isArray(loopMetadata.assetVersionIds)
+    !Array.isArray(loopMetadata.assetVersionIds) ||
+    !Array.isArray(loopMetadata.qcCaseIds)
   ) return false;
-  const manifestIds = manifest.assets.map((asset) => asset.assetVersionId);
   return sameSet(
     loopMetadata.assetVersionIds.filter(nonEmptyString),
-    manifestIds,
-  ) && loopMetadata.assetVersionIds.length === manifestIds.length;
+    manifest.assetVersionIds,
+  ) && loopMetadata.assetVersionIds.length === manifest.assetVersionIds.length &&
+    sameSet(loopMetadata.qcCaseIds.filter(nonEmptyString), manifest.qcCaseIds) &&
+    loopMetadata.qcCaseIds.length === manifest.qcCaseIds.length;
 }
