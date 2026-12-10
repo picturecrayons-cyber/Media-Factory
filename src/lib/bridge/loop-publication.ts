@@ -484,11 +484,13 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       packaging_status: string | null;
       curation_status: string | null;
       delivery_status: string | null;
+      content_type: string | null;
       active_title_license_id: string | null;
       license_agreement_version: string | null;
       license_rights_owner_share_percent: number | string | null;
+      license_distributor_share_percent: number | string | null;
     }>`
-      select b.id, b.slug, b.name, b.status, b.language, b.master_key, b.poster_key,
+      select b.id, b.slug, b.name, b.status, b.language, b.content_type, b.master_key, b.poster_key,
              b.synopsis, b.year, b.runtime_minutes,
              p.loop_title_id, p.authorization_status, p.window_start, p.window_end,
              p.territories, p.languages, p.exploitation_models,
@@ -573,6 +575,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const licenseSharesMatch = Boolean(
           ownerAcceptedLicense &&
           Number(r.license_rights_owner_share_percent) === commercialTerms?.rightsOwnerSharePct &&
+          Number(r.license_distributor_share_percent) === commercialTerms?.distributorSharePct &&
           Number(commercialTerms?.rightsOwnerSharePct) + Number(commercialTerms?.distributorSharePct) === 100
         );
         const commercialTermsValid = commercialValidation.valid;
