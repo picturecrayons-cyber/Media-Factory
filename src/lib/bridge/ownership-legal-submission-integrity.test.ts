@@ -46,4 +46,5 @@ testCase("independent Legal review requires Super Admin intake and valid transit
   assert.match(service, /item\.intake_status !== "ACCEPTED_INTAKE"/);
   assert.match(service, /data\.decision === "START_REVIEW" && item\.status !== "SUBMITTED"/);
   assert.match(service, /data\.decision === "REQUEST_CORRECTIONS" && item\.status !== "UNDER_LEGAL_REVIEW"/);
+  assert.match(service, /data\.decision === "APPROVE" \? "APPROVED" : "REJECTED"/);
 });
