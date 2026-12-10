@@ -10,7 +10,7 @@ import { listTitles } from "@/lib/bridge/titles";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
-const LIVE = new Set(["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"]);
+const LIVE = new Set(["LIVE_FOR_BUYERS", "LICENSED", "DELIVERED"]);
 const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"]);
 
 const SECTIONS = [
@@ -140,7 +140,7 @@ function CreatorDashboard({
             <Metric label="My titles" value={titles.length} note="Records returned for your Creator account" />
             <Metric label="In progress" value={inProgress.length} note="Upload, preparation, QC or rights review" />
             <Metric label="Licensing ready" value={licensingReady.length} note="Titles in the licensing-ready stage" />
-            <Metric label="Live / licensed" value={live.length} note="Buyer-facing or licensed lifecycle records" />
+            <Metric label="Live / licensed" value={live.length} note="Buyer-visible, licensed or delivered titles" />
           </div>
         ) : null}
       </section>
