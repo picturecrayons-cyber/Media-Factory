@@ -9,7 +9,7 @@ import { requireVerifiedActor } from "./session";
 import { loadTitle } from "./titles";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
-import { persistVerifiedAsset } from "./asset-confirmation";
+import { persistVerifiedAsset, hasVerifiedStorageEvidence } from "./asset-confirmation";
 import { downloadDecision } from "./delivery-policy";
 import { uploadUrlLifetimeSeconds } from "./upload-url-lifetime";
 import { validateOttIngestFile, type OttIngestKind } from "./ott-ingest-spec";
@@ -322,9 +322,16 @@ export const listTitleAssets = createServerFn({ method: "GET" })
       s3_key: string;
       content_type: string | null;
       byte_size: number | null;
+      storage_verified_at: string | Date | null;
+      checksum_sha256: string | null;
+      verified_object_key: string | null;
+      storage_business_state: string | null;
+      restore_state: string | null;
       created_at: string | Date;
     }>`
-      select id, kind, s3_key, content_type, byte_size, created_at
+      select id, kind, s3_key, content_type, byte_size,
+        storage_verified_at, checksum_sha256, verified_object_key,
+        storage_business_state, restore_state, created_at
       from bridge_assets where title_id = ${title.id} and byte_size > 0 order by created_at desc
     `;
     return {
@@ -336,7 +343,8 @@ export const listTitleAssets = createServerFn({ method: "GET" })
           key: buyer ? null : r.s3_key,
           contentType: r.content_type,
           byteSize: r.byte_size,
-          verified: Number(r.byte_size) > 0,
+          uploaded: Number(r.byte_size) > 0,
+          verified: hasVerifiedStorageEvidence(r),
           createdAt:
             r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
         })),

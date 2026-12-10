@@ -34,6 +34,9 @@ export const listBridgeDeliveryJobs = createServerFn({ method: "GET" })
     const actor = await actorFor(context.userId);
     const sql = await getSql();
     const internal = Boolean(actor.internalRole && (actor.internalRole === "admin" || actor.internalRole === "super_admin"));
+    if (!internal && actor.accountType === "studio" && !actor.organizationId) {
+      return { jobs: [] };
+    }
     if (!internal && !actor.organizationId && !["independent_creator", "studio"].includes(actor.accountType)) {
       throw new Error("Delivery workspace access required");
     }
@@ -56,8 +59,12 @@ export const listBridgeDeliveryJobs = createServerFn({ method: "GET" })
             j.admin_sign_off, j.request_note, j.requested_by, j.created_at, j.updated_at
           from bridge_delivery_jobs j
           join bridge_titles t on t.id = j.title_id
-          where j.requested_by = ${actor.userId}
-            or t.owner_user_id = ${actor.userId}
+          where (
+              ${actor.accountType === "independent_creator"}
+              and t.owner_user_id = ${actor.userId}
+              and t.owner_account_type = 'independent_creator'
+              and t.owner_organization_id is null
+            )
             or (
               ${actor.accountType === "studio" && Boolean(actor.organizationId)}
               and t.owner_account_type = 'studio'
@@ -128,6 +135,7 @@ export const assignBridgeDeliveryJob = createServerFn({ method: "POST" })
   .validator(z.object({ jobId: z.string().uuid(), vendor: z.string().trim().min(2).max(160) }))
   .handler(async ({ context, data }) => {
     const actor = await actorFor(context.userId);
+    if (!actor.internalRole) throw new Error("Only authorized Bridge delivery operators can assign delivery jobs");
     assertPermission(actor, "title.deliver");
     const sql = await getSql();
     const rows = await sql<{ id: string }>`
@@ -144,6 +152,7 @@ export const completeBridgeDeliveryJob = createServerFn({ method: "POST" })
   .validator(z.object({ jobId: z.string().uuid(), receiptUrl: z.string().url().max(2048) }))
   .handler(async ({ context, data }) => {
     const actor = await actorFor(context.userId);
+    if (!actor.internalRole) throw new Error("Only authorized Bridge delivery operators can complete delivery jobs");
     assertPermission(actor, "title.deliver");
     const url = new URL(data.receiptUrl);
     if (url.protocol !== "https:") throw new Error("Delivery receipt must use HTTPS");

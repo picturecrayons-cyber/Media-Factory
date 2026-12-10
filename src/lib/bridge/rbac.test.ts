@@ -11,7 +11,7 @@ const actor = (
   emailVerified = true,
 ): Actor => ({ userId, emailVerified, accountType, internalRole });
 const creator = (verified = true) => actor("creator-a", "independent_creator", null, verified);
-const studio = () => actor("studio-a", "studio");
+const studio = (): Actor => ({ ...actor("studio-a", "studio"), organizationId: "studio-org-a" });
 const buyer = () => actor("buyer-a", "buyer");
 const investor = () => actor("investor-a", "investor");
 const admin = () => actor("admin-a", "independent_creator", "admin");
@@ -31,7 +31,9 @@ describe("PRD authorization matrix", () => {
     for (const owner of [creator(), studio()]) {
       assert.equal(hasPermission(owner, "title.create"), true);
       assert.equal(hasPermission(owner, "asset.sign_upload"), true);
-      assert.equal(canReadTitle(owner, { ownerUserId: owner.userId, status: "DRAFT" }), true);
+      assert.equal(canReadTitle(owner, owner.accountType === "studio"
+        ? { ownerUserId: "studio-owner", ownerAccountType: "studio", ownerOrganizationId: owner.organizationId, status: "DRAFT" }
+        : { ownerUserId: owner.userId, ownerAccountType: "independent_creator", ownerOrganizationId: null, status: "DRAFT" }), true);
       assert.equal(canReadTitle(owner, { ownerUserId: "other-org-user", status: "DRAFT" }), false);
       assert.equal(
         canReadTitle(owner, { ownerUserId: "other-org-user", status: "LIVE_FOR_BUYERS" }),
@@ -40,6 +42,41 @@ describe("PRD authorization matrix", () => {
       assert.equal(hasPermission(owner, "title.qc_review"), false);
       assert.equal(hasPermission(owner, "title.license"), false);
     }
+  });
+
+  it("Creator and Studio cannot access same-user titles owned by the other account type", () => {
+    const creatorActor = creator();
+    const studioActor = studio();
+    const creatorTitle = {
+      ownerUserId: creatorActor.userId,
+      ownerAccountType: "independent_creator" as const,
+      ownerOrganizationId: null,
+      status: "DRAFT" as const,
+    };
+    const studioTitle = {
+      ownerUserId: creatorActor.userId,
+      ownerAccountType: "studio" as const,
+      ownerOrganizationId: "studio-org-a",
+      status: "DRAFT" as const,
+    };
+    assert.equal(canReadTitle(creatorActor, creatorTitle), true);
+    assert.equal(canMutateTitle(creatorActor, creatorTitle, "title.update_own", "title.license"), true);
+    assert.equal(canOperateOnTitle(creatorActor, creatorTitle, "asset.sign_upload"), true);
+    assert.equal(canReadTitle(creatorActor, studioTitle), false);
+    assert.equal(canMutateTitle(creatorActor, studioTitle, "title.update_own", "title.license"), false);
+    assert.equal(canOperateOnTitle(creatorActor, studioTitle, "asset.sign_upload"), false);
+    assert.equal(canReadTitle(studioActor, {
+      ownerUserId: studioActor.userId,
+      ownerAccountType: "studio",
+      ownerOrganizationId: studioActor.organizationId,
+      status: "DRAFT",
+    }), true);
+    assert.equal(canReadTitle(studioActor, {
+      ownerUserId: studioActor.userId,
+      ownerAccountType: "independent_creator",
+      ownerOrganizationId: null,
+      status: "DRAFT",
+    }), false);
   });
 
   it("buyer sees buyer-visible catalog but cannot create, upload, QC, license, or administer", () => {

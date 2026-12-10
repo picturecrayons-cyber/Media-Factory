@@ -43,6 +43,7 @@ export type BridgeTitle = {
   id: string;
   slug: string;
   name: string;
+  submissionType?: "finished_film" | "story_concept";
   nameMl: string | null;
   ownerUserId: string;
   ownerAccountType: AccountType;

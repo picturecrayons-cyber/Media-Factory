@@ -7,6 +7,7 @@ type PreviewAsset = {
   kind: string;
   contentType: string | null;
   byteSize: number | null;
+  uploaded: boolean;
   verified: boolean;
 };
 
@@ -29,7 +30,7 @@ function prettySize(bytes: number | null) {
 
 export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
   const poster = assets.find((asset) =>
-    asset.verified && ["poster_vertical", "poster"].includes(asset.kind) && isImage(asset)
+    asset.uploaded && ["poster_vertical", "poster"].includes(asset.kind) && isImage(asset)
   );
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -53,7 +54,7 @@ export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
       {url && !failed ? (
         <img
           src={url}
-          alt="Verified vertical poster"
+          alt="Title poster preview"
           className="h-full w-full object-contain"
           onError={() => setFailed(true)}
         />
@@ -73,7 +74,7 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
   const [failedId, setFailedId] = useState<string | null>(null);
 
   async function openPreview(asset: PreviewAsset) {
-    if (!asset.verified || loadingId) return;
+    if (!asset.uploaded || loadingId) return;
     setSelected(asset);
     setPreviewUrl(null);
     setFailedId(null);
@@ -97,14 +98,14 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
     setLoadingId(null);
   }
 
-  const mediaAssets = assets.filter((asset) => asset.verified && (isImage(asset) || isVideo(asset)));
+  const mediaAssets = assets.filter((asset) => asset.uploaded && (isImage(asset) || isVideo(asset)));
 
   if (!mediaAssets.length) {
     return (
       <section className="mt-6 rounded-2xl border border-line bg-surface p-5" aria-labelledby="asset-preview-heading">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Preview Gallery</p>
         <h3 id="asset-preview-heading" className="mt-1 text-lg font-semibold">Videos and images</h3>
-        <p className="mt-2 text-sm text-muted">Verified video and image assets will appear here when available.</p>
+        <p className="mt-2 text-sm text-muted">Uploaded video and image assets will appear here after upload.</p>
       </section>
     );
   }
@@ -116,7 +117,7 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Media</p>
             <h3 id="asset-preview-heading" className="mt-1 text-xl font-semibold">Preview Gallery</h3>
-            <p className="mt-1 text-sm text-muted">Secure previews · Verified assets only</p>
+            <p className="mt-1 text-sm text-muted">Secure previews · verification state shown per file</p>
           </div>
           <span className="text-xs text-muted">{mediaAssets.length} item{mediaAssets.length === 1 ? "" : "s"}</span>
         </div>
@@ -137,7 +138,7 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
                 </div>
                 <div className="p-4">
                   <p className="text-sm font-semibold capitalize">{asset.kind.replaceAll("_", " ")}</p>
-                  <p className="mt-1 text-xs text-muted">{prettySize(asset.byteSize)} · Storage verified</p>
+                  <p className="mt-1 text-xs text-muted">{prettySize(asset.byteSize)} · {asset.verified ? "Storage verified" : "Verification pending"}</p>
                 </div>
               </button>
             </article>

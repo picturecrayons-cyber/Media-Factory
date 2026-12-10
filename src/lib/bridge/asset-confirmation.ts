@@ -1,6 +1,24 @@
 import type { Sql } from "../db.ts";
 import { isMissingOrganizationSchemaError } from "./workspace-schema.ts";
 
+/** A file is verified only when persisted OCI read-back evidence is complete. */
+export function hasVerifiedStorageEvidence(asset: {
+  storage_verified_at: string | Date | null;
+  checksum_sha256: string | null;
+  verified_object_key: string | null;
+  storage_business_state: string | null;
+  restore_state: string | null;
+}): boolean {
+  return Boolean(
+    asset.storage_verified_at &&
+    asset.checksum_sha256 &&
+    /^[a-f0-9]{64}$/i.test(asset.checksum_sha256) &&
+    asset.verified_object_key &&
+    asset.storage_business_state === "ACTIVE" &&
+    asset.restore_state === "READY"
+  );
+}
+
 /** Persist a verified HeadObject result, title reference and audit event atomically. */
 export async function persistVerifiedAsset(sql: Pick<Sql, "query">, opts: {
   assetId: string;

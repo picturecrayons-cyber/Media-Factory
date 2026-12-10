@@ -169,6 +169,19 @@ function sharesStudioOrganization(
   );
 }
 
+function ownsIndependentCreatorTitle(
+  actor: Actor,
+  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
+): boolean {
+  return Boolean(
+    !actor.internalRole &&
+    actor.accountType === "independent_creator" &&
+    title.ownerUserId === actor.userId &&
+    title.ownerAccountType === "independent_creator" &&
+    !title.ownerOrganizationId
+  );
+}
+
 const ROLE_GRANTS: Record<InternalRole, readonly InternalRole[]> = {
   viewer: [],
   qc_reviewer: [],
@@ -211,10 +224,12 @@ export function canReadTitle(
   title: { ownerUserId: string; status: TitleStatus; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
 ): boolean {
   if (!actor.emailVerified) return false;
-  if (
-    (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
-    !actor.internalRole
-  ) return hasPermission(actor, "title.read_own");
+  if (!actor.internalRole && actor.accountType === "studio") {
+    return sharesStudioOrganization(actor, title) && hasPermission(actor, "title.read_own");
+  }
+  if (!actor.internalRole && actor.accountType === "independent_creator") {
+    return ownsIndependentCreatorTitle(actor, title) && hasPermission(actor, "title.read_own");
+  }
   if (actor.internalRole) return hasPermission(actor, "title.read_catalog");
   if (actor.accountType === "buyer") return ["LIVE_FOR_BUYERS","IN_NEGOTIATION","LICENSED","DELIVERED"].includes(title.status) && hasPermission(actor, "title.read_catalog");
   return false;
@@ -228,10 +243,10 @@ export function canMutateTitle(
 ): boolean {
   if (!actor.emailVerified) return false;
   if (actor.internalRole) return hasPermission(actor, staffPermission);
-  return (
-    (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
-    hasPermission(actor, ownerPermission)
-  );
+  const ownsWithinScope = actor.accountType === "studio"
+    ? sharesStudioOrganization(actor, title)
+    : ownsIndependentCreatorTitle(actor, title);
+  return ownsWithinScope && hasPermission(actor, ownerPermission);
 }
 
 export function canOperateOnTitle(
@@ -242,10 +257,10 @@ export function canOperateOnTitle(
 ): boolean {
   if (!actor.emailVerified) return false;
   if (actor.internalRole) return staffPermission ? hasPermission(actor, staffPermission) : false;
-  return (
-    (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
-    hasPermission(actor, ownerPermission)
-  );
+  const ownsWithinScope = actor.accountType === "studio"
+    ? sharesStudioOrganization(actor, title)
+    : ownsIndependentCreatorTitle(actor, title);
+  return ownsWithinScope && hasPermission(actor, ownerPermission);
 }
 
 export function workspaceHome(actor: Actor): string {
