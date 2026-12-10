@@ -48,6 +48,7 @@ function buildWorkflowHandler() {
     });
     queries.push(query);
     if (/from bridge_rights_grants/i.test(query)) return [grant as T];
+    if (/from bridge_title_licenses/i.test(query)) return [];
     if (/from bridge_qc_cases/i.test(query) && /reviewer_findings/i.test(query)) return [qcCase as T];
     if (/from bridge_qc_cases/i.test(query)) return [{ status: qcCase.status } as T];
     if (/from bridge_legal_cases/i.test(query)) return [legalCase as T];
