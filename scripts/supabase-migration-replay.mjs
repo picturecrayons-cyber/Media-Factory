@@ -53,6 +53,10 @@ if (
 const CANDIDATE_MIGRATIONS = new Set([
   "20261209123000_bridge_authoritative_rights_oci_provenance.sql",
   "20261211110000_bridge_immutable_asset_versions.sql",
+  // PR-local follow-up for the lineage table's narrowly scoped service_role ACL.
+  // Replay it after the lineage candidate, never as part of the recovered
+  // Production migration manifest.
+  "20261211130000_bridge_asset_lineage_service_role_privilege_lockdown.sql",
 ]);
 const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
