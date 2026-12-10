@@ -29,7 +29,7 @@ function Page() {
     "title": "No automatic ownership or licence",
     "paragraphs": [
       "Uploading, submitting, listing, previewing or discussing a title does not establish ownership, transfer copyright, grant a licence, clear legal rights or authorise distribution.",
-      "A buyer or platform receives rights only through the applicable written agreement and the required independent approvals. A draft, pending or rejected review state must not be represented as cleared."
+      "A buyer or platform receives rights only through the applicable written agreement and the required approvals. A draft, pending or rejected review state must not be represented as cleared."
     ]
   },
   {

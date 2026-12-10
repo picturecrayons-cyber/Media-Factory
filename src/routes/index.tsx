@@ -109,7 +109,7 @@ function Home() {
               {[
                 ["Ownership & Rights", "Review ownership claims, authority, agreements and permitted rights."],
                 ["Technical QC", "Verify masters, artwork, subtitles, metadata and packaging."],
-                ["Independent Legal Review", "Track supporting documents and required legal clearances."],
+                ["Legal Review", "Track supporting documents and required legal clearances."],
                 ["Licensing", "Manage approved commercial terms, territories, platforms and windows."],
                 ["Distribution Authorisation", "Release delivery only after the required gates are satisfied."],
                 ["Revenue Reconciliation", "Track approved transactions, deductions and settlement status."],
