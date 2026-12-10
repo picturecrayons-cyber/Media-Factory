@@ -873,6 +873,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           ${data.exploitationModels}, ${data.windowStart}, ${data.windowEnd},
           ${actor.userId}, now(),
           ${JSON.stringify({
+            source: "crayons-bridge-master-distribution",
             destination: "CRAYONS_LOOP", commercialTerms: preflight.commercialTerms || null,
             authorizedOperator: actor.userId, titleId: title.id, loopTitleId,
             rightsGrantId: preflight.rightsGrantId, titleLicenseId: activeLicense.id,
