@@ -1,0 +1,177 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { authMiddleware } from "@/lib/auth/middleware";
+import { getSql } from "@/lib/db";
+import { writeAudit } from "./audit";
+import { assertNotDevUser } from "./guards";
+import { requireVerifiedActor } from "./session";
+
+const roleSchema = z.enum(["admin", "member", "producer", "dit"]);
+const targetSchema = z.string().trim().min(8).max(160);
+const reasonSchema = z.string().trim().min(8).max(1000);
+
+async function requireStudioManager(userId: string) {
+  assertNotDevUser(userId);
+  const actor = await requireVerifiedActor(userId);
+  if (actor.internalRole || actor.accountType !== "studio" || !actor.organizationId) {
+    throw new Error("Verified Studio organization membership required");
+  }
+  return actor;
+}
+
+async function lockAndAuthorizeManager(tx: Awaited<ReturnType<typeof getSql>>, actor: Awaited<ReturnType<typeof requireStudioManager>>) {
+  await tx`select id from bridge_organizations where id = ${actor.organizationId}::uuid and status = 'active' for update`;
+  const rows = await tx<{ membership_role: string }>`
+    select membership_role from bridge_organization_memberships
+    where organization_id = ${actor.organizationId}::uuid
+      and user_id = ${actor.userId} and status = 'active'
+    for update
+  `;
+  const role = rows[0]?.membership_role;
+  if (role !== "owner" && role !== "admin") throw new Error("Active Studio owner/admin membership required");
+  return role;
+}
+
+const changeRoleInput = z.object({
+  targetUserId: targetSchema,
+  role: roleSchema,
+  reason: reasonSchema,
+  confirmation: z.literal("CONFIRM ROLE CHANGE"),
+});
+
+export const updateStudioMemberRole = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(changeRoleInput)
+  .handler(async ({ context, data }) => {
+    const actor = await requireStudioManager(context.userId);
+    if (data.targetUserId === actor.userId) throw new Error("You cannot change your own Studio role");
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const managerRole = await lockAndAuthorizeManager(tx, actor);
+      const targets = await tx<{ membership_role: string; status: string }>`
+        select membership_role, status from bridge_organization_memberships
+        where organization_id = ${actor.organizationId}::uuid and user_id = ${data.targetUserId}
+        for update
+      `;
+      const target = targets[0];
+      if (!target || target.status !== "active") throw new Error("Target must be an active member of this Studio organization");
+      if (target.membership_role === "owner") throw new Error("Ownership can only change through the ownership-transfer workflow");
+      if (managerRole !== "owner" && (target.membership_role === "admin" || data.role === "admin")) {
+        throw new Error("Only the Studio owner can manage Admin access");
+      }
+      if (target.membership_role === data.role) throw new Error("The member already has this role");
+      await tx`
+        update bridge_organization_memberships
+        set membership_role = ${data.role}, updated_at = now()
+        where organization_id = ${actor.organizationId}::uuid and user_id = ${data.targetUserId}
+          and status = 'active' and membership_role <> 'owner'
+      `;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "studio.membership.role_changed",
+        entityType: "bridge_organization_membership",
+        entityId: data.targetUserId,
+        metadata: { organizationId: actor.organizationId, fromRole: target.membership_role, toRole: data.role, reason: data.reason, confirmed: true },
+      }, tx);
+      return { ok: true };
+    });
+  });
+
+const statusInput = z.object({
+  targetUserId: targetSchema,
+  status: z.enum(["suspended", "active", "removed"]),
+  reason: reasonSchema,
+  confirmation: z.literal("CONFIRM ACCESS CHANGE"),
+});
+
+export const updateStudioMemberStatus = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(statusInput)
+  .handler(async ({ context, data }) => {
+    const actor = await requireStudioManager(context.userId);
+    if (data.targetUserId === actor.userId) throw new Error("You cannot suspend, reactivate or remove your own account");
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const managerRole = await lockAndAuthorizeManager(tx, actor);
+      const targets = await tx<{ membership_role: string; status: string }>`
+        select membership_role, status from bridge_organization_memberships
+        where organization_id = ${actor.organizationId}::uuid and user_id = ${data.targetUserId}
+        for update
+      `;
+      const target = targets[0];
+      if (!target) throw new Error("Target is not a member of this Studio organization");
+      if (target.membership_role === "owner") throw new Error("The owner must transfer ownership before access can change");
+      if (managerRole !== "owner" && target.membership_role === "admin") {
+        throw new Error("Only the Studio owner can change Admin access");
+      }
+      if (target.status === "removed") throw new Error("Removed memberships cannot be reactivated; use the approved invitation flow");
+      if (target.status === data.status) throw new Error("The member already has this access status");
+      await tx`
+        update bridge_organization_memberships
+        set status = ${data.status}, updated_at = now()
+        where organization_id = ${actor.organizationId}::uuid and user_id = ${data.targetUserId}
+          and membership_role <> 'owner'
+      `;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: data.status === "removed" ? "studio.membership.removed" : data.status === "suspended" ? "studio.membership.suspended" : "studio.membership.reactivated",
+        entityType: "bridge_organization_membership",
+        entityId: data.targetUserId,
+        metadata: { organizationId: actor.organizationId, fromStatus: target.status, toStatus: data.status, role: target.membership_role, reason: data.reason, confirmed: true },
+      }, tx);
+      return { ok: true };
+    });
+  });
+
+const transferInput = z.object({
+  targetUserId: targetSchema,
+  reason: reasonSchema,
+  confirmation: z.string().trim().min(20).max(240),
+});
+
+export const transferStudioOwnership = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(transferInput)
+  .handler(async ({ context, data }) => {
+    const actor = await requireStudioManager(context.userId);
+    const expectedConfirmation = `TRANSFER OWNERSHIP TO ${data.targetUserId}`;
+    if (data.confirmation !== expectedConfirmation) throw new Error("Type the exact ownership-transfer confirmation");
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const managerRole = await lockAndAuthorizeManager(tx, actor);
+      if (managerRole !== "owner") throw new Error("Only the current Studio owner can transfer ownership");
+      if (data.targetUserId === actor.userId) throw new Error("Select another active Studio member");
+      const targets = await tx<{ membership_role: string; status: string }>`
+        select membership_role, status from bridge_organization_memberships
+        where organization_id = ${actor.organizationId}::uuid and user_id = ${data.targetUserId}
+        for update
+      `;
+      const target = targets[0];
+      if (!target || target.status !== "active") throw new Error("New owner must already be an active member of this Studio organization");
+      const owners = await tx<{ count: number }>`
+        select count(*)::int as count from bridge_organization_memberships
+        where organization_id = ${actor.organizationId}::uuid and membership_role = 'owner' and status = 'active'
+      `;
+      if (owners[0]?.count !== 1) throw new Error("Ownership transfer blocked: expected exactly one active owner");
+      await tx`
+        update bridge_organization_memberships
+        set membership_role = 'admin', updated_at = now()
+        where organization_id = ${actor.organizationId}::uuid and user_id = ${actor.userId}
+          and membership_role = 'owner' and status = 'active'
+      `;
+      await tx`
+        update bridge_organization_memberships
+        set membership_role = 'owner', updated_at = now()
+        where organization_id = ${actor.organizationId}::uuid and user_id = ${data.targetUserId}
+          and status = 'active'
+      `;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "studio.ownership.transferred",
+        entityType: "bridge_organization",
+        entityId: actor.organizationId,
+        metadata: { organizationId: actor.organizationId, previousOwnerUserId: actor.userId, newOwnerUserId: data.targetUserId, reason: data.reason, explicitConfirmation: true },
+      }, tx);
+      return { ok: true };
+    });
+  });
