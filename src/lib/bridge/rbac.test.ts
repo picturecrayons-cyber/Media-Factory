@@ -9,7 +9,8 @@ const actor = (
   accountType: Actor["accountType"],
   internalRole: Actor["internalRole"] = null,
   emailVerified = true,
-): Actor => ({ userId, emailVerified, accountType, internalRole });
+  studioMembershipRole?: Actor["studioMembershipRole"],
+): Actor => ({ userId, emailVerified, accountType, internalRole, studioMembershipRole });
 const creator = (verified = true) => actor("creator-a", "independent_creator", null, verified);
 const studio = () => actor("studio-a", "studio");
 const buyer = () => actor("buyer-a", "buyer");
@@ -198,7 +199,7 @@ describe("PRD authorization matrix", () => {
 
   it("shares title access only with verified Studio accounts in the same Studio organization", () => {
     const member: Actor = {
-      ...actor("studio-member", "studio"),
+      ...actor("studio-member", "studio", null, true, "admin"),
       organizationId: "11111111-1111-4111-8111-111111111111",
     };
     const sameOrgTitle = {
@@ -225,6 +226,45 @@ describe("PRD authorization matrix", () => {
     assert.equal(canReadTitle({ ...member, emailVerified: false }, sameOrgTitle), false);
     assert.equal(canReadTitle({ ...member, accountType: "buyer" }, sameOrgTitle), false);
     assert.equal(canReadTitle(member, creatorOwnedSameName), false);
+  });
+
+  it("enforces active Studio membership roles for shared title access and mutation", () => {
+    const orgId = "11111111-1111-4111-8111-111111111111";
+    const title = {
+      ownerUserId: "studio-owner",
+      ownerAccountType: "studio" as const,
+      ownerOrganizationId: orgId,
+      status: "DRAFT" as const,
+    };
+    const sameOrg = (userId: string, role: NonNullable<Actor["studioMembershipRole"]>) => ({
+      ...actor(userId, "studio", null, true, role),
+      organizationId: orgId,
+    });
+    const owner = sameOrg("owner", "owner");
+    const studioAdmin = sameOrg("admin", "admin");
+    const producer = sameOrg("producer", "producer");
+    const dit = sameOrg("dit", "dit");
+    const genericMember = sameOrg("member", "member");
+    const suspended = { ...sameOrg("suspended", "admin"), organizationId: null, studioMembershipRole: null };
+
+    for (const permitted of [owner, studioAdmin, producer]) {
+      assert.equal(canReadTitle(permitted, title), true);
+      assert.equal(canMutateTitle(permitted, title, "title.update_own", "title.license"), true);
+      assert.equal(canOperateOnTitle(permitted, title, "title.update_own"), true);
+    }
+    assert.equal(canUploadTitleAssets(owner, title), true);
+    assert.equal(canUploadTitleAssets(studioAdmin, title), true);
+    assert.equal(canUploadTitleAssets(producer, title), false);
+
+    assert.equal(canReadTitle(genericMember, title), true);
+    assert.equal(canMutateTitle(genericMember, title, "title.update_own", "title.license"), false);
+    assert.equal(canOperateOnTitle(genericMember, title, "title.update_own"), false);
+    assert.equal(canUploadTitleAssets(genericMember, title), false);
+
+    assert.equal(canReadTitle(dit, title), false);
+    assert.equal(canMutateTitle(dit, title, "title.update_own", "title.license"), false);
+    assert.equal(canUploadTitleAssets(dit, title), false);
+    assert.equal(canReadTitle(suspended, title), false);
   });
 
   it("routes operators away from the super-admin dashboard", () => {
