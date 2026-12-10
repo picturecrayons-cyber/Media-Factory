@@ -17,8 +17,10 @@ test("only Studio owner, admin and producer can manage production operations", (
 test("DIT can read only assigned shoot events and never financial statements", () => {
   assert.equal(canReadAssignedStudioEvent("dit", "dit-user", "dit-user"), true);
   assert.equal(canReadAssignedStudioEvent("dit", "another-user", "dit-user"), false);
+  assert.equal(canViewStudioFinance("owner"), true);
+  assert.equal(canViewStudioFinance("admin"), true);
+  assert.equal(canViewStudioFinance("producer"), false);
   assert.equal(canViewStudioFinance("dit"), false);
-  assert.equal(canViewStudioFinance("producer"), true);
 });
 
 test("schedule windows reject invalid or non-positive durations", () => {

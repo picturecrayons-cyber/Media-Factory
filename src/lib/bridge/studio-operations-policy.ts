@@ -5,7 +5,7 @@ export function canManageStudioOperations(role: StudioMembershipRole): boolean {
 }
 
 export function canViewStudioFinance(role: StudioMembershipRole): boolean {
-  return canManageStudioOperations(role);
+  return role === "owner" || role === "admin";
 }
 
 export function canReadAssignedStudioEvent(
