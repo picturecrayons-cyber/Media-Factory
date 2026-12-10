@@ -29,6 +29,8 @@ export const listInvestorInvestments = createServerFn({ method: "GET" })
       id: string;
       title_id: string;
       title_name: string;
+      investor_user_id: string;
+      investor_organization_id: string | null;
       investment_reference: string | null;
       invested_amount_paise: number | string | null;
       participation_percent: number | string | null;
@@ -53,13 +55,13 @@ export const listInvestorInvestments = createServerFn({ method: "GET" })
         investorOrganizationId: row.investor_organization_id,
       })) return [];
       return [{
-      id: row.id,
-      titleId: row.title_id,
-      titleName: row.title_name,
-      investmentReference: row.investment_reference,
-      investedAmountPaise: row.invested_amount_paise,
-      participationPercent: row.participation_percent,
-      createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+        id: row.id,
+        titleId: row.title_id,
+        titleName: row.title_name,
+        investmentReference: row.investment_reference,
+        investedAmountPaise: row.invested_amount_paise,
+        participationPercent: row.participation_percent,
+        createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
       }];
     }) };
   });
