@@ -50,3 +50,18 @@ for each row execute function public.bridge_asset_versions_append_only();
 revoke all on public.bridge_asset_versions from public, anon, authenticated;
 revoke all on function public.bridge_asset_versions_append_only() from public, anon, authenticated;
 grant select, insert on public.bridge_asset_versions to service_role;
+
+-- SHA-256 for Bridge-sealed objects, including uploads that did not originate in DIT.
+-- Kept separate from DIT provenance fields because a content digest alone is not
+-- proof of an ingest-session/object association.
+alter table public.bridge_assets
+  add column if not exists content_sha256 text;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname='bridge_assets_content_sha256_check') then
+    alter table public.bridge_assets
+      add constraint bridge_assets_content_sha256_check
+      check (content_sha256 is null or content_sha256 ~ '^[a-f0-9]{64}$') not valid;
+  end if;
+end $$;
