@@ -48,13 +48,23 @@ export const updateStudioMemberRole = createServerFn({ method: "POST" })
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const managerRole = await lockAndAuthorizeManager(tx, actor);
-      const targets = await tx<{ membership_role: string; status: string }>`
-        select membership_role, status from bridge_organization_memberships
-        where organization_id = ${actor.organizationId}::uuid and user_id = ${data.targetUserId}
-        for update
+      const targets = await tx<{
+        membership_role: string; status: string; account_type: string;
+        internal_role: string | null; email_verified: boolean; profile_organization_id: string | null;
+      }>`
+        select m.membership_role, m.status, p.account_type, p.internal_role, p.email_verified,
+          p.organization_id::text as profile_organization_id
+        from bridge_organization_memberships m
+        join bridge_profiles p on p.user_id = m.user_id
+        where m.organization_id = ${actor.organizationId}::uuid and m.user_id = ${data.targetUserId}
+        for update of m, p
       `;
       const target = targets[0];
       if (!target || target.status !== "active") throw new Error("Target must be an active member of this Studio organization");
+      if (target.account_type !== "studio" || target.internal_role !== null || !target.email_verified ||
+          target.profile_organization_id !== actor.organizationId) {
+        throw new Error("Only a verified Studio account in this organization can receive Studio permissions");
+      }
       if (target.membership_role === "owner") throw new Error("Ownership can only change through the ownership-transfer workflow");
       if (managerRole !== "owner" && (target.membership_role === "admin" || data.role === "admin")) {
         throw new Error("Only the Studio owner can manage Admin access");
@@ -93,13 +103,23 @@ export const updateStudioMemberStatus = createServerFn({ method: "POST" })
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const managerRole = await lockAndAuthorizeManager(tx, actor);
-      const targets = await tx<{ membership_role: string; status: string }>`
-        select membership_role, status from bridge_organization_memberships
-        where organization_id = ${actor.organizationId}::uuid and user_id = ${data.targetUserId}
-        for update
+      const targets = await tx<{
+        membership_role: string; status: string; account_type: string;
+        internal_role: string | null; email_verified: boolean; profile_organization_id: string | null;
+      }>`
+        select m.membership_role, m.status, p.account_type, p.internal_role, p.email_verified,
+          p.organization_id::text as profile_organization_id
+        from bridge_organization_memberships m
+        join bridge_profiles p on p.user_id = m.user_id
+        where m.organization_id = ${actor.organizationId}::uuid and m.user_id = ${data.targetUserId}
+        for update of m, p
       `;
       const target = targets[0];
       if (!target) throw new Error("Target is not a member of this Studio organization");
+      if (target.account_type !== "studio" || target.internal_role !== null || !target.email_verified ||
+          target.profile_organization_id !== actor.organizationId) {
+        throw new Error("Only a verified Studio account in this organization can receive Studio permissions");
+      }
       if (target.membership_role === "owner") throw new Error("The owner must transfer ownership before access can change");
       if (managerRole !== "owner" && target.membership_role === "admin") {
         throw new Error("Only the Studio owner can change Admin access");
@@ -141,13 +161,23 @@ export const transferStudioOwnership = createServerFn({ method: "POST" })
       const managerRole = await lockAndAuthorizeManager(tx, actor);
       if (managerRole !== "owner") throw new Error("Only the current Studio owner can transfer ownership");
       if (data.targetUserId === actor.userId) throw new Error("Select another active Studio member");
-      const targets = await tx<{ membership_role: string; status: string }>`
-        select membership_role, status from bridge_organization_memberships
-        where organization_id = ${actor.organizationId}::uuid and user_id = ${data.targetUserId}
-        for update
+      const targets = await tx<{
+        membership_role: string; status: string; account_type: string;
+        internal_role: string | null; email_verified: boolean; profile_organization_id: string | null;
+      }>`
+        select m.membership_role, m.status, p.account_type, p.internal_role, p.email_verified,
+          p.organization_id::text as profile_organization_id
+        from bridge_organization_memberships m
+        join bridge_profiles p on p.user_id = m.user_id
+        where m.organization_id = ${actor.organizationId}::uuid and m.user_id = ${data.targetUserId}
+        for update of m, p
       `;
       const target = targets[0];
       if (!target || target.status !== "active") throw new Error("New owner must already be an active member of this Studio organization");
+      if (target.account_type !== "studio" || target.internal_role !== null || !target.email_verified ||
+          target.profile_organization_id !== actor.organizationId) {
+        throw new Error("New owner must be a verified Studio account, not an internal Bridge reviewer");
+      }
       const owners = await tx<{ count: number }>`
         select count(*)::int as count from bridge_organization_memberships
         where organization_id = ${actor.organizationId}::uuid and membership_role = 'owner' and status = 'active'
