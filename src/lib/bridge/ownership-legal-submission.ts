@@ -6,7 +6,7 @@ import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
-import { canEditOwnershipLegalClaim, canDecideOwnershipLegalPackage, canDecideOwnershipLegalIntake, canReadOwnershipLegalEvidence } from "./ownership-legal-submission-policy";
+import { canEditOwnershipLegalClaim, canInitiateExistingTitleClaim, canDecideOwnershipLegalPackage, canDecideOwnershipLegalIntake, canReadOwnershipLegalEvidence } from "./ownership-legal-submission-policy";
 import { ownershipPackageDigest } from "./ownership-legal-package-integrity";
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
@@ -217,6 +217,146 @@ function agreementText(payload: z.infer<typeof payloadSchema>, titleName: string
     "Electronic signature attestation: " + signedName + " | " + signedAt,
   ].join("\n");
 }
+
+/**
+ * Lets a verified Creator initiate a claim against an existing canonical title.
+ * This creates only a private claimant-intake record; it never changes title ownership.
+ */
+export const listClaimableExistingTitles = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) {
+      throw new Error("Verified Creator or Studio account required");
+    }
+    const sql = await getSql();
+    if (actor.accountType === "studio") {
+      if (!actor.organizationId) throw new Error("Active Studio organization required");
+      const membership = await sql<{ active: boolean }>`
+        select exists (
+          select 1 from bridge_organization_memberships
+          where organization_id = ${actor.organizationId}
+            and user_id = ${actor.userId}
+            and status = 'active'
+        ) as active
+      `;
+      if (!membership[0]?.active) throw new Error("Active Studio organization membership required");
+    }
+    const rows = await sql<{
+      id: string; name: string; year: number | null; language: string | null; status: string;
+    }>`
+      select t.id,t.name,t.year,t.language,t.status
+      from bridge_titles t
+      where t.status <> 'ARCHIVED'
+        and t.owner_user_id is distinct from ${actor.userId}
+        and not (
+          ${actor.accountType === "studio" && Boolean(actor.organizationId)}
+          and t.owner_organization_id = ${actor.organizationId ?? null}
+        )
+        and not exists (
+          select 1 from bridge_title_owner_submissions s
+          where s.title_id=t.id
+            and s.owner_user_id=${actor.userId}
+            and s.details->>'mapping_type'='creator_workspace_ownership_claim'
+        )
+      order by t.name asc,t.id asc
+      limit 500
+    `;
+    return { titles: rows };
+  });
+
+export const startMyOwnershipLegalClaim = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8).max(128) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) {
+      throw new Error("Verified Creator or Studio account required");
+    }
+    const sql = await getSql();
+    return await sql.transaction(async (tx) => {
+      const titles = await tx<{
+        id: string; name: string; status: string; year: number | null; language: string | null;
+        runtime_minutes: number | null; synopsis: string | null; owner_user_id: string;
+        owner_organization_id: string | null;
+      }>`
+        select id,name,status,year,language,runtime_minutes,synopsis,owner_user_id,owner_organization_id
+        from bridge_titles where id=${data.titleId} for update
+      `;
+      const title = titles[0];
+      if (!title || title.status === "ARCHIVED") throw new Error("Existing claimable title not found");
+      if (!canInitiateExistingTitleClaim({
+        actorRole: actor.internalRole,
+        accountType: actor.accountType,
+        actorUserId: actor.userId,
+        canonicalOwnerUserId: title.owner_user_id,
+      })) throw new Error("You cannot initiate a claim against a title already owned by this account");
+      if (actor.accountType === "studio") {
+        if (!actor.organizationId) throw new Error("Active Studio organization required");
+        const membership = await tx<{ active: boolean }>`
+          select exists (
+            select 1 from bridge_organization_memberships
+            where organization_id=${actor.organizationId}
+              and user_id=${actor.userId}
+              and status='active'
+          ) as active
+        `;
+        if (!membership[0]?.active) throw new Error("Active Studio organization membership required");
+      }
+      const existing = await tx<{ id: string }>`
+        select id from bridge_title_owner_submissions
+        where title_id=${title.id} and owner_user_id=${actor.userId}
+          and details->>'mapping_type'='creator_workspace_ownership_claim'
+        limit 1
+      `;
+      if (existing[0]) return { created: false as const, titleId: title.id, titleName: title.name };
+      const versions = await tx<{ version: number }>`
+        select coalesce(max(package_version),0)::int as version
+        from bridge_title_owner_submissions where title_id=${title.id}
+      `;
+      const version = Number(versions[0]?.version ?? 0) + 1;
+      const claimId = randomUUID().replaceAll("-", "");
+      const details = {
+        mapping_type: "creator_workspace_ownership_claim",
+        claim_origin: "claimant_initiated",
+        canonical_title_id: title.id,
+      };
+      const snapshot = {
+        schemaVersion: 1,
+        submissionKind: "existing_title_ownership_claim",
+        title: {
+          id: title.id, name: title.name, statusAtClaim: title.status,
+          year: title.year, language: title.language,
+          runtimeMinutes: title.runtime_minutes, synopsis: title.synopsis,
+          canonicalOwnerUserId: title.owner_user_id,
+          canonicalOwnerOrganizationId: title.owner_organization_id,
+        },
+        claimant: { userId: actor.userId, accountType: actor.accountType, organizationId: actor.organizationId ?? null },
+        claimOrigin: "claimant_initiated",
+      };
+      await tx`
+        insert into bridge_title_owner_submissions
+          (id,title_id,owner_user_id,owner_organization_id,details,package_version,
+           package_snapshot,submission_status,submitted_at,submitted_by,updated_by,updated_at)
+        values (
+          ${claimId},${title.id},${actor.userId},
+          ${actor.accountType === "studio" ? actor.organizationId : null},
+          ${JSON.stringify(details)}::jsonb,${version},${JSON.stringify(snapshot)}::jsonb,
+          'DRAFT',null,null,${actor.userId},now()
+        )
+      `;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "owner_legal_submission.claim_initiated",
+        entityType: "bridge_title",
+        entityId: title.id,
+        metadata: { claimId, packageVersion: version, claimOrigin: "claimant_initiated" },
+      }, tx);
+      return { created: true as const, titleId: title.id, titleName: title.name };
+    });
+  });
 
 export const listMyOwnershipLegalClaims = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
