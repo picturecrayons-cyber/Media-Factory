@@ -295,7 +295,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   <div className="grid gap-3 sm:grid-cols-2">
                     {[
                       ["Film title", title.name || "Pending", "Canonical title record", Boolean(title.name)],
-                      ["Title owner", `${title.ownerAccountType === "studio" ? "Studio" : "Creator"} · ${title.ownerUserId}`, "Canonical title owner fields", Boolean(title.ownerUserId)],
+                      ["Title owner", workflow.data?.owner?.organization_name || workflow.data?.owner?.display_name || `${title.ownerAccountType === "studio" ? "Studio" : "Creator"} · ${title.ownerUserId}`, `Canonical owner profile · ${title.ownerAccountType === "studio" ? "Studio" : "Creator"}`, Boolean(title.ownerUserId)],
                       ["Language", title.language || "Pending", "Title metadata", Boolean(title.language)],
                       ["Territory", latestGrant?.territories?.join(", ") || "Pending", "Saved rights grant", Boolean(latestGrant?.territories?.length)],
                       ["Exclusivity", latestGrant?.exclusivity || "Pending", "Saved rights grant", Boolean(latestGrant?.exclusivity)],
