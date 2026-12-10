@@ -71,7 +71,9 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
     const terms = grant?.evidence?.map((item) => item.commercialTerms as Record<string, unknown> | undefined).find(Boolean);
     const amount = (type: string) => ledger.filter((row) => row.entry_type === type).reduce((sum, row) => sum + Number(row.amount_paise), 0);
     const providerFeesFromPayments = payments.reduce((sum, row) => sum + Number(row.provider_fee_paise ?? 0), 0);
-    const providerTaxFromPayments = payments.reduce((sum, row) => sum + Number(row.provider_tax_paise ?? 0), 0);
+    const providerFeeTaxFromPayments = payments.reduce((sum, row) => sum + Number(row.provider_tax_paise ?? 0), 0);
+    const refundedFromPayments = payments.reduce((sum, row) => sum + Number(row.refunded_amount_paise ?? 0), 0);
+    const chargebacksFromPayments = payments.reduce((sum, row) => sum + Number(row.chargeback_amount_paise ?? 0), 0);
     const snapshot = {
       title: { id: title.id, name: title.name },
       period: { start: data.periodStart, end: data.periodEnd },
@@ -83,10 +85,11 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
       },
       totalsPaise: {
         revenue: amount("REVENUE"),
-        refunds: amount("REFUND"),
-        tax: amount("TAX") || providerTaxFromPayments,
+        refunds: amount("REFUND") || refundedFromPayments,
+        tax: amount("TAX"),
         providerFees: amount("PAYMENT_FEE") || providerFeesFromPayments,
-        chargebacks: amount("CHARGEBACK"),
+        providerFeeTax: providerFeeTaxFromPayments,
+        chargebacks: amount("CHARGEBACK") || chargebacksFromPayments,
         settlements: amount("SETTLEMENT"),
       },
       paymentEvidence: payments.map((row) => ({
@@ -114,7 +117,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         note: "Snapshot is not a payout instruction. External settlement evidence and independent reconciliation are still required.",
       },
     };
-    const canonical = JSON.stringify({ ledger: ledger.map((row) => [row.id, row.entry_type, row.amount_paise]), payments: payments.map((row) => [row.id, row.status, row.amount_paise, row.refunded_amount_paise, row.chargeback_amount_paise]) });
+    const canonical = JSON.stringify({ ledger: ledger.map((row) => [row.id, row.entry_type, row.amount_paise]), payments: payments.map((row) => [row.id, row.status, row.amount_paise, row.provider_fee_paise, row.provider_tax_paise, row.refunded_amount_paise, row.chargeback_amount_paise]) });
     const sourceHash = createHash("sha256").update(canonical).digest("hex");
     const [saved] = await sql<{ id: string; created_at: string }>`
       insert into bridge_tvod_reconciliation_snapshots(title_id,period_start,period_end,source_hash,status,snapshot,created_by)
