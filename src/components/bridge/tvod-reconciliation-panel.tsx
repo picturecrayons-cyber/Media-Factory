@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listTitles } from "@/lib/bridge/titles";
 import { createTvodReconciliationSnapshot, listTvodReconciliationSnapshots } from "@/lib/bridge/tvod-reconciliation";
+import { TvodSettlementEvidencePanel } from "@/components/bridge/tvod-settlement-evidence-panel";
 
 function dateOnly(date: Date) { return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0"); }
 
@@ -57,6 +58,7 @@ export function TvodReconciliationPanel() {
           </div>
           <p className="text-sm">Allocation: <strong>{latestSnapshot.allocation?.status ?? "NOT CALCULATED"}</strong> — {latestSnapshot.allocation?.reason}</p>
           <p className="text-sm">Settlement: <strong>{latestSnapshot.settlement?.status ?? "UNVERIFIED"}</strong> — {latestSnapshot.settlement?.note}</p>
+          <TvodSettlementEvidencePanel titleId={selectedTitleId} snapshotId={latest.id} />
           <details><summary className="cursor-pointer text-sm font-semibold">Snapshot evidence</summary><pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-elevated p-3 text-xs whitespace-pre-wrap">{JSON.stringify(latestSnapshot, null, 2)}</pre></details>
         </div>
       ) : null}
