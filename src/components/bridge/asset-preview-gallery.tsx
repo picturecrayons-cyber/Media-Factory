@@ -8,6 +8,12 @@ type PreviewAsset = {
   contentType: string | null;
   byteSize: number | null;
   verified: boolean;
+  fileName?: string;
+  checksum?: string | null;
+  createdBy?: string | null;
+  createdAt?: string;
+  storageState?: string | null;
+  restoreState?: string | null;
 };
 
 function mediaType(asset: PreviewAsset): "video" | "image" | "pdf" | "subtitle" | "other" {
@@ -122,7 +128,7 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
                   <th className="px-3 py-3 font-semibold">Asset</th>
                   <th className="px-3 py-3 font-semibold">Format</th>
                   <th className="px-3 py-3 font-semibold">Size</th>
-                  <th className="px-3 py-3 font-semibold">Storage status</th>
+                  <th className="px-3 py-3 font-semibold">Provenance / integrity</th>
                   <th className="px-3 py-3 text-right font-semibold">Preview</th>
                 </tr>
               </thead>
@@ -132,15 +138,20 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
                   return (
                     <tr key={asset.id} className="border-b border-line last:border-0">
                       <td className="px-3 py-3">
-                        <p className="font-medium capitalize">{label(asset.kind)}</p>
-                        <p className="mt-1 font-mono text-[10px] text-muted">ID {asset.id}</p>
+                        <p className="font-medium">{asset.fileName || label(asset.kind)}</p>
+                        <p className="mt-1 text-xs capitalize text-muted">{label(asset.kind)} · ID {asset.id}</p>
                       </td>
                       <td className="px-3 py-3 text-xs text-muted">{asset.contentType || type.toUpperCase()}</td>
                       <td className="px-3 py-3 text-xs text-muted">{prettySize(asset.byteSize)}</td>
                       <td className="px-3 py-3">
-                        <span className="rounded-full border border-line px-2 py-1 text-[11px] font-medium">
-                          {asset.verified ? "VERIFIED — object size recorded" : "NOT VERIFIED"}
-                        </span>
+                        <p className="text-xs font-medium">{asset.verified ? "VERIFIED" : "NOT VERIFIED"}</p>
+                        <p className="mt-1 text-[10px] text-muted">Storage: {asset.storageState || "NOT RECORDED"} · Restore: {asset.restoreState || "NOT RECORDED"}</p>
+                        <p className="mt-1 text-[10px] text-muted">Uploaded by: {asset.createdBy || "NOT RECORDED"}</p>
+                        <p className="mt-1 text-[10px] text-muted">{asset.createdAt ? new Date(asset.createdAt).toLocaleString() : "Timestamp unavailable"}</p>
+                        <details className="mt-1 text-[10px] text-muted">
+                          <summary className="cursor-pointer">Integrity checksum</summary>
+                          <code className="mt-1 block break-all">{asset.checksum || "NOT RECORDED"}</code>
+                        </details>
                       </td>
                       <td className="px-3 py-3 text-right">
                         <button
@@ -160,7 +171,7 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
           </div>
         )}
         <p className="mt-4 text-xs text-muted">
-          This view reports the fields currently supplied by the asset register. Checksum, asset-version lineage, source provenance and cross-title association certification are not exposed here yet; a positive size alone is not a complete integrity certification.
+          This register shows the provenance and integrity fields currently available from Bridge. Asset-version lineage, original-object lineage, and cross-title association certification still require the versioned asset workflow and independent reconciliation.
         </p>
       </section>
 
