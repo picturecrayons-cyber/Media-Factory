@@ -7,6 +7,7 @@ import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewDa
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
 import { loopLicenseInput } from "./workflow-policy";
+import { GENERAL_DEFAULT_RIGHTS_TEMPLATE, defaultRightsWindowEnd } from "./rights-template";
 import { GENERAL_DEFAULT_RIGHTS_TEMPLATE } from "./rights-template";
 import { createHash } from "node:crypto";
 
@@ -68,7 +69,8 @@ export async function saveLoopLicense(
   const termYears = GENERAL_DEFAULT_RIGHTS_TEMPLATE.termYears;
   const shares = [data.rightsOwnerSharePct, data.bridgePoolSharePct, data.bridgeShareOfBridgePoolPct, data.loopShareOfBridgePoolPct];
   if (shares.some((value) => !Number.isInteger(value) || value < 0 || value > 100) ||
-      shares.reduce((sum, value) => sum + value, 0) !== 100)
+      data.rightsOwnerSharePct + data.bridgePoolSharePct !== 100 ||
+      data.bridgeShareOfBridgePoolPct + data.loopShareOfBridgePoolPct !== 100)
     throw new Error("Custom revenue shares must be explicitly allocated and total 100%");
   if (!data.exploitationModel.trim() || !data.netReceiptsDefinition.trim() || !data.agreementVersion.trim())
     throw new Error("Exploitation model, Net Receipts definition and agreement version are required");
@@ -271,7 +273,8 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
     throw new Error("Owner acceptance requires the complete immutable title-specific agreement and commercial-terms snapshot");
   const shares = [terms.rightsOwnerSharePct, terms.bridgePoolSharePct, terms.bridgeShareOfBridgePoolPct, terms.loopShareOfBridgePoolPct];
   if (shares.some((value) => value === undefined || !Number.isFinite(value) || value < 0 || value > 100) ||
-      shares.reduce((sum, value) => sum + Number(value), 0) !== 100)
+      Number(terms.rightsOwnerSharePct ?? -1) + Number(terms.bridgePoolSharePct ?? -1) !== 100 ||
+      Number(terms.bridgeShareOfBridgePoolPct ?? -1) + Number(terms.loopShareOfBridgePoolPct ?? -1) !== 100)
     throw new Error("Custom revenue shares must be explicitly allocated and total exactly 100%");
   const [grant] = await tx<{ status: string }>`select status from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("The associated rights grant is no longer a draft");
@@ -339,7 +342,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (!terms || terms.agreementVersion !== lic.agreement_version || !terms.exploitationModel ||
       !terms.netReceiptsDefinition ||
       shares.some((value) => value === undefined || !Number.isFinite(value) || value < 0 || value > 100) ||
-      shares.reduce((sum, value) => sum + Number(value), 0) !== 100)
+      Number(terms.rightsOwnerSharePct ?? -1) + Number(terms.bridgePoolSharePct ?? -1) !== 100 ||
+      Number(terms.bridgeShareOfBridgePoolPct ?? -1) + Number(terms.loopShareOfBridgePoolPct ?? -1) !== 100)
     throw new Error("Approved terms must match the owner-accepted commercial agreement and total 100%");
   if (grant.exclusivity !== "NON_EXCLUSIVE" || !grant.territories.length || !grant.languages.length)
     throw new Error("Non-exclusive rights, territory and language scope are required");
