@@ -8,7 +8,7 @@ export const Route = createFileRoute("/submit-concept")({ component: SubmitConce
 
 function SubmitConcept() {
   return (
-    <RequireBridge allow="studio">
+    <RequireBridge allow="creator_or_studio">
       {(actor) => (
         <BridgeShell actor={actor} title="Story / Concept submission">
           <main className="mx-auto max-w-3xl space-y-6">
