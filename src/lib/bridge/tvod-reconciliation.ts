@@ -60,6 +60,32 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         and created_at < ${data.periodEnd}::timestamptz
       order by created_at,id
     `;
+    const loopEvents = await sql<{
+      event_id: string; event_name: string; razorpay_payment_id: string | null; status: string;
+      payload: Record<string, unknown>; received_at: string; processed_at: string | null;
+    }>`
+      select distinct e.event_id,e.event_name,e.razorpay_payment_id,e.status,e.payload,
+        e.received_at::text,e.processed_at::text
+      from loop_payment_events e
+      left join loop_titles lt on lt.id = nullif(e.payload->>'title_id','')::uuid
+      left join bridge_payments bp on bp.provider_payment_id = e.razorpay_payment_id
+      where (lt.bridge_title_id = ${data.titleId} or bp.title_id = ${data.titleId})
+        and e.received_at >= ${data.periodStart}::timestamptz
+        and e.received_at < ${data.periodEnd}::timestamptz
+      order by e.received_at,e.event_id
+    `;
+    const entitlements = await sql<{
+      access_type: string; purchased_at: string; expires_at: string | null;
+      payment_transaction_id: string; status: string;
+    }>`
+      select e.access_type,e.purchased_at::text,e.expires_at::text,e.payment_transaction_id,e.status
+      from loop_user_tvod_entitlements e
+      join loop_titles lt on lt.id = e.title_id
+      where lt.bridge_title_id = ${data.titleId}
+        and e.purchased_at >= ${data.periodStart}::timestamptz
+        and e.purchased_at < ${data.periodEnd}::timestamptz
+      order by e.purchased_at,e.id
+    `;
     const [grant] = await sql<{ id: string; evidence: Array<Record<string, unknown>> | null; media: string[] | null }>`
       select id::text,evidence,media from bridge_rights_grants
       where title_id = ${data.titleId} and status = 'VALID'
@@ -81,6 +107,8 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         ledgerRows: ledger.length,
         paymentRows: payments.length,
         verifiedPaymentRows: payments.filter((row) => row.status === "captured" && row.verified_at).length,
+        loopPaymentEvents: loopEvents.length,
+        loopEntitlements: entitlements.length,
         ledgerEntryIds: ledger.map((row) => row.id),
       },
       totalsPaise: {
@@ -92,6 +120,24 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         chargebacks: amount("CHARGEBACK") || chargebacksFromPayments,
         settlements: amount("SETTLEMENT"),
       },
+      loopPaymentEvents: loopEvents.map((event) => ({
+        eventId: event.event_id,
+        eventName: event.event_name,
+        providerPaymentId: event.razorpay_payment_id,
+        status: event.status,
+        titleId: typeof event.payload.title_id === "string" ? event.payload.title_id : null,
+        orderId: typeof event.payload.order_id === "string" ? event.payload.order_id : null,
+        refundId: typeof event.payload.refund_id === "string" ? event.payload.refund_id : null,
+        receivedAt: event.received_at,
+        processedAt: event.processed_at,
+      })),
+      entitlementEvidence: entitlements.map((row) => ({
+        accessType: row.access_type,
+        purchasedAt: row.purchased_at,
+        expiresAt: row.expires_at,
+        paymentTransactionId: row.payment_transaction_id,
+        status: row.status,
+      })),
       paymentEvidence: payments.map((row) => ({
         paymentId: row.id, purpose: row.purpose, status: row.status,
         amountPaise: Number(row.amount_paise), currency: row.currency,
@@ -117,7 +163,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         note: "Snapshot is not a payout instruction. External settlement evidence and independent reconciliation are still required.",
       },
     };
-    const canonical = JSON.stringify({ ledger: ledger.map((row) => [row.id, row.entry_type, row.amount_paise]), payments: payments.map((row) => [row.id, row.status, row.amount_paise, row.provider_fee_paise, row.provider_tax_paise, row.refunded_amount_paise, row.chargeback_amount_paise]) });
+    const canonical = JSON.stringify({ ledger: ledger.map((row) => [row.id, row.entry_type, row.amount_paise]), payments: payments.map((row) => [row.id, row.status, row.amount_paise, row.provider_fee_paise, row.provider_tax_paise, row.refunded_amount_paise, row.chargeback_amount_paise]), loopEvents: loopEvents.map((row) => [row.event_id, row.status, row.razorpay_payment_id, row.payload]), entitlements: entitlements.map((row) => [row.payment_transaction_id, row.status, row.purchased_at, row.expires_at]) });
     const sourceHash = createHash("sha256").update(canonical).digest("hex");
     const [saved] = await sql<{ id: string; created_at: string }>`
       insert into bridge_tvod_reconciliation_snapshots(title_id,period_start,period_end,source_hash,status,snapshot,created_by)
