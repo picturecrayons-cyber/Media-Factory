@@ -18,6 +18,7 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
+import { OwnershipLegalReviewQueue } from "@/components/bridge/creator-ownership-legal-submission";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
 
@@ -33,6 +34,9 @@ function Internal() {
             canInvite={hasPermission(actor, "users.invite_internal")}
             canPublish={hasPermission(actor, "loop.publish")}
             canRevoke={hasPermission(actor, "loop.revoke")}
+            canViewLegal={["admin", "legal_reviewer", "super_admin"].includes(actor.internalRole ?? "")}
+            canDecideLegal={actor.internalRole === "legal_reviewer"}
+            canIntakeLegal={actor.internalRole === "super_admin"}
           />
         </BridgeShell>
       )}
@@ -44,10 +48,16 @@ function InternalBody({
   canInvite,
   canPublish,
   canRevoke,
+  canViewLegal,
+  canDecideLegal,
+  canIntakeLegal,
 }: {
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
+  canViewLegal: boolean;
+  canDecideLegal: boolean;
+  canIntakeLegal: boolean;
 }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
@@ -59,6 +69,8 @@ function InternalBody({
     <div className="grid gap-12">
       {/* 1. Master Distribution Desk */}
       <DistributionDesk canPublish={canPublish} canRevoke={canRevoke} />
+
+      {canViewLegal ? <OwnershipLegalReviewQueue canView={canViewLegal} canDecide={canDecideLegal} canIntake={canIntakeLegal} /> : null}
 
       {/* 2. Team Invitation Module */}
       {canInvite ? <InviteForm /> : null}
