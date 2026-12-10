@@ -426,7 +426,7 @@ export const updateTitle = createServerFn({ method: "POST" })
     z.object({
       id: z.string().min(8),
       name: z.string().min(1).max(160).optional(),
-      nameMl: z.string().max(160).optional(),
+      nameMl: z.string().max(160).nullable().optional(),
       synopsis: z.string().max(4000).optional(),
       language: z.string().min(2).max(40).optional(),
       masterLanguage: z.enum(MASTER_LANGUAGES).nullable().optional(),
