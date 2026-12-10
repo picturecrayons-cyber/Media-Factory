@@ -116,17 +116,13 @@ function Home() {
         <section aria-labelledby="distribution-partners-heading" className="border-b border-line bg-white py-10 sm:py-12">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
             <div className="mx-auto max-w-5xl">
-              <h2 id="distribution-partners-heading" className="text-center text-xs font-semibold uppercase tracking-[0.2em] text-muted">Distribution &amp; Technology Partners</h2>
-              <div className="mt-5 grid gap-3 md:grid-cols-3">
+              <h2 id="distribution-partners-heading" className="text-center text-xs font-semibold uppercase tracking-[0.2em] text-muted">Distribution &amp; Streaming Destinations</h2>
+              <div className="mt-5 grid gap-3 md:grid-cols-2">
                 <article className="flex min-h-32 items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
                   <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" aria-label="Visit Crayons Loop" className="flex h-16 w-28 shrink-0 items-center justify-center">
                     <img src="/brand/crayons-loop-logo.png" alt="Crayons Loop" className="max-h-14 max-w-28 object-contain" loading="lazy" />
                   </a>
                   <div><p className="font-display text-lg font-semibold text-fg">Crayons Loop</p><p className="mt-1 text-xs text-muted">Consumer streaming destination</p><a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">Visit Loop ↗</a></div>
-                </article>
-                <article className="flex min-h-32 items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
-                  <a href="https://www.muvi.com/" target="_blank" rel="noreferrer" aria-label="Visit Muvi" className="flex h-16 w-28 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-3"><span className="text-xl font-semibold tracking-tight text-fg">Muvi</span></a>
-                  <div><p className="font-semibold text-fg">Muvi</p><p className="mt-1 text-xs font-medium text-muted">Streaming Technology &amp; Studio Infrastructure Partner</p><a href="https://www.muvi.com/marketplace/partners/crayons-bridge/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">View partnership ↗</a></div>
                 </article>
                 <article className="flex min-h-32 items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
                   <a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" aria-label="Visit BookMyShow" className="flex h-16 w-28 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-3"><span className="text-sm font-bold tracking-tight text-fg">BOOKMYSHOW</span></a>
