@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { canInspectTitleEvidence, canReviewTitleEvidence, isTitleEvidenceChecklistReady, requiredProfileRole } from "./title-evidence-policy.ts";
+
+const creator = { userId: "creator", internalRole: null };
+const legal = { userId: "legal-1", internalRole: "legal_reviewer" };
+const qc = { userId: "qc-1", internalRole: "qc_reviewer" };
+const admin = { userId: "admin-1", internalRole: "admin" };
+const superAdmin = { userId: "root-1", internalRole: "super_admin" };
+
+test("maps evidence disciplines to distinct internal reviewer roles", () => {
+  assert.equal(requiredProfileRole("LEGAL"), "legal_reviewer");
+  assert.equal(requiredProfileRole("RIGHTS"), "legal_reviewer");
+  assert.equal(requiredProfileRole("QC"), "qc_reviewer");
+  assert.equal(requiredProfileRole("DISTRIBUTION"), "admin");
+});
+
+test("Creator/Studio owner identities cannot inspect private evidence", () => {
+  assert.equal(canInspectTitleEvidence({ actor: creator, reviewerRole: "LEGAL", assigned: true }), false);
+});
+
+test("reviewers can inspect only an assigned title and matching discipline", () => {
+  assert.equal(canInspectTitleEvidence({ actor: legal, reviewerRole: "LEGAL", assigned: true }), true);
+  assert.equal(canInspectTitleEvidence({ actor: legal, reviewerRole: "QC", assigned: true }), false);
+  assert.equal(canInspectTitleEvidence({ actor: qc, reviewerRole: "QC", assigned: false }), false);
+});
+
+test("Internal Admin and Super Admin can inspect but do not gain review authority", () => {
+  assert.equal(canInspectTitleEvidence({ actor: admin, reviewerRole: "LEGAL", assigned: false }), true);
+  assert.equal(canInspectTitleEvidence({ actor: superAdmin, reviewerRole: "QC", assigned: false }), true);
+  assert.equal(canReviewTitleEvidence({ actor: admin, reviewerRole: "LEGAL", assigned: true, ownerUserId: "creator", uploadedBy: "creator" }), false);
+  assert.equal(canReviewTitleEvidence({ actor: superAdmin, reviewerRole: "QC", assigned: true, ownerUserId: "creator", uploadedBy: "creator" }), false);
+});
+
+test("review actions require the assigned role and forbid self-review", () => {
+  assert.equal(canReviewTitleEvidence({ actor: legal, reviewerRole: "LEGAL", assigned: false, ownerUserId: "creator", uploadedBy: "creator" }), false);
+  assert.equal(canReviewTitleEvidence({ actor: legal, reviewerRole: "LEGAL", assigned: true, ownerUserId: "legal-1", uploadedBy: "creator" }), false);
+  assert.equal(canReviewTitleEvidence({ actor: legal, reviewerRole: "LEGAL", assigned: true, ownerUserId: "creator", uploadedBy: "legal-1" }), false);
+  assert.equal(canReviewTitleEvidence({ actor: legal, reviewerRole: "LEGAL", assigned: true, ownerUserId: "creator", uploadedBy: "creator" }), true);
+});
+
+test("QC reviewer cannot approve Legal evidence and Legal reviewer cannot approve QC evidence", () => {
+  assert.equal(canReviewTitleEvidence({ actor: qc, reviewerRole: "LEGAL", assigned: true, ownerUserId: "creator", uploadedBy: "creator" }), false);
+  assert.equal(canReviewTitleEvidence({ actor: legal, reviewerRole: "QC", assigned: true, ownerUserId: "creator", uploadedBy: "creator" }), false);
+});
+
+test("Loop evidence gate fails closed until every title requirement is VERIFIED", () => {
+  assert.equal(isTitleEvidenceChecklistReady(0, 0), false);
+  assert.equal(isTitleEvidenceChecklistReady(4, 3), false);
+  assert.equal(isTitleEvidenceChecklistReady(4, 4), true);
+  assert.equal(isTitleEvidenceChecklistReady(4, 5), false);
+});
