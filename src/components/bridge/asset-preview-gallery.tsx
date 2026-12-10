@@ -73,7 +73,7 @@ export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
   );
 }
 
-export function AssetPreviewGallery({ assets, canReplace = false, onReplaced }: { assets: PreviewAsset[]; canReplace?: boolean; onReplaced?: () => void }) {
+export function AssetPreviewGallery({ assets, canReplace = false, hasMore = false, loadingMore = false, onLoadMore, onReplaced }: { assets: PreviewAsset[]; canReplace?: boolean; hasMore?: boolean; loadingMore?: boolean; onLoadMore?: () => void; onReplaced?: () => void }) {
   const [selected, setSelected] = useState<PreviewAsset | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [loadingId, setLoadingId] = useState<string | null>(null);
@@ -221,6 +221,7 @@ export function AssetPreviewGallery({ assets, canReplace = false, onReplaced }: 
         <p className="mt-4 text-xs text-muted">
           This register shows the provenance and integrity fields currently available from Bridge. Asset-version lineage, original-object lineage, and cross-title association certification still require the versioned asset workflow and independent reconciliation.
         </p>
+        {hasMore ? <div className="mt-4 text-center"><button type="button" disabled={loadingMore} onClick={onLoadMore} className="rounded-full border border-line px-4 py-2 text-xs font-semibold">{loadingMore ? "Loading…" : "Load more assets"}</button></div> : null}
         {replacementTarget ? (
           <div className="mt-5 rounded-xl border border-line bg-elevated p-4">
             <h4 className="font-semibold">Create a new immutable version</h4>
