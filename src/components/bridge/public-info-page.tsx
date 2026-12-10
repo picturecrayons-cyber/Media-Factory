@@ -38,7 +38,7 @@ export function PublicInfoPage({
           ) : null}
         </header>
         <div className="space-y-7">
-          {sections.map((section, index) => (
+          {sections.map((section) => (
             <section key={section.title} className="space-y-3">
               <h2 className="font-display text-xl font-semibold text-fg">{section.title}</h2>
               {section.paragraphs?.map((paragraph) => <p key={paragraph} className="text-sm leading-7 text-muted">{paragraph}</p>)}
