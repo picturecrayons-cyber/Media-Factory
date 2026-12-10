@@ -313,7 +313,13 @@ it("reserves final approval, duplicate merge, and Loop publication to Super Admi
 describe("owner-only title asset upload controls", () => {
   it("allows only the owning Creator/Studio account to use the title workspace uploader", () => {
     assert.equal(canUploadTitleAssets(creator(), { ownerUserId: "creator-a" }), true);
-    assert.equal(canUploadTitleAssets(studio(), { ownerUserId: "studio-a" }), true);
+    assert.equal(
+      canUploadTitleAssets(
+        { ...studio(), organizationId: "studio-org" },
+        { ownerUserId: "studio-a", ownerAccountType: "studio", ownerOrganizationId: "studio-org" },
+      ),
+      true,
+    );
     assert.equal(canUploadTitleAssets(admin(), { ownerUserId: "creator-a" }), false);
     assert.equal(canUploadTitleAssets(superAdmin(), { ownerUserId: "creator-a" }), false);
     assert.equal(canUploadTitleAssets(legal, { ownerUserId: "creator-a" }), false);
