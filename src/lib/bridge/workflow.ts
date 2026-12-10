@@ -358,7 +358,9 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
             new Date(g.window_end).getTime() > at &&
             new Date(g.reviewed_at).getTime() <= at,
         );
-        const terms = candidates.length === 1 ? candidates[0].evidence?.[0]?.commercialTerms : null;
+        const terms = candidates.length === 1
+          ? candidates[0].evidence?.find((entry) => entry.commercialTerms)?.commercialTerms
+          : null;
         const ownerShare = terms?.rightsOwnerSharePct;
         const loopShare = terms?.distributorSharePct;
         const validSplit =
