@@ -302,7 +302,7 @@ test("concurrent reviewer calls cannot approve the same lifecycle twice", async 
   }
 });
 
-test("verified Super Admin can approve their own license draft as the single Bridge approval authority", async () => {
+test("generic Legal approval stays disabled even for Super Admin", async () => {
   const f = await fixture();
   try {
     const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
@@ -340,7 +340,7 @@ test("verified Super Admin can approve their own license draft as the single Bri
   }
 });
 
-test("license author cannot approve their own agreement", async () => {
+test("legacy Legal workflow cannot approve a draft regardless of author", async () => {
   const f = await fixture();
   try {
     const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
