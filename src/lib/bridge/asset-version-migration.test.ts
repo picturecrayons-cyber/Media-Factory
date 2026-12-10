@@ -8,6 +8,10 @@ const migration = readFileSync(
   join(process.cwd(), "supabase/migrations/20261211110000_bridge_immutable_asset_versions.sql"),
   "utf8",
 );
+const privilegeMigration = readFileSync(
+  join(process.cwd(), "supabase/migrations/20261211130000_bridge_asset_lineage_service_role_privilege_lockdown.sql"),
+  "utf8",
+);
 
 async function baseDatabase(withTechnicalVersionTable: boolean) {
   const db = new PGlite();
@@ -64,6 +68,29 @@ for (const withTechnicalVersionTable of [true, false]) {
     const db = await baseDatabase(withTechnicalVersionTable);
     try {
       await db.exec(migration);
+      // Reproduce Supabase's broad public-schema default ACL, then prove the
+      // follow-up migration narrows service_role to SELECT + INSERT only.
+      await db.exec("grant all privileges on table bridge_asset_lineage to service_role;");
+      await db.exec(privilegeMigration);
+      const privileges = await db.query<{
+        can_select: boolean;
+        can_insert: boolean;
+        can_update: boolean;
+        can_delete: boolean;
+        can_truncate: boolean;
+      }>(`select
+        has_table_privilege('service_role','public.bridge_asset_lineage','SELECT') as can_select,
+        has_table_privilege('service_role','public.bridge_asset_lineage','INSERT') as can_insert,
+        has_table_privilege('service_role','public.bridge_asset_lineage','UPDATE') as can_update,
+        has_table_privilege('service_role','public.bridge_asset_lineage','DELETE') as can_delete,
+        has_table_privilege('service_role','public.bridge_asset_lineage','TRUNCATE') as can_truncate`);
+      assert.deepEqual(privileges.rows[0], {
+        can_select: true,
+        can_insert: true,
+        can_update: false,
+        can_delete: false,
+        can_truncate: false,
+      });
       const rows = await db.query<{
         asset_id: string;
         lineage_root_asset_id: string;
