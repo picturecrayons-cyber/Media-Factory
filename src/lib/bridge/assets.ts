@@ -303,6 +303,15 @@ export const requestAssetReplacement = createServerFn({ method: "POST" })
     if (source.latest_asset_id !== source.id) throw new Error("Only the latest asset version can be replaced");
     const title = await loadTitle(source.title_id);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    const ingestValidation = validateOttIngestFile({
+      kind: source.kind as OttIngestKind,
+      filename: data.filename,
+      contentType: data.contentType,
+    });
+    if (!ingestValidation.ok) throw new Error(ingestValidation.message);
+    if (source.byte_size == null && !source.replacement_of_asset_id) {
+      throw new Error("The source asset must be verified before it can be replaced");
+    }
     if (source.replacement_of_asset_id && source.byte_size == null) {
       const { signUpload } = await import("./oci-object-storage.server");
       const signed = await signUpload({
@@ -319,12 +328,6 @@ export const requestAssetReplacement = createServerFn({ method: "POST" })
       });
       return { assetId: source.id, replacesAssetId: source.replacement_of_asset_id, version: source.version_number, ...signed };
     }
-    const ingestValidation = validateOttIngestFile({
-      kind: source.kind as OttIngestKind,
-      filename: data.filename,
-      contentType: data.contentType,
-    });
-    if (!ingestValidation.ok) throw new Error(ingestValidation.message);
     const { signUpload, titleAssetKey } = await import("./oci-object-storage.server");
     const assetId = randomBytes(16).toString("hex");
     const key = titleAssetKey({
