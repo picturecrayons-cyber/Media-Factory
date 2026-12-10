@@ -410,6 +410,7 @@ test("license author cannot approve their own agreement", async () => {
       grantId: string;
     };
     await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    await f.sql.query("update bridge_rights_grants set window_start=now(), window_end=now() + interval '5 years' where id=$1", [saved.grantId]);
     await satisfyLegalGates(f, saved.grantId);
     await assert.rejects(
       f.sql.transaction((tx) =>
