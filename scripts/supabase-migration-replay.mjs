@@ -54,6 +54,7 @@ const CANDIDATE_MIGRATIONS = new Set([
   "20261209123000_bridge_authoritative_rights_oci_provenance.sql",
   "20261210150000_bridge_production_verification_tvod_snapshots.sql",
   "20261210170000_bridge_tvod_settlement_evidence.sql",
+  "20261210170000_bridge_tvod_settlement_evidence.sql",
 ]);
 const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
@@ -738,6 +739,7 @@ try {
     "public.bridge_delivery_jobs",
     "public.bridge_system_verification_runs",
     "public.bridge_tvod_reconciliation_snapshots",
+    "public.bridge_tvod_settlement_evidence",
     "public.bridge_tvod_settlement_evidence",
   ];
   const tableCheck = await client.query(
