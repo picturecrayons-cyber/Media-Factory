@@ -3,7 +3,7 @@ import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import { OwnerTitleLicenseDesk } from "@/components/bridge/title-license-desk";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
@@ -21,6 +21,7 @@ import {
   requestAssetUpload,
 } from "@/lib/bridge/assets";
 import { getLoopPublication } from "@/lib/bridge/loop-publication";
+import { listBridgeDeliveryJobs } from "@/lib/bridge/delivery-jobs";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { MASTER_LANGUAGES, type MasterLanguage } from "@/lib/bridge/types";
 import {
@@ -47,7 +48,7 @@ export const Route = createFileRoute("/title/$id")({
   component: TitlePage,
 });
 
-const WORKSPACE_TABS = ["Overview", "Files", "Production"] as const;
+const WORKSPACE_TABS = ["Overview", "Files", "Production", "Delivery"] as const;
 type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
 
 function LaneStore({ titleId, stored, locked }: { titleId: string; stored: string; locked: boolean }) {
@@ -125,9 +126,16 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     queryFn: () => getTitleWorkflow({ data: { titleId: id } }),
     enabled: !buyerView,
   });
+
+  const deliveryQ = useQuery({
+    queryKey: ["bridge-delivery-jobs", id, actor.userId],
+    queryFn: () => listBridgeDeliveryJobs(),
+    enabled: !buyerView,
+  });
   const title = titleQ.data?.title;
   const assets = assetsQ.data?.assets ?? [];
   const productionAssets = productionAssetsQ.data?.assets ?? [];
+  const deliveryJobs = (deliveryQ.data?.jobs ?? []).filter((job) => job.titleId === id);
   const pub = pubQ.data?.publication;
   const activeTab: WorkspaceTab = buyerView
     ? "Overview"
@@ -291,10 +299,70 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           loading={productionAssetsQ.isPending}
           error={productionAssetsQ.error instanceof Error ? productionAssetsQ.error.message : null}
         />
+      ) : activeTab === "Delivery" && !buyerView ? (
+        <DeliveryPanel jobs={deliveryJobs} loading={deliveryQ.isPending} error={deliveryQ.error instanceof Error ? deliveryQ.error.message : null} />
       ) : null}
     </div>
   );
 }
+function DeliveryPanel({
+  jobs,
+  loading,
+  error,
+}: {
+  jobs: Array<{
+    id: string;
+    titleId: string;
+    type: string;
+    state: string;
+    assignedVendor: string | null;
+    receiptUrl: string | null;
+    signedOff: boolean;
+    note: string;
+    createdAt: string;
+  }>;
+  loading: boolean;
+  error: string | null;
+}) {
+  const labels: Record<string, string> = {
+    dubbing: "Dubbing",
+    loudness_check: "Loudness check",
+    imf_request: "IMF package",
+    dcp_request: "DCP package",
+    human_qc: "Human QC",
+    localization: "Localization",
+  };
+  return (
+    <section className="space-y-4 rounded-2xl border border-line bg-surface p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-xl font-semibold">Delivery & Services</h2>
+          <p className="mt-1 text-sm text-muted">Requests and delivery progress recorded for this film.</p>
+        </div>
+        <Link to="/deliveries" className="text-sm font-semibold text-accent hover:underline">Open delivery desk</Link>
+      </div>
+      {error ? <p role="alert" className="text-sm text-red-600">Delivery records unavailable: {error}</p> : null}
+      {loading ? <p className="text-sm text-muted">Loading delivery records…</p> : null}
+      {!loading && !error && jobs.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">No delivery or service requests have been recorded for this film.</p>
+      ) : null}
+      <div className="space-y-3">
+        {jobs.map((job) => (
+          <article key={job.id} className="rounded-xl border border-line p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-semibold">{labels[job.type] ?? job.type.replaceAll("_", " ")}</p>
+              <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{job.state.replaceAll("_", " ").toUpperCase()}{job.signedOff ? " · SIGNED OFF" : ""}</span>
+            </div>
+            <p className="mt-2 text-xs text-muted">{job.note || "No additional instructions"} · {new Date(job.createdAt).toLocaleString()}</p>
+            {job.assignedVendor ? <p className="mt-1 text-xs text-muted">Assigned provider: {job.assignedVendor}</p> : null}
+            {job.receiptUrl ? <a href={job.receiptUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs text-accent underline">Open delivery receipt</a> : null}
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-line bg-elevated/40 p-4">
