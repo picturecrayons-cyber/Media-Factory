@@ -159,15 +159,13 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
           new Date(licenseRow.effective_at).toISOString() !== new Date(grant.window_start).toISOString() ||
           new Date(licenseRow.expires_at).toISOString() !== new Date(grant.window_end).toISOString())
         throw new Error("Independent Legal reviewer and exact owner-accepted date alignment are required");
-      const [evidence] = await tx<{ terms: {
+      const [grantEvidence] = await tx<{ evidence: Array<{ commercialTerms?: {
         rightsOwnerSharePct?: number; bridgePoolSharePct?: number;
         bridgeShareOfBridgePoolPct?: number; loopShareOfBridgePoolPct?: number;
         exploitationModel?: string; agreementVersion?: string; netReceiptsDefinition?: string;
         loopPlatformTerm?: string; buyerSublicenceTermYears?: number; thirdPartySublicensing?: string;
-      } }>`select e as terms from bridge_rights_grants g
-        cross join lateral jsonb_array_elements(g.evidence) e
-        where g.id=${data.grantId} and e ? 'commercialTerms' limit 1`;
-      const terms = evidence?.terms;
+      } }> }>`select evidence from bridge_rights_grants where id=${data.grantId}`;
+      const terms = grantEvidence?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
       if (!terms || terms.agreementVersion !== licenseRow.agreement_version ||
           !terms.exploitationModel || !terms.netReceiptsDefinition ||
           Number(terms.rightsOwnerSharePct ?? -1) + Number(terms.bridgePoolSharePct ?? -1) !== 100 ||
