@@ -401,6 +401,17 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
     `;
     const asset = rows[0];
     if (!asset) throw new Error("Not found");
+    // The list DTO is not a security boundary: block direct-ID downloads too.
+    if (!actor.internalRole && ["censor_certificate", "legal_evidence", "ownership_document"].includes(asset.kind)) {
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "asset.download_denied",
+        entityType: "bridge_asset",
+        entityId: asset.id,
+        metadata: { reason: "restricted_evidence", kind: asset.kind },
+      });
+      throw new Error("Not found");
+    }
     const title = await loadTitle(asset.title_id);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
     const entitled = await hasLicenseEntitlement(actor.userId, title.id);
