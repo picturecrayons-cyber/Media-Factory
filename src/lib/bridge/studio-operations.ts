@@ -254,7 +254,7 @@ export const getStudioOperationsWorkspace = createServerFn({ method: "GET" })
     const members = canManage ? await sql<any>`
       select m.user_id,coalesce(nullif(p.display_name,''),p.email) as display_name,m.membership_role
       from bridge_organization_memberships m join bridge_profiles p on p.user_id=m.user_id
-      where m.organization_id=${organizationId} and m.status='active'
+      where m.organization_id=${organizationId} and m.status='active' and p.account_type='studio'
       order by m.membership_role,p.display_name
     ` : [];
 
@@ -391,7 +391,7 @@ export const saveStudioCrewAssignment = createServerFn({ method: "POST" })
         select display_name,email from bridge_profiles p
         join bridge_organization_memberships m on m.user_id=p.user_id
         where m.organization_id=${studio.organizationId} and m.user_id=${data.memberUserId}
-          and m.status='active'
+          and m.status='active' and p.account_type='studio'
         limit 1
       `;
       if (!members[0]) throw new Error("Crew member must have an active membership in this Studio organization");
