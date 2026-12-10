@@ -17,6 +17,12 @@ type PreviewAsset = {
   associationStatus?: string;
   versionNumber?: number;
   supersedesAssetId?: string | null;
+  storageKey?: string | null;
+  storageProvider?: string | null;
+  storageBucket?: string | null;
+  storageObjectId?: string | null;
+  verifiedObjectKey?: string | null;
+  storageVerifiedAt?: string | null;
 };
 
 function mediaType(asset: PreviewAsset): "video" | "image" | "pdf" | "subtitle" | "other" {
@@ -197,6 +203,16 @@ export function AssetPreviewGallery({ assets, canReplace = false, hasMore = fals
                           <summary className="cursor-pointer">Integrity checksum</summary>
                           <code className="mt-1 block break-all">{asset.checksum || "NOT RECORDED"}</code>
                         </details>
+                        {asset.storageKey ? (
+                          <details className="mt-1 text-[10px] text-muted">
+                            <summary className="cursor-pointer">Storage provenance · Super Admin</summary>
+                            <p className="mt-1">Provider: {asset.storageProvider || "NOT RECORDED"} · Bucket: {asset.storageBucket || "NOT RECORDED"}</p>
+                            <p className="mt-1">Object ID: {asset.storageObjectId || "NOT RECORDED"}</p>
+                            <p className="mt-1">Verified at: {asset.storageVerifiedAt || "NOT RECORDED"}</p>
+                            <code className="mt-1 block break-all">Key: {asset.storageKey}</code>
+                            {asset.verifiedObjectKey ? <code className="mt-1 block break-all">Verified key: {asset.verifiedObjectKey}</code> : null}
+                          </details>
+                        ) : null}
                       </td>
                       <td className="px-3 py-3 text-right">
                         <button
@@ -222,7 +238,7 @@ export function AssetPreviewGallery({ assets, canReplace = false, hasMore = fals
           </div>
         )}
         <p className="mt-4 text-xs text-muted">
-          This register shows the provenance and integrity fields currently available from Bridge. Asset-version lineage, original-object lineage, and cross-title association certification still require the versioned asset workflow and independent reconciliation.
+          Version lineage is append-only. Pending, mismatched and unmapped records remain visible but cannot be previewed; storage keys and detailed OCI identifiers are shown only to Super Admin.
         </p>
         {hasMore ? <div className="mt-4 text-center"><button type="button" disabled={loadingMore} onClick={onLoadMore} className="rounded-full border border-line px-4 py-2 text-xs font-semibold">{loadingMore ? "Loading…" : "Load more assets"}</button></div> : null}
         {replacementTarget ? (
