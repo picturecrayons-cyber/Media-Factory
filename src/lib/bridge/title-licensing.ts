@@ -7,6 +7,8 @@ import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewDa
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
 import { loopLicenseInput } from "./workflow-policy";
+import { GENERAL_DEFAULT_RIGHTS_TEMPLATE } from "./rights-template";
+import { createHash } from "node:crypto";
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
@@ -64,7 +66,7 @@ export async function saveLoopLicense(
   if (expectedEnd.toISOString() !== data.windowEnd)
     throw new Error("The licence end date must match the five-year General Default Rights Template");
   const termYears = GENERAL_DEFAULT_RIGHTS_TEMPLATE.termYears;
-  const shares = [data.rightsOwnerSharePct, data.loopSharePct, data.bridgeSharePct];
+  const shares = [data.rightsOwnerSharePct, data.bridgePoolSharePct, data.bridgeShareOfBridgePoolPct, data.loopShareOfBridgePoolPct];
   if (shares.some((value) => !Number.isInteger(value) || value < 0 || value > 100) ||
       shares.reduce((sum, value) => sum + value, 0) !== 100)
     throw new Error("Custom revenue shares must be explicitly allocated and total 100%");
@@ -80,8 +82,17 @@ export async function saveLoopLicense(
         template: GENERAL_DEFAULT_RIGHTS_TEMPLATE,
         commercialTerms: {
           rightsOwnerSharePct: data.rightsOwnerSharePct,
-          loopSharePct: data.loopSharePct ?? 0,
-          bridgeSharePct: data.bridgeSharePct ?? 0,
+          bridgePoolSharePct: data.bridgePoolSharePct,
+          bridgeShareOfBridgePoolPct: data.bridgeShareOfBridgePoolPct,
+          loopShareOfBridgePoolPct: data.loopShareOfBridgePoolPct,
+          effectiveSharePct: {
+            rightsOwner: data.rightsOwnerSharePct,
+            bridge: data.bridgePoolSharePct * data.bridgeShareOfBridgePoolPct / 100,
+            loop: data.bridgePoolSharePct * data.loopShareOfBridgePoolPct / 100,
+          },
+          loopPlatformTerm: GENERAL_DEFAULT_RIGHTS_TEMPLATE.loopPlatformTerm,
+          buyerSublicenceTermYears: 5,
+          thirdPartySublicensing: "ALLOW_WITHIN_APPROVED_SCOPE",
           exploitationModel: data.exploitationModel,
           agreementVersion: data.agreementVersion,
           netReceiptsDefinition: data.netReceiptsDefinition,
@@ -107,7 +118,17 @@ export async function saveLoopLicense(
   });
   await audit(tx, actor.userId, data.titleId, "license.digital_draft_created", {
     grantId: grant.id, licenseId: license.id, termYears: 5,
-    revenueShare: { rightsOwnerSharePct: data.rightsOwnerSharePct, loopSharePct: data.loopSharePct ?? 0, bridgeSharePct: data.bridgeSharePct ?? 0 },
+    revenueWaterfall: {
+      rightsOwnerPct: data.rightsOwnerSharePct,
+      bridgePoolPct: data.bridgePoolSharePct,
+      bridgeShareOfPoolPct: data.bridgeShareOfBridgePoolPct,
+      loopShareOfPoolPct: data.loopShareOfBridgePoolPct,
+      effective: {
+        rightsOwnerPct: data.rightsOwnerSharePct,
+        bridgePct: data.bridgePoolSharePct * data.bridgeShareOfBridgePoolPct / 100,
+        loopPct: data.bridgePoolSharePct * data.loopShareOfBridgePoolPct / 100,
+      },
+    },
     agreementVersion: data.agreementVersion, ownerAcceptanceRequired: true,
   });
   return { grantId: grant.id, licenseId: license.id, status: "PENDING_OWNER_ACCEPTANCE" as const };
@@ -235,7 +256,7 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
   const [snapshot] = await tx<{
     scope: string; exclusivity: string; revenue_share_percent: number; term_years: number;
     owner_user_id: string; status: string; evidence: Array<{ commercialTerms?: {
-      rightsOwnerSharePct?: number; loopSharePct?: number; bridgeSharePct?: number;
+      rightsOwnerSharePct?: number; bridgePoolSharePct?: number; bridgeShareOfBridgePoolPct?: number; loopShareOfBridgePoolPct?: number;
       exploitationModel?: string; agreementVersion?: string; netReceiptsDefinition?: string;
     } }>;
   }>`select l.scope,l.exclusivity,l.revenue_share_percent,l.term_years,l.owner_user_id,l.status,g.evidence
@@ -248,7 +269,7 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
       Number(snapshot.term_years) !== 5 || terms?.agreementVersion !== lic.agreement_version ||
       !terms?.exploitationModel || !terms?.netReceiptsDefinition)
     throw new Error("Owner acceptance requires the complete immutable title-specific agreement and commercial-terms snapshot");
-  const shares = [terms.rightsOwnerSharePct, terms.loopSharePct, terms.bridgeSharePct];
+  const shares = [terms.rightsOwnerSharePct, terms.bridgePoolSharePct, terms.bridgeShareOfBridgePoolPct, terms.loopShareOfBridgePoolPct];
   if (shares.some((value) => value === undefined || !Number.isFinite(value) || value < 0 || value > 100) ||
       shares.reduce((sum, value) => sum + Number(value), 0) !== 100)
     throw new Error("Custom revenue shares must be explicitly allocated and total exactly 100%");
@@ -303,7 +324,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   const [grant] = await tx<{
     status: string; languages: string[]; territories: string[]; exclusivity: string;
     window_start: string; window_end: string; evidence: Array<{ commercialTerms?: {
-      rightsOwnerSharePct?: number; loopSharePct?: number; bridgeSharePct?: number;
+      rightsOwnerSharePct?: number; bridgePoolSharePct?: number; bridgeShareOfBridgePoolPct?: number; loopShareOfBridgePoolPct?: number;
       exploitationModel?: string; agreementVersion?: string; netReceiptsDefinition?: string;
     } }>;
   }>`select status,languages,territories,exclusivity,window_start,window_end,evidence
@@ -314,7 +335,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       new Date(grant.window_end).toISOString() !== new Date(lic.expires_at).toISOString())
     throw new Error("Rights grant dates must exactly match the owner-accepted agreement");
   const terms = grant.evidence.find((entry) => entry.commercialTerms)?.commercialTerms;
-  const shares = [terms?.rightsOwnerSharePct, terms?.loopSharePct, terms?.bridgeSharePct];
+  const shares = [terms?.rightsOwnerSharePct, terms?.bridgePoolSharePct, terms?.bridgeShareOfBridgePoolPct, terms?.loopShareOfBridgePoolPct];
   if (!terms || terms.agreementVersion !== lic.agreement_version || !terms.exploitationModel ||
       !terms.netReceiptsDefinition ||
       shares.some((value) => value === undefined || !Number.isFinite(value) || value < 0 || value > 100) ||
