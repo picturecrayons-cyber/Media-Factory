@@ -105,11 +105,14 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
               redirect: "error",
             });
             if (!response.ok) throw new Error(`OCI Primary upload failed for ${entry.relativePath} (${response.status})`);
-            await verifyDitFileUpload({ data: {
-              sessionId: sessionId,
-              relativePath: entry.relativePath,
-            } });
           }
+          // Always re-run server-side read-back verification, including when
+          // Primary was already uploaded. The server can repair a missing or
+          // mismatched Recovery object on a resumed session.
+          await verifyDitFileUpload({ data: {
+            sessionId: sessionId,
+            relativePath: entry.relativePath,
+          } });
           completed += 1;
           setUploadProgress({ completed, total: sourceManifest.files.length });
         }
