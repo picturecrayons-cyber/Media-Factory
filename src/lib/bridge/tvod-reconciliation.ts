@@ -164,7 +164,38 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         and media @> '["TVOD"]'::jsonb
       order by created_at desc limit 1
     `;
-    const terms = grant?.evidence?.map((item) => item.commercialTerms as Record<string, unknown> | undefined).find(Boolean);
+    const [approvedLicense] = grant ? await sql<{
+      id: string;
+      rights_owner_share_percent: number | string | null;
+      distributor_share_percent: number | string | null;
+      approved_rights_model: string;
+      approved_term_type: string;
+      agreement_document_id: string;
+    }>`
+      select l.id::text,l.rights_owner_share_percent,l.distributor_share_percent,
+        l.approved_rights_model,l.approved_term_type,l.agreement_document_id
+      from bridge_title_licenses l
+      where l.title_id=${data.titleId} and l.rights_grant_id=${grant.id}
+        and l.status in ('APPROVED','AUTHORIZED')
+        and l.owner_accepted_at is not null and l.approved_at is not null and l.approved_by is not null
+        and l.agreement_document_id is not null
+        and l.effective_at <= ${data.periodStart}::timestamptz
+        and l.expires_at >= ${data.periodEnd}::timestamptz
+        and exists (
+          select 1 from bridge_legal_evidence_reviews r
+          where r.title_id=l.title_id and r.source_kind='creator_document'
+            and r.document_id=l.agreement_document_id and r.decision='ACCEPTED_AS_EVIDENCE'
+        )
+        and exists (
+          select 1 from bridge_title_document_links dl
+          join bridge_legal_evidence_reviews r on r.title_id=dl.title_id and r.document_id=dl.document_id
+          where dl.title_id=l.title_id
+            and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+            and r.source_kind='creator_document' and r.decision='ACCEPTED_AS_EVIDENCE'
+        )
+      order by l.approved_at desc limit 1
+    ` : [];
+
     const amount = (type: string) => ledger.filter((row) => row.entry_type === type).reduce((sum, row) => sum + Number(row.amount_paise), 0);
     const verifiedProvider = providerEvidence.filter((row) => row.verified);
     const providerFeesFromPayments = verifiedProvider.reduce((sum, row) => sum + Number(row.feePaise ?? 0), 0);
@@ -230,12 +261,13 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         chargebackAmountPaise: Number(row.chargeback_amount_paise),
         verified: row.status === "captured" && Boolean(row.verified_at),
       })),
-      applicableGrant: grant ? { id: grant.id, exploitation: grant.media ?? [] } : null,
-      contractTerms: terms ? {
-        rightsOwnerSharePct: terms.rightsOwnerSharePct ?? null,
-        distributorSharePct: terms.distributorSharePct ?? null,
-        exploitationModel: terms.exploitationModel ?? null,
-        agreementVersion: terms.agreementVersion ?? null,
+      applicableGrant: grant ? { id: grant.id, exploitation: grant.media ?? [], ownerAcceptedLicenceVerified: Boolean(approvedLicense) } : null,
+      contractTerms: approvedLicense ? {
+        rightsOwnerSharePct: approvedLicense.rights_owner_share_percent == null ? null : Number(approvedLicense.rights_owner_share_percent),
+        distributorSharePct: approvedLicense.distributor_share_percent == null ? null : Number(approvedLicense.distributor_share_percent),
+        approvedRightsModel: approvedLicense.approved_rights_model,
+        approvedTermType: approvedLicense.approved_term_type,
+        agreementDocumentId: approvedLicense.agreement_document_id,
       } : null,
       allocation: {
         status: "NOT_CALCULATED",
@@ -246,7 +278,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         note: "Snapshot is not a payout instruction. External settlement evidence and independent reconciliation are still required.",
       },
     };
-    const canonical = JSON.stringify({ ledger: ledger.map((row) => [row.id, row.entry_type, row.amount_paise]), payments: payments.map((row) => [row.id, row.status, row.amount_paise, row.provider_fee_paise, row.provider_tax_paise, row.refunded_amount_paise, row.chargeback_amount_paise]), loopEvents: loopEvents.map((row) => [row.event_id, row.status, row.razorpay_payment_id, row.payload]), providerEvidence: providerEvidence.map((row) => [row.paymentId,row.orderId,row.status,row.amountPaise,row.refundedAmountPaise,row.feePaise,row.feeTaxPaise,row.verified]), entitlements: entitlements.map((row) => [row.payment_transaction_id, row.status, row.purchased_at, row.expires_at]) });
+    const canonical = JSON.stringify({ ledger: ledger.map((row) => [row.id, row.entry_type, row.amount_paise]), payments: payments.map((row) => [row.id, row.status, row.amount_paise, row.provider_fee_paise, row.provider_tax_paise, row.refunded_amount_paise, row.chargeback_amount_paise]), loopEvents: loopEvents.map((row) => [row.event_id, row.status, row.razorpay_payment_id, row.payload]), providerEvidence: providerEvidence.map((row) => [row.paymentId,row.orderId,row.status,row.amountPaise,row.refundedAmountPaise,row.feePaise,row.feeTaxPaise,row.verified]), entitlements: entitlements.map((row) => [row.payment_transaction_id, row.status, row.purchased_at, row.expires_at]), approvedLicense: approvedLicense ? [approvedLicense.id,approvedLicense.rights_owner_share_percent,approvedLicense.distributor_share_percent] : null });
     const sourceHash = createHash("sha256").update(canonical).digest("hex");
     const [saved] = await sql<{ id: string; created_at: string }>`
       insert into bridge_tvod_reconciliation_snapshots(title_id,period_start,period_end,source_hash,status,snapshot,created_by)
