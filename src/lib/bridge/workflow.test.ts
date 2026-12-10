@@ -166,6 +166,14 @@ async function fixture() {
   }
 }
 async function satisfyLegalGates(f: Awaited<ReturnType<typeof fixture>>, grantId: string) {
+  await f.sql.query(`insert into bridge_creator_documents(
+    id, owner_user_id, owner_account_type, document_type, file_name, content_type,
+    byte_size, storage_key, status, created_by, verified_at
+  ) values
+    ('agreement-doc','owner','independent_creator','DISTRIBUTION_AGREEMENT','executed-agreement.pdf',
+     'application/pdf',1024,'testing/agreement.pdf','VERIFIED','owner',now()),
+    ('ownership-doc','owner','independent_creator','OWNERSHIP_CHAIN_OF_TITLE','chain-of-title.pdf',
+     'application/pdf',1024,'testing/ownership.pdf','VERIFIED','owner',now())`);
   await f.sql.query(`insert into bridge_title_licenses(
     title_id,rights_grant_id,owner_user_id,status,owner_accepted_at,owner_accepted_by,
     agreement_document_id,agreement_version,effective_at,expires_at,created_by,
@@ -175,11 +183,13 @@ async function satisfyLegalGates(f: Awaited<ReturnType<typeof fixture>>, grantId
     '2026-01-01T00:00:00.000Z','2031-01-01T00:00:00.000Z','admin',
     'BRIDGE_ELECTRONIC_CLICK','general-rights-v1',repeat('a',64)
   )`, [grantId]);
-  await f.sql.query(`insert into bridge_title_document_links(title_id,document_id,evidence_type)
-    values ('title-123','ownership-doc','OWNERSHIP_CHAIN_OF_TITLE')`);
-  await f.sql.query(`insert into bridge_legal_evidence_reviews(title_id,source_kind,document_id,decision)
-    values ('title-123','creator_document','agreement-doc','ACCEPTED_AS_EVIDENCE'),
-           ('title-123','creator_document','ownership-doc','ACCEPTED_AS_EVIDENCE')`);
+  await f.sql.query(`insert into bridge_title_document_links(id,title_id,document_id,evidence_type,linked_by)
+    values ('ownership-link','title-123','ownership-doc','OWNERSHIP_CHAIN_OF_TITLE','owner')`);
+  await f.sql.query(`insert into bridge_legal_evidence_reviews(
+    title_id,source_kind,document_id,decision,reason,reviewer_user_id,reviewer_role
+  ) values
+    ('title-123','creator_document','agreement-doc','ACCEPTED_AS_EVIDENCE','Executed agreement inspected','legal','LEGAL'),
+    ('title-123','creator_document','ownership-doc','ACCEPTED_AS_EVIDENCE','Ownership chain inspected','legal','LEGAL')`);
 }
 
 const owner = {
