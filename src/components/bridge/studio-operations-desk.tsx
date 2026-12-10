@@ -376,7 +376,7 @@ export function StudioOperationsDesk() {
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <Metric label="Studio titles" value={titles.length} detail="Canonical finished-film records" />
             <Metric label="Schedule events" value={events.length} detail={`${upcomingEvents.length} upcoming or active`} />
-            <Metric label="Milestones" value={milestones.length} detail={`${milestones.filter((item: any) => item.status === "COMPLETED").length} completed`} />
+            <Metric label="Milestones" value={canManage ? milestones.length : "Restricted"} detail={canManage ? `${milestones.filter((item: any) => item.status === "COMPLETED").length} completed` : "Studio owner/admin/producer only"} />
             <Metric label="DIT ingest sessions" value={ditSessions.length} detail="Persisted ingest records" />
             <Metric label="Primary verified" value={formatBytes(primaryBytes)} detail="Verified object bytes" />
             <Metric label="Recovery verified" value={formatBytes(recoveryBytes)} detail="Verified object bytes" />
