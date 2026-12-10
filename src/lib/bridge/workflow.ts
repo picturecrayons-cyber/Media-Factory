@@ -9,6 +9,7 @@ import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { GENERAL_DEFAULT_RIGHTS_TEMPLATE } from "./rights-template";
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+import { requireActiveTitleLegalReviewerAssignment } from "./reviewer-assignment-policy";
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
@@ -99,6 +100,9 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     poster_key: string | null;
   }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
+  if (data.stage === "LEGAL") {
+    await requireActiveTitleLegalReviewerAssignment(tx, actor, data.titleId);
+  }
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
   if (data.stage === "QC") {
