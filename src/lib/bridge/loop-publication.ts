@@ -263,8 +263,15 @@ export async function verifyDistributionPreflight(
   }
 
   const reviews = await sql<{ legal_ok: boolean }>`
-    select exists(select 1 from bridge_legal_cases l where l.title_id=${titleId} and l.status='APPROVED'
-      and l.evidence->0->>'grantId'=${rightsGrantId}) as legal_ok
+    select exists(
+      select 1
+      from bridge_legal_cases l
+      cross join lateral jsonb_array_elements(
+        case when jsonb_typeof(l.evidence)='array' then l.evidence else '[]'::jsonb end
+      ) evidence_item
+      where l.title_id=${titleId} and l.status='APPROVED'
+        and evidence_item->>'grantId'=${rightsGrantId}
+    ) as legal_ok
   `;
   if (!reviews[0]?.legal_ok) reasons.push("Recorded legal approval for this license is required.");
   if (!assetVersions.master || !isLoopPublicationAssetStorageVerified(assetVersions.master))
@@ -428,9 +435,13 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
              p.territories, p.languages, p.exploitation_models,
              l.status as loop_status, l.listed, l.published, l.playback_path,
              coalesce((
-               select jsonb_agg(lc.evidence->0->>'grantId')
+               select jsonb_agg(distinct evidence_item->>'grantId')
                from bridge_legal_cases lc
+               cross join lateral jsonb_array_elements(
+                 case when jsonb_typeof(lc.evidence)='array' then lc.evidence else '[]'::jsonb end
+               ) evidence_item
                where lc.title_id=b.id and lc.status='APPROVED'
+                 and evidence_item->>'grantId' is not null
              ), '[]'::jsonb) as legal_grant_ids,
              g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status
       from bridge_titles b
@@ -692,10 +703,15 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         where id=${posterAsset.qc_case_id} and title_id=${title.id}
           and asset_version_id=${posterAsset.asset_version_id}
           and status='PASSED' and reviewed_by is not null and reviewed_at is not null`;
-      const [legalCase] = await sql<{ id: string }>`select id from bridge_legal_cases
-        where title_id=${title.id} and status='APPROVED'
-          and evidence->0->>'grantId'=${preflight.rightsGrantId}
-        order by reviewed_at desc limit 1`;
+      const [legalCase] = await sql<{ id: string }>`select id from bridge_legal_cases l
+        where l.title_id=${title.id} and l.status='APPROVED'
+          and exists (
+            select 1 from jsonb_array_elements(
+              case when jsonb_typeof(l.evidence)='array' then l.evidence else '[]'::jsonb end
+            ) evidence_item
+            where evidence_item->>'grantId'=${preflight.rightsGrantId}
+          )
+        order by l.reviewed_at desc limit 1`;
       if (!masterQcCase || !posterQcCase || !legalCase) {
         throw new Error("Current master and artwork version-bound QC plus grant-specific Legal approval are required for the Loop destination package.");
       }
@@ -718,6 +734,9 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
             authorizationVersion: 1,
             authorizedBy: actor.userId,
             commercialTerms: preflight.commercialTerms || null,
+            manifestVersion: 1,
+            assetVersionIds: [masterAsset.asset_version_id, posterAsset.asset_version_id],
+            qcCaseIds: [masterQcCase.id, posterQcCase.id],
           })}::jsonb,
           'approved', true, true, false, ${data.accessTier}, now()
         )
@@ -756,7 +775,14 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         license_id,title_id,destination,status,authorized_by,authorized_at,metadata
       ) values (
         ${activeLicense.id},${title.id},'CRAYONS_LOOP','AUTHORIZED',${actor.userId},now(),
-        ${JSON.stringify({loopTitleId,rightsGrantId:preflight.rightsGrantId,authorizationVersion:1})}::jsonb
+        ${JSON.stringify({
+          loopTitleId,
+          rightsGrantId: preflight.rightsGrantId,
+          authorizationVersion: 1,
+          manifestVersion: 1,
+          assetVersionIds: [masterAsset.asset_version_id, posterAsset.asset_version_id],
+          qcCaseIds: [masterQcCase.id, posterQcCase.id],
+        })}::jsonb
       ) on conflict (license_id,destination) do update set
         status='AUTHORIZED',authorization_version=bridge_title_license_destinations.authorization_version+1,
         authorized_by=excluded.authorized_by,authorized_at=now(),revoked_at=null,metadata=excluded.metadata,updated_at=now()`;
@@ -775,8 +801,16 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           ${JSON.stringify([masterAsset.asset_version_id,posterAsset.asset_version_id])}::jsonb,
           ${JSON.stringify({
             manifestVersion: 1,
+            destination: "CRAYONS_LOOP",
             titleId: title.id,
             loopTitleId,
+            rightsGrantId: preflight.rightsGrantId,
+            titleLicenseId: activeLicense.id,
+            territories: data.territories,
+            languages: data.languages,
+            exploitationModels: data.exploitationModels,
+            windowStart: data.windowStart,
+            windowEnd: data.windowEnd,
             slug: title.slug,
             title: title.name,
             language: title.language,
