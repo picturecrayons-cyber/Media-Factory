@@ -335,7 +335,7 @@ export const createTitle = createServerFn({ method: "POST" })
         action: isPublicSubmission ? "title.public_submission" : "title.create",
         entityType: "bridge_title",
         entityId: id,
-        metadata: { publicSubmission: isPublicSubmission, rightsGrantStatus: isPublicSubmission ? "DRAFT" : undefined },
+        metadata: { publicSubmission: isPublicSubmission, rightsGrantStatus: isPublicSubmission ? "DRAFT" : undefined, rightsTemplate: rightsPackage ? { id: rightsPackage.template.id, version: rightsPackage.template.version, termYears: rightsPackage.template.termYears, revenueShareMode: rightsPackage.template.revenueShare.mode } : undefined, licenceDates: rightsPackage?.windowStart && rightsPackage.windowEnd ? "DERIVED_FROM_OWNER_CONFIRMED_START" : isPublicSubmission ? "PENDING_CONFIRMATION" : undefined },
       }, tx);
     });
     const title = await loadTitle(id);
