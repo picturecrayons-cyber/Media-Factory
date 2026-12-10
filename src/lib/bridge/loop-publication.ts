@@ -274,10 +274,11 @@ export async function verifyDistributionPreflight(
     id: string;
     agreement_version: string;
     rights_owner_share_percent: number | string | null;
+    distributor_share_percent: number | string | null;
     effective_at: string | Date;
     expires_at: string | Date;
   }>`
-    select l.id,l.agreement_version,l.revenue_share_percent as rights_owner_share_percent,
+    select l.id,l.agreement_version,l.rights_owner_share_percent,l.distributor_share_percent,
       l.effective_at,l.expires_at
     from bridge_title_licenses l
     where l.title_id=${titleId} and l.rights_grant_id=${rightsGrantId}
@@ -511,7 +512,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       left join loop_titles l on l.id = p.loop_title_id
       left join bridge_title_gate_certifications g on g.title_id = b.id
       left join lateral (
-        select l.id,l.agreement_version,l.revenue_share_percent as rights_owner_share_percent
+        select l.id,l.agreement_version,l.rights_owner_share_percent,l.distributor_share_percent
         from bridge_title_licenses l
         where l.id=p.title_license_id and l.title_id=b.id and l.rights_grant_id=p.rights_grant_id
           and l.status in ('APPROVED','AUTHORIZED')
