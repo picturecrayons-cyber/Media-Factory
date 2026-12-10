@@ -10,6 +10,7 @@ import { z } from "zod";
 import * as policy from "./workflow-policy.ts";
 import * as rbac from "./rbac.ts";
 import * as assetRoles from "./asset-roles.ts";
+import * as rightsTemplate from "./rights-template.ts";
 import { submitTitleForQc } from "./title-submission.ts";
 import type { Sql } from "../db";
 
@@ -135,6 +136,7 @@ async function fixture() {
       "./titles": {},
     "./env": {bridgeEnv:{}},
       "./workflow-policy": policy,
+      "./rights-template": rightsTemplate,
     };
     const exports: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
     const source = readFileSync(new URL("./workflow.ts", import.meta.url), "utf8");
