@@ -3,36 +3,12 @@ import assert from "node:assert/strict";
 import { Client } from "pg";
 import { persistVerifiedAsset } from "../src/lib/bridge/asset-confirmation.ts";
 import { seedStagingRbacFixtures } from "./staging-rbac-fixtures.mjs";
+import { resolveStagingOnlyConnection } from "./staging-rbac-env.mjs";
 
 const REQUIRED_PROJECT_REF = "jbymleftneggcgutlcqu";
 
-function requireStagingOnlyEnvironment() {
-  const projectRef = process.env.BRIDGE_STAGING_PROJECT_REF;
-  const supabaseUrl = process.env.BRIDGE_STAGING_SUPABASE_URL;
-  const databaseUrlText = process.env.BRIDGE_STAGING_DATABASE_URL;
-
-  if (projectRef !== REQUIRED_PROJECT_REF) {
-    throw new Error(`Refusing to run: BRIDGE_STAGING_PROJECT_REF must equal ${REQUIRED_PROJECT_REF}.`);
-  }
-  if (!supabaseUrl || new URL(supabaseUrl).hostname !== `${REQUIRED_PROJECT_REF}.supabase.co`) {
-    throw new Error("Refusing to run: BRIDGE_STAGING_SUPABASE_URL must point to the exact staging project.");
-  }
-  if (!databaseUrlText) {
-    throw new Error("Set BRIDGE_STAGING_DATABASE_URL to the staging-only Postgres connection string.");
-  }
-
-  const databaseUrl = new URL(databaseUrlText);
-  const directStagingHost = databaseUrl.hostname === `db.${REQUIRED_PROJECT_REF}.supabase.co`;
-  const stagingPooler = databaseUrl.hostname.endsWith(".pooler.supabase.com") &&
-    decodeURIComponent(databaseUrl.username).includes(REQUIRED_PROJECT_REF);
-  if (!directStagingHost && !stagingPooler) {
-    throw new Error("Refusing to run: database host/user does not prove the exact staging project. Production and unrecognized hosts are blocked.");
-  }
-  return databaseUrlText;
-}
-
 async function main() {
-  const connectionString = requireStagingOnlyEnvironment();
+  const connectionString = resolveStagingOnlyConnection(process.env);
   const client = new Client({
     connectionString,
     ssl: { rejectUnauthorized: true },
