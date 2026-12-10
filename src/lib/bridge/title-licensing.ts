@@ -458,6 +458,7 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
       revenue_share_percent: number; term_years: number;
       effective_at: string | Date; expires_at: string | Date;
       owner_accepted_at: string | Date | null; agreement_version: string;
+      owner_acceptance_method: string | null; owner_acceptance_terms_hash: string | null;
       rights_grant_id: string; territories: string[]; languages: string[];
       evidence: Array<{ commercialTerms?: {
         rightsOwnerSharePct?: number; bridgePoolSharePct?: number;
@@ -467,7 +468,8 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
         thirdPartySublicensing?: string;
       } }>;
     }>`select l.id,l.status,l.scope,l.exclusivity,l.revenue_share_percent,l.term_years,
-      l.effective_at,l.expires_at,l.owner_accepted_at,l.agreement_version,l.rights_grant_id,
+      l.effective_at,l.expires_at,l.owner_accepted_at,l.agreement_version,l.owner_acceptance_method,
+      l.owner_acceptance_terms_hash,l.rights_grant_id,
       g.territories,g.languages,g.evidence
       from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
       where l.title_id=${data.titleId} and l.owner_user_id=${actor.userId}
@@ -479,7 +481,8 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
         revenue_share_percent: Number(row.revenue_share_percent), term_years: Number(row.term_years),
         effective_at: safeIsoDate(row.effective_at), expires_at: safeIsoDate(row.expires_at),
         owner_accepted_at: row.owner_accepted_at ? safeIsoDate(row.owner_accepted_at) : null,
-        agreement_version: row.agreement_version, rights_grant_id: row.rights_grant_id,
+        agreement_version: row.agreement_version, owner_acceptance_method: row.owner_acceptance_method,
+        owner_acceptance_terms_hash: row.owner_acceptance_terms_hash, rights_grant_id: row.rights_grant_id,
         territories: row.territories, languages: row.languages, commercialTerms,
       };
     }) };
