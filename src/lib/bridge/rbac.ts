@@ -85,6 +85,8 @@ export type Actor = {
   internalRole: InternalRole | null;
   /** Server-resolved organization scope for Studio account collaboration. */
   organizationId?: string | null;
+  organizationType?: "creator" | "studio" | "buyer" | "investor" | "internal" | null;
+  membershipRole?: "owner" | "admin" | "member" | null;
 };
 
 const TRANSITION_PERMISSION: Record<string, Permission> = {
@@ -259,4 +261,29 @@ export function workspaceHome(actor: Actor): string {
   if (actor.accountType === "buyer") return "/buyer";
   if (actor.accountType === "investor") return "/investor";
   return "/";
+}
+
+
+/** Buyer deal-room access is limited to the buyer user or its active organization membership. */
+export function canReadBuyerDeal(
+  actor: Actor,
+  deal: { buyerUserId: string; buyerOrganizationId?: string | null },
+): boolean {
+  if (!actor.emailVerified || actor.internalRole || actor.accountType !== "buyer") return false;
+  if (deal.buyerOrganizationId) {
+    return Boolean(actor.organizationId && actor.organizationId === deal.buyerOrganizationId && actor.organizationType === "buyer");
+  }
+  return deal.buyerUserId === actor.userId;
+}
+
+/** Investor access is exact to the named agreement's investor identity or organization. */
+export function canReadInvestorAgreement(
+  actor: Actor,
+  agreement: { investorUserId: string; investorOrganizationId?: string | null },
+): boolean {
+  if (!actor.emailVerified || actor.internalRole || actor.accountType !== "investor") return false;
+  if (agreement.investorOrganizationId) {
+    return Boolean(actor.organizationId && actor.organizationId === agreement.investorOrganizationId && actor.organizationType === "investor");
+  }
+  return agreement.investorUserId === actor.userId;
 }
