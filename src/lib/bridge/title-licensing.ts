@@ -459,9 +459,16 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
       effective_at: string | Date; expires_at: string | Date;
       owner_accepted_at: string | Date | null; agreement_version: string;
       rights_grant_id: string; territories: string[]; languages: string[];
+      evidence: Array<{ commercialTerms?: {
+        rightsOwnerSharePct?: number; bridgePoolSharePct?: number;
+        bridgeShareOfBridgePoolPct?: number; loopShareOfBridgePoolPct?: number;
+        effectiveSharePct?: { rightsOwner: number; bridge: number; loop: number };
+        loopPlatformTerm?: string; buyerSublicenceTermYears?: number;
+        thirdPartySublicensing?: string;
+      } }>;
     }>`select l.id,l.status,l.scope,l.exclusivity,l.revenue_share_percent,l.term_years,
       l.effective_at,l.expires_at,l.owner_accepted_at,l.agreement_version,l.rights_grant_id,
-      g.territories,g.languages
+      g.territories,g.languages,g.evidence
       from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
       where l.title_id=${data.titleId} and l.owner_user_id=${actor.userId}
       order by l.created_at desc limit 20`;
