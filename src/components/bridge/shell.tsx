@@ -8,6 +8,7 @@ type NavItem = { to: string; label: string };
 
 function navigationFor(actor: BridgeActor): NavItem[] {
   if (actor.internalRole) {
+    if (actor.internalRole === "viewer") return [{ to: "/account", label: "Account" }];
     if (["qc_reviewer", "legal_reviewer", "licensing_manager", "finance"].includes(actor.internalRole)) {
       return [
         { to: "/internal", label: "Reviewer Workspaces" },
