@@ -10,9 +10,11 @@ test("workspace profile query does not require organization tables or organizati
   assert.doesNotMatch(profileQuery, /bridge_organization_memberships|bridge_organizations|bp\.organization_id/);
 });
 
-test("studio organization lookup is optional and fails closed when schema is missing", () => {
+test("Studio, Buyer and Investor organization lookup is optional and fails closed when schema is missing", () => {
   const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
-  assert.match(source, /if \(actor\.accountType !== "studio" \|\| !actor\.emailVerified\) return actor/);
+  assert.match(source, /!\["studio", "buyer", "investor"\]\.includes\(actor\.accountType\)/);
+  assert.match(source, /o\.organization_type/);
+  assert.match(source, /m\.membership_role/);
   assert.match(source, /catch \(error\) \{\s*if \(!isMissingOrganizationSchemaError\(error\)\) throw error/);
   assert.match(source, /actor\.organizationId = null/);
   assert.match(source, /workspaceFailureCode/);
@@ -26,4 +28,14 @@ test("conflicting Super Admin assignment is reduced to account-only permissions 
   assert.match(source, /invalid Super Admin\/account-type combination; applying account-only permissions/);
   assert.match(source, /internalRole = null/);
   assert.doesNotMatch(source, /update bridge_profiles|delete from bridge_profiles/i);
+});
+
+
+test("organization scope is resolved only from an active membership and active organization", () => {
+  const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
+  assert.match(source, /m\.status = 'active'/);
+  assert.match(source, /o\.status = 'active'/);
+  assert.match(source, /m\.user_id = bp\.user_id/);
+  assert.match(source, /m\.organization_id = bp\.organization_id/);
+  assert.match(source, /actor\.organizationId = null/);
 });
