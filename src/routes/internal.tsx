@@ -18,6 +18,7 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
+import { getPreviewRuntimeEvidence } from "@/lib/bridge/preview-runtime-evidence";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
 
@@ -33,6 +34,7 @@ function Internal() {
             canInvite={hasPermission(actor, "users.invite_internal")}
             canPublish={hasPermission(actor, "loop.publish")}
             canRevoke={hasPermission(actor, "loop.revoke")}
+            canInspectRuntime={actor.internalRole === "super_admin"}
           />
         </BridgeShell>
       )}
@@ -44,19 +46,38 @@ function InternalBody({
   canInvite,
   canPublish,
   canRevoke,
+  canInspectRuntime,
 }: {
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
+  canInspectRuntime: boolean;
 }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
   const titles = titlesQ.data?.titles ?? [];
+  const runtimeEvidence = useMutation({ mutationFn: () => getPreviewRuntimeEvidence({ data: {} }) });
   if (titlesQ.isError || logsQ.isError)
     return <p role="alert">Operations data could not be loaded. Refresh to retry.</p>;
 
   return (
     <div className="grid gap-12">
+      {canInspectRuntime ? (
+        <section className="rounded-2xl border border-line bg-surface p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-semibold text-fg">Preview Runtime Isolation</h2>
+              <p className="text-xs text-muted">Runs an authenticated server-side SQL identity query through Bridge's active database pool. No credentials are returned.</p>
+            </div>
+            <Button type="button" disabled={runtimeEvidence.isPending} onClick={() => runtimeEvidence.mutate()}>
+              {runtimeEvidence.isPending ? "Checking…" : "Run runtime verification"}
+            </Button>
+          </div>
+          {runtimeEvidence.isError ? <p className="mt-3 text-sm text-red-600" role="alert">{runtimeEvidence.error instanceof Error ? runtimeEvidence.error.message : "Runtime verification failed"}</p> : null}
+          {runtimeEvidence.data ? <pre className="mt-3 max-h-80 overflow-auto rounded-lg bg-elevated p-3 text-xs">{JSON.stringify(runtimeEvidence.data, null, 2)}</pre> : null}
+        </section>
+      ) : null}
+
       {/* 1. Master Distribution Desk */}
       <DistributionDesk canPublish={canPublish} canRevoke={canRevoke} />
 
