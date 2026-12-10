@@ -78,11 +78,11 @@ async function persistVerifiedAssetScoped(
               ${studioPredicate}
             )
         )
-      returning a.id, a.title_id, a.kind, a.s3_key
+      returning a.id, a.title_id, a.kind, a.s3_key, a.replacement_of_asset_id
     ), title_set as (
       update bridge_titles t set
-        poster_key = case when v.kind in ('poster', 'poster_vertical') then v.s3_key else t.poster_key end,
-        master_key = case when v.kind = 'master' then v.s3_key else t.master_key end,
+        poster_key = case when v.replacement_of_asset_id is not null then t.poster_key when v.kind in ('poster', 'poster_vertical') then v.s3_key else t.poster_key end,
+        master_key = case when v.replacement_of_asset_id is not null then t.master_key when v.kind = 'master' then v.s3_key else t.master_key end,
         updated_at = now()
       from verified v where t.id = v.title_id returning t.id
     )
