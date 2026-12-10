@@ -73,6 +73,8 @@ function summarizeGrantEvidence(
     agreementReference: agreement?.agreementReference?.trim() ?? agreementDocument?.document_id ?? "",
     ownershipReference: ownership?.ownershipReference?.trim() ?? ownershipDocument?.document_id ?? "",
     declarationReference: declaration?.declarationReference?.trim() ?? "",
+    agreementDocument,
+    ownershipDocument,
     commercialTerms: terms,
   };
 }
@@ -303,8 +305,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       ["Exploitation model", latestGrantEvidence.commercialTerms?.exploitationModel || "Pending", "Recorded commercial terms · all evidence entries", Boolean(latestGrantEvidence.commercialTerms?.exploitationModel)],
                       ["Start date", safeDateLabel(latestGrant?.window_start), "Saved rights-grant window", Boolean(latestGrant?.window_start && safeDateLabel(latestGrant.window_start) !== "Not recorded")],
                       ["End date", safeDateLabel(latestGrant?.window_end), "Saved rights-grant window", Boolean(latestGrant?.window_end && safeDateLabel(latestGrant.window_end) !== "Not recorded")],
-                      ["Agreement reference", latestGrantEvidence.agreementReference || "Pending", "Saved grant evidence · documentary verification separate", Boolean(latestGrantEvidence.agreementReference)],
-                      ["Ownership reference", latestGrantEvidence.ownershipReference || "Pending", "Saved grant evidence · documentary verification separate", Boolean(latestGrantEvidence.ownershipReference)],
+                      ["Agreement reference", latestGrantEvidence.agreementReference || "Pending", latestGrantEvidence.agreementDocument ? `Verified linked document · Legal ${latestGrantEvidence.agreementDocument.legal_review_decision ?? "review pending"}` : "Saved grant evidence · documentary verification separate", Boolean(latestGrantEvidence.agreementReference)],
+                      ["Ownership reference", latestGrantEvidence.ownershipReference || "Pending", latestGrantEvidence.ownershipDocument ? `Verified linked document · Legal ${latestGrantEvidence.ownershipDocument.legal_review_decision ?? "review pending"}` : "Saved grant evidence · documentary verification separate", Boolean(latestGrantEvidence.ownershipReference)],
                       ["Owner declaration reference", latestGrantEvidence.declarationReference || "Not recorded", "Founder declaration only · not chain-of-title evidence", Boolean(latestGrantEvidence.declarationReference)],
                       ["QC reviewer status", workflow.data?.qc?.status || "Pending", "Latest QC reviewer record", Boolean(workflow.data?.qc?.status)],
                       ["Legal reviewer status", workflow.data?.legal?.status || "Pending", "Latest Legal reviewer record", Boolean(workflow.data?.legal?.status)],
@@ -319,6 +321,19 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       </div>
                     ))}
                   </div>
+                  {linkedDocuments.length ? (
+                    <div className="space-y-2 rounded-lg border border-line p-3">
+                      <h4 className="text-sm font-semibold">Linked title documents</h4>
+                      {linkedDocuments.map((document) => (
+                        <article key={document.document_id} className="border-t border-line pt-2 text-xs">
+                          <p className="font-medium">{document.file_name} · {document.document_type}</p>
+                          <p className="break-all text-muted">Reference: {document.document_id}</p>
+                          <p className="text-muted">Document status: {document.status} · Legal evidence decision: {document.legal_review_decision ?? "PENDING"}</p>
+                          {document.verified_at ? <p className="text-muted">Document verified: {safeDateLabel(document.verified_at)}</p> : null}
+                        </article>
+                      ))}
+                    </div>
+                  ) : null}
                   {latestGrantEvidence.entries.length ? (
                     <div className="space-y-2 rounded-lg border border-line p-3">
                       <h4 className="text-sm font-semibold">Saved evidence history</h4>
