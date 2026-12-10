@@ -479,7 +479,7 @@ export const updateTitle = createServerFn({ method: "POST" })
             : data.producer ? [{ role: "Producer", name: data.producer }] : []),
           ...(data.cast === undefined
             ? title.credits.filter((credit) => credit.role === "Cast")
-            : data.cast.map((name) => ({ role: "Cast", name })),
+            : data.cast.map((name) => ({ role: "Cast", name }))),
         ])}::jsonb,
         updated_at = now()
       where id = ${title.id}
