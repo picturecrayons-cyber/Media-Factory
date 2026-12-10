@@ -55,6 +55,7 @@ export function AssetPosterSlot({ assets, retryKey = 0 }: { assets: PreviewAsset
         if (signed?.url) {
           try {
             setUrl(previewUrlFor(signed.url, poster.kind, poster.contentType));
+            setFailed(false);
             setLoading(false);
           } catch {
             setLoading(false);
