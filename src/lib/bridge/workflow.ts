@@ -110,7 +110,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       created_by: string;
     }>`select status,window_start,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (!grant.window_start || !grant.window_end) throw new Error("Confirmed licence start and end dates are required before independent legal approval");
+    if (data.decision === "APPROVE" && (!grant.window_start || !grant.window_end)) throw new Error("Confirmed licence start and end dates are required before independent legal approval");
     const [acceptance] = await tx<{ accepted: boolean }>`select exists (
       select 1
       from bridge_title_licenses l
@@ -134,7 +134,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
             and r.source_kind='creator_document' and r.decision='ACCEPTED_AS_EVIDENCE'
         )
     ) as accepted`;
-    if (!acceptance?.accepted) throw new Error("Owner acceptance, an executed agreement, and independently accepted agreement and ownership evidence are required before legal approval");
+    if (data.decision === "APPROVE" && !acceptance?.accepted) throw new Error("Owner acceptance, an executed agreement, and independently accepted agreement and ownership evidence are required before legal approval");
     if (grant.created_by === actor.userId)
       throw new Error("The licence author cannot independently approve their own rights grant");
     if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
