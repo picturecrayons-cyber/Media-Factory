@@ -3,7 +3,6 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitleList } from "@/components/bridge/title-desk";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
-import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 import { StudioOperationsDesk } from "@/components/bridge/studio-operations-desk";
@@ -48,7 +47,6 @@ function Studio() {
                 <p className="mt-1 text-sm text-muted">Only titles authorized for this studio account should appear here.</p>
               </div>
               <TitleList submissionType="finished_film" empty="No finished films are currently returned for this studio account." />
-              <MyStoryConcepts />
             </section>
 
 

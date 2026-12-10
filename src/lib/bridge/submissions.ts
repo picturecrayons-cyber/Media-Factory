@@ -7,6 +7,7 @@ import { assertPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
+import { canManageStudioOperations, type StudioMembershipRole } from "./studio-operations-policy";
 
 const submissionSchema = z.object({
   name: z.string().trim().min(1).max(160),
@@ -56,15 +57,27 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-
     if (!["independent_creator", "studio"].includes(actor.accountType)) {
       throw new Error("Only creator and studio accounts can submit titles");
+    }
+    const sql = await getSql();
+    if (actor.accountType === "studio") {
+      if (!actor.organizationId || actor.internalRole) throw new Error("Active Studio organization access is required");
+      const memberships = await sql<{ membership_role: string }>`
+        select membership_role from bridge_organization_memberships
+        where organization_id = ${actor.organizationId}
+          and user_id = ${actor.userId} and status = 'active'
+        limit 1
+      `;
+      const role = memberships[0]?.membership_role;
+      if (!role || !canManageStudioOperations(role as StudioMembershipRole)) {
+        throw new Error("An active Studio owner, admin or producer membership is required");
+      }
     }
     assertPermission(actor, "title.create");
 
     const id = randomBytes(16).toString("hex");
     const slug = `${data.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "title"}-${id.slice(0, 6)}`;
-    const sql = await getSql();
 
     await sql`
       insert into bridge_titles (
