@@ -111,6 +111,30 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     }>`select status,window_start,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
     if (!grant.window_start || !grant.window_end) throw new Error("Confirmed licence start and end dates are required before independent legal approval");
+    const [acceptance] = await tx<{ accepted: boolean }>`select exists (
+      select 1
+      from bridge_title_licenses l
+      where l.title_id=${data.titleId}
+        and l.rights_grant_id=${data.grantId}
+        and l.status='OWNER_ACCEPTED'
+        and l.owner_accepted_at is not null
+        and l.owner_accepted_by=l.owner_user_id
+        and l.agreement_document_id is not null
+        and exists (
+          select 1 from bridge_legal_evidence_reviews r
+          where r.title_id=l.title_id and r.source_kind='creator_document'
+            and r.document_id=l.agreement_document_id and r.decision='ACCEPTED_AS_EVIDENCE'
+        )
+        and exists (
+          select 1
+          from bridge_title_document_links dl
+          join bridge_legal_evidence_reviews r
+            on r.title_id=dl.title_id and r.document_id=dl.document_id
+          where dl.title_id=l.title_id and dl.evidence_type='OWNERSHIP_CHAIN_OF_TITLE'
+            and r.source_kind='creator_document' and r.decision='ACCEPTED_AS_EVIDENCE'
+        )
+    ) as accepted`;
+    if (!acceptance?.accepted) throw new Error("Owner acceptance, an executed agreement, and independently accepted agreement and ownership evidence are required before legal approval");
     if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
       throw new Error("Only the verified Super Admin may approve their own license draft");
     if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
