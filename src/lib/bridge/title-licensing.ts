@@ -472,10 +472,17 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
       from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
       where l.title_id=${data.titleId} and l.owner_user_id=${actor.userId}
       order by l.created_at desc limit 20`;
-    return { licenses: rows.map((row) => ({
-      ...row, effective_at: safeIsoDate(row.effective_at), expires_at: safeIsoDate(row.expires_at),
-      owner_accepted_at: row.owner_accepted_at ? safeIsoDate(row.owner_accepted_at) : null,
-    })) };
+    return { licenses: rows.map((row) => {
+      const commercialTerms = row.evidence.find((entry) => entry.commercialTerms)?.commercialTerms ?? null;
+      return {
+        id: row.id, status: row.status, scope: row.scope, exclusivity: row.exclusivity,
+        revenue_share_percent: Number(row.revenue_share_percent), term_years: Number(row.term_years),
+        effective_at: safeIsoDate(row.effective_at), expires_at: safeIsoDate(row.expires_at),
+        owner_accepted_at: row.owner_accepted_at ? safeIsoDate(row.owner_accepted_at) : null,
+        agreement_version: row.agreement_version, rights_grant_id: row.rights_grant_id,
+        territories: row.territories, languages: row.languages, commercialTerms,
+      };
+    }) };
   });
 
 export const listOwnTitleNotifications = createServerFn({ method: "GET" })
