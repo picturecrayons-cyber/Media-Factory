@@ -23,6 +23,7 @@ function harness(
   licenseAvailable = true,
   commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
   titleId = "title-1",
+  assetVersionRows?: unknown[],
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
@@ -91,7 +92,7 @@ function harness(
     const query = strings.join("?");
     if (query.includes("from bridge_title_licenses"))
       return licenseAvailable ? [license] : [];
-    if (query.includes("from bridge_asset_versions")) return versionedAssets;
+    if (query.includes("from bridge_asset_versions")) return assetVersionRows ?? versionedAssets;
     if (query.includes("select id from bridge_qc_cases")) return [{ id: String(values[0]) }];
     if (query.includes("select id from bridge_legal_cases")) return [{ id: "legal-1" }];
     if (query.includes("from bridge_assets")) return verifiedAssets;
@@ -264,6 +265,24 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
   assert.equal(producerSharePaise(10000, 80), 8000);
   assert.equal(producerSharePaise(10000, 20), 2000);
+});
+
+test("publication fails closed when immutable asset versions are absent", async () => {
+  const h = harness(
+    [grant],
+    true,
+    false,
+    undefined,
+    true,
+    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "fixture-v1" },
+    "title-without-versions",
+    [],
+  );
+  await assert.rejects(
+    h.authorize({ context, data: { ...data, bridgeTitleId: "title-without-versions" } }),
+    /current immutable master asset version/,
+  );
+  assert.equal(h.writes.length, 0);
 });
 
 test("a non-Jananam title carries its own commercial split into the authorized package", async () => {
