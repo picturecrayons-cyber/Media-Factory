@@ -235,7 +235,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
 
     const legal = canReadLegal ? await sql<{
       status: string;
-      reviewed_at: string | Date;
+      reviewed_at: string | Date | null;
       evidence: Array<{ grantId?: string }> | null;
     }>`select status,reviewed_at,evidence from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 20` : [];
 
@@ -264,7 +264,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       legal: canReadLegal && legal[0]
         ? {
             status: legal[0].status,
-            reviewed_at: new Date(legal[0].reviewed_at).toISOString(),
+            reviewed_at: legal[0].reviewed_at ? new Date(legal[0].reviewed_at).toISOString() : null,
             grantIds: [...new Set(legal
               .filter((item) => item.status === "APPROVED")
               .flatMap((item) => Array.isArray(item.evidence)
