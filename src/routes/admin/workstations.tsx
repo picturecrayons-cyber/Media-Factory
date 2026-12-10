@@ -7,7 +7,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { StoryConceptDesk } from "@/components/bridge/story-concept-desk";
 import { hasPermission } from "@/lib/bridge/rbac";
 import type { BridgeActor } from "@/lib/bridge/session";
-import { listAdminWorkstations, reviewAdminTitle, setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
+import { listAdminWorkstations, acceptSubmissionForQc, setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
 import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from "@/lib/bridge/duplicate-reconciliation";
 
 export const Route = createFileRoute("/admin/workstations")({ component: AdminWorkstations });
@@ -32,8 +32,8 @@ function AdminWorkstations() {
 function WorkstationBody({ actor }: { actor: BridgeActor }) {
   const qc = useQueryClient();
   const query = useQuery({ queryKey: ["admin-workstations"], queryFn: () => listAdminWorkstations() });
-  const review = useMutation({
-    mutationFn: reviewAdminTitle,
+  const accept = useMutation({
+    mutationFn: acceptSubmissionForQc,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-workstations"] }),
   });
   const gate = useMutation({
@@ -74,15 +74,13 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
       </nav>
 
       {activeTab === "Titles" ? (
-        <TitleQueue titles={data.titles} review={review} />
+        <TitleQueue titles={data.titles} accept={accept} canAccept={hasPermission(actor, "title.advance_upload")} />
       ) : activeTab === "Concepts" ? (
         <StoryConceptDesk />
       ) : activeTab === "QC" ? (
-        <ReviewQueue title="QC Review" description="Review technical quality before rights review." titles={qcQueue}
-          canAct={hasPermission(actor, "title.qc_review")} actions={[["PASS", "Approve → Rights"], ["FAIL", "Fail QC"]]} mutation={review} />
+        <ReviewQueue title="QC Review" description="Open the title workspace to inspect verified master and artwork before recording a technical decision." titles={qcQueue} />
       ) : activeTab === "Rights" ? (
-        <ReviewQueue title="Rights Review" description="Clear ownership, territory, language and window before licensing." titles={rightsQueue}
-          canAct={hasPermission(actor, "title.rights_review")} actions={[["APPROVE", "Approve → Licensing"], ["REJECT", "Reject"]]} mutation={review} />
+        <ReviewQueue title="Rights Review" description="Open the title workspace to inspect assigned private evidence and owner acceptance. No direct approval from this queue." titles={rightsQueue} />
       ) : activeTab === "Assets" ? (
         <SimpleTable title="Assets" description={data.assets.length + " base assets · " + data.assetVersions.length + " versioned assets"}
           rows={data.assets} fields={["kind", "s3_key", "content_type", "byte_size"]} />
@@ -103,12 +101,12 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
           rows={data.audit} fields={["action", "entity_type", "entity_id", "actor_user_id", "created_at"]} />
       )}
 
-      {review.isError || gate.isError ? <p className="rounded-xl border border-line p-4 text-sm">Action failed: {String(review.error ?? gate.error)}</p> : null}
+      {accept.isError || gate.isError ? <p className="rounded-xl border border-line p-4 text-sm">Action failed: {String(accept.error ?? gate.error)}</p> : null}
     </div>
   );
 }
 
-function TitleQueue({ titles, review }: { titles: any[]; review: any }) {
+function TitleQueue({ titles, accept, canAccept }: { titles: any[]; accept: any; canAccept: boolean }) {
   return (
     <section className="space-y-3">
       <SectionHeader title="Titles" description="One canonical Title ID from intake through delivery." />
@@ -120,7 +118,7 @@ function TitleQueue({ titles, review }: { titles: any[]; review: any }) {
               <p className="mt-1 text-xs text-muted">{STATUS_LABELS[title.status] ?? title.status} · {title.language}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {title.status === "PREPARING" ? <ActionButton label="Accept → QC" onClick={() => review.mutate({ data: { titleId: title.id, decision: "ACCEPT" } })} disabled={review.isPending} /> : null}
+              {title.status === "PREPARING" ? <ActionButton label="Accept → QC" onClick={() => accept.mutate({ data: { titleId: title.id } })} disabled={accept.isPending || !canAccept} /> : null}
               <Link to="/title/$id" params={{ id: title.id }} className="rounded-full border border-line px-3.5 py-1.5 text-xs text-muted hover:border-line-strong hover:text-fg">Open</Link>
             </div>
           </div>
@@ -159,8 +157,19 @@ function SectionHeader({ title, description }: { title: string; description: str
 function ActionButton({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
   return <Button size="sm" disabled={disabled} onClick={onClick}>{label}</Button>;
 }
-function ReviewQueue({ title, description, titles, canAct, actions, mutation }: { title: string; description: string; titles: any[]; canAct: boolean; actions: [string, string][]; mutation: any }) {
-  return <section className="space-y-3"><SectionHeader title={title} description={description} />{titles.length ? titles.map((t) => <div key={t.id} className="flex items-center justify-between rounded-2xl border border-line p-4"><span>{t.name}</span>{canAct ? <div className="flex gap-2">{actions.map(([decision, label]) => <ActionButton key={decision} label={label} disabled={mutation.isPending} onClick={() => mutation.mutate({ data: { titleId: t.id, decision } })} />)}</div> : <span className="text-xs text-muted">Review reserved to designated {title.startsWith("QC") ? "QC Reviewer" : "Legal Reviewer"} or Super Admin</span>}</div>) : <Empty text="Queue is clear." />}</section>;
+function ReviewQueue({ title, description, titles }: { title: string; description: string; titles: any[] }) {
+  return (
+    <section className="space-y-3">
+      <SectionHeader title={title} description={description} />
+      {titles.length ? titles.map((item) => (
+        <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line p-4">
+          <div><p className="font-medium">{item.name}</p><p className="text-xs text-muted">{STATUS_LABELS[item.status] ?? item.status}</p></div>
+          <Link to="/title/$id" params={{ id: item.id }} className="rounded-full border border-line px-3.5 py-1.5 text-xs font-semibold">Open title workspace</Link>
+        </div>
+      )) : <Empty text="Queue is clear." />}
+      <p className="text-xs text-muted">Review decisions are made inside the title workspace, where evidence, current asset verification, reviewer permissions and audit requirements are enforced.</p>
+    </section>
+  );
 }
 function SimpleTable({ title, description, rows, fields, titleName }: { title: string; description: string; rows: any[]; fields: string[]; titleName?: Map<any, any> }) {
   return <section className="space-y-3"><SectionHeader title={title} description={description} /><RecordTable rows={rows} fields={fields} titleName={titleName ?? new Map()} /></section>;
