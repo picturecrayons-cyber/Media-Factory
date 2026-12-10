@@ -13,6 +13,7 @@ import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
+import { GENERAL_DEFAULT_RIGHTS_TEMPLATE, defaultRightsWindowEnd } from "./rights-template";
 
 type TitleRow = {
   id: string;
@@ -221,11 +222,7 @@ export const createTitle = createServerFn({ method: "POST" })
 
     if (isPublicSubmission) {
       if (
-        !data.territories?.length ||
-        !data.rightsLanguages?.length ||
         !data.media?.length ||
-        !data.windowStart ||
-        !data.windowEnd ||
         !data.rightsBasis ||
         !data.authorizationEvidenceType ||
         data.authorizationAttested !== true ||
@@ -233,10 +230,8 @@ export const createTitle = createServerFn({ method: "POST" })
       ) {
         throw new Error("Complete the rights package and authorization evidence details before submitting.");
       }
-      const windowStart = new Date(data.windowStart);
-      const windowEnd = new Date(data.windowEnd);
-      if (!Number.isFinite(windowStart.getTime()) || !Number.isFinite(windowEnd.getTime()) || windowEnd <= windowStart) {
-        throw new Error("Rights window dates are invalid.");
+      if (data.windowStart && !Number.isFinite(new Date(data.windowStart).getTime())) {
+        throw new Error("Confirmed rights start date is invalid.");
       }
     }
 
@@ -247,14 +242,19 @@ export const createTitle = createServerFn({ method: "POST" })
       PRODUCER_AUTHORITY: "PRODUCER",
     } as const;
     const rightsPackage = isPublicSubmission ? {
-      territories: data.territories!,
-      languages: data.rightsLanguages!,
+      territories: data.territories?.length
+        ? data.territories.map((value) => value.toUpperCase() === "WORLDWIDE" ? "WORLDWIDE" : value)
+        : [...GENERAL_DEFAULT_RIGHTS_TEMPLATE.territories],
+      languages: data.rightsLanguages?.length
+        ? data.rightsLanguages.map((value) => value.toUpperCase() === "ALL LANGUAGES" ? "ALL" : value)
+        : [...GENERAL_DEFAULT_RIGHTS_TEMPLATE.languages],
       media: data.media!,
-      windowStart: data.windowStart!,
-      windowEnd: data.windowEnd!,
+      windowStart: data.windowStart ?? null,
+      windowEnd: data.windowStart ? defaultRightsWindowEnd(data.windowStart) : null,
       rightsBasis: data.rightsBasis!,
       evidenceType: data.authorizationEvidenceType!,
       destinations: data.intendedDestinations!,
+      template: GENERAL_DEFAULT_RIGHTS_TEMPLATE,
     } : null;
 
     await sql.transaction(async (tx) => {
@@ -277,11 +277,22 @@ export const createTitle = createServerFn({ method: "POST" })
       `;
 
       if (rightsPackage) {
-        const evidence = JSON.stringify([{
-          type: "AUTHORIZATION_ATTESTATION",
-          rightsBasis: rightsPackage.rightsBasis,
-          authorizationConfirmed: true,
-        }]);
+        const evidence = JSON.stringify([
+          {
+            type: "GENERAL_DEFAULT_RIGHTS_TEMPLATE",
+            templateId: rightsPackage.template.id,
+            templateVersion: rightsPackage.template.version,
+            termYears: rightsPackage.template.termYears,
+            revenueShare: rightsPackage.template.revenueShare,
+            mandatoryGates: rightsPackage.template.mandatoryGates,
+            status: "PROPOSED_DEFAULTS_ONLY",
+          },
+          {
+            type: "AUTHORIZATION_ATTESTATION",
+            rightsBasis: rightsPackage.rightsBasis,
+            authorizationConfirmed: true,
+          },
+        ]);
         await tx`
           insert into bridge_rights_grants (
             title_id, territories, languages, media, window_start, window_end,
