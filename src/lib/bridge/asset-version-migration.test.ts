@@ -9,7 +9,7 @@ const migration = readFileSync(
   "utf8",
 );
 
-async function baseDatabase(withLegacyVersionTable: boolean) {
+async function baseDatabase(withTechnicalVersionTable: boolean) {
   const db = new PGlite();
   await db.waitReady;
   await db.exec("create role anon; create role authenticated; create role service_role;");
@@ -27,14 +27,14 @@ async function baseDatabase(withLegacyVersionTable: boolean) {
       checksum_sha256 text
     );
   `);
-  if (withLegacyVersionTable) {
+  if (withTechnicalVersionTable) {
     await db.exec(`
       create table bridge_asset_versions (
         id uuid primary key default gen_random_uuid(),
         title_id text not null references bridge_titles(id) on delete cascade,
-        asset_group text not null check (asset_group in ('VIDEO','AUDIO','SUBTITLE','ACCESSIBILITY','ARTWORK','DOCUMENT','PROMO')),
+        asset_group text not null,
         asset_type text not null,
-        version integer not null default 1 check (version > 0),
+        version integer not null default 1,
         language text,
         channel_layout text,
         codec text,
@@ -43,11 +43,9 @@ async function baseDatabase(withLegacyVersionTable: boolean) {
         checksum_sha256 text,
         byte_size bigint,
         technical_metadata jsonb not null default '{}'::jsonb,
-        processing_state text not null default 'PROCESSING'
-          check (processing_state in ('PROCESSING','PASSED','WARNING','ACTION_REQUIRED','FAILED')),
+        processing_state text not null default 'PROCESSING',
         created_by text not null,
-        created_at timestamptz not null default now(),
-        unique (title_id, asset_type, version, language)
+        created_at timestamptz not null default now()
       );
     `);
   }
@@ -61,44 +59,45 @@ async function baseDatabase(withLegacyVersionTable: boolean) {
   return db;
 }
 
-for (const withLegacyVersionTable of [true, false]) {
-  test(`asset lineage migration is compatible with ${withLegacyVersionTable ? "the existing technical version table" : "a fresh database"}`, async () => {
-    const db = await baseDatabase(withLegacyVersionTable);
+for (const withTechnicalVersionTable of [true, false]) {
+  test(`asset lineage migration preserves the technical register (${withTechnicalVersionTable ? "present" : "absent"})`, async () => {
+    const db = await baseDatabase(withTechnicalVersionTable);
     try {
       await db.exec(migration);
       const rows = await db.query<{
         asset_id: string;
         lineage_root_asset_id: string;
         version_number: number;
-        asset_group: string;
-      }>(`select asset_id,lineage_root_asset_id,version_number,asset_group
-          from bridge_asset_versions order by asset_id`);
+      }>(`select asset_id,lineage_root_asset_id,version_number
+          from bridge_asset_lineage order by asset_id`);
       assert.deepEqual(rows.rows, [
-        { asset_id: "asset-a", lineage_root_asset_id: "asset-a", version_number: 1, asset_group: "ARTWORK" },
-        { asset_id: "asset-b", lineage_root_asset_id: "asset-b", version_number: 1, asset_group: "SUBTITLE" },
+        { asset_id: "asset-a", lineage_root_asset_id: "asset-a", version_number: 1 },
+        { asset_id: "asset-b", lineage_root_asset_id: "asset-b", version_number: 1 },
       ]);
 
+      const technical = await db.query<{ table_name: string }>(
+        "select table_name from information_schema.tables where table_schema='public' and table_name='bridge_asset_versions'",
+      );
+      assert.equal(technical.rows.length, withTechnicalVersionTable ? 1 : 0);
+
       await assert.rejects(
-        db.exec("update bridge_asset_versions set replacement_reason='rewrite' where asset_id='asset-a'"),
+        db.exec("update bridge_asset_lineage set replacement_reason='rewrite' where asset_id='asset-a'"),
         /append-only/,
       );
       await assert.rejects(
-        db.exec("delete from bridge_asset_versions where asset_id='asset-a'"),
+        db.exec("delete from bridge_asset_lineage where asset_id='asset-a'"),
         /append-only/,
       );
 
       await db.exec(`
         insert into bridge_assets(id,title_id,kind,s3_key,created_by,replacement_of_asset_id)
         values ('asset-a-v2','title-a','poster','bridge/title-a/poster-v2.jpg','super-admin','asset-a');
-        insert into bridge_asset_versions
-          (title_id,asset_group,asset_type,version,s3_key,technical_metadata,processing_state,created_by,
-           asset_id,lineage_root_asset_id,version_number,supersedes_asset_id,replacement_reason)
-        values
-          ('title-a','ARTWORK','poster',2,'bridge/title-a/poster-v2.jpg','{}'::jsonb,'PROCESSING','super-admin',
-           'asset-a-v2','asset-a',2,'asset-a','Replacement reason approved for test');
+        insert into bridge_asset_lineage
+          (asset_id,lineage_root_asset_id,version_number,supersedes_asset_id,replacement_reason,created_by)
+        values ('asset-a-v2','asset-a',2,'asset-a','Replacement reason approved for test','super-admin');
       `);
       const versions = await db.query<{ version_number: number; supersedes_asset_id: string | null }>(
-        "select version_number,supersedes_asset_id from bridge_asset_versions where lineage_root_asset_id='asset-a' order by version_number",
+        "select version_number,supersedes_asset_id from bridge_asset_lineage where lineage_root_asset_id='asset-a' order by version_number",
       );
       assert.deepEqual(versions.rows, [
         { version_number: 1, supersedes_asset_id: null },
