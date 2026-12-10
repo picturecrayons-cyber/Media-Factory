@@ -178,6 +178,9 @@ test("owner acceptance preserves each title's saved rights scope and future wind
   assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, territories: ["IN"] }, now, policy.JANANAM_TITLE_ID), false);
   assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, languages: ["English"] }, now, policy.JANANAM_TITLE_ID), false);
   assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, windowEnd: "2026-06-01T00:00:00.000Z" }, now, policy.JANANAM_TITLE_ID), false);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, windowStart: null }, now, policy.JANANAM_TITLE_ID), false);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, windowEnd: null }, now, "f15e0a5385aaf8365f6ad730de747da0"), false);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, windowStart: "2032-01-01T00:00:00.000Z", windowEnd: "2031-01-01T00:00:00.000Z" }, now, "858f0ec5a11bc9acd2e9c20266541a3a"), false);
   assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, territories: ["IN"], languages: ["Telugu"] }, now, "f15e0a5385aaf8365f6ad730de747da0"), true);
   assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, territories: ["IN"], languages: ["Malayalam"] }, now, "858f0ec5a11bc9acd2e9c20266541a3a"), true);
 });
