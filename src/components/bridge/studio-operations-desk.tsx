@@ -226,7 +226,7 @@ export function StudioOperationsDesk() {
               event.preventDefault();
               callSheetMutation.mutate({ data: {
                 eventId: callSheetEventId, callTime: localDateTimeToIso(callTime) ?? "",
-                location: callLocation, instructions: callInstructions || null, status: "ISSUED",
+                location: callLocation, instructions: callInstructions || null, status: "DRAFT",
               } });
             }}>
               <div className="md:col-span-2"><h4 className="font-semibold">Create or issue a call sheet</h4><p className="text-xs text-muted">One call sheet per scheduled production event.</p></div>
@@ -262,7 +262,7 @@ export function StudioOperationsDesk() {
               event.preventDefault();
               crewMutation.mutate({ data: {
                 eventId: crewEventId, memberUserId: crewMemberUserId || null, crewName, crewRole,
-                contactEmail: crewEmail || null, status: crewMemberUserId ? "CONFIRMED" : "INVITED",
+                contactEmail: crewEmail || null, status: "INVITED",
               } });
             }}>
               <div className="md:col-span-2"><h4 className="font-semibold">Assign production crew</h4><p className="text-xs text-muted">Assign an active Studio member or record an external crew contact.</p></div>
