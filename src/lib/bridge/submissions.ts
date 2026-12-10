@@ -76,7 +76,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
         ${actor.accountType === "studio" ? actor.organizationId ?? null : null}, 'DRAFT',
         ${data.synopsis}, ${data.synopsis}, ${data.originalLanguage}, ${data.originalLanguage},
         ${data.releaseYear}, ${data.runtimeMinutes}, ${data.contentType}, ${data.countryOfOrigin},
-        make_date(${data.releaseYear}, 1, 1)
+        null
       )
     `;
 
