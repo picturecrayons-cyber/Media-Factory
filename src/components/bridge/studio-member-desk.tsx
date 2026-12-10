@@ -71,7 +71,7 @@ export function StudioMemberDesk({ actor }: { actor: BridgeActor }) {
               {members.map((member) => {
                 const isSelf = member.userId === actor.userId;
                 const protectedTarget = member.membershipRole === "owner" || (isAdmin && member.membershipRole === "admin");
-                const canEdit = !isSelf && !protectedTarget && member.status !== "removed";
+                const canEdit = !isSelf && !protectedTarget && member.status === "active";
                 const selectedRole = roles[member.userId] ?? member.membershipRole;
                 const confirmKey = `${member.userId}:role`;
                 return (
