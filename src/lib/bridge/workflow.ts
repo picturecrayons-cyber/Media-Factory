@@ -207,6 +207,30 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       }>;
     }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
 
+    const documents = canReadLegal ? await sql<{
+      document_id: string;
+      evidence_type: string;
+      document_type: string;
+      file_name: string;
+      status: string;
+      verified_at: string | Date | null;
+      revoked_at: string | Date | null;
+      checksum_sha256: string | null;
+      legal_review_decision: string | null;
+      legal_reviewed_at: string | Date | null;
+    }>`select dl.document_id,dl.evidence_type,d.document_type,d.file_name,d.status,
+        d.verified_at,d.revoked_at,d.checksum_sha256,
+        latest.decision as legal_review_decision,latest.reviewed_at as legal_reviewed_at
+      from bridge_title_document_links dl
+      join bridge_creator_documents d on d.id=dl.document_id
+      left join lateral (
+        select decision,reviewed_at from bridge_legal_evidence_reviews
+        where title_id=dl.title_id and document_id=dl.document_id
+        order by reviewed_at desc limit 1
+      ) latest on true
+      where dl.title_id=${data.titleId}
+      order by dl.created_at desc` : [];
+
     const qcFindings = canReadQc ? await sql<{
       status: string;
       reviewed_at: string | Date;
@@ -237,6 +261,12 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         ...g,
         window_start: safeIsoDate(g.window_start),
         window_end: safeIsoDate(g.window_end),
+      })),
+      documents: documents.map((document) => ({
+        ...document,
+        verified_at: document.verified_at ? safeIsoDate(document.verified_at) : null,
+        revoked_at: document.revoked_at ? safeIsoDate(document.revoked_at) : null,
+        legal_reviewed_at: document.legal_reviewed_at ? safeIsoDate(document.legal_reviewed_at) : null,
       })),
       qc: canReadQc && qcFindings[0]
         ? { ...qcFindings[0], reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString() }
