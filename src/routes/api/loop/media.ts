@@ -371,7 +371,6 @@ export const Route = createFileRoute("/api/loop/media")({
             asset.version !== manifestAsset.version ||
             checksum.toLowerCase() !== manifestAsset.sha256 ||
             Number(asset.byte_size) !== manifestAsset.byteSize ||
-            asset.processing_state !== "PASSED" ||
             !/^[a-f0-9]{64}$/i.test(checksum) ||
             !Number.isSafeInteger(Number(asset.byte_size)) || Number(asset.byte_size) <= 0 ||
             asset.storage_provider !== "OCI" || asset.storage_bucket !== bucket ||
