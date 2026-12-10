@@ -299,6 +299,13 @@ test("an audit failure rolls back review records and lifecycle", async () => {
 });
 test("license constraints reject unsupported territory, bad window and invalid share totals", () => {
   assert.equal(policy.loopLicenseInput.safeParse(license).success, true);
+  const waterfall = policy.loopLicenseInput.parse(license);
+  assert.equal(waterfall.rightsOwnerSharePct, 50);
+  assert.equal(waterfall.bridgePoolSharePct, 50);
+  assert.equal(waterfall.bridgeShareOfBridgePoolPct, 80);
+  assert.equal(waterfall.loopShareOfBridgePoolPct, 20);
+  assert.equal(waterfall.bridgePoolSharePct * waterfall.bridgeShareOfBridgePoolPct / 100, 40);
+  assert.equal(waterfall.bridgePoolSharePct * waterfall.loopShareOfBridgePoolPct / 100, 10);
   for (const data of [
     { ...license, territories: ["IN"] },
     { ...license, windowEnd: license.windowStart },
