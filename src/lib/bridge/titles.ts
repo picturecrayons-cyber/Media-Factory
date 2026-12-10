@@ -188,10 +188,6 @@ export const createTitle = createServerFn({ method: "POST" })
       runtimeMinutes: z.number().int().min(1).max(600).optional(),
       licensingFeePaise: z.number().int().min(0).max(2_000_000_000).optional(),
       contentType: z.string().min(1).max(80).optional(),
-      countryOfOrigin: z.string().max(80).nullable().optional(),
-      releaseDate: z.string().max(40).nullable().optional(),
-      director: z.string().max(160).nullable().optional(),
-      producer: z.string().max(200).nullable().optional(),
       countryOfOrigin: z.string().max(80).optional(),
       releaseDate: z.string().max(40).optional(),
       director: z.string().max(160).optional(),
@@ -438,6 +434,10 @@ export const updateTitle = createServerFn({ method: "POST" })
       runtimeMinutes: z.number().int().min(1).max(600).nullable().optional(),
       licensingFeePaise: z.number().int().min(0).max(2_000_000_000).optional(),
       contentType: z.string().min(1).max(80).optional(),
+      countryOfOrigin: z.string().max(80).nullable().optional(),
+      releaseDate: z.string().max(40).nullable().optional(),
+      director: z.string().max(160).nullable().optional(),
+      producer: z.string().max(200).nullable().optional(),
     }),
   )
   .handler(async ({ context, data }) => {
@@ -448,14 +448,17 @@ export const updateTitle = createServerFn({ method: "POST" })
     const owns = !actor.internalRole && canMutateTitle(actor, title, "title.update_own", "title.license");
     if (!canMutateTitle(actor, title, "title.update_own", "title.license"))
       throw new Error("Forbidden");
-    // Metadata corrections are separate from rights, QC and publication decisions.
-    // The authorized title owner may correct descriptive metadata at any lifecycle stage.
-    // Internal users still pass canMutateTitle permission checks above.
+    // Owners may correct descriptive metadata at any lifecycle stage, but cannot
+    // use this exception to change commercial terms or other title-control fields.
+    const metadataKeys = new Set(["id", "nameMl", "language", "year", "runtimeMinutes", "contentType", "countryOfOrigin", "releaseDate", "director", "producer"]);
+    if (owns && Object.keys(data).some((key) => !metadataKeys.has(key))) {
+      throw new Error("Only descriptive metadata can be edited after title submission.");
+    }
     const sql = await getSql();
     await sql`
       update bridge_titles set
         name = ${data.name ?? title.name},
-        name_ml = ${data.nameMl ?? title.nameMl},
+        name_ml = ${data.nameMl === undefined ? title.nameMl : data.nameMl},
         synopsis = ${data.synopsis ?? title.synopsis},
         language = ${data.language ?? title.language},
         master_language = ${data.masterLanguage === undefined ? title.masterLanguage ?? null : data.masterLanguage},
