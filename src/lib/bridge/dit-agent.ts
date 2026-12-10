@@ -102,18 +102,7 @@ async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, title
     from bridge_titles
     where id = ${titleId}
       and owner_account_type = 'studio'
-      and (
-        owner_organization_id = ${organizationId}
-        or (
-          owner_organization_id is null
-          and exists (
-            select 1 from bridge_profiles owner_profile
-            where owner_profile.user_id = bridge_titles.owner_user_id
-              and owner_profile.account_type = 'studio'
-              and owner_profile.organization_id = ${organizationId}
-          )
-        )
-      )
+      and owner_organization_id = ${organizationId}
       and submission_type = 'finished_film'
       and merged_into_title_id is null
     limit 1
@@ -152,18 +141,7 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
       select id, name, status, year
       from bridge_titles
       where owner_account_type = 'studio'
-        and (
-        owner_organization_id = ${actor.organizationId}
-        or (
-          owner_organization_id is null
-          and exists (
-            select 1 from bridge_profiles owner_profile
-            where owner_profile.user_id = bridge_titles.owner_user_id
-              and owner_profile.account_type = 'studio'
-              and owner_profile.organization_id = ${actor.organizationId}
-          )
-        )
-      )
+        and owner_organization_id = ${actor.organizationId}
         and submission_type = 'finished_film'
         and merged_into_title_id is null
       order by updated_at desc
@@ -356,10 +334,6 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
     `;
     const primary = rows[0];
     if (!primary) throw new Error("Primary upload has not been registered");
-    if (primary.status === "VERIFIED") {
-      return { verified: true as const, alreadyVerified: true as const, relativePath: data.relativePath };
-    }
-
     const sourceMeta = await verifyObject(primary.object_key, "application/octet-stream", primaryBucket);
     if (sourceMeta.byteSize !== Number(primary.byte_size) || !sourceMeta.etag) {
       throw new Error("Primary OCI object size or ETag does not match the source manifest");
@@ -371,17 +345,41 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
       primaryBucket,
     );
     const recoveryKey = `bridge-dit/${actor.organizationId}/${data.sessionId}/RECOVERY/${data.relativePath}`;
-    await sealVerifiedObject(primary.object_key, recoveryKey, sourceMeta.etag, undefined, recoveryBucket);
-    const recoveryMeta = await verifyObject(recoveryKey, "application/octet-stream", recoveryBucket);
-    if (recoveryMeta.byteSize !== Number(primary.byte_size) || !recoveryMeta.etag) {
-      throw new Error("Recovery OCI object size does not match the source manifest");
+    // Re-check Recovery on every resume. If a previously verified object was
+    // removed or no longer matches the source manifest, recreate and read it
+    // back instead of trusting a stale database status.
+    let recoveryMeta: Awaited<ReturnType<typeof verifyObject>> | null = null;
+    let recoveryHash: Awaited<ReturnType<typeof verifyObjectSha256>> | null = null;
+    try {
+      const existingMeta = await verifyObject(recoveryKey, "application/octet-stream", recoveryBucket);
+      if (existingMeta.byteSize === Number(primary.byte_size) && existingMeta.etag) {
+        const existingHash = await verifyObjectSha256(
+          recoveryKey,
+          primary.sha256,
+          Number(primary.byte_size),
+          recoveryBucket,
+        );
+        if (existingHash.sha256 === sourceHash.sha256) {
+          recoveryMeta = existingMeta;
+          recoveryHash = existingHash;
+        }
+      }
+    } catch {
+      // A missing or mismatched Recovery object is repaired from verified Primary.
     }
-    const recoveryHash = await verifyObjectSha256(
-      recoveryKey,
-      primary.sha256,
-      Number(primary.byte_size),
-      recoveryBucket,
-    );
+    if (!recoveryMeta || !recoveryHash) {
+      await sealVerifiedObject(primary.object_key, recoveryKey, sourceMeta.etag, undefined, recoveryBucket);
+      recoveryMeta = await verifyObject(recoveryKey, "application/octet-stream", recoveryBucket);
+      if (recoveryMeta.byteSize !== Number(primary.byte_size) || !recoveryMeta.etag) {
+        throw new Error("Recovery OCI object size does not match the source manifest");
+      }
+      recoveryHash = await verifyObjectSha256(
+        recoveryKey,
+        primary.sha256,
+        Number(primary.byte_size),
+        recoveryBucket,
+      );
+    }
     if (sourceHash.sha256 !== recoveryHash.sha256) {
       throw new Error("Primary and Recovery OCI SHA-256 values differ");
     }
