@@ -102,42 +102,44 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
     const razorpaySecret = bridgeEnv.razorpayKeySecret();
     const uniqueLoopPayments = [...new Map(loopEvents.filter((event) =>
       event.razorpay_payment_id && ["captured", "processed", "refunded"].includes(event.status)
-    ).map((event) => [event.razorpay_payment_id!, event])).values()].slice(0, 20);
-    for (const event of uniqueLoopPayments) {
-      const paymentId = event.razorpay_payment_id!;
-      const expectedOrderId = typeof event.payload.order_id === "string" ? event.payload.order_id : null;
-      if (!razorpayKey || !razorpaySecret) {
-        providerEvidence.push({ paymentId, orderId: expectedOrderId, status: null, currency: null, amountPaise: null, refundedAmountPaise: null, feePaise: null, feeTaxPaise: null, verified: false, reason: "Razorpay read-only verification is not configured." });
-        continue;
-      }
-      try {
-        const response = await fetch("https://api.razorpay.com/v1/payments/" + encodeURIComponent(paymentId), {
-          headers: { Authorization: "Basic " + Buffer.from(razorpayKey + ":" + razorpaySecret).toString("base64") },
-          signal: AbortSignal.timeout(5000),
+    ).map((event) => [event.razorpay_payment_id!, event])).values()].slice(0, 12);
+    for (let offset = 0; offset < uniqueLoopPayments.length; offset += 3) {
+      const batch = await Promise.all(uniqueLoopPayments.slice(offset, offset + 3).map(async (event) => {
+        const paymentId = event.razorpay_payment_id!;
+        const expectedOrderId = typeof event.payload.order_id === "string" ? event.payload.order_id : null;
+        const unavailable = (reason: string) => ({
+          paymentId, orderId: expectedOrderId, status: null, currency: null,
+          amountPaise: null, refundedAmountPaise: null, feePaise: null, feeTaxPaise: null,
+          verified: false, reason,
         });
-        if (!response.ok) {
-          providerEvidence.push({ paymentId, orderId: expectedOrderId, status: null, currency: null, amountPaise: null, refundedAmountPaise: null, feePaise: null, feeTaxPaise: null, verified: false, reason: "Provider payment lookup did not return a successful response." });
-          continue;
+        if (!razorpayKey || !razorpaySecret) return unavailable("Razorpay read-only verification is not configured.");
+        try {
+          const response = await fetch("https://api.razorpay.com/v1/payments/" + encodeURIComponent(paymentId), {
+            headers: { Authorization: "Basic " + Buffer.from(razorpayKey + ":" + razorpaySecret).toString("base64") },
+            signal: AbortSignal.timeout(5000),
+          });
+          if (!response.ok) return unavailable("Provider payment lookup did not return a successful response.");
+          const payment = await response.json() as {
+            id?: string; order_id?: string; status?: string; currency?: string;
+            amount?: number; amount_refunded?: number; fee?: number; tax?: number;
+          };
+          const identityOk = payment.id === paymentId && (!expectedOrderId || payment.order_id === expectedOrderId);
+          const amountOk = Number.isSafeInteger(payment.amount) && Number(payment.amount) >= 0;
+          const verified = identityOk && amountOk && payment.currency === "INR" && ["captured", "refunded"].includes(payment.status ?? "");
+          return {
+            paymentId, orderId: payment.order_id ?? expectedOrderId, status: payment.status ?? null, currency: payment.currency ?? null,
+            amountPaise: verified ? Number(payment.amount) : null,
+            refundedAmountPaise: verified && Number.isSafeInteger(payment.amount_refunded) ? Number(payment.amount_refunded) : null,
+            feePaise: verified && Number.isSafeInteger(payment.fee) ? Number(payment.fee) : null,
+            feeTaxPaise: verified && Number.isSafeInteger(payment.tax) ? Number(payment.tax) : null,
+            verified,
+            reason: verified ? "Provider payment identity, order, status and INR amount verified." : "Provider payment evidence did not satisfy identity, status, currency and amount checks.",
+          };
+        } catch {
+          return unavailable("Provider payment lookup failed or timed out.");
         }
-        const payment = await response.json() as {
-          id?: string; order_id?: string; status?: string; currency?: string;
-          amount?: number; amount_refunded?: number; fee?: number; tax?: number;
-        };
-        const identityOk = payment.id === paymentId && (!expectedOrderId || payment.order_id === expectedOrderId);
-        const amountOk = Number.isSafeInteger(payment.amount) && Number(payment.amount) >= 0;
-        const verified = identityOk && amountOk && payment.currency === "INR" && ["captured", "refunded"].includes(payment.status ?? "");
-        providerEvidence.push({
-          paymentId, orderId: payment.order_id ?? expectedOrderId, status: payment.status ?? null, currency: payment.currency ?? null,
-          amountPaise: verified ? Number(payment.amount) : null,
-          refundedAmountPaise: verified && Number.isSafeInteger(payment.amount_refunded) ? Number(payment.amount_refunded) : null,
-          feePaise: verified && Number.isSafeInteger(payment.fee) ? Number(payment.fee) : null,
-          feeTaxPaise: verified && Number.isSafeInteger(payment.tax) ? Number(payment.tax) : null,
-          verified,
-          reason: verified ? "Provider payment identity, order, status and INR amount verified." : "Provider payment evidence did not satisfy identity, status, currency and amount checks.",
-        });
-      } catch {
-        providerEvidence.push({ paymentId, orderId: expectedOrderId, status: null, currency: null, amountPaise: null, refundedAmountPaise: null, feePaise: null, feeTaxPaise: null, verified: false, reason: "Provider payment lookup failed or timed out." });
-      }
+      }));
+      providerEvidence.push(...batch);
     }
     const entitlements = await sql<{
       access_type: string; purchased_at: string; expires_at: string | null;
