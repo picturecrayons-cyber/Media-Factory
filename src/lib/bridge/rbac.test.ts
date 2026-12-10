@@ -94,6 +94,17 @@ describe("PRD authorization matrix", () => {
     assert.equal(canMutateTitle(viewer(), foreign, "title.update_own", "title.qc_review"), false);
   });
 
+  it("preserves explicit Super Admin authority on a Studio profile without changing account type", () => {
+    const studioSuperAdmin = actor("studio-founder", "studio", "super_admin");
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
+    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
+    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
+    assert.equal(canAccessDashboard(studioSuperAdmin), true);
+    assert.equal(workspaceHome(studioSuperAdmin), "/dashboard");
+    assert.equal(hasPermission(studioSuperAdmin, "title.approve"), true);
+    assert.equal(hasPermission(studioSuperAdmin, "asset.sign_upload"), true);
+  });
+
   it("Super Admin receives every registered permission while remaining email-verified", () => {
     const privileged = superAdmin();
     for (const permission of PERMISSIONS) {
@@ -300,8 +311,8 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
+  it("allows explicit Super Admin role on Studio while rejecting Buyer and Investor profiles", () => {
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
