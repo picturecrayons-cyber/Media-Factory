@@ -55,12 +55,15 @@ type GrantEvidenceRecord = {
 function summarizeGrantEvidence(
   records: GrantEvidenceRecord[] | undefined,
   documents: LinkedTitleDocument[] = [],
+  agreementVersion?: string,
 ) {
   const entries = records ?? [];
   const agreement = entries.find((entry) => entry.agreementReference?.trim());
   const ownership = entries.find((entry) => entry.ownershipReference?.trim());
   const declaration = entries.find((entry) => entry.declarationReference?.trim());
-  const terms = entries.find((entry) => entry.commercialTerms)?.commercialTerms;
+  const terms = (agreementVersion
+    ? entries.find((entry) => entry.commercialTerms?.agreementVersion === agreementVersion)
+    : entries.find((entry) => entry.commercialTerms))?.commercialTerms;
   const agreementDocument = documents.find((document) =>
     ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.evidence_type) &&
     document.status === "VERIFIED" && !document.revoked_at,
@@ -419,7 +422,14 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             <span className="text-xs text-muted">Evidence-based · no automatic approval</span>
                           </div>
                           {(() => {
-                            const evidence = summarizeGrantEvidence(selectedGrant.evidence, linkedDocuments);
+                            const selectedLicense = workflow.data?.licenses?.find(
+                              (item) => item.rights_grant_id === selectedGrant.id,
+                            );
+                            const evidence = summarizeGrantEvidence(
+                              selectedGrant.evidence,
+                              linkedDocuments,
+                              selectedLicense?.agreement_version,
+                            );
                             const terms = evidence.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
