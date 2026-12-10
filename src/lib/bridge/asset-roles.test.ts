@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hasVerifiedMasterAndArtwork } from "./asset-roles";
-import { canReplaceAsset } from "./rbac";
+import { hasVerifiedMasterAndArtwork } from "./asset-roles.ts";
+import { canReplaceAsset } from "./rbac.ts";
 
 const exactVerticalArtwork = [
   { kind: "master", s3_key: "verified/master" },
