@@ -26,7 +26,16 @@ export function MyStoryConcepts() {
 
   if (!STORY_CONCEPT_ENABLED) return null;
   if (query.isLoading) return <p className="text-sm text-muted">Loading concepts…</p>;
-  if (query.isError) return null;
+  if (query.isError) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-accent">
+        <p>Could not load story concepts.</p>
+        <button type="button" className="rounded-sm border border-line px-3 py-1.5 font-semibold" onClick={() => void query.refetch()}>
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   const concepts = query.data?.concepts ?? [];
   if (!concepts.length) return null;
