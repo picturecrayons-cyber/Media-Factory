@@ -132,7 +132,7 @@ describe("PRD authorization matrix", () => {
   });
 
   it("viewer, reviewer and finance roles cannot inherit creator mutation powers from account type", () => {
-    for (const role of ["viewer", "qc_reviewer", "legal_reviewer", "finance"] as const) {
+    for (const role of ["viewer", "qc_reviewer", "legal_reviewer", "licensing_manager", "finance"] as const) {
       const mixed = actor(`mixed-${role}`, "independent_creator", role);
       for (const permission of ["title.create", "title.update_own", "title.advance_upload", "asset.sign_upload"] as const) {
         assert.equal(hasPermission(mixed, permission), false, `${role} unexpectedly received ${permission}`);
@@ -291,7 +291,9 @@ describe("PRD authorization matrix", () => {
     assert.equal(workspaceHome(investor()), "/investor");
     assert.equal(workspaceHome(superAdmin()), "/dashboard");
     assert.equal(workspaceHome(admin()), "/internal");
-    assert.equal(workspaceHome(qc), "/internal?desk=qc");
+    assert.equal(workspaceHome(qc), "/internal?desk=reviewers");
+    assert.equal(workspaceHome(legal), "/internal?desk=reviewers");
+    assert.equal(workspaceHome(finance), "/internal?desk=reviewers");
   });
 });
 
