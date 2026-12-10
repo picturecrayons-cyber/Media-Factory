@@ -37,7 +37,7 @@ export const Route = createRootRoute({
       {
         name: "twitter:description",
         content:
-          "Upload, prepare, license, deliver, and earn with Crayons Bridge.",
+          "Prepare film and television titles, review QC and rights, manage licensing, and authorize delivery with Crayons Bridge.",
       },
       { name: "twitter:image", content: "https://bridge.crayonspictures.in/og.jpg" },
     ],
