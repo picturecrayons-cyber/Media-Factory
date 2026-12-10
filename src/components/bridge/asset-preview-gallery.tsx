@@ -14,7 +14,7 @@ type PreviewAsset = {
   createdAt?: string;
   storageState?: string | null;
   restoreState?: string | null;
-  associationStatus?: "VERIFIED" | "PENDING" | "MISMATCH" | "UNMAPPED";
+  associationStatus?: string;
   versionNumber?: number;
   supersedesAssetId?: string | null;
 };
