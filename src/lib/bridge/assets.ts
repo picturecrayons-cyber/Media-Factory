@@ -466,7 +466,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
         exists (
           select 1 from bridge_dit_storage_objects cross_object
           join bridge_dit_ingest_sessions cross_session on cross_session.id = cross_object.session_id
-          where cross_object.object_key = a.s3_key
+          where (cross_object.object_key = a.s3_key or cross_object.object_key = a.verified_object_key)
             and cross_session.title_id <> a.title_id
             and cross_object.status = 'VERIFIED'
             and cross_object.copy_type = 'PRIMARY'
@@ -501,7 +501,8 @@ export const listTitleAssets = createServerFn({ method: "GET" })
         and so.status = 'VERIFIED' and so.copy_type = 'PRIMARY'
         and not exists (
           select 1 from bridge_assets a
-          where a.title_id = ds.title_id and a.s3_key = so.object_key
+          where a.title_id = ds.title_id
+            and (a.s3_key = so.object_key or a.verified_object_key = so.object_key or a.storage_object_id = so.id)
         )
       order by so.verified_at desc, so.id
       limit ${data.pageSize + 1} offset ${offset}
