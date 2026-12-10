@@ -421,7 +421,7 @@ test("license author cannot approve their own agreement", async () => {
           grantId: saved.grantId,
         }),
       ),
-      /Only the verified Super Admin may approve their own license draft/,
+      /licence author cannot independently approve/i,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
