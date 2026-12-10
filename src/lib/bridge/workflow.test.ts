@@ -304,30 +304,41 @@ test("concurrent reviewer calls cannot approve the same lifecycle twice", async 
   }
 });
 
-test("verified Super Admin can approve their own license draft as the single Bridge approval authority", async () => {
+test("Creator may submit an owned license draft while QC and Legal decisions remain independent", async () => {
   const f = await fixture();
   try {
-    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
-    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, owner, license))) as {
       grantId: string;
     };
-    await f.sql.transaction((tx) =>
-      f.review(tx, superAdmin, {
-        titleId: "title-123",
-        stage: "QC",
-        decision: "APPROVE",
-        note: "Super Admin verified current master and artwork",
-      }),
+    assert.equal(
+      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
+      "DRAFT",
     );
-    await f.sql.transaction((tx) =>
-      f.review(tx, superAdmin, {
-        titleId: "title-123",
-        stage: "LEGAL",
-        decision: "APPROVE",
-        note: "Super Admin reviewed the recorded rights agreement evidence",
-        grantId: saved.grantId,
-      }),
+    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, superAdmin, {
+        titleId: "title-123", stage: "QC", decision: "APPROVE",
+        note: "Super Admin must not perform QC decisions",
+      })),
+      /Forbidden/,
     );
+    const qcReviewer = { ...owner, userId: "qc-reviewer", internalRole: "qc_reviewer" as const };
+    await f.sql.transaction((tx) => f.review(tx, qcReviewer, {
+      titleId: "title-123", stage: "QC", decision: "APPROVE",
+      note: "Independent QC verified current master and artwork",
+    }));
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, superAdmin, {
+        titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
+        note: "Super Admin must not perform Legal decisions", grantId: saved.grantId,
+      })),
+      /Forbidden/,
+    );
+    const legalReviewer = { ...owner, userId: "legal-reviewer", internalRole: "legal_reviewer" as const };
+    await f.sql.transaction((tx) => f.review(tx, legalReviewer, {
+      titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
+      note: "Independent Legal reviewer verified the rights agreement", grantId: saved.grantId,
+    }));
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
       "LICENSING_READY",
@@ -363,7 +374,7 @@ test("license author cannot approve their own agreement", async () => {
           grantId: saved.grantId,
         }),
       ),
-      /Only the verified Super Admin may approve their own license draft/,
+      /License authors cannot approve their own agreement/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
