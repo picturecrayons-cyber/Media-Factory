@@ -211,8 +211,6 @@ export const Route = createFileRoute("/api/loop/media")({
             where title_id = ${input.bridgeTitleId}
               and destination = 'CRAYONS_LOOP'
               and rights_grant_id = ${grant.id}
-              and readiness_state in ('AUTHORIZED','DELIVERED')
-              and authorized_by is not null and authorized_at is not null
             order by package_version desc limit 1
           `;
           const destinationPackage = packages[0];
