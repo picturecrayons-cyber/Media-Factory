@@ -53,6 +53,7 @@ as $$
      and destination_package.readiness_state in ('READY','AUTHORIZED','DELIVERED')
     where t.id = p_title_id
       and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+      and t.owner_user_id is not null
       and nullif(trim(t.language), '') is not null
       and nullif(trim(t.master_key), '') is not null
       and nullif(trim(t.poster_key), '') is not null
