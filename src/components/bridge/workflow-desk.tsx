@@ -6,7 +6,7 @@ import {
   recordSettlementEvidence,
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
-import { approveBridgeDigitalLicense, submitLoopLicense } from "@/lib/bridge/title-licensing";
+import { approveBridgeDigitalLicense, attachDraftEvidence, submitLoopLicense } from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
@@ -18,6 +18,19 @@ import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
+
+type LinkedTitleDocument = {
+  document_id: string;
+  evidence_type: string;
+  document_type: string;
+  file_name: string;
+  status: string;
+  verified_at: string | null;
+  revoked_at: string | null;
+  checksum_sha256: string | null;
+  legal_review_decision: string | null;
+  legal_reviewed_at: string | null;
+};
 
 type GrantEvidenceRecord = {
   agreementReference?: string;
@@ -38,16 +51,27 @@ type GrantEvidenceRecord = {
   };
 };
 
-function summarizeGrantEvidence(records: GrantEvidenceRecord[] | undefined) {
+function summarizeGrantEvidence(
+  records: GrantEvidenceRecord[] | undefined,
+  documents: LinkedTitleDocument[] = [],
+) {
   const entries = records ?? [];
   const agreement = entries.find((entry) => entry.agreementReference?.trim());
   const ownership = entries.find((entry) => entry.ownershipReference?.trim());
   const declaration = entries.find((entry) => entry.declarationReference?.trim());
   const terms = entries.find((entry) => entry.commercialTerms)?.commercialTerms;
+  const agreementDocument = documents.find((document) =>
+    ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.evidence_type) &&
+    document.status === "VERIFIED" && !document.revoked_at,
+  );
+  const ownershipDocument = documents.find((document) =>
+    document.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE" &&
+    document.status === "VERIFIED" && !document.revoked_at,
+  );
   return {
     entries,
-    agreementReference: agreement?.agreementReference?.trim() ?? "",
-    ownershipReference: ownership?.ownershipReference?.trim() ?? "",
+    agreementReference: agreement?.agreementReference?.trim() ?? agreementDocument?.document_id ?? "",
+    ownershipReference: ownership?.ownershipReference?.trim() ?? ownershipDocument?.document_id ?? "",
     declarationReference: declaration?.declarationReference?.trim() ?? "",
     commercialTerms: terms,
   };
@@ -144,8 +168,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     URL.revokeObjectURL(url);
   }
   const grants = workflow.data?.grants ?? [];
+  const linkedDocuments = (workflow.data?.documents ?? []) as LinkedTitleDocument[];
   const latestGrant = grants[0];
-  const latestGrantEvidence = summarizeGrantEvidence(latestGrant?.evidence);
+  const latestGrantEvidence = summarizeGrantEvidence(latestGrant?.evidence, linkedDocuments);
   useEffect(() => {
     if (!latestGrant) return;
     const evidence = summarizeGrantEvidence(latestGrant.evidence);
@@ -332,48 +357,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   <p className="text-xs text-muted">“Recorded” means a value exists in the source record; it does not certify the underlying document. Owner declarations are not substitutes for executed agreements or chain-of-title documents. Owner acceptance, independent legal approval and Loop publication remain separate gates.</p>
                 </section>
               ) : null}
-              {title.id === "cb8c141dc72d727a53a4f35d8851e100" ? (
-              <details className="rounded-xl border border-line p-3">
-                <summary className="cursor-pointer text-sm font-semibold">＋ Create digital licence proposal</summary>
-                <p className="mt-2 text-xs text-muted">Jananam · Digital TVOD · Non-exclusive · 80% rights holder / 20% Loop · agreement-defined window. Owner acceptance and evidence-based Bridge approval are required.</p>
-                {canOperateOnTitle(actor, title, "title.update_own", "title.license") ? (
-                  <form
-                    className="mt-3 grid gap-3 sm:grid-cols-2"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      action.mutate(() =>
-                        submitLoopLicense({
-                          data: {
-                            titleId: title.id,
-                            territories: ["WORLDWIDE"],
-                            languages: [title.language],
-                            windowStart: new Date(start).toISOString(),
-                            windowEnd: new Date(end).toISOString(),
-                            exclusivity: "NON_EXCLUSIVE",
-                            agreementReference: agreement,
-                            ownershipReference: ownership,
-                            rightsOwnerSharePct: 80,
-                            distributorSharePct: 20,
-                          },
-                        }),
-                      );
-                    }}
-                  >
-                    {input("License starts", start, setStart, "datetime-local")}
-                    {input("License ends", end, setEnd, "datetime-local")}
-                    {input("Agreement reference", agreement, setAgreement)}
-                    {input("Ownership evidence reference", ownership, setOwnership)}
-                    <p className="text-xs text-muted">Rights holder share: 80% · Crayons Loop: 20% · TVOD · non-exclusive · dates from executed agreement</p>
-                    <button
-                      disabled={action.isPending || !start || !end || agreement.trim().length < 8 || ownership.trim().length < 8}
-                      className="rounded-lg border border-line px-4 py-2 text-sm sm:col-span-2"
-                    >
-                      {action.isPending ? "Saving…" : "Save draft"}
-                    </button>
-                  </form>
-                ) : null}
-              </details>
-              ) : null}
+
               {input("Legal review note", note, setNote)}
               <p className="text-xs text-muted" aria-live="polite">
                 {note.trim().length < 8
@@ -422,13 +406,50 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           {safeDateLabel(selectedGrant.window_start)} → {safeDateLabel(selectedGrant.window_end)}
                         </p>
                         <p className="break-all text-xs text-muted">Grant record: {selectedGrant.id}</p>
+                        {selectedGrant.status === "DRAFT" && canOperateOnTitle(actor, title, "title.update_own", "title.license") ? (
+                          <div className="space-y-2 rounded-lg border border-line p-3">
+                            <h4 className="text-sm font-semibold">Update this existing DRAFT with verified evidence</h4>
+                            <p className="text-xs text-muted">This attaches an already verified, title-linked document to grant {selectedGrant.id}. It does not create another licence, set dates, add commercial terms, accept the grant or approve rights.</p>
+                            {linkedDocuments.filter((document) => document.status === "VERIFIED" && !document.revoked_at).length ? (
+                              linkedDocuments.filter((document) => document.status === "VERIFIED" && !document.revoked_at).map((document) => {
+                                const evidenceType = document.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE"
+                                  ? "OWNERSHIP_CHAIN_OF_TITLE"
+                                  : ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.evidence_type)
+                                    ? "EXECUTED_DISTRIBUTION_AGREEMENT"
+                                    : null;
+                                const alreadyAttached = selectedGrant.evidence?.some((entry: GrantEvidenceRecord & { documentId?: string }) => entry.documentId === document.document_id);
+                                return evidenceType ? (
+                                  <div key={document.document_id} className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-xs">
+                                    <div className="min-w-0">
+                                      <p className="font-medium">{document.file_name}</p>
+                                      <p className="break-all text-muted">{document.evidence_type} · {document.document_id}</p>
+                                      <p className="text-muted">Document: VERIFIED · Legal review: {document.legal_review_decision ?? "PENDING"}</p>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      disabled={action.isPending || Boolean(alreadyAttached)}
+                                      className="rounded-lg border border-line px-3 py-2 disabled:opacity-50"
+                                      onClick={() => action.mutate(() => attachDraftEvidence({ data: {
+                                        grantId: selectedGrant.id,
+                                        documentId: document.document_id,
+                                        evidenceType,
+                                      }}))}
+                                    >
+                                      {alreadyAttached ? "Attached to this draft" : "Attach to existing draft"}
+                                    </button>
+                                  </div>
+                                ) : null;
+                              })
+                            ) : <p className="text-xs text-muted">No verified, title-linked ownership or executed-agreement documents are available yet.</p>}
+                          </div>
+                        ) : null}
                         <div className="space-y-2 rounded-lg border border-line bg-surface p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <h4 className="text-sm font-semibold">Rights review checklist</h4>
                             <span className="text-xs text-muted">Evidence-based · no automatic approval</span>
                           </div>
                           {(() => {
-                            const evidence = summarizeGrantEvidence(selectedGrant.evidence);
+                            const evidence = summarizeGrantEvidence(selectedGrant.evidence, linkedDocuments);
                             const terms = evidence.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
