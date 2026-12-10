@@ -22,7 +22,7 @@ create table if not exists public.bridge_asset_versions (
   version_number integer not null check (version_number > 0),
   supersedes_asset_id text references public.bridge_assets(id) on delete restrict,
   replacement_reason text,
-  created_by uuid not null,
+  created_by uuid,
   created_at timestamptz not null default now(),
   constraint bridge_asset_versions_lineage_version_uidx unique (lineage_root_asset_id, version_number),
   constraint bridge_asset_versions_no_self_supersede check (supersedes_asset_id is null or supersedes_asset_id <> asset_id)
