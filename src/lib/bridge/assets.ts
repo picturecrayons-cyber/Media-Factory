@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { ASSET_KINDS } from "./types";
-import { assertPermission, canOperateOnTitle, canReadTitle, hasStaffPermission } from "./rbac";
+import { assertPermission, canOperateOnTitle, canReadTitle, canReplaceAsset, hasStaffPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { loadTitle } from "./titles";
 import { writeAudit } from "./audit";
@@ -279,8 +279,7 @@ export const requestAssetReplacement = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole !== "super_admin") throw new Error("Forbidden");
-    assertPermission(actor, "title.approve");
+    if (!canReplaceAsset(actor)) throw new Error("Forbidden");
     const sql = await getSql();
     const sourceRows = await sql<{
       id: string; title_id: string; kind: string; created_by: string | null;
