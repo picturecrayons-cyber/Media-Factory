@@ -213,6 +213,43 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
           ) : null}
           {stage === "Business" ? (
             <div className="space-y-4">
+              {actor.internalRole === "super_admin" ? (
+                <section className="space-y-3 rounded-xl border border-line p-4" aria-labelledby="auto-rights-snapshot">
+                  <div>
+                    <h3 id="auto-rights-snapshot" className="font-semibold">Automatically loaded title and rights record</h3>
+                    <p className="text-xs text-muted">Read-only snapshot from the canonical title, rights-grant and reviewer records. Missing evidence stays pending.</p>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {[
+                      ["Film title", title.name || "Pending", "Canonical title record", Boolean(title.name)],
+                      ["Title owner", `${title.ownerAccountType === "studio" ? "Studio" : "Creator"} · ${title.ownerUserId}`, "Canonical title owner fields", Boolean(title.ownerUserId)],
+                      ["Language", title.language || "Pending", "Title metadata", Boolean(title.language)],
+                      ["Territory", grants[0]?.territories?.join(", ") || "Pending", "Saved rights grant", Boolean(grants[0]?.territories?.length)],
+                      ["Exclusivity", grants[0]?.exclusivity || "Pending", "Saved rights grant", Boolean(grants[0]?.exclusivity)],
+                      ["Revenue split", grants[0]?.evidence?.[0]?.commercialTerms
+                        ? `${grants[0].evidence[0].commercialTerms.rightsOwnerSharePct ?? "?"}% rights holder / ${grants[0].evidence[0].commercialTerms.distributorSharePct ?? "?"}% distributor`
+                        : "Pending", "Recorded commercial terms", Boolean(grants[0]?.evidence?.[0]?.commercialTerms?.rightsOwnerSharePct !== undefined && grants[0]?.evidence?.[0]?.commercialTerms?.distributorSharePct !== undefined)],
+                      ["Exploitation model", grants[0]?.evidence?.[0]?.commercialTerms?.exploitationModel || "Pending", "Recorded commercial terms", Boolean(grants[0]?.evidence?.[0]?.commercialTerms?.exploitationModel)],
+                      ["Start date", grants[0]?.window_start && Number.isFinite(new Date(grants[0].window_start).getTime()) ? new Date(grants[0].window_start).toLocaleDateString() : "Pending", "Saved rights-grant window", Boolean(grants[0]?.window_start && Number.isFinite(new Date(grants[0].window_start).getTime()))],
+                      ["End date", grants[0]?.window_end && Number.isFinite(new Date(grants[0].window_end).getTime()) ? new Date(grants[0].window_end).toLocaleDateString() : "Pending", "Saved rights-grant window", Boolean(grants[0]?.window_end && Number.isFinite(new Date(grants[0].window_end).getTime()))],
+                      ["Agreement reference", grants[0]?.evidence?.[0]?.agreementReference || "Pending", "Saved grant evidence · documentary verification separate", Boolean(grants[0]?.evidence?.[0]?.agreementReference?.trim())],
+                      ["Ownership reference", grants[0]?.evidence?.[0]?.ownershipReference || "Pending", "Saved grant evidence · documentary verification separate", Boolean(grants[0]?.evidence?.[0]?.ownershipReference?.trim())],
+                      ["QC reviewer status", workflow.data?.qc?.status || "Pending", "Latest QC reviewer record", Boolean(workflow.data?.qc?.status)],
+                      ["Legal reviewer status", workflow.data?.legal?.status || "Pending", "Latest Legal reviewer record", Boolean(workflow.data?.legal?.status)],
+                    ].map(([label, value, source, present]) => (
+                      <div key={label} className="rounded-lg bg-elevated p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="text-xs text-muted">{label}</span>
+                          <span className={`text-xs font-medium ${present ? "text-emerald-600" : "text-amber-600"}`}>{present ? "Recorded · verify source" : "Pending"}</span>
+                        </div>
+                        <p className="mt-1 break-words text-sm font-medium">{value}</p>
+                        <p className="mt-1 text-xs text-muted">Source: {source}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted">“Recorded” means a value exists in the source record; it does not certify the underlying document. Owner acceptance, independent legal approval and Loop publication remain separate gates.</p>
+                </section>
+              ) : null}
               {title.id === "cb8c141dc72d727a53a4f35d8851e100" ? (
               <details className="rounded-xl border border-line p-3">
                 <summary className="cursor-pointer text-sm font-semibold">＋ Create digital licence proposal</summary>
