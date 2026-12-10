@@ -65,14 +65,14 @@ async function createHarness() {
       userId, accountType: "studio", internalRole, organizationId: orgId, emailVerified: true,
     });
     await db.query(
-      "insert into bridge_profiles(user_id,account_type,internal_role,email_verified,organization_id) values ($1,'studio',$2,true,$3)",
+      "insert into bridge_profiles(user_id,account_type,internal_role,email_verified,organization_id) values ($1,'studio',$2,true,$3::uuid)",
       [userId, internalRole, orgId],
     );
   }
   await db.query(
     `insert into bridge_organization_memberships(organization_id,user_id,membership_role,status) values
-      ($1,$2,'owner','active'), ($1,$3,'admin','active'), ($1,$4,'admin','active'), ($1,$5,'producer','active'),
-      ($1,$6,'member','active'), ($1,$7,'dit','active'), ($2,$8,'owner','active')`,
+      ($1::uuid,$2,'owner','active'), ($1::uuid,$3,'admin','active'), ($1::uuid,$4,'admin','active'), ($1::uuid,$5,'producer','active'),
+      ($1::uuid,$6,'member','active'), ($1::uuid,$7,'dit','active'), ($2::uuid,$8,'owner','active')`,
     [organizationId, ids.owner, ids.admin, ids.admin2, ids.producer, ids.member, ids.dit, ids.other],
   );
 
