@@ -100,12 +100,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const buyerView = actor.accountType === "buyer" && !actor.internalRole;
   // Internal reviewers work from their dedicated review desks. Owner ingest is
   // limited to the Creator/Studio account that owns the title (or its Studio org).
-  const ownerWorkspace = !actor.internalRole &&
+  const ownerAccountWorkspace = !actor.internalRole &&
     (actor.accountType === "independent_creator" || actor.accountType === "studio");
-  const canViewFiles = ownerWorkspace ||
-    actor.internalRole === "qc_reviewer" ||
-    actor.internalRole === "super_admin";
-  const canViewProduction = ownerWorkspace || actor.internalRole === "super_admin";
 
   const titleQ = useQuery({
     // The same title has a redacted Buyer DTO and a full internal DTO.
@@ -137,19 +133,28 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const assets = assetsQ.data?.assets ?? [];
   const productionAssets = productionAssetsQ.data?.assets ?? [];
   const pub = pubQ.data?.publication;
-  const activeTab: WorkspaceTab = buyerView
-    ? "Overview"
-    : chosenTab ?? (ownerWorkspace && title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
-  const visibleTabs: readonly WorkspaceTab[] = [
-    "Overview",
-    ...(canViewFiles ? ["Files" as const] : []),
-    ...(canViewProduction ? ["Production" as const] : []),
-  ];
 
   if (titleQ.isPending) return <p className="text-sm text-muted">Loading title workspace…</p>;
   if (titleQ.isError)
     return <p role="alert">Title workspace unavailable: {titleQ.error.message}</p>;
   if (!title) return <p className="text-sm text-muted">Title not found.</p>;
+
+  // A Creator/Studio account gets owner controls only for a title it owns or
+  // is authorized to access through its active Studio organization membership.
+  const ownerWorkspace = ownerAccountWorkspace &&
+    canOperateOnTitle(actor, title, "title.read_own");
+  const canViewFiles = ownerWorkspace ||
+    actor.internalRole === "qc_reviewer" ||
+    actor.internalRole === "super_admin";
+  const canViewProduction = ownerWorkspace || actor.internalRole === "super_admin";
+  const activeTab: WorkspaceTab = buyerView
+    ? "Overview"
+    : chosenTab ?? (ownerWorkspace && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
+  const visibleTabs: readonly WorkspaceTab[] = [
+    "Overview",
+    ...(canViewFiles ? ["Files" as const] : []),
+    ...(canViewProduction ? ["Production" as const] : []),
+  ];
 
   const qcReady =
     reviewQ.data?.qc?.status === "PASSED" &&
