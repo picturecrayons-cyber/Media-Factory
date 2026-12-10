@@ -13,6 +13,8 @@ export type BridgeActor = Actor & {
   email: string;
   displayName: string;
   organizationName: string | null;
+  /** True when a stored internal-role assignment was rejected by the RBAC policy. */
+  internalRoleAssignmentInvalid: boolean;
 };
 
 type BridgeProfileRow = {
@@ -28,6 +30,10 @@ type BridgeProfileRow = {
 
 function mapRow(r: BridgeProfileRow): BridgeActor {
   let internalRole = (r.internal_role as InternalRole | null) ?? null;
+  const internalRoleAssignmentInvalid = !isValidInternalRoleAssignment(
+    r.account_type as AccountType,
+    internalRole,
+  );
   if (!isValidInternalRoleAssignment(r.account_type as AccountType, internalRole)) {
     // Preserve the valid account workspace, but never inherit a conflicting
     // Super Admin grant. This is an in-memory fail-closed resolution only;
@@ -46,6 +52,7 @@ function mapRow(r: BridgeProfileRow): BridgeActor {
     organizationName: r.organization_name,
     organizationId: r.organization_id,
     internalRole,
+    internalRoleAssignmentInvalid,
     emailVerified: !!r.email_verified,
   };
 }

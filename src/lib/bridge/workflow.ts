@@ -166,6 +166,12 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     const sql = await getSql();
     const canReadLegal = canReadLegalReviewData(actor);
     const canReadQc = canReadQcReviewData(actor);
+    const ownerProfile = canReadLegal ? await sql<{
+      display_name: string;
+      organization_name: string | null;
+      account_type: string;
+    }>`select display_name,organization_name,account_type
+      from bridge_profiles where user_id=${title.ownerUserId} limit 1` : [];
 
     // Do not query restricted data for actors without the corresponding
     // permission; response-field redaction after retrieval is insufficient.
@@ -195,9 +201,41 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       evidence: Array<{
         agreementReference?: string;
         ownershipReference?: string;
+        declarationReference?: string;
+        verificationStatus?: string;
+        type?: string;
+        scope?: string;
+        note?: string;
+        source?: string;
+        declarant?: string;
+        recorded_at?: string;
         commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number; exploitationModel?: string; agreementVersion?: string };
       }>;
     }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
+
+    const documents = canReadLegal ? await sql<{
+      document_id: string;
+      evidence_type: string;
+      document_type: string;
+      file_name: string;
+      status: string;
+      verified_at: string | Date | null;
+      revoked_at: string | Date | null;
+      checksum_sha256: string | null;
+      legal_review_decision: string | null;
+      legal_reviewed_at: string | Date | null;
+    }>`select dl.document_id,dl.evidence_type,d.document_type,d.file_name,d.status,
+        d.verified_at,d.revoked_at,null::text as checksum_sha256,
+        latest.decision as legal_review_decision,latest.reviewed_at as legal_reviewed_at
+      from bridge_title_document_links dl
+      join bridge_creator_documents d on d.id=dl.document_id
+      left join lateral (
+        select decision,reviewed_at from bridge_legal_evidence_reviews
+        where title_id=dl.title_id and document_id=dl.document_id
+        order by reviewed_at desc limit 1
+      ) latest on true
+      where dl.title_id=${data.titleId}
+      order by dl.created_at desc` : [];
 
     const qcFindings = canReadQc ? await sql<{
       status: string;
@@ -219,6 +257,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
 
     return {
+      owner: ownerProfile[0] ?? null,
       licenses: licenses.map((row) => ({
         ...row,
         effective_at: safeIsoDate(row.effective_at),
@@ -229,6 +268,12 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         ...g,
         window_start: safeIsoDate(g.window_start),
         window_end: safeIsoDate(g.window_end),
+      })),
+      documents: documents.map((document) => ({
+        ...document,
+        verified_at: document.verified_at ? safeIsoDate(document.verified_at) : null,
+        revoked_at: document.revoked_at ? safeIsoDate(document.revoked_at) : null,
+        legal_reviewed_at: document.legal_reviewed_at ? safeIsoDate(document.legal_reviewed_at) : null,
       })),
       qc: canReadQc && qcFindings[0]
         ? { ...qcFindings[0], reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString() }
@@ -350,7 +395,9 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
             new Date(g.window_end).getTime() > at &&
             new Date(g.reviewed_at).getTime() <= at,
         );
-        const terms = candidates.length === 1 ? candidates[0].evidence?.[0]?.commercialTerms : null;
+        const terms = candidates.length === 1
+          ? candidates[0].evidence?.find((entry) => entry.commercialTerms)?.commercialTerms
+          : null;
         const ownerShare = terms?.rightsOwnerSharePct;
         const loopShare = terms?.distributorSharePct;
         const validSplit =

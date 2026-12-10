@@ -115,6 +115,98 @@ export const submitLoopLicense = createServerFn({ method: "POST" })
     return (await getSql()).transaction((tx) => saveLoopLicense(tx, actor, data));
   });
 
+const attachDraftEvidenceInput = z.object({
+  grantId: z.string().uuid(),
+  documentId: z.string().trim().min(8).max(160),
+  evidenceType: z.enum(["OWNERSHIP_CHAIN_OF_TITLE", "EXECUTED_DISTRIBUTION_AGREEMENT"]),
+});
+
+export async function attachEvidenceToExistingDraft(
+  tx: Sql,
+  actor: Actor,
+  input: z.infer<typeof attachDraftEvidenceInput>,
+) {
+  const data = attachDraftEvidenceInput.parse(input);
+  const [grant] = await tx<{
+    id: string;
+    title_id: string;
+    status: string;
+    evidence: Array<Record<string, unknown>>;
+  }>`select id,title_id,status,evidence from bridge_rights_grants where id=${data.grantId} for update`;
+  if (!grant || grant.status !== "DRAFT") throw new Error("Only an existing DRAFT rights grant can receive evidence updates");
+
+  const [title] = await tx<{
+    owner_user_id: string;
+    owner_account_type: string;
+    owner_organization_id: string | null;
+  }>`select owner_user_id,owner_account_type,owner_organization_id from bridge_titles where id=${grant.title_id} for update`;
+  if (!title || !canOperateOnTitle(
+    actor,
+    { ownerUserId: title.owner_user_id, ownerAccountType: title.owner_account_type as "independent_creator" | "studio" | "buyer" | "investor", ownerOrganizationId: title.owner_organization_id },
+    "title.update_own",
+    "title.license",
+  )) throw new Error("Forbidden");
+
+  const allowedTypes = data.evidenceType === "OWNERSHIP_CHAIN_OF_TITLE"
+    ? ["OWNERSHIP_CHAIN_OF_TITLE"]
+    : ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"];
+  const [document] = await tx<{
+    id: string;
+    document_type: string;
+    file_name: string;
+  }>`select d.id,d.document_type,d.file_name
+    from bridge_creator_documents d
+    join bridge_title_document_links dl on dl.document_id=d.id
+    where d.id=${data.documentId}
+      and dl.title_id=${grant.title_id}
+      and dl.evidence_type=any(${allowedTypes}::text[])
+      and d.document_type=any(${allowedTypes}::text[])
+      and d.status='VERIFIED' and d.revoked_at is null
+      and (
+        d.owner_user_id=${title.owner_user_id}
+        or (${title.owner_account_type}='studio' and d.owner_organization_id=${title.owner_organization_id})
+      )
+    limit 1`;
+  if (!document) throw new Error("A verified, title-linked document of the required evidence type is required");
+
+  const alreadyAttached = await tx<{ exists: boolean }>`select exists(
+    select 1 from jsonb_array_elements(coalesce((select evidence from bridge_rights_grants where id=${grant.id}), '[]'::jsonb)) item
+    where item->>'documentId'=${document.id}
+  ) as exists`;
+  if (alreadyAttached[0]?.exists) return { grantId: grant.id, documentId: document.id, status: "DRAFT" as const, alreadyAttached: true };
+
+  const referenceKey = data.evidenceType === "OWNERSHIP_CHAIN_OF_TITLE"
+    ? "ownershipReference"
+    : "agreementReference";
+  const entry = {
+    type: data.evidenceType,
+    documentId: document.id,
+    [referenceKey]: document.id,
+    fileName: document.file_name,
+    verificationStatus: "DOCUMENT_VERIFIED_LEGAL_REVIEW_PENDING",
+    source: "bridge_creator_documents",
+    recorded_at: new Date().toISOString(),
+  };
+  await tx`update bridge_rights_grants
+    set evidence=coalesce(evidence,'[]'::jsonb) || ${JSON.stringify([entry])}::jsonb
+    where id=${grant.id} and status='DRAFT'`;
+  await audit(tx, actor.userId, grant.title_id, "license.draft_evidence_attached", {
+    grantId: grant.id,
+    documentId: document.id,
+    evidenceType: data.evidenceType,
+    grantStatusRemains: "DRAFT",
+  });
+  return { grantId: grant.id, documentId: document.id, status: "DRAFT" as const, alreadyAttached: false };
+}
+
+export const attachDraftEvidence = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(attachDraftEvidenceInput)
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    return (await getSql()).transaction((tx) => attachEvidenceToExistingDraft(tx, actor, data));
+  });
+
 const acceptLicenseInput = z.object({
   licenseId: z.string().uuid(),
   agreementVersion: z.literal(DEFAULT_DIGITAL_LICENSE.agreementVersion),
@@ -129,7 +221,7 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
     throw new Error("Licence not found for this owner or agreement version");
   if (lic.status !== "PENDING_OWNER_ACCEPTANCE") throw new Error("Licence is not awaiting owner acceptance");
   const [snapshot] = await tx<{ revenue_share_percent: number; scope: string; exclusivity: string; evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }> }>`select l.revenue_share_percent,l.scope,l.exclusivity,g.evidence from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id where l.id=${lic.id} for update`;
-  const terms = snapshot?.evidence?.[0]?.commercialTerms;
+  const terms = snapshot?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
   if (snapshot?.scope !== "DIGITAL_DISTRIBUTION" || snapshot?.exclusivity !== "NON_EXCLUSIVE" ||
       Number(snapshot?.revenue_share_percent) !== 80 || terms?.rightsOwnerSharePct !== 80 ||
       terms?.distributorSharePct !== 20 || terms?.exploitationModel !== "TVOD" ||
