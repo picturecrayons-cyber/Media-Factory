@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getStudioOperationsWorkspace,
@@ -383,10 +383,10 @@ export function StudioOperationsDesk() {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="block space-y-1.5"><span className="text-xs font-semibold text-muted">{label}</span>{children}</label>;
 }
-function Metric({ label, value, detail }: { label: string; value: React.ReactNode; detail: string }) {
+function Metric({ label, value, detail }: { label: string; value: ReactNode; detail: string }) {
   return <article className="rounded-2xl border border-line p-4"><p className="text-xs font-semibold uppercase tracking-wide text-muted">{label}</p><p className="mt-2 font-display text-2xl font-semibold">{value}</p><p className="mt-1 text-xs text-muted">{detail}</p></article>;
 }
 function Status({ status }: { status: string }) {

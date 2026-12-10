@@ -74,7 +74,7 @@ function Studio() {
             <section id="studio-operations" className="space-y-3">
               <div>
                 <h3 className="font-display text-xl font-semibold">Studio operations</h3>
-                <p className="mt-1 text-sm text-muted">Schedule, call sheets, crew, milestones, statements and insights are connected to canonical Studio titles and verified records.</p>
+                <p className="mt-1 text-sm text-muted">Schedule, call sheets, crew, milestones, statements and insights use canonical Studio titles and persisted DIT and finance records.</p>
               </div>
               <StudioOperationsDesk />
             </section>
