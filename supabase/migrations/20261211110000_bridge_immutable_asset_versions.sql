@@ -51,6 +51,10 @@ create table if not exists public.bridge_asset_lineage (
     unique (lineage_root_asset_id, version_number)
 );
 
+-- The table is in the exposed public schema; service_role is the only granted
+-- API role and bypasses RLS. Keep RLS enabled as defense in depth.
+alter table public.bridge_asset_lineage enable row level security;
+
 create index if not exists bridge_asset_lineage_supersedes_idx
   on public.bridge_asset_lineage(supersedes_asset_id)
   where supersedes_asset_id is not null;
