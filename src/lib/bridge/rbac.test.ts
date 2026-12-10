@@ -20,6 +20,7 @@ const superAdmin = () => actor("super-a", "independent_creator", "super_admin");
 const viewer = () => actor("viewer-a", "independent_creator", "viewer");
 const qc = actor("qc1", "independent_creator", "qc_reviewer");
 const legal = actor("legal1", "independent_creator", "legal_reviewer");
+const licensing = actor("licensing1", "independent_creator", "licensing_manager");
 const finance = actor("finance1", "independent_creator", "finance");
 
 describe("PRD authorization matrix", () => {
@@ -57,6 +58,22 @@ describe("PRD authorization matrix", () => {
       assert.equal(hasPermission(b, permission), false);
     }
     assert.equal(hasPermission(b, "payment.create_order"), true);
+  });
+
+  it("internal Reviewer Workspaces are role-scoped and never overlap with Buyer permissions", () => {
+    assert.equal(canReadTitle(qc, { ownerUserId: "creator-a", status: "QC_REVIEW" }), true);
+    assert.equal(canReadTitle(qc, { ownerUserId: "creator-a", status: "RIGHTS_REVIEW" }), false);
+    assert.equal(canReadTitle(legal, { ownerUserId: "creator-a", status: "RIGHTS_REVIEW" }), true);
+    assert.equal(canReadTitle(legal, { ownerUserId: "creator-a", status: "QC_REVIEW" }), false);
+    assert.equal(hasPermission(licensing, "title.commercial_review"), true);
+    assert.equal(hasPermission(licensing, "title.qc_review"), false);
+    assert.equal(hasPermission(licensing, "title.rights_review"), false);
+    assert.equal(hasPermission(licensing, "title.license"), false);
+    assert.equal(canReadTitle(licensing, { ownerUserId: "creator-a", status: "LICENSING_READY" }), true);
+    assert.equal(canReadTitle(licensing, { ownerUserId: "creator-a", status: "QC_REVIEW" }), false);
+    assert.equal(canReadTitle(buyer(), { ownerUserId: "creator-a", status: "QC_REVIEW" }), false);
+    assert.equal(hasPermission(buyer(), "title.commercial_review"), false);
+    assert.equal(workspaceHome(licensing), "/internal?desk=reviewers");
   });
 
   it("admin receives only explicit staff permissions, not account-type mutation powers", () => {
