@@ -34,7 +34,7 @@ function mapRow(r: BridgeProfileRow): BridgeActor {
     r.account_type as AccountType,
     internalRole,
   );
-  if (internalRoleAssignmentInvalid) {
+  if (!isValidInternalRoleAssignment(r.account_type as AccountType, internalRole)) {
     // Preserve the valid account workspace, but never inherit a conflicting
     // Super Admin grant. This is an in-memory fail-closed resolution only;
     // the stored profile is not changed by session loading.
