@@ -196,7 +196,11 @@ export function StudioOperationsDesk() {
                 <article key={event.id} className="rounded-2xl border border-line p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div><p className="text-xs uppercase tracking-wide text-muted">{event.title_name} · {event.event_type.replaceAll("_", " ")}</p><h4 className="mt-1 font-semibold">{event.label}</h4></div>
-                    <Status status={event.status} />
+                    {canManage ? <select aria-label="Update schedule status" value={event.status} onChange={(e) => eventMutation.mutate({ data: {
+                      eventId: event.id, titleId: event.title_id, eventType: event.event_type, label: event.label,
+                      startsAt: new Date(event.starts_at).toISOString(), endsAt: new Date(event.ends_at).toISOString(),
+                      location: event.location, notes: event.notes, status: e.target.value as any,
+                    } })} className="field w-auto">{["PLANNED","CONFIRMED","IN_PROGRESS","COMPLETED","CANCELLED"].map((status) => <option key={status} value={status}>{status.replaceAll("_"," ")}</option>)}</select> : <Status status={event.status} />}
                   </div>
                   <p className="mt-3 text-sm">{dateLabel(event.starts_at)} – {dateLabel(event.ends_at)}</p>
                   <p className="mt-1 text-sm text-muted">{event.location || "Location not set"} · {event.crew_count} crew assignments</p>
@@ -240,7 +244,10 @@ export function StudioOperationsDesk() {
           ) : <ReadOnlyNotice text="Call sheets are visible only for shoot events assigned to this DIT member." />}
           {callSheets.length ? <div className="grid gap-3 md:grid-cols-2">
             {callSheets.map((sheet: any) => <article key={sheet.id} className="rounded-2xl border border-line p-4">
-              <div className="flex items-start justify-between gap-2"><div><p className="text-xs text-muted">{sheet.event_label}</p><h4 className="font-semibold">{sheet.location}</h4></div><Status status={sheet.status} /></div>
+              <div className="flex items-start justify-between gap-2"><div><p className="text-xs text-muted">{sheet.event_label}</p><h4 className="font-semibold">{sheet.location}</h4></div>{canManage ? <select aria-label="Update call sheet status" value={sheet.status} onChange={(e) => callSheetMutation.mutate({ data: {
+                callSheetId: sheet.id, eventId: sheet.event_id, callTime: new Date(sheet.call_time).toISOString(),
+                location: sheet.location, instructions: sheet.instructions, status: e.target.value as any,
+              } })} className="field w-auto">{["DRAFT","ISSUED","CANCELLED"].map((status) => <option key={status} value={status}>{status}</option>)}</select> : <Status status={sheet.status} />}</div>
               <p className="mt-2 text-sm">Call time: {dateLabel(sheet.call_time)}</p>
               {sheet.instructions ? <p className="mt-2 text-sm text-muted">{sheet.instructions}</p> : null}
             </article>)}
@@ -283,7 +290,11 @@ export function StudioOperationsDesk() {
           ) : <ReadOnlyNotice text="DIT members see only their own confirmed or invited crew assignment. Contact details are hidden." />}
           {crew.length ? <div className="grid gap-3 md:grid-cols-2">
             {crew.map((member: any) => <article key={member.id} className="rounded-2xl border border-line p-4">
-              <div className="flex items-start justify-between gap-2"><div><p className="text-xs text-muted">{member.event_label}</p><h4 className="font-semibold">{member.crew_name}</h4></div><Status status={member.status} /></div>
+              <div className="flex items-start justify-between gap-2"><div><p className="text-xs text-muted">{member.event_label}</p><h4 className="font-semibold">{member.crew_name}</h4></div>{canManage ? <select aria-label="Update crew assignment status" value={member.status} onChange={(e) => crewMutation.mutate({ data: {
+                assignmentId: member.id, eventId: member.event_id, memberUserId: member.member_user_id,
+                crewName: member.crew_name, crewRole: member.crew_role, contactEmail: member.contact_email,
+                notes: member.notes, status: e.target.value as any,
+              } })} className="field w-auto">{["INVITED","CONFIRMED","DECLINED","REMOVED"].map((status) => <option key={status} value={status}>{status}</option>)}</select> : <Status status={member.status} />}</div>
               <p className="mt-1 text-sm text-muted">{member.crew_role}</p>
               {member.contact_email ? <p className="mt-2 text-xs text-muted">{member.contact_email}</p> : null}
               <p className="mt-2 text-xs text-muted">{dateLabel(member.starts_at)}</p>
@@ -318,7 +329,10 @@ export function StudioOperationsDesk() {
           ) : <ReadOnlyNotice text="Production milestone management is limited to Studio owner, admin and producer roles." />}
           {milestones.length ? <div className="grid gap-3 md:grid-cols-2">
             {milestones.map((item: any) => <article key={item.id} className="rounded-2xl border border-line p-4">
-              <div className="flex items-start justify-between gap-2"><div><p className="text-xs text-muted">{item.title_name}</p><h4 className="font-semibold">{item.label}</h4></div><Status status={item.status} /></div>
+              <div className="flex items-start justify-between gap-2"><div><p className="text-xs text-muted">{item.title_name}</p><h4 className="font-semibold">{item.label}</h4></div>{canManage ? <select aria-label="Update milestone status" value={item.status} onChange={(e) => milestoneMutation.mutate({ data: {
+                milestoneId: item.id, titleId: item.title_id, milestoneKey: item.milestone_key, label: item.label,
+                status: e.target.value as any, dueAt: item.due_at ? new Date(item.due_at).toISOString() : null, notes: item.notes,
+              } })} className="field w-auto">{["NOT_STARTED","IN_PROGRESS","BLOCKED","COMPLETED","CANCELLED"].map((status) => <option key={status} value={status}>{status.replaceAll("_"," ")}</option>)}</select> : <Status status={item.status} />}</div>
               <p className="mt-2 text-xs text-muted">Due: {dateLabel(item.due_at)} · Key: {item.milestone_key}</p>
               {item.notes ? <p className="mt-2 text-sm text-muted">{item.notes}</p> : null}
             </article>)}
