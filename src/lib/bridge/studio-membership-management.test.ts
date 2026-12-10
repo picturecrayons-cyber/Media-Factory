@@ -11,6 +11,7 @@ const otherOrganizationId = "22222222-2222-4222-8222-222222222222";
 const ids = {
   owner: "test-owner-0001",
   admin: "test-admin-0001",
+  admin2: "test-admin-0002",
   producer: "test-producer-01",
   member: "test-member-00001",
   dit: "test-dit-member-001",
@@ -52,6 +53,7 @@ async function createHarness() {
   const profiles = [
     [ids.owner, organizationId, null],
     [ids.admin, organizationId, null],
+    [ids.admin2, organizationId, null],
     [ids.producer, organizationId, null],
     [ids.member, organizationId, null],
     [ids.dit, organizationId, null],
@@ -69,9 +71,9 @@ async function createHarness() {
   }
   await db.query(
     `insert into bridge_organization_memberships(organization_id,user_id,membership_role,status) values
-      ($1,$2,'owner','active'), ($1,$3,'admin','active'), ($1,$4,'producer','active'),
-      ($1,$5,'member','active'), ($1,$6,'dit','active'), ($2,$7,'owner','active')`,
-    [organizationId, ids.owner, ids.admin, ids.producer, ids.member, ids.dit, ids.other],
+      ($1,$2,'owner','active'), ($1,$3,'admin','active'), ($1,$4,'admin','active'), ($1,$5,'producer','active'),
+      ($1,$6,'member','active'), ($1,$7,'dit','active'), ($2,$8,'owner','active')`,
+    [organizationId, ids.owner, ids.admin, ids.admin2, ids.producer, ids.member, ids.dit, ids.other],
   );
 
   type Queryable = { query<T = Record<string, unknown>>(text: string, params?: unknown[]): Promise<{ rows: T[] }> };
@@ -202,10 +204,10 @@ test("owner can suspend and reactivate a test member, then remove access permane
 test("admin cannot suspend or remove another Admin; owner protection and self-removal fail closed", async () => {
   const h = await createHarness();
   try {
-    await assert.rejects(h.call(1, ids.admin, accessChange(ids.admin, "suspended")), /own account/);
+    await assert.rejects(h.call(1, ids.admin, accessChange(ids.admin2, "suspended")), /Only the Studio owner/);
+    await assert.rejects(h.call(1, ids.admin, accessChange(ids.admin2, "removed")), /Only the Studio owner/);
     await assert.rejects(h.call(1, ids.admin, accessChange(ids.owner, "suspended")), /owner must transfer/);
     await assert.rejects(h.call(1, ids.owner, accessChange(ids.owner, "removed")), /own account/);
-    await assert.rejects(h.call(1, ids.admin, accessChange(ids.member, "removed")), /own account/);
     assert.equal((await h.query("select * from bridge_audit_logs")).length, 0);
   } finally { await h.db.close(); }
 });
