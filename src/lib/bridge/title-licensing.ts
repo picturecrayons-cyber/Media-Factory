@@ -407,6 +407,10 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   ) as accepted`;
   if (!ownership?.accepted || !agreementReview?.accepted)
     throw new Error("Independent Legal acceptance of the executed agreement and ownership evidence is required");
+  const [acceptedHash] = await tx<{ terms_hash: string }>`select owner_acceptance_terms_hash as terms_hash
+    from bridge_title_licenses where id=${lic.id} and status='OWNER_ACCEPTED'`;
+  if (!acceptedHash?.terms_hash || !/^[0-9a-f]{64}$/.test(acceptedHash.terms_hash))
+    throw new Error("Electronic owner acceptance snapshot is missing");
   if (grant.window_start.toString() === "" || grant.window_end.toString() === "")
     throw new Error("Confirmed licence dates are missing");
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
