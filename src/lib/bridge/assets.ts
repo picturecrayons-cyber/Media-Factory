@@ -404,7 +404,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
       checksum: string | null; storage_business_state: string | null; restore_state: string | null;
       storage_object_id: string | null; storage_bucket: string | null; verified_object_key: string | null;
       storage_verified_at: string | Date | null; checksum_sha256: string | null;
-      source_title_id: string | null; version_number: number | null;
+      source_title_id: string | null; verified_object_without_provenance: boolean; version_number: number | null;
       lineage_root_asset_id: string | null; supersedes_asset_id: string | null;
       replacement_reason: string | null;
     }>`
@@ -413,6 +413,14 @@ export const listTitleAssets = createServerFn({ method: "GET" })
         a.storage_business_state, a.restore_state, a.storage_object_id, a.storage_bucket,
         a.verified_object_key, a.storage_verified_at, a.checksum_sha256,
         ds.title_id as source_title_id,
+        exists (
+          select 1 from bridge_dit_storage_objects orphan
+          join bridge_dit_ingest_sessions orphan_session on orphan_session.id = orphan.session_id
+          where orphan_session.title_id = a.title_id
+            and orphan.object_key = a.s3_key
+            and orphan.status = 'VERIFIED'
+            and orphan.copy_type = 'PRIMARY'
+        ) as verified_object_without_provenance,
         av.version_number, av.lineage_root_asset_id, av.supersedes_asset_id, av.replacement_reason,
         (
           select nullif(al.metadata::jsonb ->> 'checksum', '')
@@ -452,7 +460,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
           createdBy: buyer ? null : r.created_by,
           createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
           storageState: r.storage_business_state, restoreState: r.restore_state,
-          verified, associationStatus: mismatch ? "MISMATCH" : verified ? "VERIFIED" : "PENDING",
+          verified, associationStatus: mismatch ? "MISMATCH" : verified ? "VERIFIED" : r.verified_object_without_provenance ? "UNMAPPED" : "PENDING",
           versionNumber: r.version_number ?? 1, lineageRootAssetId: r.lineage_root_asset_id ?? r.id,
           supersedesAssetId: r.supersedes_asset_id,
           replacementReason: actor.internalRole ? r.replacement_reason : null,
