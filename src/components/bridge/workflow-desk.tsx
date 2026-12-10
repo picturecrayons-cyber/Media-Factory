@@ -468,7 +468,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
                               ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
+                              ["Assigned Legal Reviewer approval recorded", selectedGrant.status === "VALID"],
                             ] as const;
                             return (
                               <>
@@ -510,7 +510,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           }
                           return titleLicense?.status === "OWNER_ACCEPTED" &&
                             hasEvidence &&
-                            hasPermission(actor, "title.rights_review") ? (
+                            actor.internalRole === "legal_reviewer" && hasPermission(actor, "title.rights_review") ? (
                               <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                                 {button(
                                   "Approve owner-accepted title licence",
@@ -524,7 +524,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         })()}
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
-                        hasPermission(actor, "title.rights_review") ? (
+                        actor.internalRole === "legal_reviewer" && hasPermission(actor, "title.rights_review") ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                             {button(
                               "Review existing rights grant",
