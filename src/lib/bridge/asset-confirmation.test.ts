@@ -21,7 +21,7 @@ test("storage verification requires timestamp, SHA-256, verified key and active 
   assert.equal(hasVerifiedStorageEvidence({ ...complete, restore_state: "PENDING" }), false);
 });
 
- async () => {
+test("only a verified upload sets the master reference, once, with an audit event", async () => {
   const db = new PGlite();
   try {
     await db.waitReady;
