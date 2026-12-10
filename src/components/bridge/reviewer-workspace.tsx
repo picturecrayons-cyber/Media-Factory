@@ -25,7 +25,18 @@ type QueueTitle = {
   evidence?: unknown;
 };
 type Snapshot = { id: string; title_id: string; title_name: string; period_start: string; period_end: string; status: string; snapshot: unknown; created_at: string };
-type WorkspaceData = { role: string; titles?: QueueTitle[]; snapshots?: Snapshot[] };
+type Payment = {
+  id: string; title_id: string | null; title_name: string; purpose: string; provider: string;
+  provider_order_id: string | null; provider_payment_id: string | null; amount_paise: string | number;
+  currency: string; status: string; verified_at: string | null; created_at: string;
+};
+type Settlement = {
+  id: string; title_id: string; title_name: string; revenue_received_paise: string | number;
+  creator_payable_paise: string | number; investor_payable_paise: string | number;
+  bridge_share_paise: string | number; currency: string; status: string;
+  evidence_count: number; settled_at: string | null; created_at: string;
+};
+type WorkspaceData = { role: string; titles?: QueueTitle[]; snapshots?: Snapshot[]; payments?: Payment[]; settlements?: Settlement[] };
 
 const roleLabels: Record<string, string> = {
   qc_reviewer: "QC Reviewer",
@@ -33,6 +44,17 @@ const roleLabels: Record<string, string> = {
   licensing_manager: "Licensing Manager",
   finance: "Finance",
 };
+
+function formatMoney(paise: string | number, currency = "INR") {
+  return new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 2 }).format(Number(paise ?? 0) / 100);
+}
+function statusTone(status: string) {
+  return ["captured","verified","settled","reconciled"].includes(status.toLowerCase())
+    ? "text-emerald-700 border-emerald-500/40"
+    : ["failed","refunded","on_hold","reversed"].includes(status.toLowerCase())
+      ? "text-amber-700 border-amber-500/40"
+      : "text-muted border-line";
+}
 
 function jsonLabel(value: unknown) {
   if (value == null) return "Not recorded";
@@ -109,15 +131,53 @@ export function ReviewerWorkspace({ actor }: { actor: BridgeActor }) {
       ) : null}
 
       {actor.internalRole === "finance" ? (
-        <section className="space-y-3">
-          <header><h3 className="font-display text-2xl font-semibold">Finance Review</h3><p className="text-sm text-muted">TVOD reconciliation snapshots and settlement evidence. Unverified records are not payout authorization.</p></header>
-          {(data?.snapshots ?? []).length ? data!.snapshots!.map((snapshot) => (
-            <article key={snapshot.id} className="rounded-2xl border border-line bg-surface p-4">
-              <h4 className="font-semibold">{snapshot.title_name}</h4>
-              <p className="mt-1 text-xs text-muted">{snapshot.period_start} → {snapshot.period_end} · {snapshot.status}</p>
-              <pre className="mt-3 max-h-56 overflow-auto rounded-lg bg-elevated p-3 text-xs whitespace-pre-wrap">{JSON.stringify(snapshot.snapshot, null, 2)}</pre>
-            </article>
-          )) : !query.isPending && !query.isError ? <p className="rounded-xl border border-dashed border-line p-6 text-sm text-muted">No TVOD reconciliation snapshots are recorded for the finance queue.</p> : null}
+        <section className="space-y-5">
+          <header><h3 className="font-display text-2xl font-semibold">Finance Review</h3><p className="text-sm text-muted">Payments, recorded refunds/statuses, title settlements and TVOD reconciliation evidence. This workspace is read-only; a record is not payout authorization.</p></header>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <article className="rounded-xl border border-line p-4"><p className="text-xs text-muted">Payment records</p><p className="mt-1 text-2xl font-semibold">{(data?.payments ?? []).length}</p></article>
+            <article className="rounded-xl border border-line p-4"><p className="text-xs text-muted">Settlement records</p><p className="mt-1 text-2xl font-semibold">{(data?.settlements ?? []).length}</p></article>
+            <article className="rounded-xl border border-line p-4"><p className="text-xs text-muted">TVOD snapshots</p><p className="mt-1 text-2xl font-semibold">{(data?.snapshots ?? []).length}</p></article>
+          </div>
+          <div className="space-y-3">
+            <h4 className="font-semibold">Payment ledger</h4>
+            {(data?.payments ?? []).length ? data!.payments!.map((payment) => (
+              <article key={payment.id} className="rounded-2xl border border-line bg-surface p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div><h5 className="font-semibold">{payment.title_name}</h5><p className="mt-1 text-xs text-muted">{payment.purpose} · {payment.provider} · {payment.created_at}</p></div>
+                  <span className={`rounded-full border px-2 py-1 text-xs ${statusTone(payment.status)}`}>{payment.status}</span>
+                </div>
+                <p className="mt-2 text-lg font-semibold">{formatMoney(payment.amount_paise, payment.currency)}</p>
+                <p className="mt-1 break-all text-xs text-muted">Order: {payment.provider_order_id ?? "Not recorded"} · Payment: {payment.provider_payment_id ?? "Not recorded"}</p>
+                <p className="mt-1 text-xs text-muted">Provider verification: {payment.verified_at ?? "Not recorded"}</p>
+              </article>
+            )) : <p className="rounded-xl border border-dashed border-line p-5 text-sm text-muted">No payment records are currently recorded.</p>}
+          </div>
+          <div className="space-y-3">
+            <h4 className="font-semibold">Title settlements</h4>
+            {(data?.settlements ?? []).length ? data!.settlements!.map((settlement) => (
+              <article key={settlement.id} className="rounded-2xl border border-line bg-surface p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3"><div><h5 className="font-semibold">{settlement.title_name}</h5><p className="mt-1 text-xs text-muted">Created {settlement.created_at} · Evidence records {settlement.evidence_count}</p></div><span className={`rounded-full border px-2 py-1 text-xs ${statusTone(settlement.status)}`}>{settlement.status}</span></div>
+                <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                  <div><p className="text-xs text-muted">Revenue received</p><p className="font-semibold">{formatMoney(settlement.revenue_received_paise, settlement.currency)}</p></div>
+                  <div><p className="text-xs text-muted">Creator payable</p><p className="font-semibold">{formatMoney(settlement.creator_payable_paise, settlement.currency)}</p></div>
+                  <div><p className="text-xs text-muted">Investor payable</p><p className="font-semibold">{formatMoney(settlement.investor_payable_paise, settlement.currency)}</p></div>
+                  <div><p className="text-xs text-muted">Bridge share</p><p className="font-semibold">{formatMoney(settlement.bridge_share_paise, settlement.currency)}</p></div>
+                </div>
+                <p className="mt-2 text-xs text-muted">Settled at: {settlement.settled_at ?? "Not recorded"}</p>
+              </article>
+            )) : <p className="rounded-xl border border-dashed border-line p-5 text-sm text-muted">No title settlement records are currently recorded.</p>}
+          </div>
+          <div className="space-y-3">
+            <h4 className="font-semibold">TVOD reconciliation snapshots</h4>
+            {(data?.snapshots ?? []).length ? data!.snapshots!.map((snapshot) => (
+              <article key={snapshot.id} className="rounded-2xl border border-line bg-surface p-4">
+                <h5 className="font-semibold">{snapshot.title_name}</h5>
+                <p className="mt-1 text-xs text-muted">{snapshot.period_start} → {snapshot.period_end} · {snapshot.status}</p>
+                <pre className="mt-3 max-h-56 overflow-auto rounded-lg bg-elevated p-3 text-xs whitespace-pre-wrap">{JSON.stringify(snapshot.snapshot, null, 2)}</pre>
+              </article>
+            )) : <p className="rounded-xl border border-dashed border-line p-5 text-sm text-muted">No TVOD reconciliation snapshots are recorded.</p>}
+          </div>
+          <p className="rounded-xl border border-line p-4 text-xs text-muted">Tax and provider-fee amounts are shown only if persisted in a source record. The current payment and settlement projections do not provide separate tax/provider-fee fields, so no such amounts are inferred. A payment status such as refunded is displayed as recorded; it is not independently verified by this workspace.</p>
         </section>
       ) : null}
 

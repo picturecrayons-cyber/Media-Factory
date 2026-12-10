@@ -187,15 +187,35 @@ export const listReviewerWorkspace = createServerFn({ method: "GET" })
 
     if (actor.internalRole === "finance") {
       assertPermission(actor, "finance.read");
-      const snapshots = await sql`
-        select s.id,s.title_id,t.name as title_name,s.period_start,s.period_end,s.status,
-          s.snapshot,s.created_at
-        from bridge_tvod_reconciliation_snapshots s
-        join bridge_titles t on t.id=s.title_id
-        where t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
-        order by s.created_at desc limit 100
-      `;
-      return JSON.parse(JSON.stringify({ role: actor.internalRole, snapshots }, (_, value) => typeof value === "bigint" ? value.toString() : value));
+      const [payments, settlements, snapshots] = await Promise.all([
+        sql`
+          select p.id,p.title_id,coalesce(t.name,'General / service payment') as title_name,
+            p.purpose,p.provider,p.provider_order_id,p.provider_payment_id,
+            p.amount_paise,p.currency,p.status,p.verified_at,p.created_at
+          from bridge_payments p
+          left join bridge_titles t on t.id=p.title_id
+          order by p.created_at desc limit 200
+        `,
+        sql`
+          select s.id,s.title_id,t.name as title_name,
+            s.revenue_received_paise,s.creator_payable_paise,s.investor_payable_paise,
+            s.bridge_share_paise,s.currency,s.status,
+            jsonb_array_length(coalesce(s.evidence,'[]'::jsonb))::int as evidence_count,
+            s.settled_at,s.created_at
+          from bridge_title_settlements s
+          join bridge_titles t on t.id=s.title_id
+          order by s.created_at desc limit 200
+        `,
+        sql`
+          select s.id,s.title_id,t.name as title_name,s.period_start,s.period_end,s.status,
+            s.snapshot,s.created_at
+          from bridge_tvod_reconciliation_snapshots s
+          join bridge_titles t on t.id=s.title_id
+          where t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+          order by s.created_at desc limit 100
+        `,
+      ]);
+      return JSON.parse(JSON.stringify({ role: actor.internalRole, payments, settlements, snapshots }, (_, value) => typeof value === "bigint" ? value.toString() : value));
     }
 
     throw new Error("This internal role has no Reviewer Workspace");
