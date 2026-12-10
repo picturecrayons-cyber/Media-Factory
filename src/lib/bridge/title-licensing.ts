@@ -164,7 +164,7 @@ export async function attachEvidenceToExistingDraft(
       and d.status='VERIFIED' and d.revoked_at is null
       and (
         d.owner_user_id=${title.owner_user_id}
-        or (title.owner_account_type='studio' and d.owner_organization_id=${title.owner_organization_id})
+        or (${title.owner_account_type}='studio' and d.owner_organization_id=${title.owner_organization_id})
       )
     limit 1`;
   if (!document) throw new Error("A verified, title-linked document of the required evidence type is required");
