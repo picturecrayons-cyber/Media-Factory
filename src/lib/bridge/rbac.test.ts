@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canReadBuyerDeal, canReadInvestorAgreement, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -307,5 +307,43 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
+  });
+});
+
+
+describe("four-segment tenant resource scopes", () => {
+  it("limits Buyer deal access to the same Buyer organization or legacy individual buyer", () => {
+    const buyerOrg: Actor = { ...buyer(), organizationId: "buyer-org-a", organizationType: "buyer", membershipRole: "member" };
+    const sameOrg = { buyerUserId: "buyer-owner", buyerOrganizationId: "buyer-org-a" };
+    const otherOrg = { buyerUserId: "buyer-owner", buyerOrganizationId: "buyer-org-b" };
+    const legacy = { buyerUserId: "buyer-a", buyerOrganizationId: null };
+    assert.equal(canReadBuyerDeal(buyerOrg, sameOrg), true);
+    assert.equal(canReadBuyerDeal(buyerOrg, otherOrg), false);
+    assert.equal(canReadBuyerDeal(buyerOrg, legacy), false);
+    assert.equal(canReadBuyerDeal(buyer(), legacy), true);
+    assert.equal(canReadBuyerDeal({ ...buyerOrg, organizationType: "studio" }, sameOrg), false);
+    assert.equal(canReadBuyerDeal({ ...buyerOrg, emailVerified: false }, sameOrg), false);
+    assert.equal(canReadBuyerDeal(admin(), sameOrg), false);
+  });
+
+  it("limits Investor access to the exact agreement's investor organization or individual", () => {
+    const investorOrg: Actor = { ...investor(), organizationId: "investor-org-a", organizationType: "investor", membershipRole: "admin" };
+    const sameOrg = { investorUserId: "investor-owner", investorOrganizationId: "investor-org-a" };
+    const otherOrg = { investorUserId: "investor-owner", investorOrganizationId: "investor-org-b" };
+    const legacy = { investorUserId: "investor-a", investorOrganizationId: null };
+    assert.equal(canReadInvestorAgreement(investorOrg, sameOrg), true);
+    assert.equal(canReadInvestorAgreement(investorOrg, otherOrg), false);
+    assert.equal(canReadInvestorAgreement(investorOrg, legacy), false);
+    assert.equal(canReadInvestorAgreement(investor(), legacy), true);
+    assert.equal(canReadInvestorAgreement({ ...investorOrg, organizationType: "buyer" }, sameOrg), false);
+    assert.equal(canReadInvestorAgreement({ ...investorOrg, emailVerified: false }, sameOrg), false);
+    assert.equal(canReadInvestorAgreement(admin(), sameOrg), false);
+  });
+
+  it("does not allow tenant type alone to grant organization resource access", () => {
+    const noBuyerMembership: Actor = { ...buyer(), organizationType: "buyer", organizationId: null };
+    assert.equal(canReadBuyerDeal(noBuyerMembership, { buyerUserId: "someone-else", buyerOrganizationId: "buyer-org-a" }), false);
+    const noInvestorMembership: Actor = { ...investor(), organizationType: "investor", organizationId: null };
+    assert.equal(canReadInvestorAgreement(noInvestorMembership, { investorUserId: "someone-else", investorOrganizationId: "investor-org-a" }), false);
   });
 });
