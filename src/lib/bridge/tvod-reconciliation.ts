@@ -172,6 +172,12 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
     const refundedFromPayments = verifiedProvider.reduce((sum, row) => sum + Number(row.refundedAmountPaise ?? 0), 0);
     const chargebacksFromPayments = payments.reduce((sum, row) => sum + Number(row.chargeback_amount_paise ?? 0), 0);
     const grossFromProvider = verifiedProvider.reduce((sum, row) => sum + Number(row.amountPaise ?? 0), 0);
+    const revenueTotal = providerEvidenceComplete ? grossFromProvider : amount("REVENUE");
+    const refundTotal = providerEvidenceComplete ? refundedFromPayments : amount("REFUND");
+    const taxTotal = amount("TAX");
+    const providerFeeTotal = providerEvidenceComplete ? providerFeesFromPayments : amount("PAYMENT_FEE");
+    const providerFeeTaxTotal = providerEvidenceComplete ? providerFeeTaxFromPayments : 0;
+    const chargebackTotal = amount("CHARGEBACK") || chargebacksFromPayments;
     const providerEvidenceComplete = providerEvidence.length > 0 && providerEvidence.length === eligibleLoopPaymentCount && verifiedProvider.length === providerEvidence.length;
     const snapshot = {
       title: { id: title.id, name: title.name },
@@ -187,13 +193,14 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         ledgerEntryIds: ledger.map((row) => row.id),
       },
       totalsPaise: {
-        revenue: providerEvidenceComplete ? grossFromProvider : amount("REVENUE"),
-        refunds: providerEvidenceComplete ? refundedFromPayments : amount("REFUND"),
-        tax: amount("TAX"),
-        providerFees: providerEvidenceComplete ? providerFeesFromPayments : amount("PAYMENT_FEE"),
-        providerFeeTax: providerEvidenceComplete ? providerFeeTaxFromPayments : 0,
-        chargebacks: amount("CHARGEBACK") || chargebacksFromPayments,
+        revenue: revenueTotal,
+        refunds: refundTotal,
+        tax: taxTotal,
+        providerFees: providerFeeTotal,
+        providerFeeTax: providerFeeTaxTotal,
+        chargebacks: chargebackTotal,
         settlements: amount("SETTLEMENT"),
+        netAfterRecordedDeductions: revenueTotal - refundTotal - taxTotal - providerFeeTotal - providerFeeTaxTotal - chargebackTotal,
       },
       loopPaymentEvents: loopEvents.map((event) => ({
         eventId: event.event_id,
