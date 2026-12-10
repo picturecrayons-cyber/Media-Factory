@@ -9,6 +9,12 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
     "asset.sign_download",
     "audit.read",
   ],
+  licensing_manager: [
+    "title.read_catalog",
+    "title.commercial_review",
+    "asset.sign_download",
+    "audit.read",
+  ],
   finance: [
     "title.read_catalog",
     "finance.read",
@@ -187,9 +193,10 @@ const ROLE_GRANTS: Record<InternalRole, readonly InternalRole[]> = {
   viewer: [],
   qc_reviewer: [],
   legal_reviewer: [],
+  licensing_manager: [],
   finance: [],
-  admin: ["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin"],
-  super_admin: ["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin", "super_admin"],
+  admin: ["viewer", "qc_reviewer", "legal_reviewer", "licensing_manager", "finance", "admin"],
+  super_admin: ["viewer", "qc_reviewer", "legal_reviewer", "licensing_manager", "finance", "admin", "super_admin"],
 };
 
 export function canGrantInternalRole(actor: Actor, role: InternalRole): boolean {
@@ -232,7 +239,14 @@ export function canReadTitle(
       sharesStudioOrganization(actor, title)) &&
     !actor.internalRole
   ) return hasPermission(actor, "title.read_own");
-  if (actor.internalRole) return hasPermission(actor, "title.read_catalog");
+  if (actor.internalRole) {
+    if (!hasPermission(actor, "title.read_catalog")) return false;
+    if (actor.internalRole === "qc_reviewer") return title.status === "QC_REVIEW";
+    if (actor.internalRole === "legal_reviewer") return title.status === "RIGHTS_REVIEW";
+    if (actor.internalRole === "licensing_manager") return ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED"].includes(title.status);
+    if (actor.internalRole === "finance") return ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status);
+    return true;
+  }
   if (actor.accountType === "buyer") return ["LIVE_FOR_BUYERS","IN_NEGOTIATION","LICENSED","DELIVERED"].includes(title.status) && hasPermission(actor, "title.read_catalog");
   return false;
 }
@@ -290,7 +304,7 @@ export function workspaceHome(actor: Actor): string {
   // Resolve the post-auth destination from the server-backed Bridge profile.
   // Signup query parameters are intent only and never grant privileges.
   if (canAccessDashboard(actor)) return "/dashboard";
-  if (actor.internalRole === "qc_reviewer") return "/internal?desk=qc";
+  if (actor.internalRole && ["qc_reviewer", "legal_reviewer", "licensing_manager", "finance"].includes(actor.internalRole)) return "/internal?desk=reviewers";
   if (actor.internalRole) return "/internal";
   if (actor.accountType === "independent_creator") return "/creator";
   if (actor.accountType === "studio") return "/studio";
