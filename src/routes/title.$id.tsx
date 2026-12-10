@@ -41,6 +41,7 @@ import {
   sessionStorageKey,
 } from "@/lib/bridge/multipart-upload";
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
+import { TitleProductionDetails } from "@/components/bridge/title-production-details";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -313,6 +314,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           loading={productionAssetsQ.isPending}
           error={productionAssetsQ.error instanceof Error ? productionAssetsQ.error.message : null}
         />
+        {ownerWorkspace || actor.internalRole === "super_admin" ? <TitleProductionDetails titleId={title.id} /> : null}
       ) : null}
     </div>
   );
