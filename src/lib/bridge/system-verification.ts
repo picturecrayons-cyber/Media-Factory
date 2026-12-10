@@ -29,6 +29,7 @@ export async function executeSystemVerification(source: "SCHEDULED" | "MANUAL" =
   }
 
   const config = integrationStatus();
+  // External probes are read-only and run concurrently; configured secrets are never persisted as evidence.
   const recordCheck = (key: string, status: VerificationCheck["status"], summary: string, evidence: VerificationCheck["evidence"] = {}) => {
     checks.push({ key, status, summary, evidence });
   };
