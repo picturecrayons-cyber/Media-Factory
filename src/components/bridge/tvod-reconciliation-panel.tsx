@@ -30,7 +30,7 @@ export function TvodReconciliationPanel() {
     onSuccess: async () => { await qc.invalidateQueries({ queryKey: ["bridge-tvod-snapshots", selectedTitleId] }); },
   });
   const latest = snapshotsQ.data?.snapshots[0];
-  const latestSnapshot = latest?.snapshot as { totalsPaise?: Record<string, number>; allocation?: { status: string; reason: string }; settlement?: { status: string; note: string } } | undefined;
+  const latestSnapshot = latest ? JSON.parse(latest.snapshot_json) as { totalsPaise?: Record<string, number>; allocation?: { status: string; reason: string }; settlement?: { status: string; note: string } } : undefined;
   const money = (value?: number) => value == null ? "Not recorded" : "₹" + (value / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 
   return (
@@ -56,7 +56,7 @@ export function TvodReconciliationPanel() {
           </div>
           <p className="text-sm">Allocation: <strong>{latestSnapshot.allocation?.status ?? "NOT CALCULATED"}</strong> — {latestSnapshot.allocation?.reason}</p>
           <p className="text-sm">Settlement: <strong>{latestSnapshot.settlement?.status ?? "UNVERIFIED"}</strong> — {latestSnapshot.settlement?.note}</p>
-          <details><summary className="cursor-pointer text-sm font-semibold">Snapshot evidence</summary><pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-elevated p-3 text-xs whitespace-pre-wrap">{JSON.stringify(latest.snapshot, null, 2)}</pre></details>
+          <details><summary className="cursor-pointer text-sm font-semibold">Snapshot evidence</summary><pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-elevated p-3 text-xs whitespace-pre-wrap">{JSON.stringify(latestSnapshot, null, 2)}</pre></details>
         </div>
       ) : null}
     </section>
