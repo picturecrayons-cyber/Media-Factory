@@ -274,11 +274,10 @@ export async function verifyDistributionPreflight(
     id: string;
     agreement_version: string;
     rights_owner_share_percent: number | string | null;
-    distributor_share_percent: number | string | null;
     effective_at: string | Date;
     expires_at: string | Date;
   }>`
-    select l.id,l.agreement_version,l.rights_owner_share_percent,l.distributor_share_percent,
+    select l.id,l.agreement_version,l.revenue_share_percent as rights_owner_share_percent,
       l.effective_at,l.expires_at
     from bridge_title_licenses l
     where l.title_id=${titleId} and l.rights_grant_id=${rightsGrantId}
@@ -487,7 +486,6 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       active_title_license_id: string | null;
       license_agreement_version: string | null;
       license_rights_owner_share_percent: number | string | null;
-      license_distributor_share_percent: number | string | null;
     }>`
       select b.id, b.slug, b.name, b.status, b.language, b.master_key, b.poster_key,
              b.synopsis, b.year, b.runtime_minutes,
@@ -513,7 +511,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       left join loop_titles l on l.id = p.loop_title_id
       left join bridge_title_gate_certifications g on g.title_id = b.id
       left join lateral (
-        select l.id,l.agreement_version,l.rights_owner_share_percent,l.distributor_share_percent
+        select l.id,l.agreement_version,l.revenue_share_percent as rights_owner_share_percent
         from bridge_title_licenses l
         where l.id=p.title_license_id and l.title_id=b.id and l.rights_grant_id=p.rights_grant_id
           and l.status in ('APPROVED','AUTHORIZED')
@@ -574,7 +572,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const licenseSharesMatch = Boolean(
           ownerAcceptedLicense &&
           Number(r.license_rights_owner_share_percent) === commercialTerms?.rightsOwnerSharePct &&
-          Number(r.license_distributor_share_percent) === commercialTerms?.distributorSharePct
+          Number(commercialTerms?.rightsOwnerSharePct) + Number(commercialTerms?.distributorSharePct) === 100
         );
         const commercialTermsValid = commercialValidation.valid;
         const currentAssets = assetReadiness.get(r.id) ?? { master: null, poster: null };
