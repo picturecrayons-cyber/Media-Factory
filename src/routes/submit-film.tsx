@@ -118,7 +118,7 @@ function RightsReadySubmission() {
     Boolean(draft.rightsLanguages.length && draft.territories.length && draft.exploitation.length && rightsDatesValid),
     Boolean(draft.authorityType && draft.evidenceType && draft.confirmed),
     Boolean(draft.buyers.length && (draft.screenerMode !== "SECURE_EXTERNAL" || draft.screenerUrl.trim())),
-    Boolean(draft.name.trim() && draft.synopsis.trim() && draft.rightsLanguages.length && draft.territories.length && draft.exploitation.length && rightsDatesValid && draft.confirmed && draft.buyers.length && (draft.screenerMode !== "SECURE_EXTERNAL" || draft.screenerUrl.trim())),
+    Boolean(draft.name.trim() && draft.synopsis.trim() && draft.originalLanguage && draft.country && Number(draft.year) >= 1895 && Number(draft.year) <= 2100 && Number(draft.runtime) >= 1 && Number(draft.runtime) <= 600 && draft.rightsLanguages.length && draft.territories.length && draft.exploitation.length && rightsDatesValid && draft.confirmed && draft.buyers.length && (draft.screenerMode !== "SECURE_EXTERNAL" || draft.screenerUrl.trim())),
   ][step];
 
   function next() {
