@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
-import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
+import { jananamLegacyLicenseInput, producerSharePaise } from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
 // No database or AWS requests are made by this harness.
@@ -234,9 +234,9 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
     rightsOwnerSharePct: 80,
     distributorSharePct: 20,
   };
-  assert.equal(loopLicenseInput.safeParse(valid).success, true);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
+  assert.equal(jananamLegacyLicenseInput.safeParse(valid).success, true);
+  assert.equal(jananamLegacyLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
+  assert.equal(jananamLegacyLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
   assert.equal(producerSharePaise(10000, 80), 8000);
   assert.equal(producerSharePaise(10000, 20), 2000);
 });
