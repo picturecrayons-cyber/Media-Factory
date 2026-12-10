@@ -59,6 +59,10 @@ function InternalBody({
   if (actor.internalRole && ["qc_reviewer", "legal_reviewer", "licensing_manager", "finance"].includes(actor.internalRole)) {
     return <ReviewerWorkspace actor={actor} />;
   }
+  return <OperationsBody canInvite={canInvite} canPublish={canPublish} canRevoke={canRevoke} />;
+}
+
+function OperationsBody({ canInvite, canPublish, canRevoke }: { canInvite: boolean; canPublish: boolean; canRevoke: boolean }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
   const titles = titlesQ.data?.titles ?? [];
