@@ -30,6 +30,10 @@ function harness(
     name: "Film",
     status: "LICENSED",
     language: "Malayalam",
+    synopsis: "A complete synopsis used by the publication preflight test fixture.",
+    year: 2024,
+    runtime_minutes: 106,
+    content_type: "Film",
     master_key: "sealed/master",
     poster_key: "sealed/poster",
   };
