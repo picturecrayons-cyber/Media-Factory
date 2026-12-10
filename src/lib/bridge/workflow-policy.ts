@@ -57,6 +57,7 @@ export function ownerAcceptanceMatchesRightsScope(input: {
   windowStart: string | Date | null;
   windowEnd: string | Date | null;
 }, now = Date.now()): boolean {
+  if (!Array.isArray(input.territories) || !Array.isArray(input.languages)) return false;
   const start = input.windowStart ? new Date(input.windowStart).getTime() : Number.NaN;
   const end = input.windowEnd ? new Date(input.windowEnd).getTime() : Number.NaN;
   return input.territories.length === 1 && input.territories[0] === "WORLDWIDE" &&
