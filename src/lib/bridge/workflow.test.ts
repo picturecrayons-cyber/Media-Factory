@@ -89,7 +89,8 @@ async function fixture() {
     create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);
     create table bridge_title_licenses(
       title_id text, rights_grant_id uuid, owner_user_id text, status text,
-      owner_accepted_at timestamptz, owner_accepted_by text, agreement_document_id text
+      owner_accepted_at timestamptz, owner_accepted_by text, agreement_document_id text,
+      agreement_version text, effective_at timestamptz, expires_at timestamptz, created_by text
     );
     create table bridge_title_document_links(title_id text, document_id text, evidence_type text);
     create table bridge_legal_evidence_reviews(
@@ -98,6 +99,12 @@ async function fixture() {
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
+        "utf8",
+      ).replaceAll("public.", `${schema}.`),
+    );
+    await db.exec(
+      readFileSync(
+        new URL("../../../supabase/migrations/20261210110000_bridge_general_rights_electronic_acceptance_and_waterfall.sql", import.meta.url),
         "utf8",
       ).replaceAll("public.", `${schema}.`),
     );
@@ -159,8 +166,14 @@ async function fixture() {
 }
 async function satisfyLegalGates(f: Awaited<ReturnType<typeof fixture>>, grantId: string) {
   await f.sql.query(`insert into bridge_title_licenses(
-    title_id,rights_grant_id,owner_user_id,status,owner_accepted_at,owner_accepted_by,agreement_document_id
-  ) values ('title-123',$1,'owner','OWNER_ACCEPTED',now(),'owner','agreement-doc')`, [grantId]);
+    title_id,rights_grant_id,owner_user_id,status,owner_accepted_at,owner_accepted_by,
+    agreement_document_id,agreement_version,effective_at,expires_at,created_by,
+    owner_acceptance_method,owner_acceptance_terms_version,owner_acceptance_terms_hash
+  ) values (
+    'title-123',$1,'owner','OWNER_ACCEPTED',now(),'owner','agreement-doc','general-rights-v1',
+    '2026-01-01T00:00:00.000Z','2031-01-01T00:00:00.000Z','admin',
+    'BRIDGE_ELECTRONIC_CLICK','general-rights-v1',repeat('a',64)
+  )`, [grantId]);
   await f.sql.query(`insert into bridge_title_document_links(title_id,document_id,evidence_type)
     values ('title-123','ownership-doc','OWNERSHIP_CHAIN_OF_TITLE')`);
   await f.sql.query(`insert into bridge_legal_evidence_reviews(title_id,source_kind,document_id,decision)
