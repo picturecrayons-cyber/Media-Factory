@@ -67,7 +67,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
       select distinct e.event_id,e.event_name,e.razorpay_payment_id,e.status,e.payload,
         e.received_at::text,e.processed_at::text
       from loop_payment_events e
-      left join loop_titles lt on lt.id = nullif(e.payload->>'title_id','')::uuid
+      left join loop_titles lt on lt.id::text = e.payload->>'title_id'
       left join bridge_payments bp on bp.provider_payment_id = e.razorpay_payment_id
       where (lt.bridge_title_id = ${data.titleId} or bp.title_id = ${data.titleId})
         and e.received_at >= ${data.periodStart}::timestamptz
