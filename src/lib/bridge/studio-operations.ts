@@ -196,7 +196,7 @@ export const getStudioOperationsWorkspace = createServerFn({ method: "GET" })
         c.status,c.notes,e.label as event_label,e.starts_at
       from bridge_studio_crew_assignments c join bridge_studio_schedule_events e on e.id=c.event_id
       where c.organization_id=${organizationId}
-        and (${canManage} or c.member_user_id=${studio.actor.userId})
+        and (${canManage} or (c.member_user_id=${studio.actor.userId} and c.status in ('INVITED','CONFIRMED')))
       order by e.starts_at asc,c.crew_role asc limit 250
     `;
 
