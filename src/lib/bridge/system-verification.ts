@@ -94,3 +94,13 @@ export const listSystemVerificationRuns = createServerFn({ method: "GET" })
       })),
     };
   });
+
+export const runManualSystemVerification = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({}))
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (!canAccessDashboard(actor)) throw new Error("Super Admin access required");
+    return executeSystemVerification("MANUAL");
+  });
