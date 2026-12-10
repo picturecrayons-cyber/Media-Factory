@@ -73,7 +73,7 @@ async function persistVerifiedAssetScoped(
           select 1
           from bridge_titles t
           where t.id = a.title_id
-            and t.status in ('DRAFT','UPLOADING','PREPARING')
+            and (a.replacement_of_asset_id is not null or t.status in ('DRAFT','UPLOADING','PREPARING'))
             and (
               $5
               or t.owner_user_id = $4
