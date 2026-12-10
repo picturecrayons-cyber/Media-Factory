@@ -276,8 +276,8 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
     const title = titleRows[0];
     if (!title) return { eligible: false, reasons: ["Bridge title record does not exist."], request: null };
 
-    const grants = await sql<BridgeRightsGrant>`
-      select id, status, territories, languages, media, window_start, window_end, exclusivity
+    const grants = await sql<BridgeRightsGrant & { evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null }>`
+      select id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
       from bridge_rights_grants
       where title_id = ${data.bridgeTitleId} and status = 'VALID'
         and window_start is not null and window_end is not null
@@ -293,12 +293,25 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
       windowEnd: string;
     } | null = null;
 
+    const supportedModels = ["SVOD", "TVOD", "AVOD", "FREE", "PROMOTIONAL"];
     for (const grant of grants) {
+      const media = Array.isArray(grant.media) ? grant.media : [];
+      const grantedModels = media.filter(
+        (entry): entry is string => typeof entry === "string" && supportedModels.includes(entry.toUpperCase()),
+      );
+      const evidenceModel = grant.evidence?.[0]?.commercialTerms?.exploitationModel;
+      const exploitationModels = grantedModels.length
+        ? grantedModels
+        : typeof evidenceModel === "string" && supportedModels.includes(evidenceModel)
+          ? [evidenceModel]
+          : [];
+      if (!exploitationModels.length) continue;
+
       const candidate = {
         destination: "CRAYONS_LOOP" as const,
         territories: ["WORLDWIDE"],
         languages: [title.language],
-        exploitationModels: ["TVOD"],
+        exploitationModels,
         windowStart: iso(grant.window_start)!,
         windowEnd: iso(grant.window_end)!,
       };
@@ -311,7 +324,7 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
     if (!request) {
       return {
         eligible: false,
-        reasons: ["No current VALID Bridge grant covers WORLDWIDE TVOD in the title's original language with an explicit active window."],
+        reasons: ["No current VALID Bridge grant covers WORLDWIDE Loop rights in the title's original language with recorded exploitation terms and an explicit active window."],
         title,
         request: null,
       };
