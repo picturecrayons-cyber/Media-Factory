@@ -360,7 +360,7 @@ export const requestAssetReplacement = createServerFn({ method: "POST" })
               when ${source.kind} in ('accessibility','audio_description') then 'ACCESSIBILITY'
               else 'DOCUMENT'
             end,
-            ${source.kind}, ${nextVersion}, `${key}.verified/${assetId}`, null, null,
+            ${source.kind}, ${nextVersion}, ${`${key}.verified/${assetId}`}, null, null,
             jsonb_build_object('replacementFilename', ${data.filename}),
             'PROCESSING', ${actor.userId}, id, ${source.version_root},
             ${nextVersion}, ${source.id}, ${data.reason}
