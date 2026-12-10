@@ -292,6 +292,10 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal") &&
             ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
           }
+          canReplace={actor.internalRole === "super_admin"}
+          hasMore={Boolean(assetsQ.data?.nextCursor)}
+          loadingMore={assetsQ.isFetching}
+          onLoadMore={() => void loadMoreAssets()}
           titleId={id}
           assets={assets}
           onAssetsChanged={() => assetsQ.refetch()}
@@ -479,8 +483,16 @@ function FilesPanel({
   assets,
   onAssetsChanged,
   canUpload,
+  canReplace,
+  hasMore,
+  loadingMore,
+  onLoadMore,
 }: {
   canUpload: boolean;
+  canReplace: boolean;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onLoadMore: () => void;
   titleId: string;
   assets: Array<{
     id: string;
@@ -986,7 +998,7 @@ function FilesPanel({
           Still processing: {assets.filter((asset) => !asset.verified).map((asset) => displayKind(asset.kind)).join(", ")}. For a large film, choose the same file to continue. Do not upload it again from the start.
         </p>
       ) : null}
-      <AssetPreviewGallery assets={assets} canReplace={actor.internalRole === "super_admin"} hasMore={Boolean(assetsQ.data?.nextCursor)} loadingMore={assetsQ.isFetching} onLoadMore={() => void loadMoreAssets()} onReplaced={() => void qc.invalidateQueries({ queryKey: ["bridge-assets", id, actor.userId] })} />
+      <AssetPreviewGallery assets={assets} canReplace={canReplace} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={onLoadMore} onReplaced={onAssetsChanged} />
     </section>
   );
 }
