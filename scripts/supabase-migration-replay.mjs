@@ -530,6 +530,107 @@ try {
     console.log("[migration-replay] restored verified empty title-document link baseline locally; no Production rows copied");
   }
 
+  // These three server-only commercial tables predate the recovered migration ledger.
+  // Recreate their verified empty Testing schema locally so candidate tenant-scope
+  // migrations can be replayed. No Production rows or identifiers are copied.
+  const commercialTenantBaselines = await client.query(
+    "select to_regclass('public.bridge_deals') is not null as deals, to_regclass('public.bridge_investment_agreements') is not null as agreements, to_regclass('public.bridge_title_investors') is not null as title_investors",
+  );
+  if (!commercialTenantBaselines.rows[0].deals) {
+    await client.query(`
+      create table public.bridge_deals (
+        id uuid primary key default gen_random_uuid(),
+        title_id text not null references public.bridge_titles(id) on delete restrict,
+        buyer_id text not null references public.bridge_profiles(user_id) on delete restrict,
+        status text not null default 'REQUESTED'
+          check (status in ('REQUESTED','IN_REVIEW','NEGOTIATING','TERMS_AGREED','PAYMENT_PENDING','PAID','LICENSE_ACTIVE','REJECTED')),
+        territories text[] not null default '{}',
+        media_rights text[] not null default '{}',
+        languages text[] not null default '{}',
+        window_start date,
+        window_end date,
+        is_exclusive boolean default false,
+        license_fee numeric not null default 0,
+        currency text default 'INR',
+        deal_terms jsonb default '{}'::jsonb,
+        created_at timestamptz default timezone('utc'::text, now()),
+        updated_at timestamptz default timezone('utc'::text, now())
+      );
+      create index bridge_deals_buyer_created_idx on public.bridge_deals(buyer_id, created_at desc);
+      create index bridge_deals_title_status_idx on public.bridge_deals(title_id, status, updated_at desc);
+      alter table public.bridge_deals enable row level security;
+      alter table public.bridge_deals force row level security;
+      create policy bridge_deals_deny_browser on public.bridge_deals
+        for all to anon, authenticated using (false) with check (false);
+      revoke all privileges on table public.bridge_deals from public, anon, authenticated;
+      grant all privileges on table public.bridge_deals to postgres, service_role;
+    `);
+    console.log("[migration-replay] restored verified empty Buyer deal baseline locally; no Production rows copied");
+  }
+
+  if (!commercialTenantBaselines.rows[0].agreements) {
+    await client.query(`
+      create table public.bridge_investment_agreements (
+        id uuid primary key default gen_random_uuid(),
+        title_id text not null references public.bridge_titles(id) on delete restrict,
+        investor_user_id text not null,
+        agreement_reference text not null,
+        return_model text not null check (return_model in ('REVENUE_SHARE','FIXED_CAP')),
+        share_bps integer not null check (share_bps > 0 and share_bps <= 10000),
+        cap_amount_paise bigint check (cap_amount_paise is null or cap_amount_paise > 0),
+        currency text not null default 'INR' check (currency = 'INR'),
+        evidence_url text not null check (evidence_url like 'https://%'),
+        status text not null default 'PENDING_APPROVAL'
+          check (status in ('PENDING_APPROVAL','APPROVED','SUSPENDED','CLOSED','REJECTED')),
+        approved_by text,
+        approved_at timestamptz,
+        effective_from timestamptz not null default now(),
+        effective_to timestamptz,
+        created_by text not null,
+        created_at timestamptz not null default now(),
+        updated_at timestamptz not null default now(),
+        check ((status = 'APPROVED' and approved_by is not null and approved_at is not null) or status <> 'APPROVED'),
+        check ((return_model = 'FIXED_CAP' and cap_amount_paise is not null) or (return_model = 'REVENUE_SHARE' and cap_amount_paise is null)),
+        check (effective_to is null or effective_to > effective_from)
+      );
+      create index bridge_investment_agreements_investor_idx
+        on public.bridge_investment_agreements(investor_user_id, status, title_id);
+      create index bridge_investment_agreements_title_idx
+        on public.bridge_investment_agreements(title_id, status, effective_from desc);
+      alter table public.bridge_investment_agreements enable row level security;
+      create policy bridge_investment_agreements_deny_client on public.bridge_investment_agreements
+        for all to anon, authenticated using (false) with check (false);
+      revoke all privileges on table public.bridge_investment_agreements from public, anon, authenticated;
+      grant all privileges on table public.bridge_investment_agreements to postgres, service_role;
+    `);
+    console.log("[migration-replay] restored verified empty Investor agreement baseline locally; no Production rows copied");
+  }
+
+  if (!commercialTenantBaselines.rows[0].title_investors) {
+    await client.query(`
+      create table public.bridge_title_investors (
+        id uuid primary key default gen_random_uuid(),
+        title_id text not null references public.bridge_titles(id) on delete cascade,
+        investor_name text not null,
+        investor_user_id text,
+        investment_reference text,
+        invested_amount_paise bigint check (invested_amount_paise is null or invested_amount_paise >= 0),
+        currency text not null default 'INR',
+        participation_percent numeric check (participation_percent is null or participation_percent between 0 and 100),
+        notes text,
+        created_by text not null,
+        created_at timestamptz not null default now()
+      );
+      create index bridge_title_investors_title_idx on public.bridge_title_investors(title_id);
+      alter table public.bridge_title_investors enable row level security;
+      create policy bridge_title_investors_deny_browser on public.bridge_title_investors
+        for all to anon, authenticated using (false) with check (false);
+      revoke all privileges on table public.bridge_title_investors from public, anon, authenticated;
+      grant all privileges on table public.bridge_title_investors to postgres, service_role;
+    `);
+    console.log("[migration-replay] restored verified empty title investor baseline locally; no Production rows copied");
+  }
+
   // Replay the PR's additive candidate migration only after the immutable
   // Production-ledger migrations have passed manifest verification. This runs
   // exclusively against the disposable local Supabase database above.
