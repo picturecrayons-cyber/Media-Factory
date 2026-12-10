@@ -323,3 +323,105 @@ export const listTvodReconciliationSnapshots = createServerFn({ method: "GET" })
     `;
     return { snapshots: rows };
   });
+
+
+export const listTvodSettlementDocuments = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (!canAccessDashboard(actor)) throw new Error("Super Admin access required");
+    const sql = await getSql();
+    const documents = await sql<{ id: string; file_name: string; document_type: string; verified_at: string | null }>`
+      select d.id,d.file_name,d.document_type,d.verified_at::text
+      from bridge_creator_documents d
+      join bridge_title_document_links dl on dl.document_id=d.id
+      where dl.title_id=${data.titleId} and d.status='VERIFIED' and d.revoked_at is null
+      order by d.verified_at desc nulls last,d.created_at desc
+    `;
+    return { documents };
+  });
+
+const settlementEvidenceInput = z.object({
+  snapshotId: z.string().uuid(),
+  titleId: z.string().min(8),
+  provider: z.enum(["RAZORPAY", "BANK", "OTHER"]),
+  externalReference: z.string().trim().min(1).max(200),
+  amountPaise: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  settledAt: z.string().datetime(),
+  evidenceDocumentId: z.string().min(8),
+  notes: z.string().max(2000).nullable().optional(),
+});
+
+export const recordTvodSettlementEvidence = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(settlementEvidenceInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (!canAccessDashboard(actor)) throw new Error("Super Admin access required");
+    const sql = await getSql();
+    const [snapshot] = await sql<{ id: string; title_id: string }>`
+      select id::text,title_id from bridge_tvod_reconciliation_snapshots
+      where id=${data.snapshotId}::uuid and title_id=${data.titleId} limit 1
+    `;
+    if (!snapshot) throw new Error("TVOD reconciliation snapshot not found for this title");
+    const [document] = await sql<{ id: string }>`
+      select d.id
+      from bridge_creator_documents d
+      join bridge_title_document_links dl on dl.document_id=d.id
+      where d.id=${data.evidenceDocumentId} and dl.title_id=${data.titleId}
+        and d.status='VERIFIED' and d.revoked_at is null
+      limit 1
+    `;
+    if (!document) throw new Error("Attach an existing verified, title-linked settlement evidence document");
+    const [saved] = await sql<{ id: string; created_at: string }>`
+      insert into bridge_tvod_settlement_evidence(
+        snapshot_id,title_id,provider,external_reference,amount_paise,currency,settled_at,
+        evidence_document_id,notes,status,created_by
+      ) values (
+        ${data.snapshotId}::uuid,${data.titleId},${data.provider},${data.externalReference},
+        ${data.amountPaise},'INR',${data.settledAt}::timestamptz,
+        ${data.evidenceDocumentId},${data.notes ?? null},'UNVERIFIED',${actor.userId}
+      )
+      on conflict (snapshot_id,external_reference,evidence_document_id) do nothing
+      returning id::text,created_at::text
+    `;
+    const [existing] = saved ? [saved] : await sql<{ id: string; created_at: string }>`
+      select id::text,created_at::text from bridge_tvod_settlement_evidence
+      where snapshot_id=${data.snapshotId}::uuid and external_reference=${data.externalReference}
+        and evidence_document_id=${data.evidenceDocumentId} limit 1
+    `;
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "finance.tvod_settlement_evidence.record",
+      entityType: "bridge_tvod_settlement_evidence",
+      entityId: existing.id,
+      metadata: { snapshotId: data.snapshotId, titleId: data.titleId, provider: data.provider, status: "UNVERIFIED" },
+    });
+    return { id: existing.id, createdAt: existing.created_at, status: "UNVERIFIED" as const };
+  });
+
+export const listTvodSettlementEvidence = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ snapshotId: z.string().uuid(), limit: z.number().int().min(1).max(20).default(10) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (!canAccessDashboard(actor)) throw new Error("Super Admin access required");
+    const sql = await getSql();
+    const evidence = await sql<{
+      id: string; provider: string; external_reference: string; amount_paise: number;
+      currency: string; settled_at: string; evidence_document_id: string; file_name: string;
+      notes: string | null; status: string; created_at: string;
+    }>`
+      select e.id::text,e.provider,e.external_reference,e.amount_paise,e.currency,e.settled_at::text,
+        e.evidence_document_id,d.file_name,e.notes,e.status,e.created_at::text
+      from bridge_tvod_settlement_evidence e
+      join bridge_creator_documents d on d.id=e.evidence_document_id
+      where e.snapshot_id=${data.snapshotId}::uuid
+      order by e.created_at desc limit ${data.limit}
+    `;
+    return { evidence };
+  });
