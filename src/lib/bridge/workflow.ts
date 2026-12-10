@@ -137,7 +137,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     if (data.decision === "APPROVE" && !acceptance?.accepted) throw new Error("Owner acceptance, an executed agreement, and independently accepted agreement and ownership evidence are required before legal approval");
     if (grant.created_by === actor.userId)
       throw new Error("The licence author cannot independently approve their own rights grant");
-    if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
+    if (data.decision === "APPROVE" && grant.window_end && new Date(grant.window_end) <= new Date())
       throw new Error("License has expired");
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
       values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
