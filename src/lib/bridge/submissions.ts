@@ -7,6 +7,7 @@ import { assertPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
+import { GENERAL_DEFAULT_RIGHTS_TEMPLATE, defaultRightsWindowEnd } from "./rights-template";
 
 const submissionSchema = z.object({
   name: z.string().trim().min(1).max(160),
@@ -16,12 +17,11 @@ const submissionSchema = z.object({
   countryOfOrigin: z.string().trim().min(2).max(80),
   releaseYear: z.number().int().min(1895).max(2100),
   runtimeMinutes: z.number().int().min(1).max(600),
-  rightsLanguages: z.array(z.string().trim().min(2).max(40)).min(1).max(30),
-  territories: z.array(z.string().trim().min(2).max(80)).min(1).max(200),
+  rightsLanguages: z.array(z.string().trim().min(2).max(40)).min(1).max(30).optional(),
+  territories: z.array(z.string().trim().min(2).max(80)).min(1).max(200).optional(),
   exploitation: z.array(z.string().trim().min(2).max(80)).min(1).max(30),
-  windowStart: z.string().datetime(),
-  windowEnd: z.string().datetime(),
-  exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
+  windowStart: z.string().datetime().optional(),
+  exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]).optional(),
   authorityType: z.enum([
     "RIGHTS_OWNER",
     "PRODUCER",
@@ -42,9 +42,6 @@ const submissionSchema = z.object({
   screenerMode: z.enum(["NONE", "PRIVATE_BRIDGE", "SECURE_EXTERNAL"]),
   screenerUrl: z.string().url().max(2000).optional(),
 }).superRefine((data, ctx) => {
-  if (new Date(data.windowEnd) <= new Date(data.windowStart)) {
-    ctx.addIssue({ code: "custom", path: ["windowEnd"], message: "Rights end must be after rights start" });
-  }
   if (data.screenerMode === "SECURE_EXTERNAL" && !data.screenerUrl) {
     ctx.addIssue({ code: "custom", path: ["screenerUrl"], message: "Secure screener URL is required" });
   }
@@ -65,6 +62,11 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
     const id = randomBytes(16).toString("hex");
     const slug = `${data.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "title"}-${id.slice(0, 6)}`;
     const sql = await getSql();
+    const territories = data.territories?.length ? data.territories.map((value) => value.toUpperCase() === "WORLDWIDE" ? "WORLDWIDE" : value) : [...GENERAL_DEFAULT_RIGHTS_TEMPLATE.territories];
+    const rightsLanguages = data.rightsLanguages?.length ? data.rightsLanguages.map((value) => value.toUpperCase() === "ALL LANGUAGES" ? "ALL" : value) : [...GENERAL_DEFAULT_RIGHTS_TEMPLATE.languages];
+    const exclusivity = data.exclusivity ?? GENERAL_DEFAULT_RIGHTS_TEMPLATE.exclusivity;
+    const windowStart = data.windowStart ?? null;
+    const windowEnd = windowStart ? defaultRightsWindowEnd(windowStart) : null;
 
     await sql`
       insert into bridge_titles (
@@ -85,10 +87,13 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
         title_id, grant_type, territories, languages, media, window_start, window_end,
         exclusivity, evidence, status, created_by
       ) values (
-        ${id}, 'DISTRIBUTION', ${JSON.stringify(data.territories)}::jsonb,
-        ${JSON.stringify(data.rightsLanguages)}::jsonb, ${JSON.stringify(data.exploitation)}::jsonb,
-        ${data.windowStart}, ${data.windowEnd}, ${data.exclusivity},
-        ${JSON.stringify([{ type: data.authorizationEvidenceType, status: "PENDING_REVIEW" }])}::jsonb,
+        ${id}, 'DISTRIBUTION', ${JSON.stringify(territories)}::jsonb,
+        ${JSON.stringify(rightsLanguages)}::jsonb, ${JSON.stringify(data.exploitation)}::jsonb,
+        ${windowStart}, ${windowEnd}, ${exclusivity},
+        ${JSON.stringify([
+          { type: "GENERAL_DEFAULT_RIGHTS_TEMPLATE", templateId: GENERAL_DEFAULT_RIGHTS_TEMPLATE.id, templateVersion: GENERAL_DEFAULT_RIGHTS_TEMPLATE.version, termYears: GENERAL_DEFAULT_RIGHTS_TEMPLATE.termYears, revenueShare: GENERAL_DEFAULT_RIGHTS_TEMPLATE.revenueShare, mandatoryGates: GENERAL_DEFAULT_RIGHTS_TEMPLATE.mandatoryGates, status: "PROPOSED_DEFAULTS_ONLY" },
+          { type: data.authorizationEvidenceType, status: "PENDING_REVIEW" },
+        ])}::jsonb,
         'DRAFT', ${actor.userId}
       )
       returning id::text
@@ -129,6 +134,8 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
       entityId: id,
       metadata: {
         rightsGrantId: rightsRows[0]?.id ?? null,
+        rightsTemplate: { id: GENERAL_DEFAULT_RIGHTS_TEMPLATE.id, version: GENERAL_DEFAULT_RIGHTS_TEMPLATE.version, termYears: GENERAL_DEFAULT_RIGHTS_TEMPLATE.termYears, revenueShareMode: GENERAL_DEFAULT_RIGHTS_TEMPLATE.revenueShare.mode },
+        licenceDates: windowStart && windowEnd ? "DERIVED_FROM_OWNER_CONFIRMED_START" : "PENDING_CONFIRMATION",
         screenerMode: data.screenerMode,
         buyerChannels: data.buyerChannels,
       },
