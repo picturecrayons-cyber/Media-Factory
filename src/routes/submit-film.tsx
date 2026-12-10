@@ -16,7 +16,7 @@ const EXPLOITATION = ["OTT / Streaming", "SVOD", "TVOD", "AVOD", "FAST", "Broadc
 const BUYERS = ["OTT platform", "Broadcaster", "Distributor", "Aggregator", "International buyer", "Educational buyer", "Festival / screening", "Crayons Loop", "Open to qualified buyers"];
 
 function RightsReadySubmission() {
-  return <RequireBridge allow="creator_or_studio"><RightsReadySubmissionForm /></RequireBridge>;
+  return <RequireBridge allow="creator_or_studio">{() => <RightsReadySubmissionForm />}</RequireBridge>;
 }
 
 function RightsReadySubmissionForm() {
