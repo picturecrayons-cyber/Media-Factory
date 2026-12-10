@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { needsSuperAdminAttention, SUPER_ADMIN_ACTION_GUIDANCE } from "./dashboard-queue";
+import { needsSuperAdminAttention, SUPER_ADMIN_ACTION_GUIDANCE } from "./dashboard-queue.ts";
 
 test("counts draft and active preparation states as pending work", () => {
   for (const status of ["DRAFT", "UPLOADING", "PREPARING"]) {
