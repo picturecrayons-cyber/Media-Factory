@@ -2,17 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, dbSource } from "@/lib/db";
+import { projectRefFromSupabaseUrl } from "./database-binding";
 import { requireVerifiedActor } from "@/lib/bridge/session";
 import { assertPermission } from "@/lib/bridge/rbac";
-
-function projectRef(value: string | undefined): string | null {
-  if (!value) return null;
-  try {
-    return new URL(value).hostname.toLowerCase().match(/^([a-z0-9]{20})\\.supabase\\.co$/)?.[1] ?? null;
-  } catch {
-    return null;
-  }
-}
 
 function bindingIdentity(databaseUrl: string | undefined, expectedRef: string | null) {
   if (!databaseUrl || !expectedRef) return { host: null, matches: false };
@@ -45,7 +37,7 @@ export const getPreviewRuntimeEvidence = createServerFn({ method: "GET" })
     const env = typeof process === "undefined" ? {} : process.env;
     const isPreview = env.VERCEL_ENV === "preview";
     const target = env.BRIDGE_DATABASE_TARGET ?? null;
-    const expectedProjectRef = projectRef(env.SUPABASE_URL || env.VITE_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL);
+    const expectedProjectRef = projectRefFromSupabaseUrl(env.SUPABASE_URL || env.VITE_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL);
     const rawDatabaseUrl = env.DATABASE_URL || env.POSTGRES_URL || env.SUPABASE_DB_URL || env.SUPABASE_DATABASE_URL;
     const identity = bindingIdentity(rawDatabaseUrl, expectedProjectRef);
 
