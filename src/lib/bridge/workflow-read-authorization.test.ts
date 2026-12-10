@@ -118,7 +118,7 @@ function buildWorkflowHandler() {
   };
 }
 
-test("workflow GET API isolates legal evidence and QC findings across all seven non-super-admin roles", async () => {
+test("workflow GET API isolates legal evidence and QC findings across all internal and customer roles", async () => {
   const f = buildWorkflowHandler();
   const creator = actor("creator-user", "independent_creator");
   const studio = actor("studio-user", "studio", null, studioOrg);
@@ -126,6 +126,7 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
   const investor = actor("investor-user", "investor");
   const admin = actor("admin-user", "independent_creator", "admin");
   const legal = actor("legal-user", "independent_creator", "legal_reviewer");
+  const licensing = actor("licensing-user", "independent_creator", "licensing_manager");
   const qc = actor("qc-user", "independent_creator", "qc_reviewer");
   const viewer = actor("viewer-user", "independent_creator", "viewer");
   const superAdmin = actor("super-user", "independent_creator", "super_admin");
@@ -137,6 +138,7 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
     { name: "Investor", actor: investor, titleId: "creator-title", legal: false, qc: false, denied: true },
     { name: "Admin", actor: admin, titleId: "creator-title", legal: true, qc: true, denied: false },
     { name: "Legal Reviewer", actor: legal, titleId: "creator-title", legal: true, qc: false, denied: false },
+    { name: "Licensing Manager", actor: licensing, titleId: "creator-title", legal: false, qc: false, denied: false },
     { name: "QC Reviewer", actor: qc, titleId: "creator-title", legal: false, qc: true, denied: false },
     { name: "Viewer", actor: viewer, titleId: "creator-title", legal: false, qc: false, denied: false },
     { name: "Super Admin", actor: superAdmin, titleId: "creator-title", legal: true, qc: true, denied: false },
