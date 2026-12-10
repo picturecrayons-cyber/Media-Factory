@@ -5,7 +5,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { canAccessDashboard } from "./rbac";
-import { integrationStatus } from "./env";
+import { bridgeEnv, integrationStatus } from "./env";
 
 type VerificationCheck = {
   key: string;
@@ -43,7 +43,9 @@ export async function executeSystemVerification(source: "SCHEDULED" | "MANUAL" =
       const response = await boundedFetch(new URL("/rest/v1/", url).toString(), {
         headers: { apikey: key, Authorization: "Bearer " + key, Accept: "application/openapi+json" },
       });
-      recordCheck("supabase", response.ok ? "PASS" : "FAIL", response.ok ? "Supabase REST endpoint responded successfully." : "Supabase REST health request was rejected.", { httpStatus: response.status });
+      const httpStatus = response.status;
+      await response.body?.cancel();
+      recordCheck("supabase", response.ok ? "PASS" : "FAIL", response.ok ? "Supabase REST endpoint responded successfully." : "Supabase REST health request was rejected.", { httpStatus });
     } catch {
       recordCheck("supabase", "FAIL", "Supabase REST health request failed or timed out.", { timeoutMs: 5000 });
     }
@@ -58,7 +60,9 @@ export async function executeSystemVerification(source: "SCHEDULED" | "MANUAL" =
       const response = await boundedFetch("https://api.razorpay.com/v1/payments?count=1", {
         headers: { Authorization: "Basic " + Buffer.from(key + ":" + secret).toString("base64") },
       });
-      recordCheck("razorpay", response.ok ? "PASS" : "FAIL", response.ok ? "Razorpay read-only payments endpoint responded successfully." : "Razorpay read-only health request was rejected.", { httpStatus: response.status });
+      const httpStatus = response.status;
+      await response.body?.cancel();
+      recordCheck("razorpay", response.ok ? "PASS" : "FAIL", response.ok ? "Razorpay read-only payments endpoint responded successfully." : "Razorpay read-only health request was rejected.", { httpStatus });
     } catch {
       recordCheck("razorpay", "FAIL", "Razorpay read-only health request failed or timed out.", { timeoutMs: 5000 });
     }
@@ -91,7 +95,7 @@ export async function executeSystemVerification(source: "SCHEDULED" | "MANUAL" =
   recordCheck("razorpay_webhook", "NOT_VERIFIED", config.razorpayWebhook ? "Webhook secret is configured; signature delivery is not functionally tested by this read-only check." : "Webhook secret is not configured.", { configured: config.razorpayWebhook });
   recordCheck("mail", "NOT_VERIFIED", config.mail ? "SMTP credentials are configured; no test email was sent." : "SMTP configuration is incomplete.", { configured: config.mail, noEmailSent: true });
   recordCheck("hostinger_incoming", "NOT_VERIFIED", config.hostingerIncomingWebhook ? "Incoming-mail webhook secret is configured; provider delivery is not functionally tested." : "Incoming-mail webhook secret is not configured.", { configured: config.hostingerIncomingWebhook });
-  recordCheck("cron_secret", bridgeEnv.cronSecret() ? "NOT_VERIFIED" : "NOT_VERIFIED", bridgeEnv.cronSecret() ? "Cron authentication secret is configured; scheduled invocation has not yet been confirmed." : "CRON_SECRET is missing; scheduled checks will fail closed.", { configured: Boolean(bridgeEnv.cronSecret()) });
+  recordCheck("cron_secret", "NOT_VERIFIED", bridgeEnv.cronSecret() ? "Cron authentication secret is configured; scheduled invocation has not yet been confirmed." : "CRON_SECRET is missing; scheduled checks will fail closed.", { configured: Boolean(bridgeEnv.cronSecret()) });
 
   const status = checks.some((check) => check.status === "FAIL") ? "FAIL" : checks.every((check) => check.status === "PASS") ? "PASS" : "NOT_VERIFIED";
   const sql = await getSql();
