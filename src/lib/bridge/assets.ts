@@ -378,71 +378,84 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
 
 export const listTitleAssets = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .validator(z.object({ titleId: z.string().min(8) }))
+  .validator(z.object({
+    titleId: z.string().min(8),
+    cursor: z.string().regex(/^\\d+$/).optional(),
+    pageSize: z.number().int().min(1).max(100).default(50),
+  }))
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
     const sql = await getSql();
     const buyer = actor.accountType === "buyer" && !actor.internalRole;
+    const offset = Number(data.cursor ?? "0");
     const rows = await sql<{
-      id: string;
-      kind: string;
-      s3_key: string;
-      content_type: string | null;
-      byte_size: number | null;
-      created_by: string | null;
-      created_at: string | Date;
-      checksum: string | null;
-      storage_business_state: string | null;
-      restore_state: string | null;
+      id: string; kind: string; s3_key: string; content_type: string | null;
+      byte_size: number | null; created_by: string | null; created_at: string | Date;
+      checksum: string | null; storage_business_state: string | null; restore_state: string | null;
+      storage_object_id: string | null; storage_bucket: string | null; verified_object_key: string | null;
+      storage_verified_at: string | Date | null; checksum_sha256: string | null;
+      source_title_id: string | null; version_number: number | null;
+      lineage_root_asset_id: string | null; supersedes_asset_id: string | null;
+      replacement_reason: string | null;
     }>`
       select
         a.id, a.kind, a.s3_key, a.content_type, a.byte_size, a.created_by, a.created_at,
-        a.storage_business_state, a.restore_state,
+        a.storage_business_state, a.restore_state, a.storage_object_id, a.storage_bucket,
+        a.verified_object_key, a.storage_verified_at, a.checksum_sha256,
+        ds.title_id as source_title_id,
+        av.version_number, av.lineage_root_asset_id, av.supersedes_asset_id, av.replacement_reason,
         (
           select nullif(al.metadata::jsonb ->> 'checksum', '')
           from bridge_audit_logs al
-          where al.entity_type = 'bridge_asset'
-            and al.entity_id = a.id
+          where al.entity_type = 'bridge_asset' and al.entity_id = a.id
             and al.action = 'asset.upload_verified'
-          order by al.created_at desc
-          limit 1
+          order by al.created_at desc limit 1
         ) as checksum
       from bridge_assets a
-      where a.title_id = ${title.id} and a.byte_size > 0
-      order by a.created_at desc
-      limit 500
+      left join bridge_asset_versions av on av.asset_id = a.id
+      left join bridge_dit_storage_objects so on so.id = a.storage_object_id
+      left join bridge_dit_ingest_sessions ds on ds.id = so.session_id
+      where a.title_id = ${title.id}
+      order by a.created_at desc, a.id desc
+      limit ${data.pageSize + 1} offset ${offset}
     `;
+    const visible = rows.filter((r) => {
+      if (buyer && ["master", "technical", "censor_certificate"].includes(r.kind)) return false;
+      if (!actor.internalRole && ["censor_certificate", "legal_evidence", "ownership_document"].includes(r.kind)) return false;
+      return true;
+    });
+    const page = visible.slice(0, data.pageSize);
     return {
-      assets: rows
-        .filter((r) => !buyer || !["master", "technical", "censor_certificate"].includes(r.kind))
-        .map((r) => {
-          const originalKey = r.s3_key.split(".verified/")[0];
-          const fileName = originalKey.split("/").pop() || r.kind;
-          return {
-            id: r.id,
-            kind: r.kind,
-            fileName,
-            contentType: r.content_type,
-            byteSize: r.byte_size,
-            checksum: buyer ? null : r.checksum,
-            createdBy: buyer ? null : r.created_by,
-            createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
-            storageState: r.storage_business_state,
-            restoreState: r.restore_state,
-            verified: Number(r.byte_size) > 0 && r.storage_business_state === "ACTIVE" && r.restore_state === "READY",
-          };
-        }),
+      assets: page.map((r) => {
+        const originalKey = r.s3_key.split(".verified/")[0];
+        const fileName = originalKey.split("/").pop() || r.kind;
+        const mismatch = Boolean(r.storage_object_id && (
+          !r.source_title_id || r.source_title_id !== title.id || r.verified_object_key !== r.s3_key
+        ));
+        const verified = !mismatch && Number(r.byte_size) > 0 &&
+          r.storage_business_state === "ACTIVE" && r.restore_state === "READY" &&
+          Boolean(r.storage_object_id && r.storage_bucket && r.verified_object_key &&
+            r.storage_verified_at && /^[a-f0-9]{64}$/i.test(r.checksum_sha256 || ""));
+        return {
+          id: r.id, kind: r.kind, fileName, contentType: r.content_type, byteSize: r.byte_size,
+          checksum: buyer ? null : (r.checksum_sha256 || r.checksum),
+          createdBy: buyer ? null : r.created_by,
+          createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+          storageState: r.storage_business_state, restoreState: r.restore_state,
+          verified, associationStatus: mismatch ? "MISMATCH" : verified ? "VERIFIED" : "PENDING",
+          versionNumber: r.version_number ?? 1, lineageRootAssetId: r.lineage_root_asset_id ?? r.id,
+          supersedesAssetId: r.supersedes_asset_id,
+          replacementReason: actor.internalRole ? r.replacement_reason : null,
+          hasOciProvenance: Boolean(r.storage_object_id && r.storage_bucket && r.verified_object_key),
+        };
+      }),
+      nextCursor: rows.length > data.pageSize ? String(offset + data.pageSize) : null,
+      pageSize: data.pageSize,
     };
   });
 
-
-/**
- * Lists the Production register for one title without returning OCI object keys.
- * Each row is visibility-checked against the canonical Bridge title before it
- * can be returned to an owner or an authorized internal reviewer.
- */
 export const listProductionAssets = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ titleId: z.string().min(8) }))
