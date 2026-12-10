@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { assertPermission } from "./rbac";
@@ -94,24 +94,25 @@ async function persistFilmDraft(
   }
   assertPermission(actor, "title.create");
   const sql = await getSql();
-  const snapshot = JSON.stringify({ kind: "film_submission_draft", step: input.step, payload: input.payload });
+  const payloadJson = JSON.stringify(input.payload);
 
   if (input.draftId) {
     const rows = await sql<{ id: string; title_id: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null; status: string }>`
-      select s.id, s.title_id, s.owner_user_id, t.owner_account_type,
+      select s.id::text as id, s.title_id, s.owner_user_id, s.owner_account_type,
         s.owner_organization_id::text as owner_organization_id, t.status
-      from bridge_title_owner_submissions s
+      from bridge_title_submission_drafts s
       join bridge_titles t on t.id = s.title_id
-      where s.id = ${input.draftId}
-        and s.submission_status = 'DRAFT'
+      where s.id = ${input.draftId}::uuid
+        and s.draft_status = 'DRAFT'
         and t.status = 'DRAFT'
         and t.archived_at is null
         and (
           (s.owner_user_id = ${actor.userId} and s.owner_organization_id is null
+            and s.owner_account_type = 'independent_creator'
             and t.owner_account_type = 'independent_creator')
           or
           (${actor.accountType === "studio"} and s.owner_organization_id = ${actor.organizationId ?? null}::uuid
-            and t.owner_account_type = 'studio'
+            and s.owner_account_type = 'studio' and t.owner_account_type = 'studio'
             and exists (
               select 1 from bridge_organization_memberships m
               where m.organization_id = s.owner_organization_id
@@ -124,12 +125,11 @@ async function persistFilmDraft(
     if (!row) throw new Error("Draft not found or you no longer have access");
     await sql.transaction(async (tx) => {
       await tx`
-        update bridge_title_owner_submissions
-        set details = ${snapshot}::jsonb,
-            package_snapshot = ${snapshot}::jsonb,
-            updated_by = ${actor.userId},
+        update bridge_title_submission_drafts
+        set payload = ${payloadJson}::jsonb,
+            current_step = ${input.step},
             updated_at = now()
-        where id = ${row.id} and submission_status = 'DRAFT'
+        where id = ${row.id}::uuid and draft_status = 'DRAFT'
       `;
       await tx`
         update bridge_titles
@@ -151,7 +151,7 @@ async function persistFilmDraft(
   }
 
   const titleId = randomBytes(16).toString("hex");
-  const draftId = randomBytes(16).toString("hex");
+  const draftId = randomUUID();
   const name = submissionTitleName(input.payload);
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "title";
   await sql.transaction(async (tx) => {
@@ -172,13 +172,13 @@ async function persistFilmDraft(
       )
     `;
     await tx`
-      insert into bridge_title_owner_submissions (
-        id, title_id, owner_user_id, owner_organization_id, details,
-        submission_status, updated_by, created_at, updated_at, package_version, package_snapshot
+      insert into bridge_title_submission_drafts (
+        id, title_id, owner_user_id, owner_account_type, owner_organization_id,
+        payload, current_step, draft_status, created_at, updated_at
       ) values (
-        ${draftId}, ${titleId}, ${actor.userId},
+        ${draftId}::uuid, ${titleId}, ${actor.userId}, ${actor.accountType},
         ${actor.accountType === "studio" ? actor.organizationId ?? null : null},
-        ${snapshot}::jsonb, 'DRAFT', ${actor.userId}, now(), now(), 1, ${snapshot}::jsonb
+        ${payloadJson}::jsonb, ${input.step}, 'DRAFT', now(), now()
       )
     `;
     await tx`
@@ -205,19 +205,20 @@ export const getLatestFilmSubmissionDraft = createServerFn({ method: "GET" })
       throw new Error("Creator or Studio workspace required");
     }
     const sql = await getSql();
-    const rows = await sql<{ id: string; title_id: string; details: unknown; updated_at: string | Date }>`
-      select s.id, s.title_id, s.details, s.updated_at
-      from bridge_title_owner_submissions s
+    const rows = await sql<{ id: string; title_id: string; payload: unknown; current_step: number; updated_at: string | Date }>`
+      select s.id::text as id, s.title_id, s.payload, s.current_step, s.updated_at
+      from bridge_title_submission_drafts s
       join bridge_titles t on t.id = s.title_id
-      where s.submission_status = 'DRAFT'
+      where s.draft_status = 'DRAFT'
         and t.status = 'DRAFT'
         and t.archived_at is null
         and (
           (s.owner_user_id = ${actor.userId} and s.owner_organization_id is null
+            and s.owner_account_type = 'independent_creator'
             and t.owner_account_type = 'independent_creator')
           or
           (${actor.accountType === "studio"} and s.owner_organization_id = ${actor.organizationId ?? null}::uuid
-            and t.owner_account_type = 'studio'
+            and s.owner_account_type = 'studio' and t.owner_account_type = 'studio'
             and exists (
               select 1 from bridge_organization_memberships m
               where m.organization_id = s.owner_organization_id
@@ -228,16 +229,15 @@ export const getLatestFilmSubmissionDraft = createServerFn({ method: "GET" })
       limit 1
     `;
     if (!rows[0]) return { draft: null };
-    const details = typeof rows[0].details === "string"
-      ? JSON.parse(rows[0].details) as { kind?: string; step?: number; payload?: z.infer<typeof draftPayloadSchema> }
-      : rows[0].details as { kind?: string; step?: number; payload?: z.infer<typeof draftPayloadSchema> };
-    if (!details || details.kind !== "film_submission_draft" || !details.payload) return { draft: null };
+    const payload = typeof rows[0].payload === "string"
+      ? JSON.parse(rows[0].payload) as z.infer<typeof draftPayloadSchema>
+      : rows[0].payload as z.infer<typeof draftPayloadSchema>;
     return {
       draft: {
         draftId: rows[0].id,
         titleId: rows[0].title_id,
-        step: Math.max(0, Math.min(4, Number(details.step) || 0)),
-        payload: details.payload,
+        step: Math.max(0, Math.min(4, Number(rows[0].current_step) || 0)),
+        payload,
         updatedAt: rows[0].updated_at instanceof Date ? rows[0].updated_at.toISOString() : String(rows[0].updated_at),
       },
     };
@@ -246,7 +246,7 @@ export const getLatestFilmSubmissionDraft = createServerFn({ method: "GET" })
 export const saveFilmSubmissionDraft = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({
-    draftId: z.string().min(8).max(100).optional(),
+    draftId: z.string().uuid().optional(),
     step: z.number().int().min(0).max(4),
     payload: draftPayloadSchema,
   }))
@@ -369,17 +369,14 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
       `;
 
       await tx`
-        update bridge_title_owner_submissions
-        set details = ${JSON.stringify({ kind: "film_submission_draft", step: 4, payload: data })}::jsonb,
-            package_snapshot = ${JSON.stringify({ kind: "film_submission_draft", step: 4, payload: data })}::jsonb,
-            submission_status = 'SUBMITTED',
-            submitted_at = now(),
-            submitted_by = ${actor.userId},
-            updated_by = ${actor.userId},
+        update bridge_title_submission_drafts
+        set payload = ${JSON.stringify(data)}::jsonb,
+            current_step = 4,
+            draft_status = 'SUBMITTED',
             updated_at = now()
-        where id = ${persisted.draftId}
+        where id = ${persisted.draftId}::uuid
           and title_id = ${persisted.titleId}
-          and submission_status = 'DRAFT'
+          and draft_status = 'DRAFT'
       `;
 
       await tx`
