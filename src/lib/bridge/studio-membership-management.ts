@@ -20,7 +20,8 @@ async function requireStudioManager(userId: string) {
 }
 
 async function lockAndAuthorizeManager(tx: Awaited<ReturnType<typeof getSql>>, actor: Awaited<ReturnType<typeof requireStudioManager>>) {
-  await tx`select id from bridge_organizations where id = ${actor.organizationId}::uuid and status = 'active' for update`;
+  const organizations = await tx<{ id: string }>`select id from bridge_organizations where id = ${actor.organizationId}::uuid and status = 'active' for update`;
+  if (!organizations[0]) throw new Error("Active Studio organization required");
   const rows = await tx<{ membership_role: string }>`
     select membership_role from bridge_organization_memberships
     where organization_id = ${actor.organizationId}::uuid
