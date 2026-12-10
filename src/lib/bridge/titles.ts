@@ -18,6 +18,7 @@ type TitleRow = {
   id: string;
   slug: string;
   name: string;
+  submission_type?: "finished_film" | "story_concept" | null;
   name_ml: string | null;
   owner_user_id: string;
   owner_account_type: string;
@@ -49,6 +50,7 @@ export function mapTitle(r: TitleRow): BridgeTitle {
     id: r.id,
     slug: r.slug,
     name: r.name,
+    submissionType: r.submission_type ?? "finished_film",
     nameMl: r.name_ml,
     ownerUserId: r.owner_user_id,
     ownerAccountType: r.owner_account_type as AccountType,

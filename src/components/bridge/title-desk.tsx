@@ -9,7 +9,7 @@ import { listTitleAssets } from "@/lib/bridge/assets";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
 
-export function TitleList({ empty, query = "" }: { empty: string; query?: string }) {
+export function TitleList({ empty, query = "", submissionType }: { empty: string; query?: string; submissionType?: BridgeTitle["submissionType"] }) {
   const titlesQ = useQuery({
     queryKey: ["bridge-titles"],
     queryFn: () => listTitles(),
@@ -19,7 +19,8 @@ export function TitleList({ empty, query = "" }: { empty: string; query?: string
     retry: 1,
   });
   const titles = (titlesQ.data?.titles ?? []).filter((t) =>
-    !query || `${t.name} ${t.language} ${t.year ?? ""}`.toLowerCase().includes(query.toLowerCase())
+    (!submissionType || t.submissionType === submissionType) &&
+    (!query || `${t.name} ${t.language} ${t.year ?? ""}`.toLowerCase().includes(query.toLowerCase()))
   );
   if (titlesQ.isPending) return <p className="text-sm text-muted">Loading gallery…</p>;
   if (titlesQ.isError) {
