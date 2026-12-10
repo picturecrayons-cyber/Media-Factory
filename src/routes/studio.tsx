@@ -6,14 +6,11 @@ import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
+import { StudioOperationsDesk } from "@/components/bridge/studio-operations-desk";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
-const comingSoonModules = [
-  ["Schedule", "Shared production and delivery calendar."],
-  ["Statements", "Studio licensing statements and settlement reporting."],
-  ["Insights", "Verified portfolio and performance analytics."],
-] as const;
+
 
 function Studio() {
   return (
@@ -77,19 +74,9 @@ function Studio() {
             <section id="studio-operations" className="space-y-3">
               <div>
                 <h3 className="font-display text-xl font-semibold">Studio operations</h3>
-                <p className="mt-1 text-sm text-muted">Production details are maintained inside each title workspace. The remaining modules are not connected yet.</p>
+                <p className="mt-1 text-sm text-muted">Schedule, call sheets, crew, milestones, statements and insights are connected to canonical Studio titles and verified records.</p>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {comingSoonModules.map(([name, description]) => (
-                  <article key={name} className="rounded-sm border border-dashed border-line p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="font-semibold">{name}</h4>
-                      <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Coming soon</span>
-                    </div>
-                    <p className="mt-2 text-sm text-muted">{description}</p>
-                  </article>
-                ))}
-              </div>
+              <StudioOperationsDesk />
             </section>
           </div>
         </BridgeShell>
