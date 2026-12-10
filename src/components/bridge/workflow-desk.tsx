@@ -445,10 +445,16 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               Number.isFinite(new Date(selectedGrant.window_end).getTime()) &&
                               new Date(selectedGrant.window_end) > new Date(selectedGrant.window_start) &&
                               new Date(selectedGrant.window_end) > new Date();
+                            const exclusivityLabel = title.id === JANANAM_TITLE_ID
+                              ? "NON-EXCLUSIVE terms recorded"
+                              : "This title's recorded exclusivity terms";
+                            const exclusivityValid = title.id === JANANAM_TITLE_ID
+                              ? selectedGrant.exclusivity === "NON_EXCLUSIVE"
+                              : ["EXCLUSIVE", "NON_EXCLUSIVE"].includes(selectedGrant.exclusivity);
                             const checks = [
                               ["Ownership evidence reference recorded", Boolean(evidence.ownershipReference)],
                               ["Agreement reference recorded", Boolean(evidence.agreementReference)],
-                              ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
+                              [exclusivityLabel, exclusivityValid],
                               [commercialLabel, validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
                               ["Legal approval references this exact rights grant", Boolean(workflow.data?.legal?.grantIds?.includes(selectedGrant.id))],
