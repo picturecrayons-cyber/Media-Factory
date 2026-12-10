@@ -248,6 +248,18 @@ export function canOperateOnTitle(
   );
 }
 
+/**
+ * The title Files uploader is an owner submission action, not an internal
+ * reviewer action. Staff ingest remains available only through the dedicated
+ * Super Admin Direct Ingest workflow and its separate permission checks.
+ */
+export function canUploadTitleAssets(
+  actor: Actor,
+  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
+): boolean {
+  return canOperateOnTitle(actor, title, "asset.sign_upload");
+}
+
 export function workspaceHome(actor: Actor): string {
   // Resolve the post-auth destination from the server-backed Bridge profile.
   // Signup query parameters are intent only and never grant privileges.
