@@ -1,8 +1,8 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { RedirectToSignIn } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
-import { createRightsReadySubmission } from "@/lib/bridge/submissions";
+import { createRightsReadySubmission, getLatestFilmSubmissionDraft, saveFilmSubmissionDraft } from "@/lib/bridge/submissions";
 import { BRIDGE_LOOP_LANES, type BridgeLoopLane } from "@/lib/bridge/loop-lanes";
 import { BrandMark } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
@@ -66,42 +66,61 @@ function RightsReadySubmission() {
   const navigate = useNavigate();
   const [draft, setDraft] = useState<SubmissionDraft>(EMPTY_DRAFT);
   const [step, setStep] = useState(0);
-  const [draftLoaded, setDraftLoaded] = useState(false);
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const [serverLoaded, setServerLoaded] = useState(false);
+  const [hasEdited, setHasEdited] = useState(false);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const storageKey = user?.id ? `bridge:film-submission-draft:${user.id}` : null;
+  const editRevision = useRef(0);
 
   useEffect(() => {
-    if (!storageKey) return;
-    try {
-      const raw = window.localStorage.getItem(storageKey);
-      if (raw) {
-        const saved = JSON.parse(raw) as { draft?: Partial<SubmissionDraft>; step?: number };
-        if (saved.draft) setDraft({ ...EMPTY_DRAFT, ...saved.draft });
-        if (typeof saved.step === "number") setStep(Math.max(0, Math.min(STEPS.length - 1, saved.step)));
+    if (!user?.id) return;
+    let active = true;
+    void getLatestFilmSubmissionDraft().then(({ draft: saved }) => {
+      if (!active) return;
+      if (saved) {
+        setDraft({ ...EMPTY_DRAFT, ...(saved.payload as Partial<SubmissionDraft>) });
+        setStep(Math.max(0, Math.min(STEPS.length - 1, saved.step)));
+        setDraftId(saved.draftId);
       }
-    } catch {
-      window.localStorage.removeItem(storageKey);
-    }
-    setDraftLoaded(true);
-  }, [storageKey]);
+      setServerLoaded(true);
+    }).catch((reason) => {
+      if (!active) return;
+      setError(reason instanceof Error ? reason.message : "Could not load your saved draft");
+      setServerLoaded(true);
+    });
+    return () => { active = false; };
+  }, [user?.id]);
 
   useEffect(() => {
-    if (!storageKey || !draftLoaded) return;
-    try {
-      window.localStorage.setItem(storageKey, JSON.stringify({ draft, step }));
-    } catch {
-      // Keep the form usable if browser storage is unavailable or full.
-    }
-  }, [storageKey, draftLoaded, draft, step]);
+    if (!user?.id || !serverLoaded || (!hasEdited && !draftId)) return;
+    const revision = editRevision.current;
+    const timer = window.setTimeout(async () => {
+      setSaveState("saving");
+      try {
+        const saved = await saveFilmSubmissionDraft({ data: { draftId: draftId ?? undefined, step, payload: draft } });
+        if (!draftId) setDraftId(saved.draftId);
+        if (editRevision.current === revision) {
+          setHasEdited(false);
+          setSaveState("saved");
+        }
+      } catch (reason) {
+        setSaveState("error");
+        setError(reason instanceof Error ? reason.message : "Could not save your draft");
+      }
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [user?.id, serverLoaded, hasEdited, draftId, draft, step]);
 
-  if (isPending || (user && !draftLoaded)) {
+  if (isPending || (user && !serverLoaded)) {
     return <main className="grid min-h-screen place-items-center bg-bg p-6"><p className="text-sm text-muted">Loading your submission…</p></main>;
   }
   if (!user) return <RedirectToSignIn />;
 
   const update = <K extends keyof SubmissionDraft>(key: K, value: SubmissionDraft[K]) => {
+    editRevision.current += 1;
+    setHasEdited(true);
     setDraft((current) => ({ ...current, [key]: value }));
   };
   const toggle = (key: "rightsLanguages" | "territories" | "exploitation" | "buyers", value: string) => {
@@ -121,13 +140,25 @@ function RightsReadySubmission() {
     Boolean(draft.name.trim() && draft.synopsis.trim() && draft.originalLanguage && draft.country && Number(draft.year) >= 1895 && Number(draft.year) <= 2100 && Number(draft.runtime) >= 1 && Number(draft.runtime) <= 600 && draft.rightsLanguages.length && draft.territories.length && draft.exploitation.length && rightsDatesValid && draft.confirmed && draft.buyers.length && (draft.screenerMode !== "SECURE_EXTERNAL" || draft.screenerUrl.trim())),
   ][step];
 
-  function next() {
+  async function next() {
     if (!stepValid) {
       setError("Complete the required information in this step before continuing.");
       return;
     }
     setError(null);
-    setStep((current) => Math.min(STEPS.length - 1, current + 1));
+    setBusy(true);
+    try {
+      const saved = await saveFilmSubmissionDraft({ data: { draftId: draftId ?? undefined, step, payload: draft } });
+      setDraftId(saved.draftId);
+      setHasEdited(false);
+      setSaveState("saved");
+      setStep((current) => Math.min(STEPS.length - 1, current + 1));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save your draft");
+      setSaveState("error");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function onSubmit(e: FormEvent) {
@@ -139,8 +170,10 @@ function RightsReadySubmission() {
     setBusy(true);
     setError(null);
     try {
+      const saved = await saveFilmSubmissionDraft({ data: { draftId: draftId ?? undefined, step: 4, payload: draft } });
       const result = await createRightsReadySubmission({
         data: {
+          draftId: saved.draftId,
           name: draft.name.trim(),
           synopsis: draft.synopsis.trim(),
           contentType: draft.contentType === "Series" ? "SERIES" : draft.contentType === "Short" ? "SHORT" : draft.contentType === "Vertical drama" ? "OTHER" : "FEATURE",
@@ -162,7 +195,7 @@ function RightsReadySubmission() {
           screenerUrl: draft.screenerUrl || undefined,
         },
       });
-      if (storageKey) window.localStorage.removeItem(storageKey);
+      setDraftId(null);
       void navigate({ to: "/title/$id", params: { id: result.titleId } });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not submit title");
@@ -176,12 +209,12 @@ function RightsReadySubmission() {
       <form onSubmit={(e) => void onSubmit(e)} className="mx-auto max-w-3xl space-y-6 rounded-3xl border border-line bg-surface p-5 sm:p-7">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <BrandMark />
-          <p className="text-xs text-muted">Draft saved on this device</p>
+          <p className="text-xs text-muted" aria-live="polite">{saveState === "saving" ? "Saving to Bridge…" : saveState === "saved" ? "Saved to Bridge" : saveState === "error" ? "Save failed — retrying as you edit" : "Saved securely as you progress"}</p>
         </div>
         <header>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">New film submission</p>
           <h1 className="mt-2 font-display text-2xl font-semibold sm:text-3xl">Add a film</h1>
-          <p className="mt-2 text-sm leading-relaxed text-muted">Complete the steps below. Your progress is saved in this browser so you can return later.</p>
+          <p className="mt-2 text-sm leading-relaxed text-muted">Your draft is saved to Bridge and can be resumed after signing in again.</p>
         </header>
 
         <nav aria-label="Submission progress" className="grid grid-cols-5 gap-1">
@@ -283,7 +316,7 @@ function RightsReadySubmission() {
             <Button type="submit" disabled={busy || !stepValid} className="rounded-full px-6">{busy ? "Creating draft…" : "Create film draft"}</Button>
           )}
         </div>
-        <p className="text-center text-xs text-muted">Your draft is stored in this browser until submission. It is not a server-saved draft and does not include uploaded documents.</p>
+        <p className="text-center text-xs text-muted">Your submission draft is saved in Bridge. Upload agreements and ownership evidence in the title workspace; no reviewer approval is implied.</p>
       </form>
     </main>
   );
