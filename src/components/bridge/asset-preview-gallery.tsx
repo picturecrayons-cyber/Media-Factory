@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { requestAssetDownload } from "@/lib/bridge/assets";
+import { confirmAssetUpload, requestAssetDownload, requestAssetReplacement } from "@/lib/bridge/assets";
 import { previewUrlFor } from "@/lib/bridge/preview-url";
 
 type PreviewAsset = {
@@ -14,6 +14,9 @@ type PreviewAsset = {
   createdAt?: string;
   storageState?: string | null;
   restoreState?: string | null;
+  associationStatus?: "VERIFIED" | "PENDING" | "MISMATCH" | "UNMAPPED";
+  versionNumber?: number;
+  supersedesAssetId?: string | null;
 };
 
 function mediaType(asset: PreviewAsset): "video" | "image" | "pdf" | "subtitle" | "other" {
@@ -70,11 +73,16 @@ export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
   );
 }
 
-export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
+export function AssetPreviewGallery({ assets, canReplace = false, onReplaced }: { assets: PreviewAsset[]; canReplace?: boolean; onReplaced?: () => void }) {
   const [selected, setSelected] = useState<PreviewAsset | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
+  const [replacementTarget, setReplacementTarget] = useState<PreviewAsset | null>(null);
+  const [replacementFile, setReplacementFile] = useState<File | null>(null);
+  const [replacementReason, setReplacementReason] = useState("");
+  const [replacementBusy, setReplacementBusy] = useState(false);
+  const [replacementMessage, setReplacementMessage] = useState<string | null>(null);
 
   async function openPreview(asset: PreviewAsset) {
     if (!asset.verified || loadingId) return;
@@ -91,6 +99,39 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
       setFailedId(asset.id);
     } finally {
       setLoadingId(null);
+    }
+  }
+
+  async function submitReplacement() {
+    if (!replacementTarget || !replacementFile || replacementReason.trim().length < 10 || replacementBusy) return;
+    setReplacementBusy(true);
+    setReplacementMessage(null);
+    try {
+      const contentType = replacementFile.type || "application/octet-stream";
+      const signed = await requestAssetReplacement({ data: {
+        assetId: replacementTarget.id,
+        filename: replacementFile.name,
+        contentType,
+        byteSize: replacementFile.size,
+        reason: replacementReason.trim(),
+      } });
+      const uploaded = await fetch(signed.url, {
+        method: "PUT",
+        headers: { "Content-Type": contentType },
+        body: replacementFile,
+        redirect: "error",
+      });
+      if (!uploaded.ok) throw new Error(`Private storage upload failed (${uploaded.status})`);
+      await confirmAssetUpload({ data: { assetId: signed.assetId, expectedByteSize: replacementFile.size } });
+      setReplacementMessage(`Version ${signed.version} uploaded and recorded. It has not been promoted or approved.`);
+      setReplacementTarget(null);
+      setReplacementFile(null);
+      setReplacementReason("");
+      onReplaced?.();
+    } catch (error) {
+      setReplacementMessage(error instanceof Error ? error.message : "Replacement upload failed");
+    } finally {
+      setReplacementBusy(false);
     }
   }
 
@@ -144,7 +185,8 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
                       <td className="px-3 py-3 text-xs text-muted">{asset.contentType || type.toUpperCase()}</td>
                       <td className="px-3 py-3 text-xs text-muted">{prettySize(asset.byteSize)}</td>
                       <td className="px-3 py-3">
-                        <p className="text-xs font-medium">{asset.verified ? "VERIFIED" : "NOT VERIFIED"}</p>
+                        <p className="text-xs font-medium">{asset.associationStatus || (asset.verified ? "VERIFIED" : "PENDING")}</p>
+                        <p className="mt-1 text-[10px] text-muted">Version {asset.versionNumber || 1}{asset.supersedesAssetId ? ` · replaces ${asset.supersedesAssetId}` : " · original"}</p>
                         <p className="mt-1 text-[10px] text-muted">Storage: {asset.storageState || "NOT RECORDED"} · Restore: {asset.restoreState || "NOT RECORDED"}</p>
                         <p className="mt-1 text-[10px] text-muted">Uploaded by: {asset.createdBy || "NOT RECORDED"}</p>
                         <p className="mt-1 text-[10px] text-muted">{asset.createdAt ? new Date(asset.createdAt).toLocaleString() : "Timestamp unavailable"}</p>
@@ -162,6 +204,12 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
                         >
                           {loadingId === asset.id ? "Opening…" : type === "video" ? "Play" : type === "image" ? "View" : type === "pdf" ? "Open PDF" : type === "subtitle" ? "View text" : "Open file"}
                         </button>
+                        {canReplace ? (
+                          <button type="button" onClick={() => { setReplacementTarget(asset); setReplacementFile(null); setReplacementReason(""); setReplacementMessage(null); }}
+                            className="ml-2 rounded-full border border-line px-3 py-2 text-xs font-semibold">
+                            Replace version
+                          </button>
+                        ) : null}
                       </td>
                     </tr>
                   );
@@ -173,6 +221,23 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
         <p className="mt-4 text-xs text-muted">
           This register shows the provenance and integrity fields currently available from Bridge. Asset-version lineage, original-object lineage, and cross-title association certification still require the versioned asset workflow and independent reconciliation.
         </p>
+        {replacementTarget ? (
+          <div className="mt-5 rounded-xl border border-line bg-elevated p-4">
+            <h4 className="font-semibold">Create a new immutable version</h4>
+            <p className="mt-1 text-xs text-muted">The existing file and object are retained. A replacement upload does not change the active poster/master pointer or approve QC, Legal, rights, delivery, or publication.</p>
+            <label className="mt-3 block text-xs font-medium">Replacement file
+              <input type="file" className="mt-1 block w-full text-sm" onChange={(event) => setReplacementFile(event.target.files?.[0] ?? null)} />
+            </label>
+            <label className="mt-3 block text-xs font-medium">Reason for replacement
+              <textarea value={replacementReason} onChange={(event) => setReplacementReason(event.target.value)} minLength={10} maxLength={1000} rows={3} className="mt-1 w-full rounded-lg border border-line bg-surface p-2 text-sm" placeholder="Explain why this version must be replaced" />
+            </label>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" disabled={!replacementFile || replacementReason.trim().length < 10 || replacementBusy} onClick={() => void submitReplacement()} className="rounded-full bg-accent px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">{replacementBusy ? "Uploading…" : "Upload new version"}</button>
+              <button type="button" disabled={replacementBusy} onClick={() => setReplacementTarget(null)} className="rounded-full border border-line px-4 py-2 text-xs font-semibold">Cancel</button>
+            </div>
+          </div>
+        ) : null}
+        {replacementMessage ? <p className="mt-3 text-xs text-muted" role="status">{replacementMessage}</p> : null}
       </section>
 
       {selected ? (
