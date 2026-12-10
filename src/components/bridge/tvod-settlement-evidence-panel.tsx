@@ -2,12 +2,14 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listTvodSettlementDocuments, listTvodSettlementEvidence, recordTvodSettlementEvidence } from "@/lib/bridge/tvod-reconciliation";
 
+function localDate() { const date = new Date(); return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0"); }
+
 export function TvodSettlementEvidencePanel({ titleId, snapshotId }: { titleId: string; snapshotId: string }) {
   const qc = useQueryClient();
   const [provider, setProvider] = useState<"RAZORPAY" | "BANK" | "OTHER">("RAZORPAY");
   const [reference, setReference] = useState("");
   const [amount, setAmount] = useState("");
-  const [settledDate, setSettledDate] = useState(new Date().toISOString().slice(0, 10));
+  const [settledDate, setSettledDate] = useState(() => localDate());
   const [documentId, setDocumentId] = useState("");
   const [notes, setNotes] = useState("");
   const docs = useQuery({
