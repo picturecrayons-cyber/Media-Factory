@@ -92,10 +92,23 @@ async function fixture() {
       owner_accepted_at timestamptz, owner_accepted_by text, agreement_document_id text,
       agreement_version text, effective_at timestamptz, expires_at timestamptz, created_by text
     );
-    create table bridge_title_document_links(title_id text, document_id text, evidence_type text);
-    create table bridge_creator_documents(id text primary key, owner_user_id text, status text, revoked_at timestamptz);
+    create table bridge_title_document_links(
+      id text primary key, title_id text not null, document_id text not null,
+      evidence_type text not null, linked_by text not null, created_at timestamptz not null default now()
+    );
+    create table bridge_creator_documents(
+      id text primary key, owner_user_id text not null, owner_account_type text not null,
+      owner_organization_id text, document_type text not null, file_name text not null,
+      content_type text not null, byte_size bigint, storage_key text not null,
+      status text not null default 'PENDING_UPLOAD', created_by text not null,
+      verified_at timestamptz, revoked_at timestamptz, created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(), checksum_sha256 text
+    );
     create table bridge_legal_evidence_reviews(
-      title_id text, source_kind text, document_id text, decision text
+      title_id text not null, source_kind text not null, document_id text not null,
+      decision text not null, reason text not null, reviewer_user_id text not null,
+      reviewed_at timestamptz not null default now(), created_at timestamptz not null default now(),
+      reviewer_role text not null default 'LEGAL'
     );`);
     await db.exec(
       readFileSync(
