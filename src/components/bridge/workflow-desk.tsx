@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getTitleWorkflow,
@@ -6,7 +6,7 @@ import {
   recordSettlementEvidence,
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
-import { approveBridgeDigitalLicense, attachDraftEvidence, submitLoopLicense } from "@/lib/bridge/title-licensing";
+import { approveBridgeDigitalLicense, attachDraftEvidence } from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
@@ -134,10 +134,6 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Action failed"),
   });
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
-  const [agreement, setAgreement] = useState("");
-  const [ownership, setOwnership] = useState("");
   const [selectedGrantByAgreement, setSelectedGrantByAgreement] = useState<Record<string, string>>({});
   function downloadStatement() {
     const safe = (v: string) =>
@@ -171,14 +167,6 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   const linkedDocuments = (workflow.data?.documents ?? []) as LinkedTitleDocument[];
   const latestGrant = grants[0];
   const latestGrantEvidence = summarizeGrantEvidence(latestGrant?.evidence, linkedDocuments);
-  useEffect(() => {
-    if (!latestGrant) return;
-    const evidence = summarizeGrantEvidence(latestGrant.evidence);
-    if (!start && latestGrant.window_start) setStart(toDateTimeLocal(latestGrant.window_start));
-    if (!end && latestGrant.window_end) setEnd(toDateTimeLocal(latestGrant.window_end));
-    if (!agreement && evidence.agreementReference) setAgreement(evidence.agreementReference);
-    if (!ownership && evidence.ownershipReference) setOwnership(evidence.ownershipReference);
-  }, [latestGrant, start, end, agreement, ownership]);
   const grantsByAgreement = grants.reduce<Record<string, typeof grants>>((groups, grant) => {
     const reference = summarizeGrantEvidence(grant.evidence).agreementReference || "Not recorded";
     (groups[reference] ??= []).push(grant);
