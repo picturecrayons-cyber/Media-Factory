@@ -59,8 +59,7 @@ export const listBridgeDeliveryJobs = createServerFn({ method: "GET" })
             j.admin_sign_off, j.request_note, j.requested_by, j.created_at, j.updated_at
           from bridge_delivery_jobs j
           join bridge_titles t on t.id = j.title_id
-          where j.requested_by = ${actor.userId}
-            or (
+          where (
               ${actor.accountType === "independent_creator"}
               and t.owner_user_id = ${actor.userId}
               and t.owner_account_type = 'independent_creator'
