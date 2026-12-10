@@ -172,13 +172,13 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
     const refundedFromPayments = verifiedProvider.reduce((sum, row) => sum + Number(row.refundedAmountPaise ?? 0), 0);
     const chargebacksFromPayments = payments.reduce((sum, row) => sum + Number(row.chargeback_amount_paise ?? 0), 0);
     const grossFromProvider = verifiedProvider.reduce((sum, row) => sum + Number(row.amountPaise ?? 0), 0);
+    const providerEvidenceComplete = providerEvidence.length > 0 && providerEvidence.length === eligibleLoopPaymentCount && verifiedProvider.length === providerEvidence.length;
     const revenueTotal = providerEvidenceComplete ? grossFromProvider : amount("REVENUE");
     const refundTotal = providerEvidenceComplete ? refundedFromPayments : amount("REFUND");
     const taxTotal = amount("TAX");
     const providerFeeTotal = providerEvidenceComplete ? providerFeesFromPayments : amount("PAYMENT_FEE");
     const providerFeeTaxTotal = providerEvidenceComplete ? providerFeeTaxFromPayments : 0;
     const chargebackTotal = amount("CHARGEBACK") || chargebacksFromPayments;
-    const providerEvidenceComplete = providerEvidence.length > 0 && providerEvidence.length === eligibleLoopPaymentCount && verifiedProvider.length === providerEvidence.length;
     const snapshot = {
       title: { id: title.id, name: title.name },
       period: { start: data.periodStart, end: data.periodEnd },
