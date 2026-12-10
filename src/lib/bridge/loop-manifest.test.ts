@@ -89,6 +89,7 @@ test("requires Loop catalog metadata to carry the same versioned manifest", () =
   assert.equal(isLoopCatalogManifestConsistent({
     source: "crayons-bridge-master-distribution",
     manifestVersion: 1,
+    titleId: "bridge-title",
     titleLicenseId: "license-1",
     rightsGrantId: "grant-1",
     loopTitleId: "loop-title",
