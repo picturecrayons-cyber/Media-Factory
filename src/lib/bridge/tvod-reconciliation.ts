@@ -106,7 +106,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
     ).map((event) => event.razorpay_payment_id)).size;
     const uniqueLoopPayments = [...new Map(loopEvents.filter((event) =>
       event.razorpay_payment_id && ["captured", "processed", "refunded"].includes(event.status)
-    ).map((event) => [event.razorpay_payment_id!, event])).values()].slice(0, 12);
+    ).map((event) => [event.razorpay_payment_id!, event])).values()].slice(0, 6);
     for (let offset = 0; offset < uniqueLoopPayments.length; offset += 3) {
       const batch = await Promise.all(uniqueLoopPayments.slice(offset, offset + 3).map(async (event) => {
         const paymentId = event.razorpay_payment_id!;
@@ -120,7 +120,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         try {
           const response = await fetch("https://api.razorpay.com/v1/payments/" + encodeURIComponent(paymentId), {
             headers: { Authorization: "Basic " + Buffer.from(razorpayKey + ":" + razorpaySecret).toString("base64") },
-            signal: AbortSignal.timeout(5000),
+            signal: AbortSignal.timeout(4000),
           });
           if (!response.ok) return unavailable("Provider payment lookup did not return a successful response.");
           const payment = await response.json() as {
@@ -221,6 +221,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         verifiedProviderPayments: verifiedProvider.length,
         providerEvidenceComplete,
         loopPaymentEvents: loopEvents.length,
+        providerCheckLimit: 6,
         loopEntitlements: entitlements.length,
         ledgerEntryIds: ledger.map((row) => row.id),
       },
