@@ -326,6 +326,7 @@ type EditableMetadataTitle = {
   name: string;
   nameMl: string | null;
   contentType: string;
+  synopsis: string;
   language: string;
   year: number | null;
   runtimeMinutes: number | null;
@@ -339,6 +340,7 @@ function MetadataEditor({ title }: { title: EditableMetadataTitle }) {
   const qc = useQueryClient();
   const [originalTitle, setOriginalTitle] = useState(title.nameMl ?? "");
   const [contentType, setContentType] = useState<"Film" | "Series" | "Vertical drama" | "Short">(loopStageType(title.contentType));
+  const [synopsis, setSynopsis] = useState(title.synopsis);
   const [language, setLanguage] = useState(title.language);
   const [year, setYear] = useState(title.year == null ? "" : String(title.year));
   const [runtime, setRuntime] = useState(title.runtimeMinutes == null ? "" : String(title.runtimeMinutes));
@@ -346,10 +348,13 @@ function MetadataEditor({ title }: { title: EditableMetadataTitle }) {
   const [releaseDate, setReleaseDate] = useState(title.releaseDate ?? "");
   const [director, setDirector] = useState(title.credits.filter((c) => c.role === "Director").map((c) => c.name).join(", "));
   const [producer, setProducer] = useState(title.credits.filter((c) => c.role === "Producer").map((c) => c.name).join(", "));
+  const [cast, setCast] = useState(title.credits.filter((c) => c.role === "Cast").map((c) => c.name).join(", "));
   const save = useMutation({
     mutationFn: () => updateTitle({ data: {
       id: title.id,
       nameMl: originalTitle.trim() || null,
+      synopsis: synopsis.trim(),
+      cast: cast.split(",").map((name) => name.trim()).filter(Boolean),
       contentType,
       language: language.trim(),
       year: year.trim() ? Number(year) : null,
@@ -385,6 +390,8 @@ function MetadataEditor({ title }: { title: EditableMetadataTitle }) {
         <label className="text-xs font-medium">Release date<input className={field} type="date" value={releaseDate.slice(0, 10)} onChange={(e) => setReleaseDate(e.target.value)} /></label>
         <label className="text-xs font-medium">Director<input className={field} value={director} onChange={(e) => setDirector(e.target.value)} /></label>
         <label className="text-xs font-medium">Producer<input className={field} value={producer} onChange={(e) => setProducer(e.target.value)} /></label>
+        <label className="text-xs font-medium sm:col-span-2">Cast (comma-separated)<input className={field} value={cast} onChange={(e) => setCast(e.target.value)} /></label>
+        <label className="text-xs font-medium sm:col-span-2">Synopsis<textarea className={field + " min-h-24 py-2"} value={synopsis} onChange={(e) => setSynopsis(e.target.value)} maxLength={4000} /></label>
       </div>
       {save.isError ? <p role="alert" className="mt-3 text-xs text-red-600">{save.error instanceof Error ? save.error.message : "Metadata save failed."}</p> : null}
       {save.isSuccess ? <p className="mt-3 text-xs text-emerald-600">Metadata saved to the canonical Bridge title.</p> : null}
