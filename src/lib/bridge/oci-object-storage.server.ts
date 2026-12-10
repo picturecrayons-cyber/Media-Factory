@@ -273,7 +273,7 @@ export async function verifyOciBucketAccess(bucketOverride?: string) {
   const targetBucket = bucketOverride?.trim() || cfg.bucket;
   const namespace = await resolveNamespace(cfg);
   const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}`;
-  const response = await signedFetch({ cfg, method: "HEAD", path, timeoutMs: 5000 });
+  const response = await signedFetch({ cfg, method: "HEAD", path, timeoutMs: 4000 });
   if (!response.ok) throw new Error("OCI bucket health check failed");
   return { reachable: true as const };
 }
