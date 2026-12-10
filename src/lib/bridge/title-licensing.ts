@@ -7,6 +7,7 @@ import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewDa
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
 import { loopLicenseInput } from "./workflow-policy";
+import { hasIndependentLegalEvidence } from "./title-evidence-policy";
 
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
