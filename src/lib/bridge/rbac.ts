@@ -28,7 +28,6 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
     "service.order_create",
     "service.fulfill",
     "delivery.read",
-    "delivery.read_finance",
     "asset.sign_download",
     "users.invite_internal",
     "audit.read",
