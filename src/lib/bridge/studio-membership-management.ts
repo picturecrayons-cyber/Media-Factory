@@ -44,7 +44,8 @@ export const updateStudioMemberRole = createServerFn({ method: "POST" })
   .validator(changeRoleInput)
   .handler(async ({ context, data }) => {
     const actor = await requireStudioManager(context.userId);
-    if (data.confirmation !== "CONFIRM ROLE CHANGE") throw new Error("Explicit role-change confirmation is required");\n    if (data.targetUserId === actor.userId) throw new Error("You cannot change your own Studio role");
+    if (data.confirmation !== "CONFIRM ROLE CHANGE") throw new Error("Explicit role-change confirmation is required");
+    if (data.targetUserId === actor.userId) throw new Error("You cannot change your own Studio role");
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const managerRole = await lockAndAuthorizeManager(tx, actor);
