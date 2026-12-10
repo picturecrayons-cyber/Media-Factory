@@ -269,7 +269,9 @@ export const listBridgeAdminOwnerSubmissionQueue = createServerFn({ method: "GET
       where s.package_version = (
         select max(latest.package_version) from bridge_title_owner_submissions latest
         where latest.title_id = s.title_id
+          and latest.details->>'mapping_type' is distinct from 'creator_workspace_ownership_claim'
       )
+      and s.details->>'mapping_type' is distinct from 'creator_workspace_ownership_claim'
       and coalesce((
         select e.to_status from bridge_owner_submission_events e
         where e.submission_id = s.id
@@ -320,6 +322,7 @@ export const listOwnerSubmissionPackageHistory = createServerFn({ method: "GET" 
         ), '[]'::jsonb) as events
       from bridge_title_owner_submissions s
       where s.title_id = ${title.id}
+        and s.details->>'mapping_type' is distinct from 'creator_workspace_ownership_claim'
       order by s.package_version desc
       limit 100
     `;
@@ -360,6 +363,7 @@ export const decideBridgeOwnerSubmission = createServerFn({ method: "POST" })
           submission_status, package_version
         from bridge_title_owner_submissions
         where title_id = ${data.titleId}
+          and details->>'mapping_type' is distinct from 'creator_workspace_ownership_claim'
         order by package_version desc
         limit 1
         for update
@@ -458,7 +462,8 @@ export const listMyOwnerSubmissionStatuses = createServerFn({ method: "GET" })
         s.submitted_at, s.updated_at, s.package_version
       from bridge_title_owner_submissions s
       join bridge_titles t on t.id = s.title_id
-      where (
+      where s.details->>'mapping_type' is distinct from 'creator_workspace_ownership_claim'
+        and (
         (s.owner_user_id = ${actor.userId} and s.owner_organization_id is null)
         or (
           ${actor.accountType === "studio" && Boolean(actor.organizationId)}
