@@ -972,7 +972,7 @@ function FilesPanel({
           Still processing: {assets.filter((asset) => !asset.verified).map((asset) => displayKind(asset.kind)).join(", ")}. For a large film, choose the same file to continue. Do not upload it again from the start.
         </p>
       ) : null}
-      <AssetPreviewGallery assets={assets} />
+      <AssetPreviewGallery assets={assets} canReplace={actor.internalRole === "super_admin"} onReplaced={() => void qc.invalidateQueries({ queryKey: ["bridge-assets", id, actor.userId] })} />
     </section>
   );
 }
