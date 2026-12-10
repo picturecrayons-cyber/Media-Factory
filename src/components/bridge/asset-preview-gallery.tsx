@@ -17,6 +17,8 @@ type PreviewAsset = {
   associationStatus?: string;
   versionNumber?: number;
   supersedesAssetId?: string | null;
+  lineageRootAssetId?: string | null;
+  replacementReason?: string | null;
   storageKey?: string | null;
   storageProvider?: string | null;
   storageBucket?: string | null;
@@ -196,6 +198,8 @@ export function AssetPreviewGallery({ assets, canReplace = false, hasMore = fals
                       <td className="px-3 py-3">
                         <p className="text-xs font-medium">{asset.associationStatus || (asset.verified ? "VERIFIED" : "PENDING")}</p>
                         <p className="mt-1 text-[10px] text-muted">Version {asset.versionNumber || 1}{asset.supersedesAssetId ? ` · replaces ${asset.supersedesAssetId}` : " · original"}</p>
+                        {asset.lineageRootAssetId ? <p className="mt-1 text-[10px] text-muted">Lineage root: {asset.lineageRootAssetId}</p> : null}
+                        {asset.replacementReason ? <p className="mt-1 text-[10px] text-muted">Replacement reason: {asset.replacementReason}</p> : null}
                         <p className="mt-1 text-[10px] text-muted">Storage: {asset.storageState || "NOT RECORDED"} · Restore: {asset.restoreState || "NOT RECORDED"}</p>
                         <p className="mt-1 text-[10px] text-muted">Uploaded by: {asset.createdBy || "NOT RECORDED"}</p>
                         <p className="mt-1 text-[10px] text-muted">{asset.createdAt ? new Date(asset.createdAt).toLocaleString() : "Timestamp unavailable"}</p>
