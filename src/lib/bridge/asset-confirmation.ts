@@ -11,6 +11,7 @@ export async function persistVerifiedAsset(sql: Pick<Sql, "query">, opts: {
   byteSize: number;
   contentType: string | null;
   checksum: string | null;
+  checksumSha256: string;
   sourceKey: string;
   sealedKey: string;
 }): Promise<boolean> {
@@ -39,6 +40,7 @@ async function persistVerifiedAssetScoped(
     byteSize: number;
     contentType: string | null;
     checksum: string | null;
+    checksumSha256: string;
     sourceKey: string;
     sealedKey: string;
   },
@@ -64,7 +66,7 @@ async function persistVerifiedAssetScoped(
               )` : "";
   const rows = await sql.query<{ entity_id: string }>(`
     with verified as (
-      update bridge_assets a set byte_size = $1, content_type = coalesce($2, a.content_type), s3_key = $6
+      update bridge_assets a set byte_size = $1, content_type = coalesce($2, a.content_type), s3_key = $6, content_sha256 = $10
       where a.id = $3 and a.created_by = $4 and a.byte_size is null and a.s3_key = $7
         and a.title_id = $8
         and exists (
@@ -92,7 +94,7 @@ async function persistVerifiedAssetScoped(
         'titleId', v.title_id,
         'kind', v.kind,
         'byteSize', $1,
-        'checksum', $9::text
+        'checksum', $9::text,\n        'checksumSha256', $10::text
       )
     from verified v
     returning entity_id
@@ -106,6 +108,7 @@ async function persistVerifiedAssetScoped(
     opts.sourceKey,
     opts.titleId,
     opts.checksum,
+    opts.checksumSha256,
   ]);
   return Boolean(rows[0]);
 }
