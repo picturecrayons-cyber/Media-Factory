@@ -293,10 +293,14 @@ export async function verifyDistributionPreflight(
       and l.status in ('APPROVED','AUTHORIZED')
       and l.owner_accepted_at is not null and l.approved_at is not null and l.approved_by is not null
       and l.agreement_document_id is not null
-      and l.approved_rights_model='DIGITAL_NON_EXCLUSIVE'
+      and l.approved_rights_model = case
+        when l.exclusivity='NON_EXCLUSIVE' then 'DIGITAL_NON_EXCLUSIVE'
+        when l.exclusivity='EXCLUSIVE' then 'DIGITAL_EXCLUSIVE'
+        else null
+      end
       and l.approved_term_type='FIXED_TERM'
       and l.approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED'
-      and l.exclusivity='NON_EXCLUSIVE'
+      and l.exclusivity in ('EXCLUSIVE','NON_EXCLUSIVE')
       and l.effective_at <= now() and l.expires_at > now()
       and exists (
         select 1 from bridge_legal_evidence_reviews r
@@ -528,10 +532,14 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           and l.status in ('APPROVED','AUTHORIZED')
           and l.owner_accepted_at is not null and l.approved_at is not null and l.approved_by is not null
           and l.agreement_document_id is not null
-          and l.approved_rights_model='DIGITAL_NON_EXCLUSIVE'
+          and l.approved_rights_model = case
+        when l.exclusivity='NON_EXCLUSIVE' then 'DIGITAL_NON_EXCLUSIVE'
+        when l.exclusivity='EXCLUSIVE' then 'DIGITAL_EXCLUSIVE'
+        else null
+      end
           and l.approved_term_type='FIXED_TERM'
           and l.approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED'
-          and l.exclusivity='NON_EXCLUSIVE'
+          and l.exclusivity in ('EXCLUSIVE','NON_EXCLUSIVE')
           and l.effective_at <= now() and l.expires_at > now()
           and l.effective_at=p.window_start and l.expires_at=p.window_end
           and exists (
@@ -747,10 +755,14 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         where title_id=${data.bridgeTitleId} and status in ('APPROVED','AUTHORIZED')
           and owner_accepted_at is not null and approved_at is not null and approved_by is not null
           and agreement_document_id is not null
-          and approved_rights_model='DIGITAL_NON_EXCLUSIVE'
+          and approved_rights_model = case
+            when exclusivity='NON_EXCLUSIVE' then 'DIGITAL_NON_EXCLUSIVE'
+            when exclusivity='EXCLUSIVE' then 'DIGITAL_EXCLUSIVE'
+            else null
+          end
           and approved_term_type='FIXED_TERM'
           and approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED'
-          and exclusivity='NON_EXCLUSIVE'
+          and exclusivity in ('EXCLUSIVE','NON_EXCLUSIVE')
           and effective_at <= now() and expires_at > now()
           and exists (
             select 1 from bridge_legal_evidence_reviews r
@@ -958,7 +970,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
             ],
           })}::jsonb,
           ${JSON.stringify({accessTier:data.accessTier,commercialTerms:preflight.commercialTerms || null})}::jsonb,
-          'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',${distributorShare}
+          'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE',${activeLicense.exclusivity},${distributorShare}
         ) returning id`;
       if (!destinationPackage?.id) throw new Error("Authorized Loop destination package was not created.");
       // Title licence approval remains distinct from each destination authorization.
@@ -968,7 +980,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) values (
         ${`title-license:${activeLicense.id}:destination:CRAYONS_LOOP:authorized:v1`},${owner.owner_user_id},'LICENSING',
         ${`Your title is licensed to Crayons Loop: ${title.name}`},
-        ${`Bridge authorized Crayons Loop. Digital TVOD, non-exclusive, ${ownerShare}% rights-holder share / ${distributorShare}% Loop commission, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
+        ${`Bridge authorized Crayons Loop. Digital TVOD, ${activeLicense.exclusivity.toLowerCase().replaceAll("_", " ")}, ${ownerShare}% rights-holder share / ${distributorShare}% Loop commission, ${data.territories.join(", ")}, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
         ${`/title/${title.id}?tab=licensing`},'bridge_title',${title.id}
       ) on conflict(event_key) do nothing`;
       await writeAudit({
