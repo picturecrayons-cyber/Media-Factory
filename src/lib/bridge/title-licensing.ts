@@ -9,6 +9,7 @@ import { loadTitle } from "./titles";
 import { loopLicenseInput } from "./workflow-policy";
 import { GENERAL_DEFAULT_RIGHTS_TEMPLATE } from "./rights-template";
 import { createHash } from "node:crypto";
+import { requireActiveTitleLegalReviewerAssignment } from "./reviewer-assignment-policy";
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
@@ -351,6 +352,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
+  await requireActiveTitleLegalReviewerAssignment(tx, actor, lic.title_id);
   if (!lic.effective_at || !lic.expires_at || new Date(lic.expires_at) <= new Date(lic.effective_at))
     throw new Error("Confirmed licence start and end dates are required before legal approval");
   if (!lic.agreement_document_id) throw new Error("An executed agreement document must be linked before legal approval");
