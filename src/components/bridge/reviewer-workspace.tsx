@@ -1,7 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
-import { listReviewerWorkspace, reviewAdminTitle } from "@/lib/bridge/admin-workstations";
-import { hasPermission } from "@/lib/bridge/rbac";
+import { useQuery } from "@tanstack/react-query";
+import { listReviewerWorkspace } from "@/lib/bridge/admin-workstations";
 import type { BridgeActor } from "@/lib/bridge/session";
 
 type QueueTitle = {
@@ -42,18 +40,10 @@ function jsonLabel(value: unknown) {
 }
 
 export function ReviewerWorkspace({ actor }: { actor: BridgeActor }) {
-  const qc = useQueryClient();
   const query = useQuery({
     queryKey: ["bridge-reviewer-workspace", actor.userId, actor.internalRole],
     queryFn: () => listReviewerWorkspace(),
     retry: 1,
-  });
-  const review = useMutation({
-    mutationFn: reviewAdminTitle,
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ["bridge-reviewer-workspace", actor.userId, actor.internalRole] });
-      await qc.invalidateQueries({ queryKey: ["bridge-titles"] });
-    },
   });
   const data = query.data as WorkspaceData | undefined;
   const titles = data?.titles ?? [];
@@ -79,10 +69,7 @@ export function ReviewerWorkspace({ actor }: { actor: BridgeActor }) {
           {titles.length ? titles.map((title) => (
             <article key={title.id} className="rounded-2xl border border-line bg-surface p-4 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3"><div><h4 className="font-semibold">{title.name}</h4><p className="mt-1 text-xs text-muted">{title.language} · {title.year ?? "Year not recorded"} · {title.runtime_minutes ?? "Runtime not recorded"} min · {title.asset_count ?? 0} linked assets</p><p className="mt-1 text-xs text-muted">QC case: {title.qc_status ?? "Not yet recorded"}</p></div><a className="text-sm underline" href={"/title/" + encodeURIComponent(title.id)}>Open title</a></div>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" disabled={review.isPending || !hasPermission(actor, "title.qc_review")} onClick={() => review.mutate({ data: { titleId: title.id, decision: "PASS", notes: "QC reviewer passed technical review." } })}>Pass QC → Legal</Button>
-                <Button size="sm" variant="outline" disabled={review.isPending || !hasPermission(actor, "title.qc_review")} onClick={() => review.mutate({ data: { titleId: title.id, decision: "FAIL", notes: "QC reviewer returned title for technical corrections." } })}>Fail QC</Button>
-              </div>
+              <p className="text-xs text-muted">Record the QC decision in the title workspace after checking the current verified master and artwork. This queue cannot approve or fail a title.</p>
             </article>
           )) : !query.isPending && !query.isError ? <p className="rounded-xl border border-dashed border-line p-6 text-sm text-muted">No titles are currently awaiting technical QC.</p> : null}
         </section>
@@ -94,10 +81,7 @@ export function ReviewerWorkspace({ actor }: { actor: BridgeActor }) {
           {titles.length ? titles.map((title) => (
             <article key={title.id} className="rounded-2xl border border-line bg-surface p-4 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3"><div><h4 className="font-semibold">{title.name}</h4><p className="mt-1 text-xs text-muted">Legal case: {title.legal_status ?? "Not yet reviewed"}</p></div><a className="text-sm underline" href={"/title/" + encodeURIComponent(title.id)}>Open legal evidence</a></div>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" disabled={review.isPending || !hasPermission(actor, "title.rights_review")} onClick={() => review.mutate({ data: { titleId: title.id, decision: "APPROVE", notes: "Legal reviewer approved after independent evidence review." } })}>Approve legal review</Button>
-                <Button size="sm" variant="outline" disabled={review.isPending || !hasPermission(actor, "title.rights_review")} onClick={() => review.mutate({ data: { titleId: title.id, decision: "REJECT", notes: "Legal reviewer requires further evidence or correction." } })}>Return / Reject</Button>
-              </div>
+              <p className="text-xs text-muted">Review assigned private evidence in the title workspace. Rights approval requires owner acceptance and independent evidence verification.</p>
               <p className="text-xs text-muted">Legal approval is an internal Bridge decision. It is not a Buyer screening decision or Loop publication.</p>
             </article>
           )) : !query.isPending && !query.isError ? <p className="rounded-xl border border-dashed border-line p-6 text-sm text-muted">No titles are currently awaiting legal review.</p> : null}
@@ -137,7 +121,6 @@ export function ReviewerWorkspace({ actor }: { actor: BridgeActor }) {
         </section>
       ) : null}
 
-      {review.isError ? <p role="alert" className="rounded-xl border border-line p-3 text-sm">Review action failed: {review.error instanceof Error ? review.error.message : "Unknown error"}</p> : null}
     </div>
   );
 }
