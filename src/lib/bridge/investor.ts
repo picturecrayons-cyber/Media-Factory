@@ -34,15 +34,25 @@ export const listInvestorInvestments = createServerFn({ method: "GET" })
       participation_percent: number | string | null;
       created_at: string | Date;
     }>`
-      select i.id, i.title_id, t.name as title_name, i.investment_reference,
+      select i.id, i.title_id, t.name as title_name, i.investor_user_id,
+             i.investor_organization_id, i.investment_reference,
              i.invested_amount_paise, i.participation_percent, i.created_at
       from bridge_title_investors i
       join bridge_titles t on t.id = i.title_id
-      where i.investor_user_id = ${actor.userId}
+      where (
+        (i.investor_organization_id is not null and i.investor_organization_id = ${actor.organizationId ?? null}::uuid)
+        or
+        (i.investor_organization_id is null and i.investor_user_id = ${actor.userId})
+      )
       order by i.created_at desc
       limit 200
     `;
-    return { investments: rows.map((row) => ({
+    return { investments: rows.flatMap((row) => {
+      if (!canReadInvestorAgreement(actor, {
+        investorUserId: row.investor_user_id,
+        investorOrganizationId: row.investor_organization_id,
+      })) return [];
+      return [{
       id: row.id,
       titleId: row.title_id,
       titleName: row.title_name,
@@ -50,7 +60,8 @@ export const listInvestorInvestments = createServerFn({ method: "GET" })
       investedAmountPaise: row.invested_amount_paise,
       participationPercent: row.participation_percent,
       createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
-    })) };
+      }];
+    }) };
   });
 
 
