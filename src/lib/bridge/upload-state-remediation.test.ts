@@ -49,6 +49,7 @@ test("sealing failure never advances loop_media_migration_queue to UPLOADED or V
     await db.waitReady;
     await db.exec("create role anon; create role authenticated;");
     await db.exec(readFileSync(join(process.cwd(), "migrations/0004_bridge.sql"), "utf8"));
+    await db.exec("alter table bridge_assets add column if not exists replacement_of_asset_id text; alter table bridge_assets add column if not exists content_sha256 text;");
 
     // Set up loop_media_migration_queue table as used in bridge
     await db.exec(`
@@ -106,6 +107,7 @@ test("atomic state transition: migration queue and title master/poster only adva
     await db.waitReady;
     await db.exec("create role anon; create role authenticated;");
     await db.exec(readFileSync(join(process.cwd(), "migrations/0004_bridge.sql"), "utf8"));
+    await db.exec("alter table bridge_assets add column if not exists replacement_of_asset_id text; alter table bridge_assets add column if not exists content_sha256 text;");
     await db.exec(readFileSync(join(process.cwd(), "migrations/0021_bridge_organizations.sql"), "utf8"));
 
     await db.exec(`
@@ -232,7 +234,7 @@ test("persistence failure does not advance migration queue state", async () => {
   assert.ok(uploadedAt > persistAt, "UPLOADED transition must occur after persistence");
   assert.ok(verifiedAt > uploadedAt, "VERIFIED transition must follow UPLOADED");
   assert.ok(failureBranchAt > verifiedAt, "failure handling must be after the success-only queue transitions");
-  const successBlock = assets.slice(assets.indexOf("if (confirmed)", persistAt), failureBranchAt);
+  const successBlock = assets.slice(assets.indexOf("if (confirmed && !asset.replacement_of_asset_id)", persistAt), failureBranchAt);
   assert.match(successBlock, /set status = 'UPLOADED'/);
   assert.match(successBlock, /set status = 'VERIFIED'/);
 });
