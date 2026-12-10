@@ -202,7 +202,8 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
     if (sealed.byteSize !== object.byteSize || !sealed.etag) {
       throw new Error("Verified copy differs from the uploaded object");
     }
-    const digest = await computeObjectSha256(sealedKey, sealed.byteSize);\n    // Persist asset/title/audit state first. Do not advance the migration queue
+    const digest = await computeObjectSha256(sealedKey, sealed.byteSize);
+    // Persist asset/title/audit state first. Do not advance the migration queue
     // if persistence fails: its prior state remains the truthful state.
     const confirmed = await persistVerifiedAsset(sql, {
       assetId: asset.id,
@@ -212,7 +213,8 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
       kind: asset.kind,
       byteSize: sealed.byteSize,
       contentType: sealed.contentType,
-      checksum: sealed.etag,
+      checksum: digest.sha256,
+      checksumSha256: digest.sha256,
       sourceKey: asset.s3_key,
       sealedKey,
     });
@@ -478,9 +480,8 @@ export const listTitleAssets = createServerFn({ method: "GET" })
           !r.source_title_id || r.source_title_id !== title.id || r.verified_object_key !== r.s3_key
         ));
         const verified = !mismatch && Number(r.byte_size) > 0 &&
-          r.storage_business_state === "ACTIVE" && r.restore_state === "READY" &&
-          Boolean(r.storage_object_id && r.storage_bucket && r.verified_object_key &&
-            r.storage_verified_at && /^[a-f0-9]{64}$/i.test(r.checksum_sha256 || ""));
+          /^[a-f0-9]{64}$/i.test(r.content_sha256 || r.checksum_sha256 || "") &&
+          r.s3_key.includes(".verified/");
         return {
           id: r.id, kind: r.kind, fileName, contentType: r.content_type, byteSize: r.byte_size,
           checksum: buyer ? null : (r.content_sha256 || r.checksum_sha256 || r.checksum),
