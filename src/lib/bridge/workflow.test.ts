@@ -158,7 +158,7 @@ async function fixture() {
 async function satisfyLegalGates(f: Awaited<ReturnType<typeof fixture>>, grantId: string) {
   await f.sql.query(`insert into bridge_title_licenses(
     title_id,rights_grant_id,owner_user_id,status,owner_accepted_at,owner_accepted_by,agreement_document_id
-  ) values ('title-123',${"'" } || '${grantId}' || '${"'"},'owner','OWNER_ACCEPTED',now(),'owner','agreement-doc')`);
+  ) values ('title-123',$1,'owner','OWNER_ACCEPTED',now(),'owner','agreement-doc')`, [grantId]);
   await f.sql.query(`insert into bridge_title_document_links(title_id,document_id,evidence_type)
     values ('title-123','ownership-doc','OWNERSHIP_CHAIN_OF_TITLE')`);
   await f.sql.query(`insert into bridge_legal_evidence_reviews(title_id,source_kind,document_id,decision)
