@@ -135,6 +135,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     onError: (e) => setError(e instanceof Error ? e.message : "Action failed"),
   });
   const [selectedGrantByAgreement, setSelectedGrantByAgreement] = useState<Record<string, string>>({});
+  const [selectedOwnershipDocument, setSelectedOwnershipDocument] = useState("");
+  const [selectedAgreementDocument, setSelectedAgreementDocument] = useState("");
   function downloadStatement() {
     const safe = (v: string) =>
       '"' + (/^[=+@-]/.test(v) ? "'" : "") + v.replaceAll('"', '""') + '"';
@@ -165,6 +167,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   }
   const grants = workflow.data?.grants ?? [];
   const linkedDocuments = (workflow.data?.documents ?? []) as LinkedTitleDocument[];
+  const attachableOwnershipDocuments = linkedDocuments.filter((document) => document.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE" && document.status === "VERIFIED" && !document.revoked_at);
+  const attachableAgreementDocuments = linkedDocuments.filter((document) => ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.evidence_type) && document.status === "VERIFIED" && !document.revoked_at);
+  const canAttachDraftEvidence = !actor.internalRole && ["independent_creator", "studio"].includes(actor.accountType) && canOperateOnTitle(actor, title, "title.update_own", "title.license");
   const latestGrant = grants[0];
   const latestGrantEvidence = summarizeGrantEvidence(latestGrant?.evidence, linkedDocuments);
   const grantsByAgreement = grants.reduce<Record<string, typeof grants>>((groups, grant) => {
@@ -411,6 +416,30 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           <p className="border-t border-line pt-3 text-xs text-muted">
                             Direct draft approval is disabled. Legal approval requires the exact owner-accepted licence and independently verified ownership and executed-agreement evidence.
                           </p>
+                        ) : null}
+                        {selectedGrant.status === "DRAFT" && canAttachDraftEvidence ? (
+                          <section className="space-y-3 rounded-lg border border-line p-3" aria-label="Attach verified rights evidence">
+                            <div>
+                              <h4 className="text-sm font-semibold">Attach verified documents to this draft</h4>
+                              <p className="text-xs text-muted">Only verified, title-linked documents owned by this Creator or Studio are eligible. Attachment records evidence; it does not approve rights.</p>
+                            </div>
+                            <label className="grid gap-1 text-xs">
+                              Ownership chain document
+                              <select className="field" value={selectedOwnershipDocument} onChange={(event) => setSelectedOwnershipDocument(event.target.value)}>
+                                <option value="">Select verified ownership document</option>
+                                {attachableOwnershipDocuments.map((document) => <option key={document.document_id} value={document.document_id}>{document.file_name}</option>)}
+                              </select>
+                            </label>
+                            {button("Attach ownership evidence", () => attachDraftEvidence({ data: { grantId: selectedGrant.id, documentId: selectedOwnershipDocument, evidenceType: "OWNERSHIP_CHAIN_OF_TITLE" } }), !selectedOwnershipDocument)}
+                            <label className="grid gap-1 text-xs">
+                              Executed agreement document
+                              <select className="field" value={selectedAgreementDocument} onChange={(event) => setSelectedAgreementDocument(event.target.value)}>
+                                <option value="">Select verified agreement document</option>
+                                {attachableAgreementDocuments.map((document) => <option key={document.document_id} value={document.document_id}>{document.file_name}</option>)}
+                              </select>
+                            </label>
+                            {button("Attach executed agreement", () => attachDraftEvidence({ data: { grantId: selectedGrant.id, documentId: selectedAgreementDocument, evidenceType: "EXECUTED_DISTRIBUTION_AGREEMENT" } }), !selectedAgreementDocument)}
+                          </section>
                         ) : null}
                         <div className="space-y-2 rounded-lg border border-line bg-surface p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
