@@ -13,7 +13,7 @@ const DEFAULT_DIGITAL_LICENSE = {
   exclusivity: "NON_EXCLUSIVE",
   revenueSharePercent: 80,
   
-  agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
+  agreementVersion: "digital-nonexclusive-tvod-80-20-v1",
 } as const;
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
@@ -65,10 +65,9 @@ export async function saveLoopLicense(
     throw new Error("License window must be in the future and end after its start");
   if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
     throw new Error("The fast digital licence template is non-exclusive only");
-  if (data.titleId !== "cb8c141dc72d727a53a4f35d8851e100")
-    throw new Error("The approved 80:20 TVOD template is currently scoped to Jananam only");
+  // Reusable commercial template; authorization remains specific to this title.
   if (data.rightsOwnerSharePct !== 80 || data.distributorSharePct !== 20)
-    throw new Error("Jananam's approved split is 80% rights holder / 20% Crayons Loop");
+    throw new Error("The default split is 80% rights holder / 20% Crayons Loop");
   const start = new Date(data.windowStart);
   const end = new Date(data.windowEnd);
   const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
@@ -264,10 +263,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
-  if (lic.title_id !== "cb8c141dc72d727a53a4f35d8851e100")
-    throw new Error("This approved 80:20 TVOD licence flow is scoped to Jananam");
   if (lic.title_status !== "RIGHTS_REVIEW")
-    throw new Error("Jananam must remain in RIGHTS_REVIEW until this independent legal approval");
+    throw new Error("The title must remain in RIGHTS_REVIEW until independent legal approval");
   if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
