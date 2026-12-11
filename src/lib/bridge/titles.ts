@@ -394,14 +394,16 @@ export const listTitles = createServerFn({ method: "GET" })
         limit 200
       `;
       for (const row of assignedRows) assignmentRoles.set(row.id, row.assignment_role);
+      const ownedIds = new Set(ownedRows.map((row) => row.id));
       const byId = new Map<string, TitleRow>();
-      for (const row of [...ownedRows, ...assignedRows]) byId.set(row.id, row);
+      for (const row of assignedRows) byId.set(row.id, row);
+      for (const row of ownedRows) byId.set(row.id, row);
       rows = [...byId.values()].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()).slice(0, 200);
     }
     return { titles: rows.flatMap((row) => {
       try {
         const mapped = mapTitle(row);
-        const assignmentRole = assignmentRoles.get(row.id);
+        const assignmentRole = ownedIds.has(row.id) ? null : assignmentRoles.get(row.id);
         return [assignmentRole ? operationalTitleView(mapped, assignmentRole) : mapped];
       } catch (error) {
         console.error("[bridge] skipped unreadable title", row?.id, error);
