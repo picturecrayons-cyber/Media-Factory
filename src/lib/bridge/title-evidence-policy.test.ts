@@ -7,6 +7,8 @@ const legal = { userId: "legal-1", internalRole: "legal_reviewer" };
 const qc = { userId: "qc-1", internalRole: "qc_reviewer" };
 const admin = { userId: "admin-1", internalRole: "admin" };
 const superAdmin = { userId: "root-1", internalRole: "super_admin" };
+const ownerOrg = "org-owner";
+const independentOrg = "org-independent";
 
 test("maps evidence disciplines to distinct internal reviewer roles", () => {
   assert.equal(requiredProfileRole("LEGAL"), "legal_reviewer");
@@ -25,22 +27,40 @@ test("reviewers can inspect only an assigned title and matching discipline", () 
   assert.equal(canInspectTitleEvidence({ actor: qc, reviewerRole: "QC", assigned: false }), false);
 });
 
-test("Internal Admin and Super Admin can inspect but do not gain review authority", () => {
-  assert.equal(canInspectTitleEvidence({ actor: admin, reviewerRole: "LEGAL", assigned: false }), true);
-  assert.equal(canInspectTitleEvidence({ actor: superAdmin, reviewerRole: "QC", assigned: false }), true);
-  assert.equal(canReviewTitleEvidence({ actor: admin, reviewerRole: "LEGAL", assigned: true, ownerUserId: "creator", uploadedBy: "creator" }), false);
+test("Internal Admin and Super Admin cannot inspect private legal or QC evidence", () => {
+  assert.equal(canInspectTitleEvidence({ actor: admin, reviewerRole: "LEGAL", assigned: false }), false);
+  assert.equal(canInspectTitleEvidence({ actor: superAdmin, reviewerRole: "QC", assigned: false }), false);
+  assert.equal(canReviewTitleEvidence({ actor: admin, reviewerRole: "LEGAL", assigned: true, ownerUserId: "creator", uploadedBy: "creator", ownerOrganizationId: ownerOrg, reviewerOrganizationId: independentOrg, organizationConflictChecked: true }), false);
   assert.equal(canReviewTitleEvidence({ actor: superAdmin, reviewerRole: "QC", assigned: true, ownerUserId: "creator", uploadedBy: "creator" }), false);
 });
 
 test("review actions require the assigned role and forbid self-review", () => {
-  assert.equal(canReviewTitleEvidence({ actor: legal, reviewerRole: "LEGAL", assigned: false, ownerUserId: "creator", uploadedBy: "creator" }), false);
-  assert.equal(canReviewTitleEvidence({ actor: legal, reviewerRole: "LEGAL", assigned: true, ownerUserId: "legal-1", uploadedBy: "creator" }), false);
-  assert.equal(canReviewTitleEvidence({ actor: legal, reviewerRole: "LEGAL", assigned: true, ownerUserId: "creator", uploadedBy: "legal-1" }), false);
-  assert.equal(canReviewTitleEvidence({ actor: legal, reviewerRole: "LEGAL", assigned: true, ownerUserId: "creator", uploadedBy: "creator" }), true);
+  const independentLegal = { actor: legal, reviewerRole: "LEGAL" as const, assigned: true, ownerUserId: "creator", uploadedBy: "creator", ownerOrganizationId: ownerOrg, reviewerOrganizationId: independentOrg, organizationConflictChecked: true };
+  assert.equal(canReviewTitleEvidence({ ...independentLegal, assigned: false }), false);
+  assert.equal(canReviewTitleEvidence({ ...independentLegal, ownerUserId: "legal-1" }), false);
+  assert.equal(canReviewTitleEvidence({ ...independentLegal, uploadedBy: "legal-1" }), false);
+  assert.equal(canReviewTitleEvidence(independentLegal), true);
+});
+
+test("Legal reviewer from the title owner's organization is conflicted and cannot decide", () => {
+  assert.equal(canReviewTitleEvidence({
+    actor: legal, reviewerRole: "LEGAL", assigned: true, ownerUserId: "creator", uploadedBy: "creator",
+    ownerOrganizationId: ownerOrg, reviewerOrganizationId: ownerOrg, organizationConflictChecked: true,
+  }), false);
+});
+
+test("Legal reviewer cannot decide if organization independence has not been checked", () => {
+  assert.equal(canReviewTitleEvidence({
+    actor: legal, reviewerRole: "LEGAL", assigned: true, ownerUserId: "creator", uploadedBy: "creator",
+    ownerOrganizationId: ownerOrg, reviewerOrganizationId: null, organizationConflictChecked: false,
+  }), false);
+  assert.equal(canReviewTitleEvidence({
+    actor: legal, reviewerRole: "LEGAL", assigned: true, ownerUserId: "creator", uploadedBy: "creator",
+  }), false);
 });
 
 test("QC reviewer cannot approve Legal evidence and Legal reviewer cannot approve QC evidence", () => {
-  assert.equal(canReviewTitleEvidence({ actor: qc, reviewerRole: "LEGAL", assigned: true, ownerUserId: "creator", uploadedBy: "creator" }), false);
+  assert.equal(canReviewTitleEvidence({ actor: qc, reviewerRole: "LEGAL", assigned: true, ownerUserId: "creator", uploadedBy: "creator", organizationConflictChecked: true }), false);
   assert.equal(canReviewTitleEvidence({ actor: legal, reviewerRole: "QC", assigned: true, ownerUserId: "creator", uploadedBy: "creator" }), false);
 });
 
