@@ -95,6 +95,7 @@ export async function verifyDistributionPreflight(
 ) {
   const titles = await sql<{
     id: string;
+    owner_user_id: string | null;
     slug: string;
     name: string;
     status: string;
@@ -106,7 +107,7 @@ export async function verifyDistributionPreflight(
     runtime_minutes: number | null;
     content_type: string | null;
   }>`
-    select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type
+    select id, owner_user_id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type
     from bridge_titles
     where id = ${titleId}
     limit 1
@@ -136,20 +137,53 @@ export async function verifyDistributionPreflight(
     select
       exists(
         select 1 from bridge_assets a
-        where a.title_id = title.id
+        where a.title_id = `${titleId}`
           and a.kind in ('poster','poster_vertical','poster_horizontal','thumbnail')
-          and (a.s3_key = title.poster_key or a.verified_object_key = title.poster_key)
+          and (a.s3_key = `${title.poster_key}` or a.verified_object_key = `${title.poster_key}`)
       ) as poster_asset_found,
       exists(
         select 1 from bridge_assets a
-        where a.title_id = title.id
+        where a.title_id = `${titleId}`
           and a.kind in ('poster','poster_vertical','poster_horizontal','thumbnail')
-          and (a.s3_key = title.poster_key or a.verified_object_key = title.poster_key)
+          and (a.s3_key = `${title.poster_key}` or a.verified_object_key = `${title.poster_key}`)
           and a.storage_provider ilike '%OCI%'
           and a.storage_bucket is not null
           and a.verified_object_key is not null
           and a.storage_verified_at is not null
-          and coalesce(a.checksum_sha256, a.content_sha256) ~ '^[0-9a-f]{64}
+          and coalesce(a.checksum_sha256, a.content_sha256) ~ '^[0-9a-f]{64}$'
+          and upper(coalesce(a.storage_business_state,'')) in ('ACTIVE','AVAILABLE','READY')
+      ) as poster_oci_verified,
+      exists(
+        select 1 from bridge_assets a
+        where a.title_id = `${titleId}`
+          and a.kind = 'master'
+          and (a.s3_key = `${title.master_key}` or a.verified_object_key = `${title.master_key}`)
+      ) as master_asset_found,
+      exists(
+        select 1 from bridge_assets a
+        where a.title_id = `${titleId}`
+          and a.kind = 'master'
+          and (a.s3_key = `${title.master_key}` or a.verified_object_key = `${title.master_key}`)
+          and a.storage_provider ilike '%OCI%'
+          and a.storage_bucket is not null
+          and a.verified_object_key is not null
+          and a.storage_verified_at is not null
+          and coalesce(a.checksum_sha256, a.content_sha256) ~ '^[0-9a-f]{64}$'
+          and upper(coalesce(a.storage_business_state,'')) in ('ACTIVE','AVAILABLE','READY')
+      ) as master_oci_verified
+  `
+  const assets = assetChecks[0];
+  if (title.poster_key && !assets?.poster_asset_found) {
+    reasons.push('Current poster key is not linked to a matching Bridge poster asset record.');
+  } else if (title.poster_key && !assets?.poster_oci_verified) {
+    reasons.push('Poster asset lacks verified OCI provider, bucket, object key, active state and SHA-256 checksum provenance.');
+  }
+  if (title.master_key && !assets?.master_asset_found) {
+    reasons.push('Current master key is not linked to a matching Bridge master asset record.');
+  } else if (title.master_key && !assets?.master_oci_verified) {
+    reasons.push('Master asset lacks verified OCI provider, bucket, object key, active state and SHA-256 checksum provenance.');
+  }
+
   // 2. Rights readiness verification
   const validRightsStatuses = [
     "LICENSING_READY",
@@ -208,52 +242,48 @@ export async function verifyDistributionPreflight(
   }
 
   // A title-specific license must carry owner acceptance and the executed agreement.
-  if (rightsGrantId) {
-    const licenseRows = await sql<{
-      id: string;
-      status: string;
-      owner_accepted_at: string | Date | null;
-      owner_accepted_by: string | null;
-      agreement_document_id: string | null;
-      approved_at: string | Date | null;
-      approved_by: string | null;
-    }>`
-      select id, status, owner_accepted_at, owner_accepted_by, agreement_document_id, approved_at, approved_by
-      from bridge_title_licenses
-      where title_id = ${titleId}
-        and rights_grant_id = ${rightsGrantId}
-        and revoked_at is null
+  const licenseRows = await sql<{
+    id: string;
+    rights_grant_id: string;
+    status: string;
+    owner_accepted_at: string | Date | null;
+    owner_accepted_by: string | null;
+    agreement_document_id: string | null;
+    approved_at: string | Date | null;
+    approved_by: string | null;
+  }>`
+    select id, rights_grant_id, status, owner_accepted_at, owner_accepted_by, agreement_document_id, approved_at, approved_by
+    from bridge_title_licenses
+    where title_id = `${titleId}` and revoked_at is null
+    order by created_at desc
+    limit 1
+  `
+  const license = licenseRows[0];
+  if (!license) {
+    reasons.push('No title-specific license record exists for this production title.');
+  } else {
+    if (rightsGrantId && license.rights_grant_id !== rightsGrantId) {
+      reasons.push('Title-specific license is not linked to the currently covering Bridge rights grant.');
+    }
+    if (!['OWNER_ACCEPTED','APPROVED','AUTHORIZED'].includes(license.status) || !license.owner_accepted_at || !license.owner_accepted_by) {
+      reasons.push('Rights-owner acceptance of the title-specific license is missing.');
+    }
+    if (!license.agreement_document_id) {
+      reasons.push('Executed OTT/distribution agreement is not linked to the title-specific license.');
+    }
+    if (!license.approved_at || !license.approved_by || !['APPROVED','AUTHORIZED'].includes(license.status)) {
+      reasons.push('Independent Bridge license approval is not recorded.');
+    }
+    const destinationRows = await sql<{ status: string }>`
+      select status
+      from bridge_title_license_destinations
+      where title_id = `${titleId}` and license_id = `${license.id}`
+        and destination = 'CRAYONS_LOOP' and revoked_at is null
       order by created_at desc
       limit 1
-    `;
-    const license = licenseRows[0];
-    if (!license) {
-      reasons.push("No title-specific license record exists for the covering Bridge rights grant.");
-    } else {
-      if (!['OWNER_ACCEPTED','APPROVED','AUTHORIZED'].includes(license.status) ||
-          !license.owner_accepted_at || !license.owner_accepted_by) {
-        reasons.push("Rights-owner acceptance of the title-specific license is missing.");
-      }
-      if (!license.agreement_document_id) {
-        reasons.push("Executed OTT/distribution agreement is not linked to the title-specific license.");
-      }
-      if (!license.approved_at || !license.approved_by || !['APPROVED','AUTHORIZED'].includes(license.status)) {
-        reasons.push("Independent Bridge license approval is not recorded.");
-      }
-
-      const destinationRows = await sql<{ status: string }>`
-        select status
-        from bridge_title_license_destinations
-        where title_id = ${titleId}
-          and license_id = ${license.id}
-          and destination = 'CRAYONS_LOOP'
-          and revoked_at is null
-        order by created_at desc
-        limit 1
-      `;
-      if (destinationRows[0]?.status !== 'AUTHORIZED') {
-        reasons.push("Explicit Crayons Loop destination authorization is missing or inactive.");
-      }
+    `
+    if (destinationRows[0]?.status !== 'AUTHORIZED') {
+      reasons.push('Explicit Crayons Loop destination authorization is missing or inactive.');
     }
   }
 
