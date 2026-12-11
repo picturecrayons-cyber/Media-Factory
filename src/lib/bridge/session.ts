@@ -79,21 +79,31 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   // scope. Never infer an ID from organization_name or use another environment's ID.
   try {
     const memberships = await sql<{ organization_id: string; membership_role: "owner" | "admin" | "producer" | "dit" | "member" }>`
-      select bp.organization_id, m.membership_role
-      from bridge_profiles bp
-      join bridge_organization_memberships m
-        on m.organization_id = bp.organization_id
-       and m.user_id = bp.user_id
-       and m.status = 'active'
+      select m.organization_id, m.membership_role
+      from bridge_organization_memberships m
       join bridge_organizations o
         on o.id = m.organization_id
        and o.status = 'active'
-      where bp.user_id = ${userId}
-        and bp.organization_id is not null
-      limit 1
+      where m.user_id = ${userId}
+        and m.status = 'active'
+        and exists (
+          select 1 from bridge_profiles bp
+          where bp.user_id = m.user_id
+            and (bp.organization_id is null or bp.organization_id = m.organization_id)
+        )
     `;
-    actor.organizationId = memberships[0]?.organization_id ?? null;
-    actor.studioMembershipRole = memberships[0]?.membership_role ?? null;
+    // A membership row is an explicit identity link. It may safely restore a
+    // missing profile.organization_id, but a conflicting profile ID or multiple
+    // active memberships never produce organization scope.
+    const uniqueMembership = memberships.length === 1 ? memberships[0] : null;
+    actor.organizationId = uniqueMembership?.organization_id ?? null;
+    actor.studioMembershipRole = uniqueMembership?.membership_role ?? null;
+    if (memberships.length > 1) {
+      console.warn("[bridge-session] ambiguous active Studio memberships; organization scope withheld", {
+        userId,
+        membershipCount: memberships.length,
+      });
+    }
   } catch (error) {
     if (!isMissingOrganizationSchemaError(error)) throw error;
     actor.organizationId = null;

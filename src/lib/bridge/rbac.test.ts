@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, canUploadTitleAssets, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canCreateTitle, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, canUploadTitleAssets, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -220,6 +220,23 @@ describe("PRD authorization matrix", () => {
     assert.equal(canAccessTitleWorkspace(investor()), false);
     assert.equal(canAccessTitleWorkspace(viewer()), true);
     assert.equal(canAccessTitleWorkspace(actor("unverified", "studio", null, false)), false);
+  });
+
+  it("requires a resolved active Studio organization membership before creating titles", () => {
+    const orgId = "11111111-1111-4111-8111-111111111111";
+    const studioOwner: Actor = { ...actor("studio-owner", "studio", null, true, "owner"), organizationId: orgId };
+    const studioAdmin: Actor = { ...actor("studio-admin", "studio", null, true, "admin"), organizationId: orgId };
+    const studioProducer: Actor = { ...actor("studio-producer", "studio", null, true, "producer"), organizationId: orgId };
+    const studioMember: Actor = { ...actor("studio-member", "studio", null, true, "member"), organizationId: orgId };
+    const studioDit: Actor = { ...actor("studio-dit", "studio", null, true, "dit"), organizationId: orgId };
+    assert.equal(canCreateTitle(studioOwner), true);
+    assert.equal(canCreateTitle(studioAdmin), true);
+    assert.equal(canCreateTitle(studioProducer), true);
+    assert.equal(canCreateTitle(studioMember), false);
+    assert.equal(canCreateTitle(studioDit), false);
+    assert.equal(canCreateTitle({ ...studioOwner, organizationId: null }), false);
+    assert.equal(canCreateTitle({ ...studioOwner, emailVerified: false }), false);
+    assert.equal(canCreateTitle(creator()), true);
   });
 
   it("shares title access only with verified Studio accounts in the same Studio organization", () => {

@@ -220,6 +220,20 @@ export function hasPermission(actor: Actor, permission: Permission): boolean {
     : hasAccountPermission(actor, permission);
 }
 
+/** Studio title creation requires a resolved organization and an active
+ * Owner/Admin/Producer membership; account type alone is never sufficient.
+ */
+export function canCreateTitle(actor: Actor): boolean {
+  if (!actor.emailVerified) return false;
+  if (actor.internalRole) return hasPermission(actor, "title.create");
+  if (actor.accountType !== "studio") return hasPermission(actor, "title.create");
+  return Boolean(
+    actor.organizationId &&
+    ["owner", "admin", "producer"].includes(actor.studioMembershipRole ?? "") &&
+    hasPermission(actor, "title.create")
+  );
+}
+
 export function assertPermission(actor: Actor, permission: Permission): void {
   if (!actor.emailVerified) throw new Error("Email verification required");
   if (!hasPermission(actor, permission)) {
