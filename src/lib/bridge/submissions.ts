@@ -81,7 +81,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
       )
     `;
 
-    const rightsRows = await sql<{ id: string }>`
+    const rightsRows = await tx<{ id: string }>`
       insert into bridge_rights_grants (
         title_id, grant_type, territories, languages, media, window_start, window_end,
         exclusivity, evidence, status, created_by
