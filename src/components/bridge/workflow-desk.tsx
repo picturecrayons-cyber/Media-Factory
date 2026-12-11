@@ -433,7 +433,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             const terms = evidence.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
-                            const commercialValidation = validateLoopCommercialTerms(title.id, terms, ["TVOD"]);
+                            const commercialValidation = validateLoopCommercialTerms(title.id, terms, ["TVOD"], selectedGrant.exclusivity);
                             const validSplit = commercialValidation.valid;
                             const commercialLabel = title.id === JANANAM_TITLE_ID
                               ? "Jananam 80% rights holder / 20% Loop · TVOD"
