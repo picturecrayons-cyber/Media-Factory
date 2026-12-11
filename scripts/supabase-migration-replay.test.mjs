@@ -60,3 +60,17 @@ for (const [label, databaseUrl] of rejectedTargets) {
     assert.doesNotMatch(result.stderr, /ECONNREFUSED|ENOTFOUND|ETIMEDOUT/);
   });
 }
+
+
+test("Buyer and Investor organization scope migration is included in controlled replay and keeps browser access denied", () => {
+  const migrationPath = fileURLToPath(
+    new URL("../supabase/migrations/20261211123000_bridge_buyer_investor_organization_scopes.sql", import.meta.url),
+  );
+  const migration = readFileSync(migrationPath, "utf8");
+  assert.match(replaySource, /20261211123000_bridge_buyer_investor_organization_scopes\.sql/);
+  assert.match(migration, /buyer_organization_id uuid/);
+  assert.match(migration, /investor_organization_id uuid/);
+  assert.match(migration, /as restrictive for all to anon, authenticated using \(false\) with check \(false\)/i);
+  assert.match(migration, /revoke all privileges on table public\.bridge_deals from public, anon, authenticated/i);
+  assert.match(migration, /revoke all privileges on table public\.bridge_investment_agreements from public, anon, authenticated/i);
+});
