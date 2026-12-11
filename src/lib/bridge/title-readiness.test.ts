@@ -5,7 +5,7 @@ import { deriveTitleReadiness } from "./title-readiness.ts";
 const complete = {
   qcMatchesCurrentAssets: true,
   activeGrantMatchesTitleLanguage: true,
-  worldwideScopeVerified: true,
+  territoryScopeVerified: true,
   legalApprovalMatchesGrant: true,
   independentReviewerAssigned: true,
   ownershipDocumentVerified: true,
