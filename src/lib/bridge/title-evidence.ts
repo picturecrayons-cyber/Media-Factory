@@ -76,6 +76,20 @@ const TEMPLATES: Record<string, Array<{ key: string; label: string; role: TitleE
     { key: "ARTWORK_ASSET_VERSION", label: "Current poster and artwork version reference", role: "QC" },
     { key: "OTT_PACKAGING_METADATA", label: "OTT packaging and metadata", role: "DISTRIBUTION" },
     { key: "DELIVERY_STORAGE_EVIDENCE", label: "Delivery and storage evidence", role: "DISTRIBUTION" },
+  koodal: [
+    { key: "FIRST_PARTY_OWNERSHIP_DECLARATION", label: "First-party ownership declaration", role: "LEGAL" },
+    { key: "PRODUCER_BANNER_PROOF", label: "Producer and banner proof", role: "LEGAL" },
+    { key: "COPYRIGHT_OWNERSHIP", label: "Copyright ownership evidence", role: "LEGAL" },
+    { key: "CURRENT_RIGHTS_HOLDER", label: "Current rights holder declaration", role: "LEGAL" },
+    { key: "AUTHORIZED_SIGNATORY", label: "Authorized signatory proof", role: "LEGAL" },
+    { key: "SIGNED_RIGHTS_DISTRIBUTION_AGREEMENT", label: "Signed rights / distribution agreement", role: "LEGAL" },
+    { key: "TITLE_SPECIFIC_TVOD_SCOPE", label: "Title-specific language, territory and TVOD scope", role: "RIGHTS" },
+    { key: "RIGHTS_DATES", label: "Documented rights start and end dates", role: "RIGHTS" },
+    { key: "RIGHTS_RESTRICTIONS", label: "Documented rights restrictions and exclusions", role: "RIGHTS" },
+    { key: "MASTER_ASSET_VERSION", label: "Current master asset-version reference", role: "QC" },
+    { key: "ARTWORK_ASSET_VERSION", label: "Current poster and artwork version reference", role: "QC" },
+    { key: "OTT_PACKAGING_METADATA", label: "OTT packaging and metadata", role: "DISTRIBUTION" },
+    { key: "DELIVERY_STORAGE_EVIDENCE", label: "Delivery and storage evidence", role: "DISTRIBUTION" },
   ],
 };
 
