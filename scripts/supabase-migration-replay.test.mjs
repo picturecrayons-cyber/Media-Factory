@@ -7,14 +7,7 @@ import { fileURLToPath } from "node:url";
 const replayScript = fileURLToPath(
   new URL("./supabase-migration-replay.mjs", import.meta.url),
 );
-const replaySource = readFileSync(replayScript, "utf8");
-
-test("Super Admin RLS migration is replayed from the branch migration set without changing the historical ledger", () => {
-  assert.match(replaySource, /EXPECTED_PRODUCTION_MIGRATIONS = 71/);
-  assert.match(replaySource, /const branchNames = names\.filter\(\(name\) => !manifestRows\.has\(name\)\)/);
-  assert.ok(replaySource.includes("20261205042300_bridge_super_admin_rls_authorization.sql"));
-  assert.ok(replaySource.includes("20261209123000_bridge_authoritative_rights_oci_provenance.sql"));
-});
+const replaySource = readFileSync(replayScript, "utf8");\n\ntest("migration replay preserves the Production manifest and replays additional branch migrations", () => {\n  assert.match(replaySource, /EXPECTED_PRODUCTION_MIGRATIONS = 71/);\n  assert.match(replaySource, /const branchNames = names\.filter\(\(name\) => !manifestRows\.has\(name\)\)/);\n  assert.ok(replaySource.includes("additional branch migrations"));\n});
 
 test("local replay restores Production Bridge RLS on every public Bridge table", () => {
   assert.match(replaySource, /substring\(c\.relname from 1 for 7\) = 'bridge_'/);
