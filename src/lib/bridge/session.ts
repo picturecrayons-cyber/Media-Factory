@@ -25,6 +25,7 @@ type BridgeProfileRow = {
   organization_name: string | null;
   organization_id: string | null;
   internal_role: string | null;
+  membership_role?: "owner" | "admin" | "producer" | "dit" | "member" | null;
   email_verified: boolean;
 };
 
@@ -51,6 +52,7 @@ function mapRow(r: BridgeProfileRow): BridgeActor {
     accountType: r.account_type as AccountType,
     organizationName: r.organization_name,
     organizationId: r.organization_id,
+    studioMembershipRole: r.membership_role ?? null,
     internalRole,
     internalRoleAssignmentInvalid,
     emailVerified: !!r.email_verified,
@@ -76,8 +78,8 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   // schema is absent, keep the profile available but do not grant organization
   // scope. Never infer an ID from organization_name or use another environment's ID.
   try {
-    const memberships = await sql<{ organization_id: string }>`
-      select bp.organization_id
+    const memberships = await sql<{ organization_id: string; membership_role: "owner" | "admin" | "producer" | "dit" | "member" }>`
+      select bp.organization_id, m.membership_role
       from bridge_profiles bp
       join bridge_organization_memberships m
         on m.organization_id = bp.organization_id
@@ -91,9 +93,11 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
       limit 1
     `;
     actor.organizationId = memberships[0]?.organization_id ?? null;
+    actor.studioMembershipRole = memberships[0]?.membership_role ?? null;
   } catch (error) {
     if (!isMissingOrganizationSchemaError(error)) throw error;
     actor.organizationId = null;
+    actor.studioMembershipRole = null;
     console.warn("[bridge-session] optional organization schema unavailable; profile loaded without organization scope", {
       code: workspaceFailureCode(error),
     });

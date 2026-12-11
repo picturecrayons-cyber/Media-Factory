@@ -1,8 +1,10 @@
-import { canOperateOnTitle } from "@/lib/bridge/rbac";
+import { canOperateOnTitle, canUploadTitleAssets } from "@/lib/bridge/rbac";
 import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import { OwnerTitleLicenseDesk } from "@/components/bridge/title-license-desk";
+import { TitleEvidencePanel } from "@/components/bridge/title-evidence-panel";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { validateLoopCommercialTerms } from "@/lib/bridge/loop-commercial-terms";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -41,6 +43,7 @@ import {
   sessionStorageKey,
 } from "@/lib/bridge/multipart-upload";
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
+import { TitleProductionDetails } from "@/components/bridge/title-production-details";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -98,6 +101,10 @@ function TitlePage() {
 function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const [chosenTab, setChosenTab] = useState<WorkspaceTab | null>(null);
   const buyerView = actor.accountType === "buyer" && !actor.internalRole;
+  // Internal reviewers work from their dedicated review desks. Owner ingest is
+  // limited to the Creator/Studio account that owns the title (or its Studio org).
+  const ownerAccountWorkspace = !actor.internalRole &&
+    (actor.accountType === "independent_creator" || actor.accountType === "studio");
 
   const titleQ = useQuery({
     // The same title has a redacted Buyer DTO and a full internal DTO.
@@ -129,30 +136,81 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const assets = assetsQ.data?.assets ?? [];
   const productionAssets = productionAssetsQ.data?.assets ?? [];
   const pub = pubQ.data?.publication;
-  const activeTab: WorkspaceTab = buyerView
-    ? "Overview"
-    : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
-  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS;
 
   if (titleQ.isPending) return <p className="text-sm text-muted">Loading title workspace…</p>;
   if (titleQ.isError)
     return <p role="alert">Title workspace unavailable: {titleQ.error.message}</p>;
   if (!title) return <p className="text-sm text-muted">Title not found.</p>;
 
+  // A Creator/Studio account gets owner controls only for a title it owns or
+  // is authorized to access through its active Studio organization membership.
+  const ownerWorkspace = ownerAccountWorkspace &&
+    canOperateOnTitle(actor, title, "title.read_own");
+  const canViewFiles = ownerWorkspace ||
+    actor.internalRole === "qc_reviewer" ||
+    actor.internalRole === "super_admin";
+  const canViewProduction = ownerWorkspace || actor.internalRole === "super_admin";
+  const activeTab: WorkspaceTab = buyerView
+    ? "Overview"
+    : chosenTab ?? (ownerWorkspace && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
+  const visibleTabs: readonly WorkspaceTab[] = [
+    "Overview",
+    ...(canViewFiles ? ["Files" as const] : []),
+    ...(canViewProduction ? ["Production" as const] : []),
+  ];
+
   const qcReady =
     reviewQ.data?.qc?.status === "PASSED" &&
     reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey;
-  const legalReady = [
+  const now = Date.now();
+  const matchingRightsGrant = reviewQ.data?.grants.find((grant) => {
+    const start = grant.window_start ? new Date(grant.window_start).getTime() : Number.NaN;
+    const end = grant.window_end ? new Date(grant.window_end).getTime() : Number.NaN;
+    const languageMatches = Array.isArray(grant.languages) &&
+      grant.languages.some((language) => typeof language === "string" &&
+        language.trim().toLocaleLowerCase() === title.language.trim().toLocaleLowerCase());
+    if (
+      grant.status !== "VALID" ||
+      !Number.isFinite(start) || !Number.isFinite(end) ||
+      start > now || end <= now || end <= start ||
+      !languageMatches || !grant.territories.length ||
+      !reviewQ.data?.legal?.grantIds?.includes(grant.id)
+    ) return false;
+
+    const matchingLicense = reviewQ.data?.licenses.find((license) =>
+      license.rights_grant_id === grant.id &&
+      ["APPROVED", "AUTHORIZED"].includes(license.status) &&
+      license.scope === "DIGITAL_DISTRIBUTION" &&
+      license.owner_accepted_at !== null &&
+      license.exclusivity === grant.exclusivity &&
+      new Date(license.effective_at).getTime() === start &&
+      new Date(license.expires_at).getTime() === end
+    );
+    if (!matchingLicense) return false;
+
+    const terms = grant.evidence?.find((entry) =>
+      entry.commercialTerms?.agreementVersion === matchingLicense.agreement_version
+    )?.commercialTerms;
+    return validateLoopCommercialTerms(
+      title.id,
+      terms,
+      ["TVOD"],
+      grant.exclusivity,
+    ).valid;
+  });
+  const rightsReady = Boolean(matchingRightsGrant);
+  // Lifecycle labels are historical workflow state, not proof of current legal clearance.
+  const legalReady = rightsReady;
+  const packageReady = Boolean(qcReady && legalReady);
+  const workspaceStatus = [
     "LICENSING_READY",
     "LIVE_FOR_BUYERS",
     "IN_NEGOTIATION",
     "LICENSED",
     "DELIVERED",
-  ].includes(title.status);
-  const rightsReady =
-    reviewQ.data?.legal?.status === "APPROVED" &&
-    reviewQ.data.grants.some((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
-  const packageReady = Boolean(qcReady && legalReady);
+  ].includes(title.status) && !rightsReady
+    ? "RIGHTS REVIEW REQUIRED"
+    : title.status;
   const distributionReady = Boolean(
     pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
   );
@@ -160,6 +218,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   return (
     <div className="space-y-5">
       <WorkflowDesk title={title} actor={actor} />
+      {!buyerView ? <TitleEvidencePanel titleId={id} actor={actor} /> : null}
       <OwnerTitleLicenseDesk actor={actor} titleId={title.id} />
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
@@ -207,7 +266,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 </span>
               ) : null}
             </div>
-            {!buyerView ? (
+            {ownerWorkspace ? (
               <div className="mt-5 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
@@ -216,7 +275,6 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 >
                   Upload Files
                 </button>
-                
               </div>
             ) : null}
           </div>
@@ -246,8 +304,14 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Metadata</p>
               <h2 className="mt-1 font-display text-xl font-semibold">OTT title details</h2>
             </div>
-            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{title.status}</span>
+            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{workspaceStatus}</span>
           </div>
+          {ownerWorkspace || actor.internalRole === "super_admin" ? (
+            <MetadataEditor
+              key={title.id + ":" + title.updatedAt}
+              title={title}
+            />
+          ) : null}
           <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Metric label="Original title" value={title.nameMl || "—"} />
             <Metric label="Content type" value={loopStageType(title.contentType)} />
@@ -261,7 +325,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           </div>
           {!buyerView ? (
             <>
-              <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
+              {ownerWorkspace ? <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} /> : null}
               {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
@@ -272,29 +336,110 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             </>
           ) : null}
         </section>
-      ) : activeTab === "Files" && !buyerView ? (
+      ) : activeTab === "Files" && canViewFiles ? (
         <FilesPanel
           canUpload={
-            canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal") &&
+            canUploadTitleAssets(actor, title) &&
             ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
           }
           titleId={id}
           assets={assets}
           onAssetsChanged={() => assetsQ.refetch()}
         />
-      ) : activeTab === "Production" && !buyerView ? (
+      ) : activeTab === "Production" && canViewProduction ? (
+        <>
         <ProductionAssetsPanel
           titleId={title.id}
           masterLanguage={title.masterLanguage ?? null}
-          locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)}
+          locked={!ownerWorkspace || !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)}
           assets={productionAssets}
           loading={productionAssetsQ.isPending}
           error={productionAssetsQ.error instanceof Error ? productionAssetsQ.error.message : null}
         />
+        {ownerWorkspace || actor.internalRole === "super_admin" ? <TitleProductionDetails titleId={title.id} /> : null}
+        </>
       ) : null}
     </div>
   );
 }
+type EditableMetadataTitle = {
+  id: string;
+  name: string;
+  nameMl: string | null;
+  contentType: string;
+  synopsis: string;
+  language: string;
+  year: number | null;
+  runtimeMinutes: number | null;
+  countryOfOrigin: string | null;
+  releaseDate: string | null;
+  credits: Array<{ role: string; name: string }>;
+  updatedAt: string;
+};
+
+function MetadataEditor({ title }: { title: EditableMetadataTitle }) {
+  const qc = useQueryClient();
+  const [originalTitle, setOriginalTitle] = useState(title.nameMl ?? "");
+  const [contentType, setContentType] = useState<"Film" | "Series" | "Vertical drama" | "Short">(loopStageType(title.contentType));
+  const [synopsis, setSynopsis] = useState(title.synopsis);
+  const [language, setLanguage] = useState(title.language);
+  const [year, setYear] = useState(title.year == null ? "" : String(title.year));
+  const [runtime, setRuntime] = useState(title.runtimeMinutes == null ? "" : String(title.runtimeMinutes));
+  const [country, setCountry] = useState(title.countryOfOrigin ?? "");
+  const [releaseDate, setReleaseDate] = useState(title.releaseDate ?? "");
+  const [director, setDirector] = useState(title.credits.filter((c) => c.role === "Director").map((c) => c.name).join(", "));
+  const [producer, setProducer] = useState(title.credits.filter((c) => c.role === "Producer").map((c) => c.name).join(", "));
+  const [cast, setCast] = useState(title.credits.filter((c) => c.role === "Cast").map((c) => c.name).join(", "));
+  const save = useMutation({
+    mutationFn: () => updateTitle({ data: {
+      id: title.id,
+      nameMl: originalTitle.trim() || null,
+      synopsis: synopsis.trim(),
+      cast: cast.split(",").map((name) => name.trim()).filter(Boolean),
+      contentType,
+      language: language.trim(),
+      year: year.trim() ? Number(year) : null,
+      runtimeMinutes: runtime.trim() ? Number(runtime) : null,
+      countryOfOrigin: country.trim() || null,
+      releaseDate: releaseDate.trim() || null,
+      director: director.trim() || null,
+      producer: producer.trim() || null,
+    } }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["bridge-title", title.id] });
+    },
+  });
+  const field = "mt-1 h-10 w-full rounded-lg border border-line-strong bg-elevated px-3 text-sm";
+  return (
+    <section className="mt-5 rounded-xl border border-line bg-elevated/30 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold">Edit OTT metadata</h3>
+          <p className="mt-1 text-xs text-muted">Descriptive title information only. Rights, agreement, QC and publication records are not changed.</p>
+        </div>
+        <button type="button" disabled={save.isPending} onClick={() => save.mutate()} className="rounded-full bg-fg px-4 py-2 text-xs font-semibold text-bg disabled:opacity-50">
+          {save.isPending ? "Saving…" : "Save metadata"}
+        </button>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <label className="text-xs font-medium">Original title<input className={field} value={originalTitle} onChange={(e) => setOriginalTitle(e.target.value)} /></label>
+        <label className="text-xs font-medium">Content type<select className={field} value={contentType} onChange={(e) => setContentType(e.target.value as "Film" | "Series" | "Vertical drama" | "Short")}><option value="Film">Film</option><option value="Series">Series</option><option value="Vertical drama">Vertical drama</option><option value="Short">Short</option></select></label>
+        <label className="text-xs font-medium">Language<input className={field} value={language} onChange={(e) => setLanguage(e.target.value)} /></label>
+        <label className="text-xs font-medium">Year<input className={field} inputMode="numeric" value={year} onChange={(e) => setYear(e.target.value)} /></label>
+        <label className="text-xs font-medium">Runtime (minutes)<input className={field} inputMode="numeric" value={runtime} onChange={(e) => setRuntime(e.target.value)} /></label>
+        <label className="text-xs font-medium">Country<input className={field} value={country} onChange={(e) => setCountry(e.target.value)} /></label>
+        <label className="text-xs font-medium">Release date<input className={field} type="date" value={releaseDate.slice(0, 10)} onChange={(e) => setReleaseDate(e.target.value)} /></label>
+        <label className="text-xs font-medium">Director<input className={field} value={director} onChange={(e) => setDirector(e.target.value)} /></label>
+        <label className="text-xs font-medium">Producer<input className={field} value={producer} onChange={(e) => setProducer(e.target.value)} /></label>
+        <label className="text-xs font-medium sm:col-span-2">Cast (comma-separated)<input className={field} value={cast} onChange={(e) => setCast(e.target.value)} /></label>
+        <label className="text-xs font-medium sm:col-span-2">Synopsis<textarea className={field + " min-h-24 py-2"} value={synopsis} onChange={(e) => setSynopsis(e.target.value)} maxLength={4000} /></label>
+      </div>
+      {save.isError ? <p role="alert" className="mt-3 text-xs text-red-600">{save.error instanceof Error ? save.error.message : "Metadata save failed."}</p> : null}
+      {save.isSuccess ? <p className="mt-3 text-xs text-emerald-600">Metadata saved to the canonical Bridge title.</p> : null}
+    </section>
+  );
+}
+
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-line bg-elevated/40 p-4">

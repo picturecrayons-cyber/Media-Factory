@@ -268,6 +268,16 @@ export async function signDownload(opts: { key: string; expiresIn?: number; buck
   return { url: signed.url, key: opts.key, bucket: signed.bucket, method: "GET" as const };
 }
 
+export async function verifyOciBucketAccess(bucketOverride?: string) {
+  const cfg = config();
+  const targetBucket = bucketOverride?.trim() || cfg.bucket;
+  const namespace = await resolveNamespace(cfg);
+  const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}`;
+  const response = await signedFetch({ cfg, method: "HEAD", path, timeoutMs: 4000 });
+  if (!response.ok) throw new Error("OCI bucket health check failed");
+  return { reachable: true as const };
+}
+
 export async function verifyObject(key: string, expectedContentType?: string | null, bucket?: string) {
   const cfg = config();
   const targetBucket = bucket?.trim() || cfg.bucket;

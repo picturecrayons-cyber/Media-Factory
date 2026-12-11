@@ -15,7 +15,8 @@ import {
   suspendLoopPublication,
 } from "@/lib/bridge/loop-publication";
 import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
-import { publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { JANANAM_TITLE_ID, publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { validateLoopCommercialTerms } from "@/lib/bridge/loop-commercial-terms";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -54,12 +55,15 @@ type GrantEvidenceRecord = {
 function summarizeGrantEvidence(
   records: GrantEvidenceRecord[] | undefined,
   documents: LinkedTitleDocument[] = [],
+  agreementVersion?: string,
 ) {
   const entries = records ?? [];
   const agreement = entries.find((entry) => entry.agreementReference?.trim());
   const ownership = entries.find((entry) => entry.ownershipReference?.trim());
   const declaration = entries.find((entry) => entry.declarationReference?.trim());
-  const terms = entries.find((entry) => entry.commercialTerms)?.commercialTerms;
+  const terms = (agreementVersion
+    ? entries.find((entry) => entry.commercialTerms?.agreementVersion === agreementVersion)
+    : entries.find((entry) => entry.commercialTerms))?.commercialTerms;
   const agreementDocument = documents.find((document) =>
     ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.evidence_type) &&
     document.status === "VERIFIED" && !document.revoked_at,
@@ -87,7 +91,14 @@ function safeDateLabel(value: string | null | undefined) {
 
 const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
 export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
-  const [stage, setStage] = useState<(typeof stages)[number]>("Prepare");
+  // Internal reviewers see only the workflow stage assigned to their role.
+  // Creator, Studio, Admin and Super Admin retain the existing full title workflow.
+  const reviewerStage: (typeof stages)[number] | null =
+    actor.internalRole === "qc_reviewer" ? "Prepare" :
+    actor.internalRole === "legal_reviewer" || actor.internalRole === "licensing_manager" ? "Business" :
+    actor.internalRole === "finance" ? "Revenue" : null;
+  const visibleStages: readonly (typeof stages)[number][] = reviewerStage ? [reviewerStage] : stages;
+  const [stage, setStage] = useState<(typeof stages)[number]>(reviewerStage ?? "Prepare");
   const [settlementRef, setSettlementRef] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
   const [statementRef, setStatementRef] = useState("");
@@ -202,7 +213,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
       ) : null}
       <h2 className="font-display text-xl">Title operations</h2>
       <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
-        {stages.map((s) => (
+        {visibleStages.map((s) => (
           <button
             type="button"
             key={s}
@@ -400,42 +411,10 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           {safeDateLabel(selectedGrant.window_start)} → {safeDateLabel(selectedGrant.window_end)}
                         </p>
                         <p className="break-all text-xs text-muted">Grant record: {selectedGrant.id}</p>
-                        {selectedGrant.status === "DRAFT" && canOperateOnTitle(actor, title, "title.update_own", "title.license") ? (
-                          <div className="space-y-2 rounded-lg border border-line p-3">
-                            <h4 className="text-sm font-semibold">Update this existing DRAFT with verified evidence</h4>
-                            <p className="text-xs text-muted">This attaches an already verified, title-linked document to grant {selectedGrant.id}. It does not create another licence, set dates, add commercial terms, accept the grant or approve rights.</p>
-                            {linkedDocuments.filter((document) => document.status === "VERIFIED" && !document.revoked_at).length ? (
-                              linkedDocuments.filter((document) => document.status === "VERIFIED" && !document.revoked_at).map((document) => {
-                                const evidenceType = document.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE"
-                                  ? "OWNERSHIP_CHAIN_OF_TITLE"
-                                  : ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.evidence_type)
-                                    ? "EXECUTED_DISTRIBUTION_AGREEMENT"
-                                    : null;
-                                const alreadyAttached = selectedGrant.evidence?.some((entry: GrantEvidenceRecord & { documentId?: string }) => entry.documentId === document.document_id);
-                                return evidenceType ? (
-                                  <div key={document.document_id} className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-xs">
-                                    <div className="min-w-0">
-                                      <p className="font-medium">{document.file_name}</p>
-                                      <p className="break-all text-muted">{document.evidence_type} · {document.document_id}</p>
-                                      <p className="text-muted">Document: VERIFIED · Legal review: {document.legal_review_decision ?? "PENDING"}</p>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      disabled={action.isPending || Boolean(alreadyAttached)}
-                                      className="rounded-lg border border-line px-3 py-2 disabled:opacity-50"
-                                      onClick={() => action.mutate(() => attachDraftEvidence({ data: {
-                                        grantId: selectedGrant.id,
-                                        documentId: document.document_id,
-                                        evidenceType,
-                                      }}))}
-                                    >
-                                      {alreadyAttached ? "Attached to this draft" : "Attach to existing draft"}
-                                    </button>
-                                  </div>
-                                ) : null;
-                              })
-                            ) : <p className="text-xs text-muted">No verified, title-linked ownership or executed-agreement documents are available yet.</p>}
-                          </div>
+                        {selectedGrant.status === "DRAFT" && title.status === "RIGHTS_REVIEW" ? (
+                          <p className="border-t border-line pt-3 text-xs text-muted">
+                            Direct draft approval is disabled. Legal approval requires the exact owner-accepted licence and independently verified ownership and executed-agreement evidence.
+                          </p>
                         ) : null}
                         <div className="space-y-2 rounded-lg border border-line bg-surface p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -443,11 +422,22 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             <span className="text-xs text-muted">Evidence-based · no automatic approval</span>
                           </div>
                           {(() => {
-                            const evidence = summarizeGrantEvidence(selectedGrant.evidence, linkedDocuments);
+                            const selectedLicense = workflow.data?.licenses?.find(
+                              (item) => item.rights_grant_id === selectedGrant.id,
+                            );
+                            const evidence = summarizeGrantEvidence(
+                              selectedGrant.evidence,
+                              linkedDocuments,
+                              selectedLicense?.agreement_version,
+                            );
                             const terms = evidence.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
-                            const validSplit = ownerShare === 80 && distributorShare === 20 && terms?.exploitationModel === "TVOD";
+                            const commercialValidation = validateLoopCommercialTerms(title.id, terms, ["TVOD"], selectedGrant.exclusivity);
+                            const validSplit = commercialValidation.valid;
+                            const commercialLabel = title.id === JANANAM_TITLE_ID
+                              ? "Jananam 80% rights holder / 20% Loop · TVOD"
+                              : "This title's recorded commercial split and agreement version · TVOD";
                             const validWindow =
                               Boolean(selectedGrant.window_start) &&
                               Boolean(selectedGrant.window_end) &&
@@ -455,13 +445,19 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               Number.isFinite(new Date(selectedGrant.window_end).getTime()) &&
                               new Date(selectedGrant.window_end) > new Date(selectedGrant.window_start) &&
                               new Date(selectedGrant.window_end) > new Date();
+                            const exclusivityLabel = title.id === JANANAM_TITLE_ID
+                              ? "NON-EXCLUSIVE terms recorded"
+                              : "This title's recorded exclusivity terms";
+                            const exclusivityValid = title.id === JANANAM_TITLE_ID
+                              ? selectedGrant.exclusivity === "NON_EXCLUSIVE"
+                              : ["EXCLUSIVE", "NON_EXCLUSIVE"].includes(selectedGrant.exclusivity);
                             const checks = [
                               ["Ownership evidence reference recorded", Boolean(evidence.ownershipReference)],
                               ["Agreement reference recorded", Boolean(evidence.agreementReference)],
-                              ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
+                              [exclusivityLabel, exclusivityValid],
+                              [commercialLabel, validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
+                              ["Legal approval references this exact rights grant", Boolean(workflow.data?.legal?.grantIds?.includes(selectedGrant.id))],
                             ] as const;
                             return (
                               <>
@@ -515,26 +511,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               </div>
                             ) : null;
                         })()}
-                        {selectedGrant.status === "DRAFT" &&
-                        title.status === "RIGHTS_REVIEW" &&
-                        hasPermission(actor, "title.rights_review") ? (
-                          <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-                            {button(
-                              "Review existing rights grant",
-                              () =>
-                                reviewTitleWorkflow({
-                                  data: {
-                                    titleId: title.id,
-                                    stage: "LEGAL",
-                                    decision: "APPROVE",
-                                    note,
-                                    grantId: selectedGrant.id,
-                                  },
-                                }),
-                              note.trim().length < 8,
-                            )}
-                          </div>
-                        ) : null}
+                        {null /* Generic grant approval is intentionally disabled; use evidence-verified title licence approval. */}
                       </article>
                     ) : null}
                   </section>

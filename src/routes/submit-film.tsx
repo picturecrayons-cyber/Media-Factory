@@ -6,6 +6,7 @@ import { createRightsReadySubmission } from "@/lib/bridge/submissions";
 import { BRIDGE_LOOP_LANES, type BridgeLoopLane } from "@/lib/bridge/loop-lanes";
 import { BrandMark } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
+import { RequireBridge } from "@/components/bridge/gate";
 
 export const Route = createFileRoute("/submit-film")({ component: RightsReadySubmission });
 
@@ -15,6 +16,10 @@ const EXPLOITATION = ["OTT / Streaming", "SVOD", "TVOD", "AVOD", "FAST", "Broadc
 const BUYERS = ["OTT platform", "Broadcaster", "Distributor", "Aggregator", "International buyer", "Educational buyer", "Festival / screening", "Crayons Loop", "Open to qualified buyers"];
 
 function RightsReadySubmission() {
+  return <RequireBridge allow="creator_or_studio">{() => <RightsReadySubmissionForm />}</RequireBridge>;
+}
+
+function RightsReadySubmissionForm() {
   const { user, isPending } = useCurrentUserState();
   const navigate = useNavigate();
   const [name, setName] = useState("");

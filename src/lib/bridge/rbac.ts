@@ -9,6 +9,12 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
     "asset.sign_download",
     "audit.read",
   ],
+  licensing_manager: [
+    "title.read_catalog",
+    "title.commercial_review",
+    "asset.sign_download",
+    "audit.read",
+  ],
   finance: [
     "title.read_catalog",
     "finance.read",
@@ -85,6 +91,8 @@ export type Actor = {
   internalRole: InternalRole | null;
   /** Server-resolved organization scope for Studio account collaboration. */
   organizationId?: string | null;
+  /** Active, server-resolved Studio membership role; null means no active membership. */
+  studioMembershipRole?: "owner" | "admin" | "producer" | "dit" | "member" | null;
 };
 
 const TRANSITION_PERMISSION: Record<string, Permission> = {
@@ -165,7 +173,19 @@ function sharesStudioOrganization(
     title.ownerAccountType === "studio" &&
     actorOrg &&
     ownerOrg &&
-    actorOrg === ownerOrg
+    actorOrg === ownerOrg &&
+    actor.studioMembershipRole &&
+    ["owner", "admin", "producer", "member"].includes(actor.studioMembershipRole)
+  );
+}
+
+/** Only active Owner/Admin/Producer memberships may mutate shared Studio titles. */
+function canManageStudioOrganization(actor: Actor): boolean {
+  return Boolean(
+    actor.accountType === "studio" &&
+    !actor.internalRole &&
+    actor.organizationId &&
+    ["owner", "admin", "producer"].includes(actor.studioMembershipRole ?? "")
   );
 }
 
@@ -173,9 +193,10 @@ const ROLE_GRANTS: Record<InternalRole, readonly InternalRole[]> = {
   viewer: [],
   qc_reviewer: [],
   legal_reviewer: [],
+  licensing_manager: [],
   finance: [],
-  admin: ["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin"],
-  super_admin: ["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin", "super_admin"],
+  admin: ["viewer", "qc_reviewer", "legal_reviewer", "licensing_manager", "finance", "admin"],
+  super_admin: ["viewer", "qc_reviewer", "legal_reviewer", "licensing_manager", "finance", "admin", "super_admin"],
 };
 
 export function canGrantInternalRole(actor: Actor, role: InternalRole): boolean {
@@ -211,11 +232,22 @@ export function canReadTitle(
   title: { ownerUserId: string; status: TitleStatus; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
 ): boolean {
   if (!actor.emailVerified) return false;
-  if (
-    (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
-    !actor.internalRole
-  ) return hasPermission(actor, "title.read_own");
-  if (actor.internalRole) return hasPermission(actor, "title.read_catalog");
+  if (!actor.internalRole && actor.accountType === "studio") {
+    // Studio access is organization-scoped. A matching owner_user_id must
+    // never expose an unassociated or differently-owned title to a Studio workspace.
+    return sharesStudioOrganization(actor, title) && hasPermission(actor, "title.read_own");
+  }
+  if (title.ownerUserId === actor.userId && !actor.internalRole) {
+    return hasPermission(actor, "title.read_own");
+  }
+  if (actor.internalRole) {
+    if (!hasPermission(actor, "title.read_catalog")) return false;
+    // Reviewer queues are stage-scoped in listReviewerWorkspace. Title detail remains available for audit/history, while workflow.ts redacts legal evidence and QC findings by role.
+    if (actor.internalRole === "qc_reviewer" || actor.internalRole === "legal_reviewer") return true;
+    if (actor.internalRole === "licensing_manager") return ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED"].includes(title.status);
+    if (actor.internalRole === "finance") return ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status);
+    return true;
+  }
   if (actor.accountType === "buyer") return ["LIVE_FOR_BUYERS","IN_NEGOTIATION","LICENSED","DELIVERED"].includes(title.status) && hasPermission(actor, "title.read_catalog");
   return false;
 }
@@ -228,10 +260,12 @@ export function canMutateTitle(
 ): boolean {
   if (!actor.emailVerified) return false;
   if (actor.internalRole) return hasPermission(actor, staffPermission);
-  return (
-    (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
-    hasPermission(actor, ownerPermission)
-  );
+  const ownsWithinScope = actor.accountType === "studio"
+    ? sharesStudioOrganization(actor, title)
+    : title.ownerUserId === actor.userId;
+  return ownsWithinScope &&
+    (actor.accountType !== "studio" || canManageStudioOrganization(actor)) &&
+    hasPermission(actor, ownerPermission);
 }
 
 export function canOperateOnTitle(
@@ -242,17 +276,36 @@ export function canOperateOnTitle(
 ): boolean {
   if (!actor.emailVerified) return false;
   if (actor.internalRole) return staffPermission ? hasPermission(actor, staffPermission) : false;
-  return (
-    (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
-    hasPermission(actor, ownerPermission)
-  );
+  const ownsWithinScope = actor.accountType === "studio"
+    ? sharesStudioOrganization(actor, title)
+    : title.ownerUserId === actor.userId;
+  return ownsWithinScope &&
+    (actor.accountType !== "studio" || canManageStudioOrganization(actor)) &&
+    hasPermission(actor, ownerPermission);
+}
+
+/**
+ * The title Files uploader is an owner submission action, not an internal
+ * reviewer action. Staff ingest remains available only through the dedicated
+ * Super Admin Direct Ingest workflow and its separate permission checks.
+ */
+export function canUploadTitleAssets(
+  actor: Actor,
+  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
+): boolean {
+  if (actor.accountType === "studio" && !actor.internalRole) {
+    // Studio uploads are restricted to active Owner/Admin memberships,
+    // including when the actor is the title's recorded owner.
+    if (!["owner", "admin"].includes(actor.studioMembershipRole ?? "")) return false;
+  }
+  return canOperateOnTitle(actor, title, "asset.sign_upload");
 }
 
 export function workspaceHome(actor: Actor): string {
   // Resolve the post-auth destination from the server-backed Bridge profile.
   // Signup query parameters are intent only and never grant privileges.
   if (canAccessDashboard(actor)) return "/dashboard";
-  if (actor.internalRole === "qc_reviewer") return "/internal?desk=qc";
+  if (actor.internalRole && ["qc_reviewer", "legal_reviewer", "licensing_manager", "finance"].includes(actor.internalRole)) return "/internal?desk=reviewers";
   if (actor.internalRole) return "/internal";
   if (actor.accountType === "independent_creator") return "/creator";
   if (actor.accountType === "studio") return "/studio";

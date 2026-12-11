@@ -16,6 +16,26 @@ import { validateOttIngestFile, type OttIngestKind } from "./ott-ingest-spec";
 
 const UPLOADABLE: ReadonlySet<string> = new Set(["DRAFT", "UPLOADING", "PREPARING"]);
 
+/**
+ * Media assets are not part of the Legal Reviewer or general Admin dossier.
+ * Owners retain access only through the canonical title ownership check;
+ * QC reviewers may inspect media for technical review; Super Admin retains
+ * controlled operational access. Buyers still pass the existing entitlement
+ * and download-policy checks.
+ */
+function canReadTitleMedia(actor: Awaited<ReturnType<typeof requireVerifiedActor>>, title: Awaited<ReturnType<typeof loadTitle>>): boolean {
+  if (!title) return false;
+  if (actor.internalRole) {
+    return actor.internalRole === "super_admin" || actor.internalRole === "qc_reviewer";
+  }
+  if (
+    actor.accountType === "studio" &&
+    actor.userId !== title.ownerUserId &&
+    !["owner", "admin", "producer"].includes(actor.studioMembershipRole ?? "")
+  ) return false;
+  return canReadTitle(actor, title);
+}
+
 async function hasLicenseEntitlement(userId: string, titleId: string): Promise<boolean> {
   const sql = await getSql();
   const rows = await sql<{ n: number }>`
@@ -277,7 +297,7 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
     const asset = rows[0];
     if (!asset) throw new Error("Not found");
     const title = await loadTitle(asset.title_id);
-    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (!title || !canReadTitleMedia(actor, title)) throw new Error("Not found");
     const entitled = await hasLicenseEntitlement(actor.userId, title.id);
     const decision = downloadDecision({
       kind: asset.kind,
@@ -313,7 +333,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.titleId);
-    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (!title || !canReadTitleMedia(actor, title)) throw new Error("Not found");
     const sql = await getSql();
     const buyer = actor.accountType === "buyer" && !actor.internalRole;
     const rows = await sql<{
@@ -333,7 +353,8 @@ export const listTitleAssets = createServerFn({ method: "GET" })
         .map((r) => ({
           id: r.id,
           kind: r.kind,
-          key: buyer ? null : r.s3_key,
+          // Never expose private OCI object keys to the browser. Use the scoped signer endpoint.
+          key: null,
           contentType: r.content_type,
           byteSize: r.byte_size,
           verified: Number(r.byte_size) > 0,
@@ -357,7 +378,7 @@ export const listProductionAssets = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.accountType === "buyer" && !actor.internalRole) throw new Error("Not found");
     const title = await loadTitle(data.titleId);
-    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (!title || !canReadTitleMedia(actor, title)) throw new Error("Not found");
 
     const sql = await getSql();
     const rows = await sql<{

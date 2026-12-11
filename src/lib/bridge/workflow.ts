@@ -45,7 +45,7 @@ export async function saveLoopLicense(
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
-      '["CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},${data.exclusivity},
+      ${JSON.stringify(["CRAYONS_LOOP",data.exploitationModel])}::jsonb,${data.windowStart},${data.windowEnd},${data.exclusivity},
       ${JSON.stringify([
         {
           agreementReference: data.agreementReference,
@@ -53,6 +53,8 @@ export async function saveLoopLicense(
           commercialTerms: {
             rightsOwnerSharePct: data.rightsOwnerSharePct,
             distributorSharePct: data.distributorSharePct,
+            exploitationModel: data.exploitationModel,
+            agreementVersion: data.agreementVersion,
           },
         },
       ])}::jsonb,'DRAFT',${actor.userId}) returning id`;
@@ -79,13 +81,14 @@ const reviewInput = z.object({
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
   assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
+  if (data.stage === "LEGAL") throw new Error("Generic Legal approval is disabled. Use the owner-accepted, independently evidence-verified title licence workflow.");
   const [title] = await tx<{
     status: string;
     master_key: string | null;
     poster_key: string | null;
   }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
-  const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
+  const expected = "QC_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
   if (data.stage === "QC") {
     const assets = await tx<{
@@ -101,29 +104,8 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     await tx`insert into bridge_qc_cases(title_id,status,reviewer_findings,reviewed_by,reviewed_at)
       values (${data.titleId},${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
       ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
-  } else {
-    if (!data.grantId) throw new Error("Select a license draft");
-    const [grant] = await tx<{
-      status: string;
-      window_end: string;
-      created_by: string;
-    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
-    if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
-      throw new Error("Only the verified Super Admin may approve their own license draft");
-    if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
-      throw new Error("License has expired");
-    await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
-      values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
-      ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
-    await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
   }
-  const next =
-    data.decision === "REJECT"
-      ? "PREPARING"
-      : data.stage === "QC"
-        ? "RIGHTS_REVIEW"
-        : "LICENSING_READY";
+  const next = data.decision === "REJECT" ? "PREPARING" : "RIGHTS_REVIEW";
   await tx`update bridge_titles set status=${next},updated_at=now() where id=${data.titleId}`;
   await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note) values (${data.titleId},${title.status},${next},${actor.userId},${data.note})`;
   await audit(
@@ -253,8 +235,9 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
 
     const legal = canReadLegal ? await sql<{
       status: string;
-      reviewed_at: string | Date;
-    }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
+      reviewed_at: string | Date | null;
+      evidence: Array<{ grantId?: string }> | null;
+    }>`select status,reviewed_at,evidence from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 20` : [];
 
     return {
       owner: ownerProfile[0] ?? null,
@@ -279,7 +262,15 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         ? { ...qcFindings[0], reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString() }
         : qcStatus[0] ? { status: qcStatus[0].status, reviewer_findings: [] } : null,
       legal: canReadLegal && legal[0]
-        ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
+        ? {
+            status: legal[0].status,
+            reviewed_at: legal[0].reviewed_at ? new Date(legal[0].reviewed_at).toISOString() : null,
+            grantIds: [...new Set(legal
+              .filter((item) => item.status === "APPROVED")
+              .flatMap((item) => Array.isArray(item.evidence)
+                ? item.evidence.map((entry) => entry.grantId).filter((id): id is string => typeof id === "string")
+                : []))],
+          }
         : null,
     };
   });

@@ -52,9 +52,9 @@ function Buyer() {
   return (
     <RequireBridge allow="buyer">
       {(actor) => (
-        <BridgeShell actor={actor} title="Buyer dashboard">
+        <BridgeShell actor={actor} title="Buyer Workspace">
           <p className="mb-6 max-w-2xl text-sm leading-relaxed text-muted">
-            Discover licensing-ready titles, open a listing, then license only after captured payment.
+            Buyer-only catalogue and licensing workspace. Private Screener access is not active until a per-title grant and revocation workflow is available; screening never creates Bridge QC, Legal, rights or publication approval.
           </p>
           <BuyerBody userId={actor.userId} />
         </BridgeShell>
@@ -226,7 +226,7 @@ function BuyerBody({ userId }: { userId: string }) {
 
   const artworkByTitle = postersQ.data ?? new Map<string, Blob>();
   if (titlesQ.isPending || entQ.isPending) {
-    return <p role="status" aria-live="polite">Loading your Buyer catalogue and licenses…</p>;
+    return <p role="status" aria-live="polite">Loading your Buyer Screening Room catalogue and licenses…</p>;
   }
   if (titlesQ.isError || entQ.isError) {
     return (
@@ -248,8 +248,8 @@ function BuyerBody({ userId }: { userId: string }) {
   return (
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Discover" value={String(titles.length)} note="Live for buyers" />
-        <Stat label="Listing" value={String(visible.length)} note="Matching this search" />
+        <Stat label="Discover Films" value={String(titles.length)} note="Bridge-authorized buyer catalogue" />
+        <Stat label="Screening Listings" value={String(visible.length)} note="Matching this search" />
         <Stat label="Licenses" value={String(licensed.length)} note="Captured entitlements" />
       </div>
       <div className="flex flex-wrap gap-2">

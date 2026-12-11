@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, canUploadTitleAssets, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -9,9 +9,10 @@ const actor = (
   accountType: Actor["accountType"],
   internalRole: Actor["internalRole"] = null,
   emailVerified = true,
-): Actor => ({ userId, emailVerified, accountType, internalRole });
+  studioMembershipRole?: Actor["studioMembershipRole"],
+): Actor => ({ userId, emailVerified, accountType, internalRole, studioMembershipRole });
 const creator = (verified = true) => actor("creator-a", "independent_creator", null, verified);
-const studio = () => actor("studio-a", "studio");
+const studio = (): Actor => ({ ...actor("studio-a", "studio", null, true, "owner"), organizationId: "studio-org-a" });
 const buyer = () => actor("buyer-a", "buyer");
 const investor = () => actor("investor-a", "investor");
 const admin = () => actor("admin-a", "independent_creator", "admin");
@@ -19,6 +20,7 @@ const superAdmin = () => actor("super-a", "independent_creator", "super_admin");
 const viewer = () => actor("viewer-a", "independent_creator", "viewer");
 const qc = actor("qc1", "independent_creator", "qc_reviewer");
 const legal = actor("legal1", "independent_creator", "legal_reviewer");
+const licensing = actor("licensing1", "independent_creator", "licensing_manager");
 const finance = actor("finance1", "independent_creator", "finance");
 
 describe("PRD authorization matrix", () => {
@@ -31,7 +33,9 @@ describe("PRD authorization matrix", () => {
     for (const owner of [creator(), studio()]) {
       assert.equal(hasPermission(owner, "title.create"), true);
       assert.equal(hasPermission(owner, "asset.sign_upload"), true);
-      assert.equal(canReadTitle(owner, { ownerUserId: owner.userId, status: "DRAFT" }), true);
+      assert.equal(canReadTitle(owner, owner.accountType === "studio"
+        ? { ownerUserId: owner.userId, ownerAccountType: "studio", ownerOrganizationId: owner.organizationId, status: "DRAFT" }
+        : { ownerUserId: owner.userId, ownerAccountType: "independent_creator", status: "DRAFT" }), true);
       assert.equal(canReadTitle(owner, { ownerUserId: "other-org-user", status: "DRAFT" }), false);
       assert.equal(
         canReadTitle(owner, { ownerUserId: "other-org-user", status: "LIVE_FOR_BUYERS" }),
@@ -56,6 +60,28 @@ describe("PRD authorization matrix", () => {
       assert.equal(hasPermission(b, permission), false);
     }
     assert.equal(hasPermission(b, "payment.create_order"), true);
+  });
+
+  it("internal Reviewer Workspaces are role-scoped and never overlap with Buyer permissions", () => {
+    assert.equal(canReadTitle(qc, { ownerUserId: "creator-a", status: "QC_REVIEW" }), true);
+    assert.equal(canReadTitle(qc, { ownerUserId: "creator-a", status: "RIGHTS_REVIEW" }), true); // metadata/history only; queue and evidence remain role-scoped
+    assert.equal(canReadTitle(legal, { ownerUserId: "creator-a", status: "RIGHTS_REVIEW" }), true);
+    assert.equal(canReadTitle(legal, { ownerUserId: "creator-a", status: "QC_REVIEW" }), true); // metadata/history only; QC findings remain redacted
+    assert.equal(canReadQcReviewData(qc), true);
+    assert.equal(canReadLegalReviewData(qc), false);
+    assert.equal(canReadLegalReviewData(legal), true);
+    assert.equal(canReadQcReviewData(legal), false);
+    assert.equal(canReadQcReviewData(licensing), false);
+    assert.equal(canReadLegalReviewData(licensing), false);
+    assert.equal(hasPermission(licensing, "title.commercial_review"), true);
+    assert.equal(hasPermission(licensing, "title.qc_review"), false);
+    assert.equal(hasPermission(licensing, "title.rights_review"), false);
+    assert.equal(hasPermission(licensing, "title.license"), false);
+    assert.equal(canReadTitle(licensing, { ownerUserId: "creator-a", status: "LICENSING_READY" }), true);
+    assert.equal(canReadTitle(licensing, { ownerUserId: "creator-a", status: "QC_REVIEW" }), false);
+    assert.equal(canReadTitle(buyer(), { ownerUserId: "creator-a", status: "QC_REVIEW" }), false);
+    assert.equal(hasPermission(buyer(), "title.commercial_review"), false);
+    assert.equal(workspaceHome(licensing), "/internal?desk=reviewers");
   });
 
   it("admin receives only explicit staff permissions, not account-type mutation powers", () => {
@@ -114,7 +140,7 @@ describe("PRD authorization matrix", () => {
   });
 
   it("viewer, reviewer and finance roles cannot inherit creator mutation powers from account type", () => {
-    for (const role of ["viewer", "qc_reviewer", "legal_reviewer", "finance"] as const) {
+    for (const role of ["viewer", "qc_reviewer", "legal_reviewer", "licensing_manager", "finance"] as const) {
       const mixed = actor(`mixed-${role}`, "independent_creator", role);
       for (const permission of ["title.create", "title.update_own", "title.advance_upload", "asset.sign_upload"] as const) {
         assert.equal(hasPermission(mixed, permission), false, `${role} unexpectedly received ${permission}`);
@@ -198,7 +224,7 @@ describe("PRD authorization matrix", () => {
 
   it("shares title access only with verified Studio accounts in the same Studio organization", () => {
     const member: Actor = {
-      ...actor("studio-member", "studio"),
+      ...actor("studio-member", "studio", null, true, "admin"),
       organizationId: "11111111-1111-4111-8111-111111111111",
     };
     const sameOrgTitle = {
@@ -227,6 +253,70 @@ describe("PRD authorization matrix", () => {
     assert.equal(canReadTitle(member, creatorOwnedSameName), false);
   });
 
+  it("does not let Studio owner_user_id bypass organization scope for reads or writes", () => {
+    const studioMember: Actor = {
+      ...actor("shared-user", "studio"),
+      organizationId: "11111111-1111-4111-8111-111111111111",
+    };
+    const unrelatedCreatorTitle = {
+      ownerUserId: "shared-user",
+      ownerAccountType: "independent_creator" as const,
+      ownerOrganizationId: null,
+      status: "DRAFT" as const,
+    };
+    const otherStudioTitle = {
+      ownerUserId: "shared-user",
+      ownerAccountType: "studio" as const,
+      ownerOrganizationId: "22222222-2222-4222-8222-222222222222",
+      status: "DRAFT" as const,
+    };
+    assert.equal(canReadTitle(studioMember, unrelatedCreatorTitle), false);
+    assert.equal(canMutateTitle(studioMember, unrelatedCreatorTitle, "title.update_own", "title.license"), false);
+    assert.equal(canOperateOnTitle(studioMember, unrelatedCreatorTitle, "asset.sign_upload"), false);
+    assert.equal(canReadTitle(studioMember, otherStudioTitle), false);
+    assert.equal(canMutateTitle(studioMember, otherStudioTitle, "title.update_own", "title.license"), false);
+    assert.equal(canOperateOnTitle(studioMember, otherStudioTitle, "asset.sign_upload"), false);
+  });
+
+  it("enforces active Studio membership roles for shared title access and mutation", () => {
+    const orgId = "11111111-1111-4111-8111-111111111111";
+    const title = {
+      ownerUserId: "studio-owner",
+      ownerAccountType: "studio" as const,
+      ownerOrganizationId: orgId,
+      status: "DRAFT" as const,
+    };
+    const sameOrg = (userId: string, role: NonNullable<Actor["studioMembershipRole"]>) => ({
+      ...actor(userId, "studio", null, true, role),
+      organizationId: orgId,
+    });
+    const owner = sameOrg("owner", "owner");
+    const studioAdmin = sameOrg("admin", "admin");
+    const producer = sameOrg("producer", "producer");
+    const dit = sameOrg("dit", "dit");
+    const genericMember = sameOrg("member", "member");
+    const suspended = { ...sameOrg("suspended", "admin"), organizationId: null, studioMembershipRole: null };
+
+    for (const permitted of [owner, studioAdmin, producer]) {
+      assert.equal(canReadTitle(permitted, title), true);
+      assert.equal(canMutateTitle(permitted, title, "title.update_own", "title.license"), true);
+      assert.equal(canOperateOnTitle(permitted, title, "title.update_own"), true);
+    }
+    assert.equal(canUploadTitleAssets(owner, title), true);
+    assert.equal(canUploadTitleAssets(studioAdmin, title), true);
+    assert.equal(canUploadTitleAssets(producer, title), false);
+
+    assert.equal(canReadTitle(genericMember, title), true);
+    assert.equal(canMutateTitle(genericMember, title, "title.update_own", "title.license"), false);
+    assert.equal(canOperateOnTitle(genericMember, title, "title.update_own"), false);
+    assert.equal(canUploadTitleAssets(genericMember, title), false);
+
+    assert.equal(canReadTitle(dit, title), false);
+    assert.equal(canMutateTitle(dit, title, "title.update_own", "title.license"), false);
+    assert.equal(canUploadTitleAssets(dit, title), false);
+    assert.equal(canReadTitle(suspended, title), false);
+  });
+
   it("routes operators away from the super-admin dashboard", () => {
     assert.equal(workspaceHome(creator()), "/creator");
     assert.equal(workspaceHome(studio()), "/studio");
@@ -234,7 +324,9 @@ describe("PRD authorization matrix", () => {
     assert.equal(workspaceHome(investor()), "/investor");
     assert.equal(workspaceHome(superAdmin()), "/dashboard");
     assert.equal(workspaceHome(admin()), "/internal");
-    assert.equal(workspaceHome(qc), "/internal?desk=qc");
+    assert.equal(workspaceHome(qc), "/internal?desk=reviewers");
+    assert.equal(workspaceHome(legal), "/internal?desk=reviewers");
+    assert.equal(workspaceHome(finance), "/internal?desk=reviewers");
   });
 });
 
@@ -269,6 +361,24 @@ it("reserves final approval, duplicate merge, and Loop publication to Super Admi
   assert.equal(hasPermission(legal, "title.qc_review"), false);
 });
 
+
+describe("owner-only title asset upload controls", () => {
+  it("allows only the owning Creator/Studio account to use the title workspace uploader", () => {
+    assert.equal(canUploadTitleAssets(creator(), { ownerUserId: "creator-a" }), true);
+    assert.equal(
+      canUploadTitleAssets(
+        { ...studio(), organizationId: "studio-org" },
+        { ownerUserId: "studio-a", ownerAccountType: "studio", ownerOrganizationId: "studio-org" },
+      ),
+      true,
+    );
+    assert.equal(canUploadTitleAssets(admin(), { ownerUserId: "creator-a" }), false);
+    assert.equal(canUploadTitleAssets(superAdmin(), { ownerUserId: "creator-a" }), false);
+    assert.equal(canUploadTitleAssets(legal, { ownerUserId: "creator-a" }), false);
+    assert.equal(canUploadTitleAssets(qc, { ownerUserId: "creator-a" }), false);
+    assert.equal(canUploadTitleAssets(creator(), { ownerUserId: "creator-b" }), false);
+  });
+});
 
 describe("server-side reviewer data isolation", () => {
   it("isolates legal evidence and QC findings across all seven non-super-admin roles", () => {
