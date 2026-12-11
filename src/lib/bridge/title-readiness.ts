@@ -1,7 +1,7 @@
 export type TitleReadinessInput = {
   qcMatchesCurrentAssets: boolean;
   activeGrantMatchesTitleLanguage: boolean;
-  worldwideScopeVerified: boolean;
+  territoryScopeVerified: boolean;
   legalApprovalMatchesGrant: boolean;
   independentReviewerAssigned: boolean;
   ownershipDocumentVerified: boolean;
@@ -19,7 +19,7 @@ export type TitleReadinessInput = {
 export function deriveTitleReadiness(input: TitleReadinessInput) {
   const rightsReady =
     input.activeGrantMatchesTitleLanguage &&
-    input.worldwideScopeVerified &&
+    input.territoryScopeVerified &&
     input.legalApprovalMatchesGrant &&
     input.independentReviewerAssigned &&
     input.ownershipDocumentVerified &&
@@ -45,7 +45,7 @@ export function deriveTitleReadiness(input: TitleReadinessInput) {
     blockers: [
       ["Current-asset QC approval", input.qcMatchesCurrentAssets],
       ["Active rights grant in the title's language", input.activeGrantMatchesTitleLanguage],
-      ["Verified worldwide territory scope", input.worldwideScopeVerified],
+      ["Verified title-specific territory scope", input.territoryScopeVerified],
       ["Legal approval tied to this exact grant", input.legalApprovalMatchesGrant],
       ["Independent Legal Reviewer assignment", input.independentReviewerAssigned],
       ["Verified chain-of-title document", input.ownershipDocumentVerified],
