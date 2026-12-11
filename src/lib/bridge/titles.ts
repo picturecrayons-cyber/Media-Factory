@@ -356,6 +356,7 @@ export const listTitles = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
     let rows: TitleRow[] = [];
+    const assignmentRoles = new Map<string, "TITLE_READER" | "TITLE_METADATA_EDITOR">();
     if (actor.internalRole && hasPermission(actor, "title.read_catalog")) {
       rows = await listCatalog(sql);
     } else if (actor.accountType === "buyer") {
@@ -392,7 +393,6 @@ export const listTitles = createServerFn({ method: "GET" })
         order by t.updated_at desc
         limit 200
       `;
-      const assignmentRoles = new Map<string, "TITLE_READER" | "TITLE_METADATA_EDITOR">();
       for (const row of assignedRows) assignmentRoles.set(row.id, row.assignment_role);
       const byId = new Map<string, TitleRow>();
       for (const row of [...ownedRows, ...assignedRows]) byId.set(row.id, row);
