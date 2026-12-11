@@ -1,3 +1,46 @@
+-- Ensure the deploy-time migrator and the Supabase migration replay share the
+-- same server-only evidence ledger contract. Existing rows are preserved.
+create table if not exists public.bridge_legal_evidence_reviews (
+  id uuid primary key default gen_random_uuid(),
+  title_id text not null references public.bridge_titles(id) on delete cascade,
+  source_kind text not null check (source_kind in ('creator_document','production_asset')),
+  document_id text not null,
+  decision text not null check (decision in ('ACCEPTED_AS_EVIDENCE','REQUEST_CHANGES','REJECTED_AS_EVIDENCE')),
+  reason text not null check (length(trim(reason)) between 8 and 2000),
+  reviewer_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
+  reviewed_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  reviewer_role text not null default 'LEGAL'
+);
+alter table public.bridge_legal_evidence_reviews
+  add column if not exists reviewer_role text not null default 'LEGAL';
+create index if not exists bridge_legal_evidence_reviews_title_document_idx
+  on public.bridge_legal_evidence_reviews(title_id,source_kind,document_id,reviewed_at desc);
+alter table public.bridge_legal_evidence_reviews enable row level security;
+revoke all on table public.bridge_legal_evidence_reviews from public, anon, authenticated;
+grant select, insert on table public.bridge_legal_evidence_reviews to service_role;
+
+-- The app's deploy-time migrator also needs the Production register table.
+-- Keep its object path private; Legal UI reads metadata only.
+create table if not exists public.bridge_production_assets (
+  id uuid primary key default gen_random_uuid(),
+  title_id text not null references public.bridge_titles(id) on update restrict on delete restrict,
+  category text not null check (category in ('raw_video','pilot_audio','stills','ad_reports','ad_logs','documents')),
+  file_name text not null,
+  file_path text not null,
+  file_size bigint not null,
+  content_type text,
+  tags jsonb default '{}'::jsonb,
+  uploaded_by uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists bridge_production_assets_title_id_idx
+  on public.bridge_production_assets(title_id);
+alter table public.bridge_production_assets enable row level security;
+revoke all on table public.bridge_production_assets from public, anon, authenticated;
+grant all on table public.bridge_production_assets to service_role;
+
 -- Restrict private evidence decisions to the appointed Legal Reviewer role.
 -- This is an additive forward migration for environments where the original
 -- evidence-review trigger has already been applied.
