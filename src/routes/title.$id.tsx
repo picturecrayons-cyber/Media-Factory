@@ -5,6 +5,7 @@ import { TitleEvidencePanel } from "@/components/bridge/title-evidence-panel";
 import { FinishedFilmSubmissionCard } from "@/components/bridge/finished-film-submission-card";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { deriveTitleReadiness } from "@/lib/bridge/title-readiness";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -144,21 +145,54 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
 
   const qcReady =
     reviewQ.data?.qc?.status === "PASSED" &&
-    reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey;
-  const legalReady = [
-    "LICENSING_READY",
-    "LIVE_FOR_BUYERS",
-    "IN_NEGOTIATION",
-    "LICENSED",
-    "DELIVERED",
-  ].includes(title.status);
-  const rightsReady =
-    reviewQ.data?.legal?.status === "APPROVED" &&
-    reviewQ.data.grants.some((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
-  const packageReady = Boolean(qcReady && legalReady);
-  const distributionReady = Boolean(
-    pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
+    reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey &&
+    reviewQ.data.qc.reviewer_findings[0]?.posterKey === title.posterKey;
+  const now = Date.now();
+  const matchingGrant = reviewQ.data?.grants.find((grant) =>
+    grant.status === "VALID" &&
+    grant.languages?.includes(title.language) &&
+    grant.territories?.includes("WORLDWIDE") &&
+    Boolean(grant.window_start && grant.window_end &&
+      new Date(grant.window_start).getTime() <= now &&
+      new Date(grant.window_end).getTime() > now)
   );
+  const grantTerms = matchingGrant?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
+  const exactOwnerAcceptedLicense = reviewQ.data?.licenses.some((license) =>
+    license.rights_grant_id === matchingGrant?.id && license.status === "OWNER_ACCEPTED"
+  ) ?? false;
+  // The current workflow DTO does not prove reviewer assignment or verified source documents.
+  // Keep downstream gates closed until those evidence sources are explicitly returned and checked.
+  const readiness = deriveTitleReadiness({
+    qcMatchesCurrentAssets: qcReady,
+    activeGrantMatchesTitleLanguage: Boolean(matchingGrant),
+    worldwideScopeVerified: Boolean(matchingGrant?.territories?.includes("WORLDWIDE")),
+    legalApprovalMatchesGrant: false,
+    independentReviewerAssigned: false,
+    ownershipDocumentVerified: false,
+    executedAgreementVerified: false,
+    ownerAcceptedExactLicense: exactOwnerAcceptedLicense,
+    commercialTermsVerified: Boolean(
+      grantTerms &&
+      typeof grantTerms.rightsOwnerSharePct === "number" &&
+      typeof grantTerms.distributorSharePct === "number" &&
+      grantTerms.rightsOwnerSharePct + grantTerms.distributorSharePct === 100 &&
+      grantTerms.exploitationModel === "TVOD" &&
+      Boolean(grantTerms.agreementVersion) &&
+      (title.id !== "cb8c141dc72d727a53a4f35d8851e100" ||
+        (grantTerms.rightsOwnerSharePct === 80 && grantTerms.distributorSharePct === 20 &&
+          grantTerms.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1"))
+    ),
+    ottPreparationReady: false,
+    packagingComplete: false,
+    curationApproved: false,
+    deliveryReady: false,
+    destinationAuthorized: Boolean(pub && ["AUTHORIZED", "LIVE"].includes(pub.authorizationStatus.toUpperCase())),
+    publicationWindowActive: Boolean(pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd)),
+  });
+  const rightsReady = readiness.rights === "READY";
+  const legalReady = readiness.licensing === "READY";
+  const packageReady = readiness.publish === "READY";
+  const distributionReady = packageReady;
 
   return (
     <div className="space-y-5">
@@ -271,10 +305,18 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
               {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
-                <Metric label="Rights" value={rightsReady ? "READY" : "PENDING"} />
-                <Metric label="Licensing" value={legalReady ? "READY" : "PENDING"} />
-                <Metric label="Publish" value={distributionReady ? "LIVE" : packageReady ? "READY" : "PENDING"} />
+                <Metric label="QC" value={readiness.qc} />
+                <Metric label="Rights" value={readiness.rights} />
+                <Metric label="Licensing" value={readiness.licensing} />
+                <Metric label="Publish" value={readiness.publish} />
+                {readiness.blockers.length ? (
+                  <div className="sm:col-span-2 lg:col-span-4 rounded-xl border border-line p-4">
+                    <p className="text-sm font-semibold">Release blockers · evidence not yet verified</p>
+                    <ul className="mt-2 grid gap-1 text-xs text-muted sm:grid-cols-2">
+                      {readiness.blockers.map((blocker) => <li key={blocker}>• {blocker}</li>)}
+                    </ul>
+                  </div>
+                ) : null}
               </div>
             </>
           ) : null}
