@@ -165,6 +165,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
 
     const sql = await getSql();
     const canReadLegal = canReadLegalReviewData(actor);
+    const canReadPrivateEvidence = actor.internalRole === "legal_reviewer";
     const canReadQc = canReadQcReviewData(actor);
     const ownerProfile = canReadLegal ? await sql<{
       display_name: string;
@@ -213,7 +214,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       }>;
     }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
 
-    const documents = canReadLegal ? await sql<{
+    const documents = canReadPrivateEvidence ? await sql<{
       document_id: string;
       evidence_type: string;
       document_type: string;
@@ -237,7 +238,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       where dl.title_id=${data.titleId}
       order by dl.created_at desc` : [];
 
-    const productionAssets = canReadLegal ? await sql<{
+    const productionAssets = canReadPrivateEvidence ? await sql<{
       document_id: string;
       category: string;
       file_name: string;
