@@ -15,7 +15,8 @@ import {
   suspendLoopPublication,
 } from "@/lib/bridge/loop-publication";
 import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
-import { publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { JANANAM_TITLE_ID, publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { validateLoopCommercialTerms } from "@/lib/bridge/loop-commercial-terms";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -54,12 +55,15 @@ type GrantEvidenceRecord = {
 function summarizeGrantEvidence(
   records: GrantEvidenceRecord[] | undefined,
   documents: LinkedTitleDocument[] = [],
+  agreementVersion?: string,
 ) {
   const entries = records ?? [];
   const agreement = entries.find((entry) => entry.agreementReference?.trim());
   const ownership = entries.find((entry) => entry.ownershipReference?.trim());
   const declaration = entries.find((entry) => entry.declarationReference?.trim());
-  const terms = entries.find((entry) => entry.commercialTerms)?.commercialTerms;
+  const terms = (agreementVersion
+    ? entries.find((entry) => entry.commercialTerms?.agreementVersion === agreementVersion)
+    : entries.find((entry) => entry.commercialTerms))?.commercialTerms;
   const agreementDocument = documents.find((document) =>
     ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.evidence_type) &&
     document.status === "VERIFIED" && !document.revoked_at,
@@ -418,11 +422,22 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             <span className="text-xs text-muted">Evidence-based · no automatic approval</span>
                           </div>
                           {(() => {
-                            const evidence = summarizeGrantEvidence(selectedGrant.evidence, linkedDocuments);
+                            const selectedLicense = workflow.data?.licenses?.find(
+                              (item) => item.rights_grant_id === selectedGrant.id,
+                            );
+                            const evidence = summarizeGrantEvidence(
+                              selectedGrant.evidence,
+                              linkedDocuments,
+                              selectedLicense?.agreement_version,
+                            );
                             const terms = evidence.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
-                            const validSplit = ownerShare === 80 && distributorShare === 20 && terms?.exploitationModel === "TVOD";
+                            const commercialValidation = validateLoopCommercialTerms(title.id, terms, ["TVOD"], selectedGrant.exclusivity);
+                            const validSplit = commercialValidation.valid;
+                            const commercialLabel = title.id === JANANAM_TITLE_ID
+                              ? "Jananam 80% rights holder / 20% Loop · TVOD"
+                              : "This title's recorded commercial split and agreement version · TVOD";
                             const validWindow =
                               Boolean(selectedGrant.window_start) &&
                               Boolean(selectedGrant.window_end) &&
@@ -430,13 +445,19 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               Number.isFinite(new Date(selectedGrant.window_end).getTime()) &&
                               new Date(selectedGrant.window_end) > new Date(selectedGrant.window_start) &&
                               new Date(selectedGrant.window_end) > new Date();
+                            const exclusivityLabel = title.id === JANANAM_TITLE_ID
+                              ? "NON-EXCLUSIVE terms recorded"
+                              : "This title's recorded exclusivity terms";
+                            const exclusivityValid = title.id === JANANAM_TITLE_ID
+                              ? selectedGrant.exclusivity === "NON_EXCLUSIVE"
+                              : ["EXCLUSIVE", "NON_EXCLUSIVE"].includes(selectedGrant.exclusivity);
                             const checks = [
                               ["Ownership evidence reference recorded", Boolean(evidence.ownershipReference)],
                               ["Agreement reference recorded", Boolean(evidence.agreementReference)],
-                              ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
+                              [exclusivityLabel, exclusivityValid],
+                              [commercialLabel, validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
+                              ["Legal approval references this exact rights grant", Boolean(workflow.data?.legal?.grantIds?.includes(selectedGrant.id))],
                             ] as const;
                             return (
                               <>

@@ -6,7 +6,7 @@ import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
 import * as loopCommercialTerms from "./loop-commercial-terms.ts";
-import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
+import { loopLicenseInput, ownerAcceptanceMatchesRightsScope, producerSharePaise } from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
 // No database or AWS requests are made by this harness.
@@ -22,15 +22,17 @@ function harness(
   },
   licenseAvailable = true,
   commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+  titleId = "title-1",
+  assetVersionRows?: unknown[],
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
-    id: "title-1",
+    id: titleId,
     slug: "film",
     name: "Film",
     status: "LICENSED",
     language: "Malayalam",
-    synopsis: "A complete synopsis used by the publication preflight test fixture.",
+    synopsis: "A complete synopsis for a publication-ready test fixture.",
     year: 2024,
     runtime_minutes: 106,
     content_type: "Film",
@@ -48,8 +50,9 @@ function harness(
     approved_at: "2026-01-01T00:00:00.000Z",
     approved_by: "legal-reviewer",
     exclusivity: "NON_EXCLUSIVE",
-    rights_owner_share_percent: 80,
-    distributor_share_percent: 20,
+    rights_owner_share_percent: Number(commercialTerms?.rightsOwnerSharePct ?? 80),
+    distributor_share_percent: Number(commercialTerms?.distributorSharePct ?? 20),
+    agreement_version: commercialTerms?.agreementVersion ?? "jananam-digital-nonexclusive-tvod-80-20-v1",
     approved_rights_model: "DIGITAL_NON_EXCLUSIVE",
     approved_term_type: "FIXED_TERM",
     approved_third_party_distribution_policy: "BRIDGE_APPROVAL_REQUIRED",
@@ -69,11 +72,32 @@ function harness(
       restore_state: "READY", legal_hold: false, commercial_hold: false,
     },
   ];
+  const versionedAssets = [
+    {
+      asset_version_id: "asset-master-version", title_id: titleId, asset_group: "VIDEO",
+      asset_type: "master", version: 1, s3_key: "sealed/master", checksum_sha256: "a".repeat(64),
+      byte_size: 100, processing_state: "PASSED", qc_case_id: "qc-master",
+      storage_provider: "OCI", storage_bucket: "primary", verified_object_key: "sealed/master",
+      storage_verified_at: "2026-01-01T00:00:00.000Z", storage_checksum_sha256: "a".repeat(64),
+      storage_byte_size: 100, storage_business_state: "ACTIVE", restore_state: "READY",
+      legal_hold: false, commercial_hold: false,
+    },
+    {
+      asset_version_id: "asset-poster-version", title_id: titleId, asset_group: "ARTWORK",
+      asset_type: "poster", version: 1, s3_key: "sealed/poster", checksum_sha256: "b".repeat(64),
+      byte_size: 20, processing_state: "PASSED", qc_case_id: "qc-poster",
+      storage_provider: "OCI", storage_bucket: "primary", verified_object_key: "sealed/poster",
+      storage_verified_at: "2026-01-01T00:00:00.000Z", storage_checksum_sha256: "b".repeat(64),
+      storage_byte_size: 20, storage_business_state: "ACTIVE", restore_state: "READY",
+      legal_hold: false, commercial_hold: false,
+    },
+  ];
   const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join("?");
     if (query.includes("from bridge_title_licenses"))
       return licenseAvailable ? [license] : [];
-    if (query.includes("select id from bridge_qc_cases")) return [{ id: "qc-1" }];
+    if (query.includes("bridge_asset_versions")) return assetVersionRows ?? versionedAssets;
+    if (query.includes("select id from bridge_qc_cases")) return [{ id: String(values[0]) }];
     if (query.includes("select id from bridge_legal_cases")) return [{ id: "legal-1" }];
     if (query.includes("from bridge_assets")) return verifiedAssets;
     if (query.includes("select coalesce(max(package_version),0)+1 as next_version")) return [{ next_version: 1 }];
@@ -84,7 +108,7 @@ function harness(
         { evidence: [{ commercialTerms }] },
       ];
     if (query.includes("from bridge_rights_grants")) return grants;
-    if (query.includes("as qc_ok")) return [{ qc_ok: true, legal_ok: true }];
+    if (query.includes("as legal_ok")) return [{ legal_ok: true }];
     if (query.includes("from bridge_title_gate_certifications")) return [gates];
     if (query.includes("select id from bridge_titles")) return [title];
     if (query.includes("select id from loop_titles"))
@@ -140,8 +164,8 @@ const grant = {
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
   media: ["OTT", "TVOD"],
-  window_start: null,
-  window_end: null,
+  window_start: "2026-01-01T00:00:00.000Z",
+  window_end: "2099-01-01T00:00:00.000Z",
   exclusivity: "NON_EXCLUSIVE",
 };
 const data = {
@@ -239,12 +263,108 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
     ownershipReference: "verified-ownership-evidence",
     rightsOwnerSharePct: 80,
     distributorSharePct: 20,
+    exploitationModel: "TVOD",
+    agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
   };
   assert.equal(loopLicenseInput.safeParse(valid).success, true);
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
   assert.equal(producerSharePaise(10000, 80), 8000);
   assert.equal(producerSharePaise(10000, 20), 2000);
+});
+
+test("WORLDWIDE and Malayalam publication dimensions are Jananam-specific", () => {
+  const regionalTeluguScope = {
+    territories: ["IN"],
+    languages: ["Telugu"],
+    windowStart: "2026-12-01T00:00:00.000Z",
+    windowEnd: "2027-12-01T00:00:00.000Z",
+  };
+  const regionalMalayalamScope = {
+    ...regionalTeluguScope,
+    languages: ["Malayalam"],
+  };
+  assert.equal(ownerAcceptanceMatchesRightsScope(regionalTeluguScope, Date.now(), "f15e0a5385aaf8365f6ad730de747da0"), true);
+  assert.equal(ownerAcceptanceMatchesRightsScope(regionalMalayalamScope, Date.now(), "858f0ec5a11bc9acd2e9c20266541a3a"), true);
+  assert.equal(ownerAcceptanceMatchesRightsScope(regionalTeluguScope, Date.now(), "cb8c141dc72d727a53a4f35d8851e100"), false);
+});
+
+test("exclusive commercial terms remain title-specific and do not inherit Jananam's non-exclusive rule", () => {
+  const valid = {
+    titleId: "f15e0a5385aaf8365f6ad730de747da0",
+    territories: ["WORLDWIDE"],
+    languages: ["Telugu"],
+    windowStart: "2026-12-08T00:00:00.000Z",
+    windowEnd: "2027-12-08T00:00:00.000Z",
+    exclusivity: "NON_EXCLUSIVE",
+    agreementReference: "pranayam-executed-agreement",
+    ownershipReference: "pranayam-ownership-evidence",
+    rightsOwnerSharePct: 80,
+    distributorSharePct: 20,
+    exploitationModel: "TVOD",
+    agreementVersion: "pranayam-base-tv-terms-v1",
+  };
+  const exclusivePranayam = {
+    ...valid,
+    titleId: "f15e0a5385aaf8365f6ad730de747da0",
+    territories: ["INDIA"],
+    languages: ["Telugu"],
+    exclusivity: "EXCLUSIVE" as const,
+    rightsOwnerSharePct: 70,
+    distributorSharePct: 30,
+    agreementVersion: "pranayam-exclusive-tvod-agreement-v1",
+  };
+  const exclusiveMalayalakkara = {
+    ...exclusivePranayam,
+    titleId: "858f0ec5a11bc9acd2e9c20266541a3a",
+    languages: ["Malayalam"],
+    agreementVersion: "malayalakkara-exclusive-tvod-agreement-v1",
+  };
+  assert.equal(loopLicenseInput.safeParse(exclusivePranayam).success, true);
+  assert.equal(loopLicenseInput.safeParse(exclusiveMalayalakkara).success, true);
+  assert.equal(loopLicenseInput.safeParse({
+    ...exclusivePranayam,
+    titleId: "cb8c141dc72d727a53a4f35d8851e100",
+  }).success, false);
+});
+
+test("publication fails closed when immutable asset versions are absent", async () => {
+  const h = harness(
+    [grant],
+    true,
+    false,
+    undefined,
+    true,
+    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "fixture-v1" },
+    "title-without-versions",
+    [],
+  );
+  await assert.rejects(
+    h.authorize({ context, data: { ...data, bridgeTitleId: "title-without-versions" } }),
+    /current immutable master asset version/,
+  );
+  assert.equal(h.writes.length, 0);
+});
+
+test("a non-Jananam title carries its own commercial split into the authorized package", async () => {
+  const terms = {
+    rightsOwnerSharePct: 65,
+    distributorSharePct: 35,
+    exploitationModel: "TVOD",
+    agreementVersion: "independent-title-agreement-v1",
+  };
+  const titleId = "f15e0a5385aaf8365f6ad730de747da0";
+  const h = harness([grant], true, false, undefined, true, terms, titleId);
+  const result = await h.authorize({ context, data: { ...data, bridgeTitleId: titleId } });
+  assert.equal((result as { status: string }).status, "AUTHORIZED");
+  const destinationPackage = h.writes.find((write) => write.query.includes("insert into bridge_destination_packages"));
+  assert.ok(destinationPackage);
+  assert.ok(destinationPackage.values.includes(35));
+  const notification = h.writes.find((write) => write.query.includes("insert into bridge_notifications"));
+  assert.ok(notification);
+  assert.ok(notification.values.some((value) =>
+    typeof value === "string" && value.includes("65% rights-holder share / 35% Loop commission"),
+  ));
 });
 
 test("Loop publication rejects a wrong revenue split, exploitation model or agreement version", async () => {
@@ -255,11 +375,9 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
     { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "wrong-version" },
   ];
   for (const commercialTerms of invalidSnapshots) {
-    const h = harness([grant], true, false, undefined, true, commercialTerms);
-    await assert.rejects(
-      h.authorize({ context, data: { ...data, bridgeTitleId: "cb8c141dc72d727a53a4f35d8851e100" } }),
-      /Distribution Authorization Blocked/,
-    );
+    const jananamId = "cb8c141dc72d727a53a4f35d8851e100";
+    const h = harness([grant], true, false, undefined, true, commercialTerms, jananamId);
+    await assert.rejects(h.authorize({ context, data: { ...data, bridgeTitleId: jananamId } }), /Distribution Authorization Blocked/);
     assert.equal(h.writes.length, 0);
   }
 });

@@ -5,6 +5,7 @@ import { TitleEvidencePanel } from "@/components/bridge/title-evidence-panel";
 import { ReleaseClearancePanel } from "@/components/bridge/release-clearance-panel";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { validateLoopCommercialTerms } from "@/lib/bridge/loop-commercial-terms";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -162,17 +163,55 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const qcReady =
     reviewQ.data?.qc?.status === "PASSED" &&
     reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey;
-  const legalReady = [
+  const now = Date.now();
+  const matchingRightsGrant = reviewQ.data?.grants.find((grant) => {
+    const start = grant.window_start ? new Date(grant.window_start).getTime() : Number.NaN;
+    const end = grant.window_end ? new Date(grant.window_end).getTime() : Number.NaN;
+    const languageMatches = Array.isArray(grant.languages) &&
+      grant.languages.some((language) => typeof language === "string" &&
+        language.trim().toLocaleLowerCase() === title.language.trim().toLocaleLowerCase());
+    if (
+      grant.status !== "VALID" ||
+      !Number.isFinite(start) || !Number.isFinite(end) ||
+      start > now || end <= now || end <= start ||
+      !languageMatches || !grant.territories.length ||
+      !reviewQ.data?.legal?.grantIds?.includes(grant.id)
+    ) return false;
+
+    const matchingLicense = reviewQ.data?.licenses.find((license) =>
+      license.rights_grant_id === grant.id &&
+      ["APPROVED", "AUTHORIZED"].includes(license.status) &&
+      license.scope === "DIGITAL_DISTRIBUTION" &&
+      license.owner_accepted_at !== null &&
+      license.exclusivity === grant.exclusivity &&
+      new Date(license.effective_at).getTime() === start &&
+      new Date(license.expires_at).getTime() === end
+    );
+    if (!matchingLicense) return false;
+
+    const terms = grant.evidence?.find((entry) =>
+      entry.commercialTerms?.agreementVersion === matchingLicense.agreement_version
+    )?.commercialTerms;
+    return validateLoopCommercialTerms(
+      title.id,
+      terms,
+      ["TVOD"],
+      grant.exclusivity,
+    ).valid;
+  });
+  const rightsReady = Boolean(matchingRightsGrant);
+  // Lifecycle labels are historical workflow state, not proof of current legal clearance.
+  const legalReady = rightsReady;
+  const packageReady = Boolean(qcReady && legalReady);
+  const workspaceStatus = [
     "LICENSING_READY",
     "LIVE_FOR_BUYERS",
     "IN_NEGOTIATION",
     "LICENSED",
     "DELIVERED",
-  ].includes(title.status);
-  const rightsReady =
-    reviewQ.data?.legal?.status === "APPROVED" &&
-    reviewQ.data.grants.some((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
-  const packageReady = Boolean(qcReady && legalReady);
+  ].includes(title.status) && !rightsReady
+    ? "RIGHTS REVIEW REQUIRED"
+    : title.status;
   const distributionReady = Boolean(
     pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
   );
@@ -267,7 +306,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Metadata</p>
               <h2 className="mt-1 font-display text-xl font-semibold">OTT title details</h2>
             </div>
-            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{title.status}</span>
+            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{workspaceStatus}</span>
           </div>
           {ownerWorkspace || actor.internalRole === "super_admin" ? (
             <MetadataEditor
