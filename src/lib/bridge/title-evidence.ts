@@ -478,12 +478,12 @@ export const decideTitleEvidence = createServerFn({ method: "POST" })
         select r.id, r.reviewer_role, r.status, r.latest_document_id,
           t.owner_user_id, t.owner_organization_id, d.created_by as uploaded_by,
           reviewer.organization_id as reviewer_organization_id,
-          grant.created_by as grant_author_id
+          rights_grant.created_by as grant_author_id
         from bridge_title_evidence_requirements r
         join bridge_titles t on t.id = r.title_id
         left join bridge_creator_documents d on d.id = r.latest_document_id
         left join bridge_profiles reviewer on reviewer.user_id = ${actor.userId}
-        left join bridge_rights_grants grant on grant.id = (
+        left join bridge_rights_grants rights_grant on rights_grant.id = (
           select g.id from bridge_rights_grants g
           where g.title_id = t.id order by g.created_at desc limit 1
         )
