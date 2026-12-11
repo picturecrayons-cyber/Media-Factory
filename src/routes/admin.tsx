@@ -136,6 +136,11 @@ function TitleOperation({ title }: { title: BridgeTitle }) {
         </div>
         <p className="mt-1 text-xs text-muted">{title.language}{title.year ? " · " + title.year : ""}</p>
         <p className="mt-2 text-sm text-muted">{nextActionFor(title)}</p>
+        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+          <span>Poster key: {title.posterKey ? "Mapped" : "Missing"}</span>
+          <span>Master key: {title.masterKey ? "Mapped" : "Missing"}</span>
+          <span>Protected playback: Not verified</span>
+        </div>
       </div>
       <a href={`/title/${encodeURIComponent(title.id)}`} className="shrink-0 text-sm font-medium text-accent hover:underline">
         Open title
