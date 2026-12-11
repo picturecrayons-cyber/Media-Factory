@@ -102,3 +102,27 @@ Do not create a second account system, title catalogue, document vault, payment 
 ## Safety boundary
 
 This PR must not merge or promote to Production as a side effect of implementation. No Production database writes, migrations, title changes, rights grants, legal approvals, QC decisions, publication changes, payments, storage operations or secret changes are authorized by this document. Production remains HOLD / NOT CERTIFIED until the release gates are independently satisfied.
+
+
+## P0 — Application-wide real-time consistency and Title Workspace Gallery release gate
+
+Crayons Bridge must operate as one connected operational platform, not as independently refreshed pages. This requirement applies to the Title Workspace Gallery and every role-facing operational surface.
+
+### Required behavior
+- A committed server-side mutation must propagate to every currently authorized connected session within **5 seconds** under normal Preview network conditions, without requiring a manual page refresh.
+- Use canonical server state as the source of truth. Realtime events may invalidate/refetch authorized queries; they must never grant access, authorize a workflow transition, or be trusted as a replacement for server-side permission checks.
+- Keep query keys and invalidation rules consistent for titles, asset versions, gallery selection/order, submissions, evidence, QC, rights/legal review, licensing, packaging, delivery, publication, buyer deals, finance and notifications.
+- Title Workspace Gallery upload, replace, remove, reorder, poster/primary selection and asset-version changes must appear consistently across authorized Creator, Studio and internal sessions. A UI must not report success before the server confirms the mutation.
+- Bridge → Loop publication and playback eligibility must refresh from the same authoritative title, rights, asset and entitlement state. No stale cache may make a blocked title visible or playable.
+- On reconnect, tab focus or subscription recovery, the client must refetch authoritative state before presenting the affected data as current. Missed events must not leave a session permanently stale.
+- Realtime payloads and subscriptions must respect title assignment, organization membership, reviewer scope and evidence confidentiality. Legal evidence documents and reviewer-only findings must not leak to Creator, Studio, Buyer or Investor sessions.
+
+### Required authenticated acceptance tests
+- Use genuinely separate authenticated sessions, not mocked identities or a shared browser session, for Creator, Studio, Super Admin, Internal Admin, Legal Reviewer, QC Reviewer, Buyer and Finance where applicable.
+- Mutate a title, gallery asset, evidence item, review decision, licence, delivery state, buyer deal and publication state in one session. Verify every authorized second session reflects the committed state within the 5-second bound without manual refresh.
+- Verify unrelated organizations and unauthorized roles receive neither the data nor an event that discloses its contents.
+- Verify owner-facing gallery and submission views never expose private Legal evidence; Legal/QC reviewers can perform only their own assigned review actions; Internal Admin inspection does not confer review authority.
+- Verify disconnect/reconnect and multi-tab recovery by comparing each session with a fresh authoritative server read.
+
+### Release gate
+Record this gate as PASS / FAIL / BLOCKED / NOT VERIFIED / NOT IMPLEMENTED. It is PASS only when exact-head CI, PostgreSQL tests, authenticated multi-role desktop/mobile E2E and Preview checks demonstrate the behaviors above. A successful build, HTTP 200, static dashboard rendering, mocked test or manual refresh is not proof of real-time consistency. Production promotion remains HOLD / NO-GO while any part is not PASS.
