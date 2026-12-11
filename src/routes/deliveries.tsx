@@ -48,6 +48,13 @@ function VendorJobs({ actor }: { actor: Actor }) {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
 
+  const titlesQuery = useQuery({
+    queryKey: ["bridge-titles"],
+    queryFn: () => listTitles(),
+    staleTime: 30_000,
+  });
+  const availableTitles = titlesQuery.data?.titles ?? [];
+  const titleNameById = new Map(availableTitles.map((title) => [title.id, title.name]));
   const jobsQuery = useQuery({
     queryKey: ["bridge-delivery-jobs"],
     queryFn: () => listBridgeDeliveryJobs(),
@@ -84,16 +91,22 @@ function VendorJobs({ actor }: { actor: Actor }) {
             </select>
           </label>
           <label className="space-y-1 text-xs text-muted">
-            <span>Title ID</span>
-            <input
+            <span>Title</span>
+            <select
               id="vendor-job-title-id"
               name="titleId"
-              aria-label="Title ID"
+              aria-label="Select title"
               className="w-full rounded-lg border border-line bg-transparent px-3 py-2 text-sm text-fg"
-              placeholder="Title id"
               value={titleId}
+              disabled={titlesQuery.isPending || titlesQuery.isError || availableTitles.length === 0}
               onChange={(e) => setTitleId(e.target.value)}
-            />
+            >
+              <option value="">Select an owned title</option>
+              {availableTitles.map((title) => (
+                <option key={title.id} value={title.id}>{title.name} · {title.status.replaceAll("_", " ")}</option>
+              ))}
+            </select>
+            {titlesQuery.isError ? <span role="alert" className="block text-red-600">Your titles could not be loaded. Refresh and try again.</span> : null}
           </label>
           <label className="space-y-1 text-xs text-muted">
             <span>Instructions</span>
@@ -126,7 +139,8 @@ function VendorJobs({ actor }: { actor: Actor }) {
             <li key={job.id} className="space-y-3 p-4 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="font-semibold">{LABELS[job.type as VendorJobType] ?? job.type} · {job.titleId}</p>
+                  <p className="font-semibold">{LABELS[job.type as VendorJobType] ?? job.type} · {titleNameById.get(job.titleId) ?? "Title unavailable"}</p>
+                  <p className="text-[11px] text-muted">Title reference: {job.titleId}</p>
                   <p className="mt-1 text-xs text-muted">{job.note || "No additional instructions"} · {new Date(job.createdAt).toLocaleString()}</p>
                   {job.assignedVendor ? <p className="mt-1 text-xs text-muted">Vendor: {job.assignedVendor}</p> : null}
                 </div>
