@@ -356,7 +356,6 @@ export const listTitles = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
     let rows: TitleRow[] = [];
-    const operationalTitleIds = new Set<string>();
     if (actor.internalRole && hasPermission(actor, "title.read_catalog")) {
       rows = await listCatalog(sql);
     } else if (actor.accountType === "buyer") {
@@ -393,7 +392,6 @@ export const listTitles = createServerFn({ method: "GET" })
         order by t.updated_at desc
         limit 200
       `;
-      for (const row of assignedRows) operationalTitleIds.add(row.id);
       const assignmentRoles = new Map<string, "TITLE_READER" | "TITLE_METADATA_EDITOR">();
       for (const row of assignedRows) assignmentRoles.set(row.id, row.assignment_role);
       const byId = new Map<string, TitleRow>();
@@ -534,6 +532,29 @@ export const updateTitle = createServerFn({ method: "POST" })
         },
       });
       throw new Error("Forbidden");
+    }
+    if (
+      operationalEditor &&
+      (data.licensingFeePaise !== undefined ||
+        data.masterLanguage !== undefined ||
+        data.contentType !== undefined)
+    ) {
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "title.operational_assignment.action_denied",
+        entityType: "bridge_title",
+        entityId: title.id,
+        metadata: {
+          attemptedAction: "title.update_restricted_metadata",
+          assignmentRole: operationalRole,
+          restrictedFields: [
+            ...(data.licensingFeePaise !== undefined ? ["licensingFeePaise"] : []),
+            ...(data.masterLanguage !== undefined ? ["masterLanguage"] : []),
+            ...(data.contentType !== undefined ? ["contentType"] : []),
+          ],
+        },
+      });
+      throw new Error("Operational assignment cannot change commercial, master-language or Loop-lane fields");
     }
     if (operationalEditor && data.licensingFeePaise !== undefined) {
       await writeAudit({
