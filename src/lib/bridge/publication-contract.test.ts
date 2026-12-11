@@ -113,6 +113,7 @@ function harness(
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
     "./title-evidence-policy": evidencePolicy,
+    "./workflow-policy": { isTitleCommercialTermsValid },
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
