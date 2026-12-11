@@ -396,7 +396,11 @@ export const getTitle = createServerFn({ method: "GET" })
         select investor_user_id, investor_organization_id
         from bridge_investment_agreements
         where title_id = ${title.id}
-          and investor_organization_id = ${actor.organizationId ?? null}::uuid
+          and (
+            (investor_organization_id is not null and investor_organization_id = ${actor.organizationId ?? null}::uuid)
+            or
+            (investor_organization_id is null and investor_user_id = ${actor.userId})
+          )
         limit 1
       `;
       if (!assigned[0] || !canReadInvestorAgreement(actor, {
