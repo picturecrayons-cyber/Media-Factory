@@ -53,7 +53,8 @@ export async function saveLoopLicense(
     owner_organization_id: string | null;
     status: string;
     submission_type: string | null;
-  }>`select owner_user_id,owner_account_type,owner_organization_id,status,submission_type from bridge_titles where id=${data.titleId} for update`;
+    language: string;
+  }>`select owner_user_id,owner_account_type,owner_organization_id,status,submission_type,language from bridge_titles where id=${data.titleId} for update`;
   if (
     !title ||
     !canOperateOnTitle(
@@ -65,6 +66,11 @@ export async function saveLoopLicense(
   ) throw new Error("Forbidden");
   if (title.submission_type !== "finished_film")
     throw new Error("The fast digital licence template is only available for finished-film submissions");
+  if (!title.language?.trim() || !data.languages.some((language) =>
+    language.trim().toLocaleLowerCase() === title.language.trim().toLocaleLowerCase()
+  )) {
+    throw new Error(`Rights scope must include the canonical title language (${title.language || "not recorded"}).`);
+  }
   if (new Date(data.windowEnd) <= new Date() || new Date(data.windowEnd) <= new Date(data.windowStart))
     throw new Error("License window must be in the future and end after its start");
   // Jananam's fixed 80:20 TVOD terms are scoped to Jananam only.
@@ -283,9 +289,13 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
     distributor_share_percent: number | string | null;
     agreement_document_id: string | null;
     title_id: string;
+    title_language: string;
   }>`select l.revenue_share_percent,l.rights_owner_share_percent,l.distributor_share_percent,l.agreement_document_id,
-      l.scope,l.exclusivity,l.title_id,g.territories,g.languages,g.window_start,g.window_end,g.evidence,g.media
-    from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
+      l.scope,l.exclusivity,l.title_id,g.territories,g.languages,g.window_start,g.window_end,g.evidence,g.media,
+      t.language as title_language
+    from bridge_title_licenses l
+    join bridge_rights_grants g on g.id=l.rights_grant_id
+    join bridge_titles t on t.id=l.title_id
     where l.id=${lic.id} for update`;
   const matchingEvidence = snapshot?.evidence?.find(
     (entry) => entry.commercialTerms?.agreementVersion === lic.agreement_version,
@@ -303,6 +313,15 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
     territories: snapshot.territories, languages: snapshot.languages,
     windowStart: snapshot.window_start, windowEnd: snapshot.window_end,
   }, Date.now(), lic.title_id) : false;
+  const grantLanguageMatchesTitle = Boolean(
+    snapshot?.title_language?.trim() &&
+    snapshot.languages.some((language) =>
+      language.trim().toLocaleLowerCase() === snapshot.title_language.trim().toLocaleLowerCase()
+    )
+  );
+  if (!grantLanguageMatchesTitle) {
+    throw new Error(`Rights grant language must include the canonical title language (${snapshot?.title_language || "not recorded"}).`);
+  }
   const termsMatch = Boolean(
     terms &&
     Number(snapshot?.revenue_share_percent) === terms.rightsOwnerSharePct &&
@@ -353,13 +372,14 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
     status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string;
+    title_language: string;
     scope: string; exclusivity: string; revenue_share_percent: number;
     rights_owner_share_percent: number | null; distributor_share_percent: number | null;
     requested_rights_model: string | null; requested_term_type: string | null;
     requested_third_party_distribution_policy: string | null; agreement_document_id: string | null;
   }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,l.scope,l.exclusivity,l.revenue_share_percent,
       l.rights_owner_share_percent,l.distributor_share_percent,l.requested_rights_model,l.requested_term_type,
-      l.requested_third_party_distribution_policy,l.agreement_document_id,t.status as title_status
+      l.requested_third_party_distribution_policy,l.agreement_document_id,t.status as title_status,t.language as title_language
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
@@ -374,6 +394,11 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   }>`select status,territories,languages,window_start,window_end,exclusivity,media,evidence
     from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
+  if (!grant.languages.some((language) =>
+    language.trim().toLocaleLowerCase() === lic.title_language.trim().toLocaleLowerCase()
+  )) {
+    throw new Error(`Rights grant language must include the canonical title language (${lic.title_language || "not recorded"}).`);
+  }
   if (!grant.window_start || !grant.window_end)
     throw new Error("Rights grant validity window is incomplete; start and end dates are required before approval");
   const grantWindowStart = new Date(grant.window_start).getTime();
