@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { splitProviderFeeAndTax } from "./tvod-reconciliation.ts";
+import { splitProviderFeeAndTax } from "./tvod-reconciliation-policy.ts";
 
 test("provider fee amount excludes GST when GST is included in the provider fee total", () => {
   assert.deepEqual(splitProviderFeeAndTax(1180, 180), {
