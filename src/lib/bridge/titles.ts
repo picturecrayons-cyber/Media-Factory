@@ -45,6 +45,19 @@ function asIso(v: string | Date | null | undefined): string {
   return v instanceof Date ? v.toISOString() : String(v);
 }
 
+function operationalTitleView(title: BridgeTitle) {
+  const {
+    ownerUserId: _ownerUserId,
+    ownerAccountType: _ownerAccountType,
+    ownerOrganizationId: _ownerOrganizationId,
+    posterKey: _posterKey,
+    masterKey: _masterKey,
+    licensingFeePaise: _licensingFeePaise,
+    ...visible
+  } = title;
+  return visible;
+}
+
 export function mapTitle(r: TitleRow): BridgeTitle {
   return {
     id: r.id,
@@ -340,6 +353,7 @@ export const listTitles = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
     let rows: TitleRow[] = [];
+    const operationalTitleIds = new Set<string>();
     if (actor.internalRole && hasPermission(actor, "title.read_catalog")) {
       rows = await listCatalog(sql);
     } else if (actor.accountType === "buyer") {
@@ -376,13 +390,15 @@ export const listTitles = createServerFn({ method: "GET" })
         order by t.updated_at desc
         limit 200
       `;
+      for (const row of assignedRows) operationalTitleIds.add(row.id);
       const byId = new Map<string, TitleRow>();
       for (const row of [...ownedRows, ...assignedRows]) byId.set(row.id, row);
       rows = [...byId.values()].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()).slice(0, 200);
     }
     return { titles: rows.flatMap((row) => {
       try {
-        return [mapTitle(row)];
+        const mapped = mapTitle(row);
+        return [operationalTitleIds.has(row.id) ? operationalTitleView(mapped) : mapped];
       } catch (error) {
         console.error("[bridge] skipped unreadable title", row?.id, error);
         return [];
@@ -455,9 +471,11 @@ export const getTitle = createServerFn({ method: "GET" })
       from bridge_title_events where title_id = ${title.id} order by created_at asc
     `;
     return {
-      title: buyerView || restrictedOperationalView
-        ? { ...title, ownerUserId: "", ownerOrganizationId: null, posterKey: null, masterKey: null }
-        : title,
+      title: restrictedOperationalView
+        ? operationalTitleView(title)
+        : buyerView
+          ? { ...title, ownerUserId: "", ownerOrganizationId: null, posterKey: null, masterKey: null }
+          : title,
       events: events.map((e) => ({
         from: e.from_status,
         to: e.to_status,
@@ -496,15 +514,19 @@ export const updateTitle = createServerFn({ method: "POST" })
     const owns = !actor.internalRole && canMutateTitle(actor, title, "title.update_own", "title.license");
     const operationalEditor = canEditOperationalTitleMetadata(actor, operationalRole);
     if (!owns && !operationalEditor) {
-      if (operationalRole) {
-        await writeAudit({
-          actorUserId: actor.userId,
-          action: "title.operational_assignment.action_denied",
-          entityType: "bridge_title",
-          entityId: title.id,
-          metadata: { attemptedAction: "title.update", assignmentRole: operationalRole },
-        });
-      }
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: operationalRole
+          ? "title.operational_assignment.action_denied"
+          : "title.access.denied",
+        entityType: "bridge_title",
+        entityId: title.id,
+        metadata: {
+          reason: operationalRole ? "assignment_role_cannot_edit_metadata" : "not_owner_or_assigned",
+          attemptedAction: "title.update",
+          assignmentRole: operationalRole,
+        },
+      });
       throw new Error("Forbidden");
     }
     if (operationalEditor && data.licensingFeePaise !== undefined) {
