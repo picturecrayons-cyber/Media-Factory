@@ -19,7 +19,7 @@ export const loopLicenseInput = z
     if (v.exclusivity !== "NON_EXCLUSIVE")
       ctx.addIssue({ code: "custom", message: "The default digital licence is non-exclusive" });
     if (v.rightsOwnerSharePct !== 80 || v.distributorSharePct !== 20)
-      ctx.addIssue({ code: "custom", message: "Jananam's approved TVOD licence allocates 80% to the rights holder and 20% to Loop" });
+      ctx.addIssue({ code: "custom", message: "The default's approved TVOD licence allocates 80% to the rights holder and 20% to Loop" });
     if (new Date(v.windowEnd) <= new Date(v.windowStart))
       ctx.addIssue({ code: "custom", message: "License end must follow start" });
     
