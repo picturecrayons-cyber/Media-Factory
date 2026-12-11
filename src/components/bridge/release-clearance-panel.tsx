@@ -144,7 +144,7 @@ export function ReleaseClearancePanel({
     ["OWNERSHIP_CHAIN_OF_TITLE", "CHAIN_OF_TITLE"].includes(item.evidence_type.toUpperCase()),
   );
   const agreementDocs = documents.filter((item) =>
-    ["EXECUTED_DISTRIBUTION_AGREEMENT", "DISTRIBUTION_AGREEMENT", "AGREEMENT"].includes(item.evidence_type.toUpperCase()),
+    ["FINISHED_FILM_AGREEMENT", "EXECUTED_DISTRIBUTION_AGREEMENT", "DISTRIBUTION_AGREEMENT", "AGREEMENT"].includes(item.evidence_type.toUpperCase()),
   );
   const accepted = (items: typeof documents) => items.some((item) =>
     item.legal_review_decision === "ACCEPTED_AS_EVIDENCE" && !item.revoked_at,
