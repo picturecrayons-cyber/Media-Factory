@@ -468,7 +468,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     const [grant] = await tx<{ status: string; created_by: string }>`select status,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
     if (data.decision === "APPROVE") {
-      throw new Error("Legacy Legal approval is disabled. Complete owner acceptance and independent ownership/agreement evidence review through the evidence-based licensing workflow.");
+      throw new Error("Generic Legal approval is disabled. Complete owner acceptance and independent ownership/agreement evidence review through the evidence-based licensing workflow.");
     }
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
       values (${data.titleId},'REJECTED',
