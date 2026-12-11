@@ -27,3 +27,13 @@ test("conflicting Super Admin assignment is reduced to account-only permissions 
   assert.match(source, /internalRole = null/);
   assert.doesNotMatch(source, /update bridge_profiles|delete from bridge_profiles/i);
 });
+
+
+test("Studio identity resolves only one explicit active membership and never joins by organization name", () => {
+  const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
+  assert.match(source, /from bridge_organization_memberships m[\s\S]*?where m\.user_id = \$\{userId\}[\s\S]*?m\.status = 'active'/);
+  assert.match(source, /bp\.organization_id is null or bp\.organization_id = m\.organization_id/);
+  assert.match(source, /memberships\.length === 1 \? memberships\[0\] : null/);
+  assert.match(source, /ambiguous active Studio memberships; organization scope withheld/);
+  assert.doesNotMatch(source, /organization_name\s*=|lower\(.*organization_name/i);
+});
