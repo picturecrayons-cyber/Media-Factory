@@ -369,70 +369,71 @@ export const finalizeTitleEvidenceUpload = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     const title = await assertTitleOwner(actor, data.titleId);
     const sql = await getSql();
-    const rows = await sql<{
-      storage_key: string; byte_size: number; status: string; created_by: string;
-      latest_document_id: string | null; requirement_status: string;
-    }>`
-      select d.storage_key, d.byte_size, d.status, d.created_by,
-        r.latest_document_id, r.status as requirement_status
-      from bridge_creator_documents d
-      join bridge_title_document_links l on l.document_id = d.id and l.title_id = ${title.id}
-      join bridge_title_evidence_requirements r on r.id = ${data.requirementId}::uuid
-        and r.title_id = l.title_id
-      where d.id = ${data.documentId} and r.latest_document_id = d.id
-      limit 1
-    `;
-    const doc = rows[0];
-    if (!doc || doc.created_by !== actor.userId || doc.status !== "PENDING_UPLOAD") {
-      throw new Error("Pending evidence upload not found for this owner and title");
-    }
-    if (!["MISSING", "REJECTED"].includes(doc.requirement_status)) {
-      throw new Error("Evidence requirement is not awaiting a new submission");
-    }
-    const object = await verifyObject(doc.storage_key, "application/pdf");
-    if (object.byteSize !== Number(doc.byte_size) || !object.etag) {
-      throw new Error("Uploaded evidence size or ETag does not match the declared PDF");
-    }
-    const sourceCheck = await verifyObjectSha256(doc.storage_key, data.sha256, Number(doc.byte_size));
-    if (!sourceCheck.verified) throw new Error("Uploaded evidence checksum verification failed");
-    const sealedKey = `${doc.storage_key}.verified/${data.documentId}`;
-    const sealed = await sealVerifiedObject(doc.storage_key, sealedKey, object.etag);
-    const sealedCheck = await verifyObjectSha256(sealedKey, data.sha256, Number(doc.byte_size));
-    if (sealed.byteSize !== Number(doc.byte_size) || !sealedCheck.verified) {
-      throw new Error("Sealed evidence copy failed checksum verification");
-    }
-    await sql.transaction(async (tx) => {
-      const locked = await tx<{ latest_document_id: string | null; status: string }>`
-        select latest_document_id, status from bridge_title_evidence_requirements
-        where id = ${data.requirementId}::uuid and title_id = ${title.id} for update
+    const unsealedStorageKey = await sql.transaction(async (tx) => {
+      const rows = await tx<{
+        storage_key: string; byte_size: number; status: string; created_by: string;
+        latest_document_id: string | null; requirement_status: string;
+      }>`
+        select d.storage_key, d.byte_size, d.status, d.created_by,
+          r.latest_document_id, r.status as requirement_status
+        from bridge_creator_documents d
+        join bridge_title_document_links l on l.document_id = d.id and l.title_id = ${title.id}
+        join bridge_title_evidence_requirements r on r.id = ${data.requirementId}::uuid
+          and r.title_id = l.title_id
+        where d.id = ${data.documentId} and r.latest_document_id = d.id
+        for update of d, r
       `;
-      if (!locked[0] || locked[0].latest_document_id !== data.documentId || !["MISSING", "REJECTED"].includes(locked[0].status)) {
-        throw new Error("Evidence requirement changed during upload verification");
+      const doc = rows[0];
+      if (!doc || doc.created_by !== actor.userId || doc.status !== "PENDING_UPLOAD") {
+        throw new Error("Pending evidence upload not found for this owner and title");
       }
-      await tx`
+      if (!["MISSING", "REJECTED"].includes(doc.requirement_status)) {
+        throw new Error("Evidence requirement is not awaiting a new submission");
+      }
+      // Keep the row locks while performing OCI verification and sealing. A concurrent
+      // finalizer waits here and then observes VERIFIED rather than overwriting the object.
+      const object = await verifyObject(doc.storage_key, "application/pdf");
+      if (object.byteSize !== Number(doc.byte_size) || !object.etag) {
+        throw new Error("Uploaded evidence size or ETag does not match the declared PDF");
+      }
+      const sourceCheck = await verifyObjectSha256(doc.storage_key, data.sha256, Number(doc.byte_size));
+      if (!sourceCheck.verified) throw new Error("Uploaded evidence checksum verification failed");
+      const sealedKey = `${doc.storage_key}.verified/${data.documentId}`;
+      const sealed = await sealVerifiedObject(doc.storage_key, sealedKey, object.etag);
+      const sealedCheck = await verifyObjectSha256(sealedKey, data.sha256, Number(doc.byte_size));
+      if (sealed.byteSize !== Number(doc.byte_size) || !sealedCheck.verified) {
+        throw new Error("Sealed evidence copy failed checksum verification");
+      }
+      const updated = await tx`
         update bridge_creator_documents
         set storage_key = ${sealedKey}, status = 'VERIFIED', checksum_sha256 = ${data.sha256},
           verified_at = now(), updated_at = now()
         where id = ${data.documentId} and created_by = ${actor.userId} and status = 'PENDING_UPLOAD'
+        returning id
       `;
-      await tx`
+      if (!updated.length) throw new Error("Evidence upload was already finalized by another request");
+      const requirementUpdated = await tx`
         update bridge_title_evidence_requirements
         set status = 'RECEIVED', updated_by = ${actor.userId}, updated_at = now()
-        where id = ${data.requirementId}::uuid
+        where id = ${data.requirementId}::uuid and title_id = ${title.id}
+          and latest_document_id = ${data.documentId} and status in ('MISSING','REJECTED')
+        returning id
       `;
+      if (!requirementUpdated.length) throw new Error("Evidence requirement changed during upload verification");
       await tx`
         insert into bridge_title_evidence_events
           (title_id, requirement_id, document_id, actor_user_id, event_type, event_data)
         values (${title.id}, ${data.requirementId}::uuid, ${data.documentId}, ${actor.userId}, 'DOCUMENT_RECEIVED',
-          jsonb_build_object('sha256', ${data.sha256}, 'bytes', ${doc.byte_size}))
+          jsonb_build_object('sha256', ${data.sha256}::text, 'bytes', ${doc.byte_size}::bigint))
       `;
       await writeAudit({
         actorUserId: actor.userId, action: "title_evidence.document_received",
         entityType: "bridge_creator_document", entityId: data.documentId,
         metadata: { titleId: title.id, requirementId: data.requirementId, sha256: data.sha256 },
       }, tx);
+      return doc.storage_key;
     });
-    try { await deleteObject(doc.storage_key); } catch (error) {
+    try { await deleteObject(unsealedStorageKey); } catch (error) {
       console.warn("[title-evidence] unsealed source object cleanup deferred", { documentId: data.documentId, errorType: error instanceof Error ? error.name : "unknown" });
     }
     return { received: true, status: "RECEIVED", sha256: data.sha256 };
