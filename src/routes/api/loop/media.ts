@@ -4,6 +4,7 @@ import { parseSingleByteRange, verifyLoopMediaSignature } from "@/lib/bridge/loo
 import { findCoveringRightsGrant } from "@/lib/bridge/rights-coverage";
 import { fetchObjectResponse } from "@/lib/bridge/oci-object-storage.server";
 import { bridgeEnv } from "@/lib/bridge/env";
+import { validateLoopCommercialTerms } from "@/lib/bridge/loop-commercial-terms";
 import {
   isLoopCatalogManifestConsistent,
   isLoopManifestBoundToPublication,
@@ -194,8 +195,14 @@ export const Route = createFileRoute("/api/loop/media")({
             new Date(license.effective_at).getTime() === new Date(publication.window_start).getTime() &&
             new Date(license.expires_at).getTime() === new Date(publication.window_end).getTime()
           );
+          const commercialValidation = validateLoopCommercialTerms(
+            input.bridgeTitleId,
+            grantTerms,
+            ["TVOD"],
+            license?.exclusivity,
+          );
           const licenseTermsMatch = Boolean(
-            license && grantTerms &&
+            license && grantTerms && commercialValidation.valid &&
             Number(license.rights_owner_share_percent) === Number(grantTerms.rightsOwnerSharePct) &&
             Number(license.distributor_share_percent) === Number(grantTerms.distributorSharePct) &&
             Number(grantTerms.rightsOwnerSharePct) + Number(grantTerms.distributorSharePct) === 100 &&
