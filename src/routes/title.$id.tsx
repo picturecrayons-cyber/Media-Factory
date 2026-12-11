@@ -1,12 +1,14 @@
-import { canOperateOnTitle } from "@/lib/bridge/rbac";
+import { canEditOperationalTitleMetadata, canOperateOnTitle } from "@/lib/bridge/rbac";
 import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import { OwnerTitleLicenseDesk } from "@/components/bridge/title-license-desk";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
+import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 import { BridgeShell } from "@/components/bridge/shell";
 import { getTitle, updateTitle } from "@/lib/bridge/titles";
 import { BRIDGE_LOOP_LANES, loopStageType } from "@/lib/bridge/loop-lanes";
@@ -22,7 +24,7 @@ import {
 } from "@/lib/bridge/assets";
 import { getLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeActor } from "@/lib/bridge/session";
-import { MASTER_LANGUAGES, type MasterLanguage } from "@/lib/bridge/types";
+import { MASTER_LANGUAGES, type BridgeTitle, type MasterLanguage } from "@/lib/bridge/types";
 import {
   OTT_INGEST_SPEC,
   getOttIngestAccept,
@@ -107,32 +109,33 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const assetsQ = useQuery({
     queryKey: ["bridge-assets", id, actor.userId],
     queryFn: () => listTitleAssets({ data: { titleId: id } }),
-    enabled: !buyerView,
+    enabled: !buyerView && Boolean(titleQ.data) && !titleQ.data?.title?.operationalAssignmentRole,
   });
   const productionAssetsQ = useQuery({
     queryKey: ["bridge-production-assets", id, actor.userId, actor.internalRole ?? actor.accountType],
     queryFn: () => listProductionAssets({ data: { titleId: id } }),
-    enabled: !buyerView,
+    enabled: !buyerView && Boolean(titleQ.data) && !titleQ.data?.title?.operationalAssignmentRole,
   });
   const pubQ = useQuery({
     queryKey: ["loop-pub", id, actor.userId],
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: id } }),
-    enabled: !buyerView,
+    enabled: !buyerView && Boolean(titleQ.data) && !titleQ.data?.title?.operationalAssignmentRole,
   });
 
   const reviewQ = useQuery({
     queryKey: ["title-workflow", id, actor.userId, actor.internalRole ?? actor.accountType],
     queryFn: () => getTitleWorkflow({ data: { titleId: id } }),
-    enabled: !buyerView,
+    enabled: !buyerView && Boolean(titleQ.data) && !titleQ.data?.title?.operationalAssignmentRole,
   });
   const title = titleQ.data?.title;
   const assets = assetsQ.data?.assets ?? [];
   const productionAssets = productionAssetsQ.data?.assets ?? [];
   const pub = pubQ.data?.publication;
-  const activeTab: WorkspaceTab = buyerView
+  const operationalView = Boolean(title?.operationalAssignmentRole);
+  const activeTab: WorkspaceTab = buyerView || operationalView
     ? "Overview"
     : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
-  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS;
+  const visibleTabs = buyerView || operationalView ? (["Overview"] as const) : WORKSPACE_TABS;
 
   if (titleQ.isPending) return <p className="text-sm text-muted">Loading title workspace…</p>;
   if (titleQ.isError)
@@ -159,9 +162,9 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
 
   return (
     <div className="space-y-5">
-      <WorkflowDesk title={title} actor={actor} />
-      <OwnerTitleLicenseDesk actor={actor} titleId={title.id} />
-      {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
+      {!operationalView ? <WorkflowDesk title={title} actor={actor} /> : null}
+      {!operationalView ? <OwnerTitleLicenseDesk actor={actor} titleId={title.id} /> : null}
+      {!operationalView && assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <div className="grid gap-5 md:grid-cols-[180px_1fr]">
           <AssetPosterSlot assets={assets} />
@@ -207,7 +210,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 </span>
               ) : null}
             </div>
-            {!buyerView ? (
+            {!buyerView && !operationalView ? (
               <div className="mt-5 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
@@ -261,14 +264,20 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           </div>
           {!buyerView ? (
             <>
-              <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
-              {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
-              <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
-                <Metric label="Rights" value={rightsReady ? "READY" : "PENDING"} />
-                <Metric label="Licensing" value={legalReady ? "READY" : "PENDING"} />
-                <Metric label="Publish" value={distributionReady ? "LIVE" : packageReady ? "READY" : "PENDING"} />
-              </div>
+              {!operationalView ? (
+                <>
+                  <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
+                  {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
+                  <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
+                    <Metric label="Rights" value={rightsReady ? "READY" : "PENDING"} />
+                    <Metric label="Licensing" value={legalReady ? "READY" : "PENDING"} />
+                    <Metric label="Publish" value={distributionReady ? "LIVE" : packageReady ? "READY" : "PENDING"} />
+                  </div>
+                </>
+              ) : (
+                <OperationalMetadataEditor title={title} editable={canEditOperationalTitleMetadata(actor, title.operationalAssignmentRole ?? null)} />
+              )}
             </>
           ) : null}
         </section>
@@ -295,6 +304,92 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     </div>
   );
 }
+function OperationalMetadataEditor({ title, editable }: { title: BridgeTitle; editable: boolean }) {
+  const qc = useQueryClient();
+  const [name, setName] = useState(title.name);
+  const [nameMl, setNameMl] = useState(title.nameMl ?? "");
+  const [synopsis, setSynopsis] = useState(title.synopsis ?? "");
+  const [language, setLanguage] = useState(title.language);
+  const [year, setYear] = useState(title.year == null ? "" : String(title.year));
+  const [runtimeMinutes, setRuntimeMinutes] = useState(title.runtimeMinutes == null ? "" : String(title.runtimeMinutes));
+  useEffect(() => {
+    setName(title.name);
+    setNameMl(title.nameMl ?? "");
+    setSynopsis(title.synopsis ?? "");
+    setLanguage(title.language);
+    setYear(title.year == null ? "" : String(title.year));
+    setRuntimeMinutes(title.runtimeMinutes == null ? "" : String(title.runtimeMinutes));
+  }, [title.id, title.updatedAt]);
+  const save = useMutation({
+    mutationFn: () => updateTitle({
+      data: {
+        id: title.id,
+        name,
+        nameMl: nameMl || undefined,
+        synopsis,
+        language,
+        year: year ? Number(year) : null,
+        runtimeMinutes: runtimeMinutes ? Number(runtimeMinutes) : null,
+      },
+    }),
+    onSuccess: () => {
+      toast.success("Operational metadata saved");
+      void qc.invalidateQueries({ queryKey: ["bridge-title", title.id] });
+      void qc.invalidateQueries({ queryKey: ["bridge-titles"] });
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Metadata update failed"),
+  });
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!name.trim() || !language.trim()) {
+      toast.error("Title and language are required");
+      return;
+    }
+    if (year && (!Number.isInteger(Number(year)) || Number(year) < 1895 || Number(year) > 2100)) {
+      toast.error("Year is invalid");
+      return;
+    }
+    if (runtimeMinutes && (!Number.isInteger(Number(runtimeMinutes)) || Number(runtimeMinutes) < 1 || Number(runtimeMinutes) > 600)) {
+      toast.error("Runtime is invalid");
+      return;
+    }
+    save.mutate();
+  }
+  return (
+    <section className="mt-5 rounded-xl border border-line bg-elevated/30 p-4">
+      <div className="mb-3">
+        <h3 className="text-sm font-semibold">Operational metadata</h3>
+        <p className="mt-1 text-xs text-muted">
+          {editable
+            ? "You may edit descriptive title metadata. Ownership, assets, rights, review decisions, commercial terms and publication controls remain restricted."
+            : "Read-only assignment. Ask a Super Admin to grant metadata-editor scope if changes are required."}
+        </p>
+      </div>
+      <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
+        <label className="text-xs sm:col-span-2">Title
+          <input disabled={!editable || save.isPending} value={name} onChange={(e) => setName(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm" />
+        </label>
+        <label className="text-xs">Original-language title
+          <input disabled={!editable || save.isPending} value={nameMl} onChange={(e) => setNameMl(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm" />
+        </label>
+        <label className="text-xs">Language
+          <input disabled={!editable || save.isPending} value={language} onChange={(e) => setLanguage(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm" />
+        </label>
+        <label className="text-xs">Year
+          <input disabled={!editable || save.isPending} inputMode="numeric" value={year} onChange={(e) => setYear(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm" />
+        </label>
+        <label className="text-xs">Runtime (minutes)
+          <input disabled={!editable || save.isPending} inputMode="numeric" value={runtimeMinutes} onChange={(e) => setRuntimeMinutes(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm" />
+        </label>
+        <label className="text-xs sm:col-span-2">Synopsis
+          <textarea disabled={!editable || save.isPending} rows={4} value={synopsis} onChange={(e) => setSynopsis(e.target.value)} className="mt-1 w-full rounded-lg border border-line-strong bg-surface p-3 text-sm" />
+        </label>
+        {editable ? <div className="sm:col-span-2"><Button type="submit" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save metadata"}</Button></div> : null}
+      </form>
+    </section>
+  );
+}
+
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-line bg-elevated/40 p-4">

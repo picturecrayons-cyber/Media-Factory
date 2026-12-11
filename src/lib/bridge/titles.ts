@@ -6,7 +6,8 @@ import { getSql, type Sql } from "@/lib/db";
 import type { AccountType, MasterLanguage, TitleStatus } from "./types";
 import { MASTER_LANGUAGES, TITLE_STATUSES, type BridgeTitle } from "./types";
 import { assertTransition, nextStatus } from "./lifecycle";
-import { assertPermission, canMutateTitle, canReadTitle, hasPermission, hasStaffPermission, permissionForTransition } from "./rbac";
+import { assertPermission, canEditOperationalTitleMetadata, canMutateTitle, canReadTitle, hasPermission, hasStaffPermission, permissionForTransition } from "./rbac";
+import { getOperationalAssignmentRole } from "./operational-assignments";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
@@ -42,6 +43,22 @@ type TitleRow = {
 function asIso(v: string | Date | null | undefined): string {
   if (v == null) return "";
   return v instanceof Date ? v.toISOString() : String(v);
+}
+
+function operationalTitleView(
+  title: BridgeTitle,
+  assignmentRole: "TITLE_READER" | "TITLE_METADATA_EDITOR",
+): BridgeTitle {
+  // Preserve the public DTO shape while redacting canonical owner identifiers
+  // and every private asset key from the assigned operational account.
+  return {
+    ...title,
+    ownerUserId: "",
+    ownerOrganizationId: null,
+    posterKey: null,
+    masterKey: null,
+    operationalAssignmentRole: assignmentRole,
+  };
 }
 
 export function mapTitle(r: TitleRow): BridgeTitle {
@@ -339,6 +356,8 @@ export const listTitles = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
     let rows: TitleRow[] = [];
+    const assignmentRoles = new Map<string, "TITLE_READER" | "TITLE_METADATA_EDITOR">();
+    const ownedTitleIds = new Set<string>();
     if (actor.internalRole && hasPermission(actor, "title.read_catalog")) {
       rows = await listCatalog(sql);
     } else if (actor.accountType === "buyer") {
@@ -361,11 +380,32 @@ export const listTitles = createServerFn({ method: "GET" })
       }
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      const ownedRows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      const assignedRows = await sql<TitleRow & { assignment_role: "TITLE_READER" | "TITLE_METADATA_EDITOR" }>`
+        select t.*
+        from bridge_titles t
+        join bridge_title_operational_assignments a on a.title_id = t.id
+        join bridge_profiles p on p.user_id = a.assignee_user_id
+        where a.assignee_user_id = ${actor.userId}
+          and a.status = 'ACTIVE'
+          and p.email_verified = true
+          and p.internal_role is null
+          and p.account_type in ('independent_creator', 'studio')
+        order by t.updated_at desc
+        limit 200
+      `;
+      for (const row of assignedRows) assignmentRoles.set(row.id, row.assignment_role);
+      for (const row of ownedRows) ownedTitleIds.add(row.id);
+      const byId = new Map<string, TitleRow>();
+      for (const row of assignedRows) byId.set(row.id, row);
+      for (const row of ownedRows) byId.set(row.id, row);
+      rows = [...byId.values()].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()).slice(0, 200);
     }
     return { titles: rows.flatMap((row) => {
       try {
-        return [mapTitle(row)];
+        const mapped = mapTitle(row);
+        const assignmentRole = ownedTitleIds.has(row.id) ? null : assignmentRoles.get(row.id);
+        return [assignmentRole ? operationalTitleView(mapped, assignmentRole) : mapped];
       } catch (error) {
         console.error("[bridge] skipped unreadable title", row?.id, error);
         return [];
@@ -383,20 +423,51 @@ export const getTitle = createServerFn({ method: "GET" })
     if (!title) throw new Error("Not found");
     const sql = await getSql();
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
+    const operationalRole = !actor.internalRole
+      ? await getOperationalAssignmentRole(sql, title.id, actor.userId)
+      : null;
     if (buyerView) {
       // A published status alone is not enough: re-check every publication gate
       // on direct listing access, not only when the catalogue is queried.
-      await assertBuyerPublishable(title.id);
+      try {
+        await assertBuyerPublishable(title.id);
+      } catch (error) {
+        await writeAudit({
+          actorUserId: actor.userId,
+          action: "title.access.denied",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { reason: "buyer_publication_gate" },
+        });
+        throw error;
+      }
     } else if (actor.accountType === "investor" && !actor.internalRole) {
       const assigned = await sql<{ id: string }>
         `select id from bridge_title_investors where title_id = ${title.id} and investor_user_id = ${actor.userId} limit 1`;
-      if (!assigned[0]) throw new Error("Not found");
-    } else if (!canReadTitle(actor, title)) {
+      if (!assigned[0]) {
+        await writeAudit({
+          actorUserId: actor.userId,
+          action: "title.access.denied",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: { reason: "investor_not_assigned" },
+        });
+        throw new Error("Not found");
+      }
+    } else if (!canReadTitle(actor, title, operationalRole)) {
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "title.access.denied",
+        entityType: "bridge_title",
+        entityId: title.id,
+        metadata: { reason: "not_owner_or_operationally_assigned" },
+      });
       throw new Error("Not found");
     }
-    // Buyer listings are not an operational workspace. Do not return internal
-    // lifecycle notes, actor IDs, or storage object keys to a buyer session.
-    const events = buyerView ? [] : await sql<{
+    // Assigned operators receive only the title's operational metadata surface.
+    // Do not expose owner identity, lifecycle history, asset keys, or review data.
+    const restrictedOperationalView = Boolean(operationalRole);
+    const events = buyerView || restrictedOperationalView ? [] : await sql<{
       from_status: string | null;
       to_status: string;
       actor_user_id: string;
@@ -407,9 +478,11 @@ export const getTitle = createServerFn({ method: "GET" })
       from bridge_title_events where title_id = ${title.id} order by created_at asc
     `;
     return {
-      title: buyerView
-        ? { ...title, ownerUserId: "", ownerOrganizationId: null, posterKey: null, masterKey: null }
-        : title,
+      title: restrictedOperationalView
+        ? operationalTitleView(title, operationalRole!)
+        : buyerView
+          ? { ...title, ownerUserId: "", ownerOrganizationId: null, posterKey: null, masterKey: null }
+          : title,
       events: events.map((e) => ({
         from: e.from_status,
         to: e.to_status,
@@ -441,18 +514,59 @@ export const updateTitle = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.id);
     if (!title) throw new Error("Not found");
+    const sql = await getSql();
+    const operationalRole = !actor.internalRole
+      ? await getOperationalAssignmentRole(sql, title.id, actor.userId)
+      : null;
     const owns = !actor.internalRole && canMutateTitle(actor, title, "title.update_own", "title.license");
-    if (!canMutateTitle(actor, title, "title.update_own", "title.license"))
+    const operationalEditor = canEditOperationalTitleMetadata(actor, operationalRole);
+    if (!owns && !operationalEditor) {
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: operationalRole
+          ? "title.operational_assignment.action_denied"
+          : "title.access.denied",
+        entityType: "bridge_title",
+        entityId: title.id,
+        metadata: {
+          reason: operationalRole ? "assignment_role_cannot_edit_metadata" : "not_owner_or_assigned",
+          attemptedAction: "title.update",
+          assignmentRole: operationalRole,
+        },
+      });
       throw new Error("Forbidden");
+    }
     if (
-      owns &&
+      operationalEditor &&
+      (data.licensingFeePaise !== undefined ||
+        data.masterLanguage !== undefined ||
+        data.contentType !== undefined)
+    ) {
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "title.operational_assignment.action_denied",
+        entityType: "bridge_title",
+        entityId: title.id,
+        metadata: {
+          attemptedAction: "title.update_restricted_metadata",
+          assignmentRole: operationalRole,
+          restrictedFields: [
+            ...(data.licensingFeePaise !== undefined ? ["licensingFeePaise"] : []),
+            ...(data.masterLanguage !== undefined ? ["masterLanguage"] : []),
+            ...(data.contentType !== undefined ? ["contentType"] : []),
+          ],
+        },
+      });
+      throw new Error("Operational assignment cannot change commercial, master-language or Loop-lane fields");
+    }
+    if (
+      (owns || operationalEditor) &&
       title.status !== "DRAFT" &&
       title.status !== "UPLOADING" &&
       title.status !== "PREPARING"
     ) {
       throw new Error("Title is locked after prepare");
     }
-    const sql = await getSql();
     await sql`
       update bridge_titles set
         name = ${data.name ?? title.name},
@@ -594,7 +708,31 @@ export const advanceTitle = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.id);
-    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (!title) throw new Error("Not found");
+    const sql = await getSql();
+    const operationalRole = !actor.internalRole
+      ? await getOperationalAssignmentRole(sql, title.id, actor.userId)
+      : null;
+    if (!canReadTitle(actor, title, operationalRole)) {
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "title.access.denied",
+        entityType: "bridge_title",
+        entityId: title.id,
+        metadata: { reason: "lifecycle_title_not_authorized" },
+      });
+      throw new Error("Not found");
+    }
+    if (operationalRole) {
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "title.operational_assignment.action_denied",
+        entityType: "bridge_title",
+        entityId: title.id,
+        metadata: { attemptedAction: "title.advance", assignmentRole: operationalRole, targetStatus: data.to },
+      });
+      throw new Error("Operational assignment does not grant lifecycle transitions");
+    }
     if (data.to === "LICENSED") {
       throw new Error("LICENSED is granted only after a captured Razorpay payment");
     }
@@ -613,7 +751,6 @@ export const advanceTitle = createServerFn({ method: "POST" })
     }
     const expected = nextStatus(title.status);
     if (expected !== data.to) throw new Error("Illegal title transition");
-    const sql = await getSql();
     if (data.to === "QC_REVIEW") {
       return submitTitleForQc(sql, title, actor.userId, data.note);
     }

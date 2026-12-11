@@ -52,6 +52,9 @@ if (
 
 const CANDIDATE_MIGRATIONS = new Set([
   "20261209123000_bridge_authoritative_rights_oci_provenance.sql",
+  "20261211044926_bridge_title_operational_assignments_20261211.sql",
+  "20261211050454_bridge_title_operational_assignments_explicit_deny_20261211.sql",
+  "20261211050959_bridge_title_operational_assignments_rls_reconcile_20261211.sql",
 ]);
 const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
@@ -734,6 +737,7 @@ try {
     "private.bridge_inbound_mail_events",
     "public.bridge_production_assets",
     "public.bridge_delivery_jobs",
+    "public.bridge_title_operational_assignments",
   ];
   const tableCheck = await client.query(
     "select name, to_regclass(name) is not null as exists from unnest($1::text[]) as t(name)",
@@ -746,6 +750,60 @@ try {
         missingTables.map((row) => row.name).join(", "),
     );
   }
+
+  const operationalAssignmentSecurity = await client.query(`
+    select
+      c.relrowsecurity as rls_enabled,
+      has_table_privilege('authenticated', c.oid, 'SELECT') as authenticated_select,
+      has_table_privilege('authenticated', c.oid, 'INSERT') as authenticated_insert,
+      has_table_privilege('authenticated', c.oid, 'UPDATE') as authenticated_update,
+      has_table_privilege('authenticated', c.oid, 'DELETE') as authenticated_delete,
+      has_table_privilege('service_role', c.oid, 'SELECT') as service_role_select,
+      exists (
+        select 1 from pg_policy p
+        where p.polrelid = 'public.bridge_titles'::regclass
+          and p.polname = 'bridge_titles_operational_assignment_select'
+          and p.polcmd = 'r'
+          and p.polroles = ARRAY[(select oid from pg_roles where rolname = 'authenticated')]
+          and position('has_title_operational_access' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
+      ) as title_select_policy_present,
+      exists (
+        select 1 from pg_policy p
+        where p.polrelid = c.oid
+          and p.polname = 'bridge_title_operational_assignments_client_deny'
+          and p.polcmd = '*'
+          and p.polroles = ARRAY[(select oid from pg_roles where rolname = 'authenticated')]
+          and pg_get_expr(p.polqual, p.polrelid) = 'false'
+          and pg_get_expr(p.polwithcheck, p.polrelid) = 'false'
+      ) as assignment_client_deny_policy_present,
+      p.prosecdef as helper_security_definer,
+      has_function_privilege('authenticated', p.oid, 'EXECUTE') as helper_executable_by_authenticated,
+      array_to_string(p.proconfig, ',') as helper_config
+    from pg_class c
+    join pg_proc p on p.oid = 'private.bridge_has_title_operational_access(text)'::regprocedure
+    where c.oid = 'public.bridge_title_operational_assignments'::regclass
+  `);
+  const assignmentSecurity = operationalAssignmentSecurity.rows[0];
+  if (
+    !assignmentSecurity?.rls_enabled ||
+    assignmentSecurity.authenticated_select ||
+    assignmentSecurity.authenticated_insert ||
+    assignmentSecurity.authenticated_update ||
+    assignmentSecurity.authenticated_delete ||
+    !assignmentSecurity.service_role_select ||
+    !assignmentSecurity.title_select_policy_present ||
+    !assignmentSecurity.assignment_client_deny_policy_present ||
+    !assignmentSecurity.helper_security_definer ||
+    !assignmentSecurity.helper_executable_by_authenticated ||
+    !assignmentSecurity.helper_config?.includes("search_path") ||
+    !assignmentSecurity.helper_config?.includes("row_security=off")
+  ) {
+    throw new Error(
+      "Title operational assignment RLS boundary verification failed: " +
+      JSON.stringify(assignmentSecurity),
+    );
+  }
+  console.log("[migration-replay] verified operational assignment table is RLS-protected and server-only, with a narrowly scoped authenticated title-read helper");
 
   const baselineRls = await client.query(`
     select

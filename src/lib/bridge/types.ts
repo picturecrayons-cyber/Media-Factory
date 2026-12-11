@@ -48,6 +48,8 @@ export type BridgeTitle = {
   ownerAccountType: AccountType;
   /** Canonical organization UUID used for Studio authorization. */
   ownerOrganizationId?: string | null;
+  /** Present only on a title-scoped operational assignment DTO. */
+  operationalAssignmentRole?: "TITLE_READER" | "TITLE_METADATA_EDITOR";
   status: TitleStatus;
   synopsis: string;
   language: string;

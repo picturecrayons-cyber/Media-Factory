@@ -51,6 +51,7 @@ function TitleGalleryCard({ title }: { title: BridgeTitle }) {
     queryFn: () => listTitleAssets({ data: { titleId: title.id } }),
     staleTime: 60_000,
     retry: 1,
+    enabled: !title.operationalAssignmentRole,
   });
   return (
     <Link

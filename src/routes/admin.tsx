@@ -1,11 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { listTitles } from "@/lib/bridge/titles";
+import { grantTitleOperationalAssignment, listTitleOperationalAssignments, revokeTitleOperationalAssignment } from "@/lib/bridge/operational-assignments";
 import { authorizeLoopPublication, listLoopPublicationReadiness, runLoopPublicationPreflight } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -62,6 +64,8 @@ function AdminBody({ actor }: { actor: any }) {
           </div>
         </section>
 
+        <OperationalAssignmentsPanel />
+
         <ReleasePreflight titles={titles} />
 
         <section className="space-y-3">
@@ -80,6 +84,123 @@ function AdminBody({ actor }: { actor: any }) {
   );
 }
 
+
+const OPERATIONAL_TITLE_OPTIONS = [
+  { id: "cb8c141dc72d727a53a4f35d8851e100", name: "Jananam 1947 Pranayam Thudarunnu" },
+  { id: "f15e0a5385aaf8365f6ad730de747da0", name: "Pranayam 1947" },
+  { id: "858f0ec5a11bc9acd2e9c20266541a3a", name: "Malayalakkara Residency" },
+] as const;
+
+function OperationalAssignmentsPanel() {
+  const queryClient = useQueryClient();
+  const [titleId, setTitleId] = useState<string>(OPERATIONAL_TITLE_OPTIONS[0].id);
+  const [assigneeEmail, setAssigneeEmail] = useState("");
+  const [assignmentRole, setAssignmentRole] = useState<"TITLE_READER" | "TITLE_METADATA_EDITOR">("TITLE_METADATA_EDITOR");
+  const [reason, setReason] = useState("");
+  const [revokeReason, setRevokeReason] = useState("Operational access no longer required");
+
+  const assignmentsQ = useQuery({
+    queryKey: ["title-operational-assignments", titleId],
+    queryFn: () => listTitleOperationalAssignments({ data: { titleId } }),
+    enabled: Boolean(titleId),
+    retry: 1,
+  });
+  const grant = useMutation({
+    mutationFn: () => grantTitleOperationalAssignment({
+      data: { titleId, assigneeEmail, assignmentRole, reason },
+    }),
+    onSuccess: (result) => {
+      toast.success(`Operational access granted to ${result.assigneeEmail}`);
+      setAssigneeEmail("");
+      setReason("");
+      void queryClient.invalidateQueries({ queryKey: ["title-operational-assignments", titleId] });
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Assignment failed"),
+  });
+  const revoke = useMutation({
+    mutationFn: (assignmentId: string) => revokeTitleOperationalAssignment({
+      data: { assignmentId, reason: revokeReason },
+    }),
+    onSuccess: () => {
+      toast.success("Operational assignment revoked");
+      void queryClient.invalidateQueries({ queryKey: ["title-operational-assignments", titleId] });
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Revocation failed"),
+  });
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!assigneeEmail.trim() || !reason.trim()) {
+      toast.error("Assignee email and assignment reason are required");
+      return;
+    }
+    grant.mutate();
+  }
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-line bg-surface p-5 sm:p-6" aria-label="Title operational assignments">
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-wider text-accent">Access control</p>
+        <h3 className="mt-1 font-display text-xl font-semibold">Title operational assignments</h3>
+        <p className="mt-1 max-w-3xl text-sm text-muted">
+          Assign verified Creator or Studio accounts to one title at a time. This does not transfer ownership or grant asset, Legal/QC, licensing, finance, publication or Loop playback permissions.
+        </p>
+      </div>
+      <label className="block text-sm">Title
+        <select value={titleId} onChange={(event) => setTitleId(event.target.value)} className="mt-1 h-11 w-full max-w-xl rounded-lg border border-line-strong bg-elevated px-3">
+          {OPERATIONAL_TITLE_OPTIONS.map((title) => <option key={title.id} value={title.id}>{title.name}</option>)}
+        </select>
+      </label>
+      <form onSubmit={submit} className="grid gap-3 rounded-xl border border-line bg-elevated/30 p-4 sm:grid-cols-2">
+        <label className="text-sm sm:col-span-2">Assignee account email
+          <input type="email" required value={assigneeEmail} onChange={(event) => setAssigneeEmail(event.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3" placeholder="creator@example.com" />
+        </label>
+        <label className="text-sm">Assignment role
+          <select value={assignmentRole} onChange={(event) => setAssignmentRole(event.target.value as typeof assignmentRole)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3">
+            <option value="TITLE_METADATA_EDITOR">Metadata editor</option>
+            <option value="TITLE_READER">Read only</option>
+          </select>
+        </label>
+        <label className="text-sm">Reason
+          <input required minLength={3} value={reason} onChange={(event) => setReason(event.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3" placeholder="Document the operational need" />
+        </label>
+        <div className="sm:col-span-2">
+          <Button type="submit" disabled={grant.isPending}>{grant.isPending ? "Granting…" : "Grant title access"}</Button>
+        </div>
+      </form>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-semibold">Assignment history</h4>
+          <span className="text-xs text-muted">{assignmentsQ.isPending ? "Loading…" : assignmentsQ.isError ? "Unavailable" : `${assignmentsQ.data?.assignments.length ?? 0} records`}</span>
+        </div>
+        {assignmentsQ.isError ? <p role="alert" className="text-sm text-accent">Could not load assignment history.</p> : null}
+        {!assignmentsQ.isPending && !assignmentsQ.isError && !assignmentsQ.data?.assignments.length
+          ? <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">No operational assignments recorded for this title.</p>
+          : null}
+        {assignmentsQ.data?.assignments.map((assignment) => (
+          <article key={assignment.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3">
+            <div className="min-w-0">
+              <p className="break-all text-sm font-semibold">{assignment.assigneeEmail}</p>
+              <p className="mt-1 text-xs text-muted">
+                {assignment.assignmentRole === "TITLE_METADATA_EDITOR" ? "Metadata editor" : "Read only"} · {assignment.accountType} · {assignment.status}
+              </p>
+              <p className="mt-1 text-xs text-muted">{assignment.reason}</p>
+              {assignment.revokeReason ? <p className="mt-1 text-xs text-muted">Revocation: {assignment.revokeReason}</p> : null}
+            </div>
+            {assignment.status === "ACTIVE" ? (
+              <Button type="button" variant="outline" disabled={revoke.isPending || !revokeReason.trim()} onClick={() => revoke.mutate(assignment.id)}>
+                {revoke.isPending ? "Revoking…" : "Revoke"}
+              </Button>
+            ) : null}
+          </article>
+        ))}
+        <label className="block max-w-xl text-sm">Revocation reason
+          <input value={revokeReason} onChange={(event) => setRevokeReason(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-elevated px-3" />
+        </label>
+      </div>
+    </section>
+  );
+}
 
 function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
   const releaseTitleIds = new Set([

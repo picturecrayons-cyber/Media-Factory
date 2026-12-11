@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canEditOperationalTitleMetadata, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -307,5 +307,46 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
+  });
+});
+
+
+describe("title-scoped operational assignments", () => {
+  const foreignTitle = { ownerUserId: "canonical-owner", status: "DRAFT" as const };
+
+  it("grants title read only when an explicit operational assignment role is supplied", () => {
+    assert.equal(canReadTitle(creator(), foreignTitle), false);
+    assert.equal(canReadTitle(creator(), foreignTitle, "TITLE_READER"), true);
+    assert.equal(canReadTitle(studio(), foreignTitle, "TITLE_METADATA_EDITOR"), true);
+    assert.equal(canReadTitle(buyer(), foreignTitle, "TITLE_METADATA_EDITOR"), false);
+    assert.equal(canReadTitle(investor(), foreignTitle, "TITLE_METADATA_EDITOR"), false);
+    assert.equal(canReadTitle(viewer(), foreignTitle, "TITLE_METADATA_EDITOR"), true);
+    assert.equal(canReadTitle(actor("unverified", "studio", null, false), foreignTitle, "TITLE_METADATA_EDITOR"), false);
+  });
+
+  it("limits assigned metadata editing to verified Creator/Studio metadata-editor assignments", () => {
+    assert.equal(canEditOperationalTitleMetadata(creator(), "TITLE_METADATA_EDITOR"), true);
+    assert.equal(canEditOperationalTitleMetadata(studio(), "TITLE_METADATA_EDITOR"), true);
+    assert.equal(canEditOperationalTitleMetadata(creator(), "TITLE_READER"), false);
+    assert.equal(canEditOperationalTitleMetadata(buyer(), "TITLE_METADATA_EDITOR"), false);
+    assert.equal(canEditOperationalTitleMetadata(investor(), "TITLE_METADATA_EDITOR"), false);
+    assert.equal(canEditOperationalTitleMetadata(admin(), "TITLE_METADATA_EDITOR"), false);
+    assert.equal(canEditOperationalTitleMetadata(superAdmin(), "TITLE_METADATA_EDITOR"), false);
+    assert.equal(canEditOperationalTitleMetadata(actor("unverified", "studio", null, false), "TITLE_METADATA_EDITOR"), false);
+  });
+
+  it("does not add any legal, QC, licensing, ownership, finance, asset or publication permission", () => {
+    const assigned = creator();
+    for (const permission of [
+      "title.approve", "title.rights_review", "title.qc_review", "title.license",
+      "title.negotiate", "title.deliver", "finance.read", "finance.record_settlement",
+      "loop.publish", "loop.revoke", "loop.certify_playback",
+    ] as const) {
+      assert.equal(hasPermission(assigned, permission), false, permission);
+    }
+    const foreignTitle = { ownerUserId: "canonical-owner", status: "DRAFT" as const };
+    assert.equal(canOperateOnTitle(assigned, foreignTitle, "asset.sign_upload"), false);
+    assert.equal(canOperateOnTitle(assigned, foreignTitle, "asset.sign_download"), false);
+    assert.equal(canMutateTitle(assigned, foreignTitle, "title.update_own", "title.license"), false);
   });
 });
