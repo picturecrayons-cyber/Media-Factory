@@ -331,12 +331,9 @@ export async function verifyDistributionPreflight(
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  const isJananam = title.id === "cb8c141dc72d727a53a4f35d8851e100";
   const commercialTermsValid = isTitleCommercialTermsValid(title.id, commercialTerms);
   if (!commercialTermsValid) {
-    reasons.push(isJananam
-      ? "Jananam's approved TVOD agreement requires 80% rights holder / 20% Crayons Loop."
-      : "Approved title-specific commercial terms must be complete, total 100%, and match the TVOD agreement.");
+    reasons.push("Approved title-specific commercial terms must be complete, total 100%, and match the TVOD agreement.");
   }
 
   return {
@@ -498,7 +495,6 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const isJananam = r.id === "cb8c141dc72d727a53a4f35d8851e100";
         const commercialTermsValid = isTitleCommercialTermsValid(r.id, commercialTerms);
         const gatesReady =
           r.ott_preparation_status === "READY" &&
@@ -541,9 +537,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push(isJananam
-          ? "Jananam requires its approved 80% rights holder / 20% Loop TVOD agreement"
-          : "Approved title-specific commercial terms must match the TVOD agreement and total 100%");
+        if (!commercialTermsValid) blockers.push("Approved title-specific commercial terms must match the TVOD agreement and total 100%");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
