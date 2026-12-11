@@ -12,7 +12,7 @@ import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from
 
 export const Route = createFileRoute("/admin/workstations")({ component: AdminWorkstations });
 
-const TABS = ["Titles", "Concepts", "QC", "Rights", "Assets", "Buyers", "Deliveries", "Audit"] as const;
+const TABS = ["Titles", "Concepts", "QC", "Rights", "Documents", "Assets", "Buyers", "Deliveries", "Audit"] as const;
 type Tab = (typeof TABS)[number];
 
 const STATUS_LABELS: Record<string, string> = {
@@ -83,6 +83,10 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
       ) : activeTab === "Rights" ? (
         <ReviewQueue title="Rights Review" description="Clear ownership, territory, language and window before licensing." titles={rightsQueue}
           canAct={hasPermission(actor, "title.rights_review")} actions={[["APPROVE", "Approve → Licensing"], ["REJECT", "Reject"]]} mutation={review} />
+      ) : activeTab === "Documents" ? (
+        <DocumentReviewDesk titles={data.titles} documents={data.documents ?? []} legal={data.legal}
+          submissions={data.ownerSubmissions ?? []} events={data.ownerSubmissionEvents ?? []}
+          storageChecksEnabled={data.storageChecksEnabled === true} />
       ) : activeTab === "Assets" ? (
         <SimpleTable title="Assets" description={data.assets.length + " base assets · " + data.assetVersions.length + " versioned assets"}
           rows={data.assets} fields={["kind", "s3_key", "content_type", "byte_size"]} />
@@ -128,6 +132,89 @@ function TitleQueue({ titles, review }: { titles: any[]; review: any }) {
       </div>
     </section>
   );
+}
+
+function DocumentReviewDesk({ titles, documents, legal, submissions, events, storageChecksEnabled }: {
+  titles: any[]; documents: any[]; legal: any[]; submissions: any[]; events: any[]; storageChecksEnabled: boolean;
+}) {
+  return (
+    <section className="space-y-4">
+      <SectionHeader title="Document & Ownership Review" description="Read-only evidence inventory. A verified upload is not legal approval and does not create publication rights." />
+      <div className="rounded-xl border border-line bg-surface p-4 text-sm">
+        <p className="font-semibold">Storage verification</p>
+        <p className="mt-1 text-xs text-muted">{storageChecksEnabled ? "Testing-only OCI object checks are enabled for this Preview deployment." : "Live OCI object checks are not enabled here. Database status is shown separately; no Production storage is probed."}</p>
+      </div>
+      {titles.map((title) => {
+        const titleDocs = documents.filter((doc) => doc.title_id === title.id);
+        const titleLegal = legal.filter((item) => item.title_id === title.id);
+        const titleSubmissions = submissions.filter((item) => item.title_id === title.id);
+        const titleEvents = events.filter((item) => item.title_id === title.id);
+        return (
+          <article key={title.id} className="space-y-3 rounded-2xl border border-line bg-surface p-4">
+            <header className="flex flex-wrap items-start justify-between gap-2">
+              <div><h4 className="font-semibold">{title.name}</h4><p className="mt-1 text-xs text-muted">Owner account: {title.owner_account_type || "Unknown"} · Organization: {title.owner_organization_id ? "Assigned" : "Not assigned"} · {title.status}</p></div>
+              <span className="text-xs text-muted">{titleDocs.length} document record(s)</span>
+            </header>
+            <div className="space-y-2">
+              {titleDocs.length ? titleDocs.map((doc) => (
+                <div key={doc.id + ":" + title.id} className="rounded-xl border border-line p-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0"><p className="break-words text-sm font-medium">{doc.file_name}</p><p className="mt-1 text-xs text-muted">{doc.document_type} · {doc.content_type || "Unknown type"} · {formatDocumentBytes(doc.byte_size)}</p></div>
+                    <span className="text-xs font-semibold">{doc.status}</span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+                    <span>Title link: {doc.link_id ? "LINKED" : "MISSING"}</span>
+                    <span>Storage object: {storageStatusLabel(doc.storageStatus)}</span>
+                    {doc.verified_at ? <span>Record verified: {new Date(doc.verified_at).toLocaleString()}</span> : null}
+                    {doc.storageByteSize != null ? <span>Object size: {formatDocumentBytes(doc.storageByteSize)}</span> : null}
+                  </div>
+                  {!doc.link_id ? <p className="mt-2 text-xs text-amber-600">This owner document is not formally linked to this title. No link was created automatically.</p> : null}
+                </div>
+              )) : <p className="rounded-xl border border-dashed border-line p-3 text-xs text-muted">No uploaded document is associated with this title owner or linked to this title.</p>}
+            </div>
+            <div className="grid gap-3 lg:grid-cols-2">
+              <section className="rounded-xl border border-line p-3">
+                <h5 className="text-xs font-semibold uppercase tracking-wider text-muted">Legal review history</h5>
+                {titleLegal.length ? titleLegal.map((item) => <div key={item.id} className="mt-2 border-t border-line pt-2 text-xs">
+                  <p className="font-semibold">{item.status} · {item.classification || "Unclassified"}</p>
+                  <p className="mt-1 text-muted">Reviewer: {item.reviewed_by ? "Recorded" : "Not recorded"} · Reviewed: {item.reviewed_at ? new Date(item.reviewed_at).toLocaleString() : "Not reviewed"}</p>
+                  <p className="mt-2 font-medium">Evidence / restrictions</p>
+                  <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words text-[11px] text-muted">{JSON.stringify({ evidence: item.evidence, restrictions: item.restrictions }, null, 2)}</pre>
+                </div>) : <p className="mt-2 text-xs text-muted">No legal case recorded.</p>}
+              </section>
+              <section className="rounded-xl border border-line p-3">
+                <h5 className="text-xs font-semibold uppercase tracking-wider text-muted">Owner submissions & decisions</h5>
+                {titleSubmissions.length ? titleSubmissions.map((item) => <div key={item.id} className="mt-2 border-t border-line pt-2 text-xs">
+                  <p className="font-semibold">Submission: {item.submission_status}</p>
+                  <p className="mt-1 text-muted">Submitted: {item.submitted_at ? new Date(item.submitted_at).toLocaleString() : "Not submitted"}</p>
+                  <pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap break-words text-[11px] text-muted">{JSON.stringify(item.details, null, 2)}</pre>
+                </div>) : <p className="mt-2 text-xs text-muted">No owner submission record.</p>}
+                {titleEvents.length ? <div className="mt-3 border-t border-line pt-2"><p className="font-medium">Event history</p>{titleEvents.map((event) => <p key={event.id} className="mt-1 text-xs text-muted">{new Date(event.created_at).toLocaleString()} · {event.submission_kind} · {event.action} · {event.from_status || "—"} → {event.to_status}{event.reason ? " · " + event.reason : ""}</p>)}</div> : null}
+              </section>
+            </div>
+          </article>
+        );
+      })}
+      {!titles.length ? <Empty text="No title records are available for document review." /> : null}
+      <p className="text-xs text-muted">This screen is read-only. It does not approve evidence, alter title rights, create title-document links, issue rights grants, or authorize publication.</p>
+    </section>
+  );
+}
+
+function storageStatusLabel(status: string) {
+  if (status === "AVAILABLE") return "OBJECT PRESENT · SIZE / TYPE CHECKED";
+  if (status === "MISSING") return "OBJECT NOT FOUND";
+  if (status === "MISMATCH") return "OBJECT METADATA MISMATCH";
+  if (status === "UNAVAILABLE") return "CHECK FAILED / UNAVAILABLE";
+  return "NOT CHECKED";
+}
+
+function formatDocumentBytes(value: unknown) {
+  const bytes = Number(value);
+  if (!Number.isFinite(bytes) || bytes < 0) return "Size unknown";
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+  return (bytes / (1024 * 1024)).toFixed(1) + " MB";
 }
 
 function DuplicateReviewSection() {
