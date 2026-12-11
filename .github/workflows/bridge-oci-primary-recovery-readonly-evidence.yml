@@ -1,0 +1,80 @@
+name: Bridge OCI Primary and Recovery Read-only Evidence Inventory
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_primary_bucket:
+        description: "Type bucket-20260526-1544 exactly"
+        required: true
+        type: string
+      confirm_recovery_bucket:
+        description: "Type crayons-bridge-recovery exactly"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bridge-oci-primary-recovery-readonly-evidence
+  cancel-in-progress: false
+
+jobs:
+  inventory:
+    if: ${{ inputs.confirm_primary_bucket == 'bucket-20260526-1544' && inputs.confirm_recovery_bucket == 'crayons-bridge-recovery' }}
+    environment: bridge-production-storage-readonly
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Validate protected read-only credentials and encrypted-report recipient
+        env:
+          OCI_TENANCY_OCID: ${{ secrets.PRODUCTION_OCI_TENANCY_OCID }}
+          OCI_PRIMARY_USER_OCID: ${{ secrets.PRODUCTION_OCI_USER_OCID }}
+          OCI_PRIMARY_FINGERPRINT: ${{ secrets.PRODUCTION_OCI_FINGERPRINT }}
+          OCI_PRIMARY_PRIVATE_KEY: ${{ secrets.PRODUCTION_OCI_PRIVATE_KEY }}
+          OCI_NAMESPACE: ${{ secrets.PRODUCTION_OCI_NAMESPACE }}
+          OCI_RECOVERY_USER_OCID: ${{ secrets.PRODUCTION_OCI_RECOVERY_USER_OCID }}
+          OCI_RECOVERY_FINGERPRINT: ${{ secrets.PRODUCTION_OCI_RECOVERY_FINGERPRINT }}
+          OCI_RECOVERY_PRIVATE_KEY: ${{ secrets.PRODUCTION_OCI_RECOVERY_PRIVATE_KEY }}
+          OCI_EVIDENCE_RECIPIENT_PUBLIC_KEY: ${{ secrets.PRODUCTION_OCI_EVIDENCE_RECIPIENT_PUBLIC_KEY }}
+        run: |
+          set -eu
+          test -n "$OCI_TENANCY_OCID" || { echo "Missing protected secret: PRODUCTION_OCI_TENANCY_OCID"; exit 1; }
+          test -n "$OCI_PRIMARY_USER_OCID" || { echo "Missing protected secret: PRODUCTION_OCI_USER_OCID"; exit 1; }
+          test -n "$OCI_PRIMARY_FINGERPRINT" || { echo "Missing protected secret: PRODUCTION_OCI_FINGERPRINT"; exit 1; }
+          test -n "$OCI_PRIMARY_PRIVATE_KEY" || { echo "Missing protected secret: PRODUCTION_OCI_PRIVATE_KEY"; exit 1; }
+          test -n "$OCI_NAMESPACE" || { echo "Missing protected secret: PRODUCTION_OCI_NAMESPACE"; exit 1; }
+          test -n "$OCI_RECOVERY_USER_OCID" || { echo "Missing protected secret: PRODUCTION_OCI_RECOVERY_USER_OCID"; exit 1; }
+          test -n "$OCI_RECOVERY_FINGERPRINT" || { echo "Missing protected secret: PRODUCTION_OCI_RECOVERY_FINGERPRINT"; exit 1; }
+          test -n "$OCI_RECOVERY_PRIVATE_KEY" || { echo "Missing protected secret: PRODUCTION_OCI_RECOVERY_PRIVATE_KEY"; exit 1; }
+          test -n "$OCI_EVIDENCE_RECIPIENT_PUBLIC_KEY" || { echo "Missing protected secret: PRODUCTION_OCI_EVIDENCE_RECIPIENT_PUBLIC_KEY"; exit 1; }
+          test "$OCI_PRIMARY_USER_OCID" != "$OCI_RECOVERY_USER_OCID" || { echo "Primary and Recovery principals must be distinct"; exit 1; }
+      - name: Validate inventory script syntax
+        run: node --check scripts/oci-primary-recovery-readonly-evidence.mjs
+      - name: Read-only Primary and Recovery configuration/IAM inventory
+        env:
+          OCI_TENANCY_OCID: ${{ secrets.PRODUCTION_OCI_TENANCY_OCID }}
+          OCI_PRIMARY_USER_OCID: ${{ secrets.PRODUCTION_OCI_USER_OCID }}
+          OCI_PRIMARY_FINGERPRINT: ${{ secrets.PRODUCTION_OCI_FINGERPRINT }}
+          OCI_PRIMARY_PRIVATE_KEY: ${{ secrets.PRODUCTION_OCI_PRIVATE_KEY }}
+          OCI_RECOVERY_USER_OCID: ${{ secrets.PRODUCTION_OCI_RECOVERY_USER_OCID }}
+          OCI_RECOVERY_FINGERPRINT: ${{ secrets.PRODUCTION_OCI_RECOVERY_FINGERPRINT }}
+          OCI_RECOVERY_PRIVATE_KEY: ${{ secrets.PRODUCTION_OCI_RECOVERY_PRIVATE_KEY }}
+          OCI_REGION: ap-mumbai-1
+          OCI_NAMESPACE: ${{ secrets.PRODUCTION_OCI_NAMESPACE }}
+          OCI_PRIMARY_BUCKET: bucket-20260526-1544
+          OCI_RECOVERY_BUCKET: crayons-bridge-recovery
+          OCI_EVIDENCE_RECIPIENT_PUBLIC_KEY: ${{ secrets.PRODUCTION_OCI_EVIDENCE_RECIPIENT_PUBLIC_KEY }}
+        run: node scripts/oci-primary-recovery-readonly-evidence.mjs
+      - name: Upload encrypted evidence artifact only
+        if: success() && hashFiles('oci-primary-recovery-evidence.enc') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: bridge-oci-primary-recovery-readonly-evidence-encrypted
+          path: oci-primary-recovery-evidence.enc
+          if-no-files-found: error
+          retention-days: 14
