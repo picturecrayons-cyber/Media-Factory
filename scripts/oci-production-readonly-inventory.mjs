@@ -20,7 +20,7 @@ function required(name) {
 function normalizePrivateKey(value) {
   let key = value.trim();
   if (key.startsWith('"') && key.endsWith('"')) {
-    try { const parsed = JSON.parse(key); if (typeof parsed === "string") key = parsed; } catch {}
+    try { const parsed = JSON.parse(key); if (typeof parsed === "string") key = parsed; } catch (error) { if (!(error instanceof SyntaxError)) throw error; }
   }
   return key.replaceAll("\\r\\n", "\n").replaceAll("\\n", "\n").replace(/^\\uFEFF/, "").replace(/^\uFEFF/, "");
 }
