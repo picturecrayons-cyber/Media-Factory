@@ -54,6 +54,7 @@ const CANDIDATE_MIGRATIONS = new Set([
   "20261209123000_bridge_authoritative_rights_oci_provenance.sql",
   "20261211044926_bridge_title_operational_assignments_20261211.sql",
   "20261211050454_bridge_title_operational_assignments_explicit_deny_20261211.sql",
+  "20261211050959_bridge_title_operational_assignments_rls_reconcile_20261211.sql",
 ]);
 const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
@@ -761,7 +762,7 @@ try {
       exists (
         select 1 from pg_policy p
         where p.polrelid = 'public.bridge_titles'::regclass
-          and p.polname = 'bridge_titles_authorized_select'
+          and p.polname = 'bridge_titles_operational_assignment_select'
           and p.polcmd = 'r'
           and p.polroles = ARRAY[(select oid from pg_roles where rolname = 'authenticated')]
           and position('has_title_operational_access' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
@@ -779,7 +780,7 @@ try {
       has_function_privilege('authenticated', p.oid, 'EXECUTE') as helper_executable_by_authenticated,
       array_to_string(p.proconfig, ',') as helper_config
     from pg_class c
-    join pg_proc p on p.oid = 'bridge_private.has_title_operational_access(text)'::regprocedure
+    join pg_proc p on p.oid = 'private.bridge_has_title_operational_access(text)'::regprocedure
     where c.oid = 'public.bridge_title_operational_assignments'::regclass
   `);
   const assignmentSecurity = operationalAssignmentSecurity.rows[0];
