@@ -76,6 +76,7 @@ const TEMPLATES: Record<string, Array<{ key: string; label: string; role: TitleE
     { key: "ARTWORK_ASSET_VERSION", label: "Current poster and artwork version reference", role: "QC" },
     { key: "OTT_PACKAGING_METADATA", label: "OTT packaging and metadata", role: "DISTRIBUTION" },
     { key: "DELIVERY_STORAGE_EVIDENCE", label: "Delivery and storage evidence", role: "DISTRIBUTION" },
+  ],
   koodal: [
     { key: "FIRST_PARTY_OWNERSHIP_DECLARATION", label: "First-party ownership declaration", role: "LEGAL" },
     { key: "PRODUCER_BANNER_PROOF", label: "Producer and banner proof", role: "LEGAL" },
