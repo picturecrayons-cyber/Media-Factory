@@ -60,19 +60,21 @@ export const reviewLegalEvidence = createServerFn({ method: "POST" })
           from bridge_production_assets
           where id::text = ${data.documentId}
             and title_id = ${data.titleId}
+            and file_size > 0
+            and uploaded_by is not null
           limit 1
         `;
         if (!asset) throw new Error("Production evidence asset does not belong to this title");
       }
 
-      // The database trigger independently enforces Legal Reviewer/Super Admin
-      // identity and prevents the owner/uploader from reviewing their own evidence.
+      // The database trigger independently enforces Legal Reviewer-only identity
+      // and prevents the owner/uploader from reviewing their own evidence.
       const [review] = await tx<{ id: string; reviewed_at: string | Date }>`
         insert into bridge_legal_evidence_reviews (
-          title_id, source_kind, document_id, decision, reason, reviewer_user_id
+          title_id, source_kind, document_id, decision, reason, reviewer_user_id, reviewer_role
         ) values (
           ${data.titleId}, ${data.sourceKind}, ${data.documentId},
-          ${data.decision}, ${data.reason}, ${actor.userId}
+          ${data.decision}, ${data.reason}, ${actor.userId}, 'LEGAL'
         )
         returning id, reviewed_at
       `;
