@@ -106,6 +106,7 @@ function harness(
     zod: { z },
     "@/lib/auth/middleware": { authMiddleware: {} },
     "@/lib/db": { getSql: async () => sql },
+    "@/lib/bridge/env": { bridgeEnv: { ociBucket: () => "primary" } },
     "./rbac": { assertPermission: () => { if (!allowed) throw new Error("Forbidden"); } },
     "./session": { requireVerifiedActor: async () => ({ userId: "operator", emailVerified: true }) },
     "./guards": { assertNotDevUser: () => {} },
