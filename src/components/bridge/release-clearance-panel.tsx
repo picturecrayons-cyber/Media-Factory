@@ -150,9 +150,17 @@ export function ReleaseClearancePanel({
     item.legal_review_decision === "ACCEPTED_AS_EVIDENCE" && !item.revoked_at,
   );
   const activeGrants = grants.filter((grant) =>
-    grant.status === "VALID" && new Date(grant.window_end).getTime() > Date.now(),
+    grant.status === "VALID" &&
+    Boolean(grant.window_start && grant.window_end) &&
+    new Date(grant.window_start).getTime() <= Date.now() &&
+    new Date(grant.window_end).getTime() > Date.now(),
   );
-  const conflictingGrants = activeGrants.length > 1;
+  const languageMismatchGrants = activeGrants.filter((grant) =>
+    !grant.languages.some((language) =>
+      language.trim().toLocaleLowerCase() === title.language.trim().toLocaleLowerCase()
+    ),
+  );
+  const conflictingGrants = activeGrants.length > 1 || languageMismatchGrants.length > 0;
   const hasCommercialTerms = grants.some((grant) =>
     Array.isArray(grant.evidence) && grant.evidence.some((entry) =>
       Boolean(entry.commercialTerms && typeof entry.commercialTerms === "object"),
@@ -188,8 +196,14 @@ export function ReleaseClearancePanel({
     },
     {
       label: "Rights scope and active window",
-      status: canSeeLegal ? (conflictingGrants ? "CONFLICT" : activeGrants.length ? "RECORDED-UNVERIFIED" : grants.length ? "BLOCKED" : "MISSING") : "NOT TESTED",
-      detail: canSeeLegal ? (grants.length ? grants.map((grant) => `${grant.status} · ${(grant.territories ?? []).join(", ") || "territory missing"} · ${(grant.languages ?? []).join(", ") || "language missing"} · ${grant.exclusivity} · ${grant.window_start} – ${grant.window_end}`).join(" | ") : "No rights-grant records are visible to this role.") : "Rights scope is not exposed to this role.",
+      status: canSeeLegal ? (languageMismatchGrants.length || conflictingGrants ? "CONFLICT" : activeGrants.length ? "RECORDED-UNVERIFIED" : grants.length ? "BLOCKED" : "MISSING") : "NOT TESTED",
+      detail: canSeeLegal ? (
+        languageMismatchGrants.length
+          ? `Canonical title language is ${title.language}. Active grant language conflict: ${languageMismatchGrants.map((grant) => grant.languages.join(", ") || "language missing").join("; ")}. These grants cannot authorize this title.`
+          : grants.length
+            ? grants.map((grant) => `${grant.status} · ${(grant.territories ?? []).join(", ") || "territory missing"} · ${(grant.languages ?? []).join(", ") || "language missing"} · ${grant.exclusivity} · ${grant.window_start} – ${grant.window_end}`).join(" | ")
+            : "No rights-grant records are visible to this role."
+      ) : "Rights scope is not exposed to this role.",
       source: "All visible Bridge rights-grant records",
       updatedAt: null,
     },
@@ -273,9 +287,17 @@ export function ReleaseClearancePanel({
       </div>
 
       <div className="rounded-xl border border-line p-3 text-xs text-muted">
-        <strong>{title.name}</strong> · {title.status} · {title.language}
+        <strong>{title.name}</strong> · {title.status} · Original language: <strong>{title.language}</strong>
         {isOwner ? " · Owner view: confidential reviewer notes and restricted records are hidden." : ""}
       </div>
+      {canSeeLegal && languageMismatchGrants.length ? (
+        <div role="alert" className="rounded-xl border border-amber-500/50 bg-amber-500/5 p-4">
+          <p className="text-sm font-semibold text-amber-700">Rights-language conflict · publication blocked</p>
+          <p className="mt-1 text-xs leading-relaxed text-muted">
+            This title is recorded as {title.language}. The active grant language does not match. Do not reuse or approve that grant for this title. Obtain the executed agreement and ownership evidence, then submit a separate title-specific rights proposal for independent review.
+          </p>
+        </div>
+      ) : null}
 
       <div className="space-y-2">
         {rows.map((row) => (
