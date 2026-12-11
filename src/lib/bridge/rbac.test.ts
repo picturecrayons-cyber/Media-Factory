@@ -300,12 +300,21 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
+  it("allows the explicit global Super Admin grant on Studio and independent-creator accounts only", () => {
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
+    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
+    assert.equal(isValidInternalRoleAssignment("studio", "viewer"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
+  });
+
+  it("Studio Super Admin has global dashboard and staff permissions without requiring an organization ID", () => {
+    const studioSuperAdmin = actor("studio-super-admin", "studio", "super_admin");
+    assert.equal(canAccessDashboard(studioSuperAdmin), true);
+    assert.equal(workspaceHome(studioSuperAdmin), "/dashboard");
+    assert.equal(hasPermission(studioSuperAdmin, "title.approve"), true);
+    assert.equal(hasPermission(studioSuperAdmin, "loop.publish"), true);
   });
 });
