@@ -424,7 +424,7 @@ export const finalizeTitleEvidenceUpload = createServerFn({ method: "POST" })
         insert into bridge_title_evidence_events
           (title_id, requirement_id, document_id, actor_user_id, event_type, event_data)
         values (${title.id}, ${data.requirementId}::uuid, ${data.documentId}, ${actor.userId}, 'DOCUMENT_RECEIVED',
-          jsonb_build_object('sha256', ${data.sha256}, 'bytes', ${doc.byte_size}))
+          jsonb_build_object('sha256', ${data.sha256}::text, 'bytes', ${doc.byte_size}::bigint))
       `;
       await writeAudit({
         actorUserId: actor.userId, action: "title_evidence.document_received",
@@ -504,7 +504,7 @@ export const decideTitleEvidence = createServerFn({ method: "POST" })
           (title_id, requirement_id, document_id, actor_user_id, event_type, event_data)
         values (${data.titleId}, ${row.id}::uuid, ${row.latest_document_id}, ${actor.userId},
           ${data.decision === "VERIFIED" ? "DOCUMENT_VERIFIED" : "DOCUMENT_REJECTED"},
-          jsonb_build_object('reviewerRole', ${row.reviewer_role}, 'decision', ${decision}, 'note', ${data.note}, 'ownerCorrectionNote', ${data.ownerCorrectionNote ?? null}))
+          jsonb_build_object('reviewerRole', ${row.reviewer_role}::text, 'decision', ${decision}::text, 'note', ${data.note}::text, 'ownerCorrectionNote', ${data.ownerCorrectionNote ?? null}::text))
       `;
       await writeAudit({
         actorUserId: actor.userId, action: `title_evidence.${data.decision.toLowerCase()}`,
