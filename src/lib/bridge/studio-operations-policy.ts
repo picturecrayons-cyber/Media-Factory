@@ -21,3 +21,9 @@ export function isValidScheduleWindow(startsAt: string | Date, endsAt: string | 
   const end = new Date(endsAt).getTime();
   return Number.isFinite(start) && Number.isFinite(end) && end > start;
 }
+
+export function studioScheduleDateKey(value: string | Date | null | undefined): string {
+  if (value == null) return "";
+  const parsed = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(parsed.getTime()) ? String(value).slice(0, 10) : parsed.toISOString().slice(0, 10);
+}
