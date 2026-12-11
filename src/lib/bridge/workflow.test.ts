@@ -167,15 +167,22 @@ const license = {
   ownershipReference: "ownership-123",
   rightsOwnerSharePct: 80,
   distributorSharePct: 20,
+  exploitationModel: "TVOD",
+  agreementVersion: "title-123-digital-tvod-v1",
 };
 
-test("owner acceptance locks WORLDWIDE, Malayalam and a valid future rights window", () => {
+test("owner acceptance preserves each title's saved rights scope and future window", () => {
   const now = Date.parse("2026-12-10T00:00:00.000Z");
   const base = { territories: ["WORLDWIDE"], languages: ["Malayalam"], windowStart: "2026-01-01T00:00:00.000Z", windowEnd: "2031-01-01T00:00:00.000Z" };
-  assert.equal(policy.ownerAcceptanceMatchesRightsScope(base, now), true);
-  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, territories: ["IN"] }, now), false);
-  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, languages: ["English"] }, now), false);
-  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, windowEnd: "2026-06-01T00:00:00.000Z" }, now), false);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope(base, now, policy.JANANAM_TITLE_ID), true);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, territories: ["IN"] }, now, policy.JANANAM_TITLE_ID), false);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, languages: ["English"] }, now, policy.JANANAM_TITLE_ID), false);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, windowEnd: "2026-06-01T00:00:00.000Z" }, now, policy.JANANAM_TITLE_ID), false);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, windowStart: null }, now, policy.JANANAM_TITLE_ID), false);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, windowEnd: null }, now, "f15e0a5385aaf8365f6ad730de747da0"), false);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, windowStart: "2032-01-01T00:00:00.000Z", windowEnd: "2031-01-01T00:00:00.000Z" }, now, "858f0ec5a11bc9acd2e9c20266541a3a"), false);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, territories: ["IN"], languages: ["Telugu"] }, now, "f15e0a5385aaf8365f6ad730de747da0"), true);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, territories: ["IN"], languages: ["Malayalam"] }, now, "858f0ec5a11bc9acd2e9c20266541a3a"), true);
 });
 
 test("QC review advances to RIGHTS_REVIEW while generic Legal approval is disabled", async () => {
@@ -279,15 +286,34 @@ test("an audit failure rolls back review records and lifecycle", async () => {
     await f.db.close();
   }
 });
-test("license constraints reject unsupported territory, bad window and invalid share totals", () => {
+test("licence schema isolates Jananam's fixed 80:20 TVOD terms from other titles", () => {
   assert.equal(policy.loopLicenseInput.safeParse(license).success, true);
-  for (const data of [
-    { ...license, territories: ["IN"] },
-    { ...license, languages: ["English"] },
-    { ...license, windowEnd: license.windowStart },
-    { ...license, distributorSharePct: 30 },
-  ])
-    assert.equal(policy.loopLicenseInput.safeParse(data).success, false);
+  const pranayam = {
+    ...license,
+    titleId: "f15e0a5385aaf8365f6ad730de747da0",
+    territories: ["IN"],
+    languages: ["Telugu"],
+    rightsOwnerSharePct: 65,
+    distributorSharePct: 35,
+    agreementVersion: "pranayam-telugu-digital-v1",
+  };
+  const malayalakkara = {
+    ...license,
+    titleId: "858f0ec5a11bc9acd2e9c20266541a3a",
+    territories: ["IN"],
+    languages: ["Malayalam"],
+    rightsOwnerSharePct: 70,
+    distributorSharePct: 30,
+    agreementVersion: "malayalakkara-digital-v1",
+  };
+  assert.equal(policy.loopLicenseInput.safeParse(pranayam).success, true);
+  assert.equal(policy.loopLicenseInput.safeParse(malayalakkara).success, true);
+  assert.equal(policy.loopLicenseInput.safeParse({ ...pranayam, distributorSharePct: 30 }).success, false);
+  const jananam = { ...license, titleId: policy.JANANAM_TITLE_ID, agreementVersion: policy.JANANAM_AGREEMENT_VERSION };
+  assert.equal(policy.loopLicenseInput.safeParse(jananam).success, true);
+  assert.equal(policy.loopLicenseInput.safeParse({ ...jananam, rightsOwnerSharePct: 65, distributorSharePct: 35 }).success, false);
+  assert.equal(policy.loopLicenseInput.safeParse({ ...jananam, exploitationModel: "SVOD" }).success, false);
+  assert.equal(policy.loopLicenseInput.safeParse({ ...pranayam, windowEnd: license.windowStart }).success, false);
   assert.equal(policy.publicationIsActive("REVOKED", null, null), false);
   assert.equal(policy.publicationIsActive("AUTHORIZED", null, "2000-01-01"), false);
 });

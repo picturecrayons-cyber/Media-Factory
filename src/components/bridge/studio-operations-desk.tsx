@@ -191,7 +191,7 @@ export function StudioOperationsDesk() {
           {events.length ? <div className="grid gap-3 lg:grid-cols-2">
             {events.map((event: any) => {
               const matchingDit = ditSessions.filter((session: any) =>
-                session.title_id === event.title_id && String(session.shoot_date).slice(0, 10) === String(event.starts_at).slice(0, 10));
+                session.title_id === event.title_id && new Date(session.shoot_date).toISOString().slice(0, 10) === new Date(event.starts_at).toISOString().slice(0, 10));
               return (
                 <article key={event.id} className="rounded-2xl border border-line p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">

@@ -92,7 +92,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
       where (lt.bridge_title_id = ${data.titleId} or bp.title_id = ${data.titleId})
         and e.received_at >= ${data.periodStart}::timestamptz
         and e.received_at < ${data.periodEnd}::timestamptz
-      order by e.received_at,e.event_id
+      order by e.received_at::text,e.event_id
     `;
     const providerEvidence: Array<{
       paymentId: string; orderId: string | null; status: string | null; currency: string | null;
@@ -238,7 +238,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
         providerFeeTax: providerFeeTaxTotal,
         chargebacks: chargebackTotal,
         settlements: amount("SETTLEMENT"),
-        netAfterRecordedDeductions: revenueTotal - refundTotal - taxTotal - providerFeeTotal - providerFeeTaxTotal - chargebackTotal,
+        netAfterRecordedDeductions: revenueTotal - refundTotal - taxTotal - providerFeeTotal - chargebackTotal,
       },
       loopPaymentEvents: loopEvents.map((event) => ({
         eventId: event.event_id,

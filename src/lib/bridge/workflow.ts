@@ -45,7 +45,7 @@ export async function saveLoopLicense(
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
-      '["CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},${data.exclusivity},
+      ${JSON.stringify(["CRAYONS_LOOP",data.exploitationModel])}::jsonb,${data.windowStart},${data.windowEnd},${data.exclusivity},
       ${JSON.stringify([
         {
           agreementReference: data.agreementReference,
@@ -53,6 +53,8 @@ export async function saveLoopLicense(
           commercialTerms: {
             rightsOwnerSharePct: data.rightsOwnerSharePct,
             distributorSharePct: data.distributorSharePct,
+            exploitationModel: data.exploitationModel,
+            agreementVersion: data.agreementVersion,
           },
         },
       ])}::jsonb,'DRAFT',${actor.userId}) returning id`;
@@ -233,8 +235,9 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
 
     const legal = canReadLegal ? await sql<{
       status: string;
-      reviewed_at: string | Date;
-    }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
+      reviewed_at: string | Date | null;
+      evidence: Array<{ grantId?: string }> | null;
+    }>`select status,reviewed_at,evidence from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 20` : [];
 
     return {
       owner: ownerProfile[0] ?? null,
@@ -259,7 +262,15 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         ? { ...qcFindings[0], reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString() }
         : qcStatus[0] ? { status: qcStatus[0].status, reviewer_findings: [] } : null,
       legal: canReadLegal && legal[0]
-        ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
+        ? {
+            status: legal[0].status,
+            reviewed_at: legal[0].reviewed_at ? new Date(legal[0].reviewed_at).toISOString() : null,
+            grantIds: [...new Set(legal
+              .filter((item) => item.status === "APPROVED")
+              .flatMap((item) => Array.isArray(item.evidence)
+                ? item.evidence.map((entry) => entry.grantId).filter((id): id is string => typeof id === "string")
+                : []))],
+          }
         : null,
     };
   });
