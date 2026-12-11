@@ -459,12 +459,21 @@ export const decideTitleEvidence = createServerFn({ method: "POST" })
       const rows = await tx<{
         id: string; reviewer_role: TitleEvidenceReviewRole; status: string;
         latest_document_id: string | null; owner_user_id: string; uploaded_by: string | null;
-      }>`
+        owner_organization_id: string | null; reviewer_organization_id: string | null;
+        grant_author_id: string | null;
+      }` 
         select r.id, r.reviewer_role, r.status, r.latest_document_id,
-          t.owner_user_id, d.created_by as uploaded_by
+          t.owner_user_id, t.owner_organization_id, d.created_by as uploaded_by,
+          reviewer.organization_id as reviewer_organization_id,
+          grant.created_by as grant_author_id
         from bridge_title_evidence_requirements r
         join bridge_titles t on t.id = r.title_id
         left join bridge_creator_documents d on d.id = r.latest_document_id
+        left join bridge_profiles reviewer on reviewer.user_id = ${actor.userId}
+        left join bridge_rights_grants grant on grant.id = (
+          select g.id from bridge_rights_grants g
+          where g.title_id = t.id order by g.created_at desc limit 1
+        )
         where r.id = ${data.requirementId}::uuid and r.title_id = ${data.titleId}
         for update of r
       `;
@@ -480,10 +489,20 @@ export const decideTitleEvidence = createServerFn({ method: "POST" })
         ) as active
       `;
       if (!canReviewTitleEvidence({
-        actor, reviewerRole: row.reviewer_role, assigned: Boolean(assigned[0]?.active),
-        ownerUserId: row.owner_user_id, uploadedBy: row.uploaded_by,
+        actor,
+        reviewerRole: row.reviewer_role,
+        assigned: Boolean(assigned[0]?.active),
+        ownerUserId: row.owner_user_id,
+        uploadedBy: row.uploaded_by,
+        ownerOrganizationId: row.owner_organization_id,
+        reviewerOrganizationId: row.reviewer_organization_id,
+        organizationConflictChecked: row.reviewer_organization_id !== undefined,
       })) {
+
         throw new Error("Reviewer is not independently authorized for this title and evidence discipline");
+      }
+      if (row.grant_author_id === actor.userId) {
+        throw new Error("The rights-grant author cannot review evidence for that grant");
       }
       const decision = data.decision === "VERIFIED" ? "ACCEPTED_AS_EVIDENCE" : "REQUEST_CHANGES";
       await tx`
