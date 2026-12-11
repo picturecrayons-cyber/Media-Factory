@@ -82,12 +82,35 @@ function buildWorkflowHandler() {
     "./rbac": rbac,
     "./titles": {
       loadTitle: async (titleId: string) => {
-        const isStudioTitle = titleId === "studio-title";
+        const ownership = {
+          "studio-title": {
+            ownerUserId: "studio-user",
+            ownerAccountType: "studio",
+            ownerOrganizationId: studioOrg,
+          },
+          "shared-studio-title": {
+            ownerUserId: "studio-colleague",
+            ownerAccountType: "studio",
+            ownerOrganizationId: studioOrg,
+          },
+          "foreign-studio-title": {
+            ownerUserId: "foreign-studio",
+            ownerAccountType: "studio",
+            ownerOrganizationId: "22222222-2222-4222-8222-222222222222",
+          },
+          "foreign-creator-title": {
+            ownerUserId: "foreign-creator",
+            ownerAccountType: "independent_creator",
+            ownerOrganizationId: null,
+          },
+        }[titleId] ?? {
+          ownerUserId: "creator-user",
+          ownerAccountType: "independent_creator",
+          ownerOrganizationId: null,
+        };
         return {
           id: titleId,
-          ownerUserId: isStudioTitle ? "studio-user" : "creator-user",
-          ownerAccountType: isStudioTitle ? "studio" : "independent_creator",
-          ownerOrganizationId: isStudioTitle ? studioOrg : null,
+          ...ownership,
           status: "LIVE_FOR_BUYERS",
         };
       },
@@ -131,7 +154,10 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
 
   const roles = [
     { name: "Creator", actor: creator, titleId: "creator-title", legal: false, qc: false, denied: false },
+    { name: "Creator cross-owner title", actor: creator, titleId: "foreign-creator-title", legal: false, qc: false, denied: true },
     { name: "Studio", actor: studio, titleId: "studio-title", legal: false, qc: false, denied: false },
+    { name: "Studio same-organization title", actor: studio, titleId: "shared-studio-title", legal: false, qc: false, denied: false },
+    { name: "Studio cross-organization title", actor: studio, titleId: "foreign-studio-title", legal: false, qc: false, denied: true },
     { name: "Buyer", actor: buyer, titleId: "creator-title", legal: false, qc: false, denied: true },
     { name: "Investor", actor: investor, titleId: "creator-title", legal: false, qc: false, denied: true },
     { name: "Admin", actor: admin, titleId: "creator-title", legal: true, qc: true, denied: false },
