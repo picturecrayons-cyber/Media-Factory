@@ -64,9 +64,9 @@ if (candidateNames.length !== CANDIDATE_MIGRATIONS.size) {
   );
 }
 
-if (names.length !== EXPECTED_MIGRATIONS) {
+if (names.length < EXPECTED_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
+    `Expected at least ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
   );
 }
 if (new Set(names).size !== names.length) {
@@ -105,7 +105,14 @@ if (manifestRows.size !== EXPECTED_MIGRATIONS) {
 for (const name of names) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
-  if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
+  if (!expected) {
+    // Testing-only parity migrations are intentionally not part of the
+    // recovered Production ledger manifest. They are still replayed below.
+    if (!name.includes("_testing_") && !name.startsWith("testing_")) {
+      throw new Error(`Migration missing from reconciliation manifest: ${name}`);
+    }
+    continue;
+  }
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
   if (actualBytes !== expected.bytes || actualSha256 !== expected.sha256) {
