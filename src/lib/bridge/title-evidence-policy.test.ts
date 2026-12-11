@@ -1,7 +1,12 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { canInspectTitleEvidence, canReviewTitleEvidence, isTitleEvidenceChecklistReady, requiredProfileRole } from "./title-evidence-policy.ts";
 
+const titleEvidenceSource = readFileSync(new URL("./title-evidence.ts", import.meta.url), "utf8");
+
+const buyer = { userId: "buyer", internalRole: null };
+const investor = { userId: "investor", internalRole: null };
 const creator = { userId: "creator", internalRole: null };
 const legal = { userId: "legal-1", internalRole: "legal_reviewer" };
 const qc = { userId: "qc-1", internalRole: "qc_reviewer" };
@@ -49,4 +54,24 @@ test("Loop evidence gate fails closed until every title requirement is VERIFIED"
   assert.equal(isTitleEvidenceChecklistReady(4, 3), false);
   assert.equal(isTitleEvidenceChecklistReady(4, 4), true);
   assert.equal(isTitleEvidenceChecklistReady(4, 5), false);
+});
+
+
+test("Koodal has a separate evidence checklist without inferred ownership, language or territory", () => {
+  const start = titleEvidenceSource.indexOf("  koodal: [");
+  assert.ok(start >= 0, "Koodal checklist template must exist independently");
+  const end = titleEvidenceSource.indexOf("\n  ],", start);
+  assert.ok(end > start);
+  const koodal = titleEvidenceSource.slice(start, end);
+  assert.match(koodal, /TITLE_SPECIFIC_TVOD_SCOPE/);
+  assert.doesNotMatch(koodal, /Malayalam|Telugu|New Darsan|Jananam|Pranayam/);
+  assert.match(titleEvidenceSource, /slug\.includes\(key\)/);
+});
+
+test("Buyer and Investor identities cannot inspect private title evidence", () => {
+  for (const actor of [buyer, investor]) {
+    for (const reviewerRole of ["LEGAL", "RIGHTS", "QC", "DISTRIBUTION"] as const) {
+      assert.equal(canInspectTitleEvidence({ actor, reviewerRole, assigned: true }), false);
+    }
+  }
 });
