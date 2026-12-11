@@ -65,7 +65,113 @@ function Terms() {
           </div>
 
           <div>
-            <h2 className="font-semibold text-fg">4. Orders, fees, and payments</h2>
+            <h2 className="font-semibold text-fg">4. Evidence submission and review</h2>
+            <p>
+              A creator, producer, studio, rights holder, or authorized
+              representative may submit documents and other records as evidence
+              for a title. Depending on the matter, evidence may include
+              ownership declarations, producer or chain-of-title records,
+              agreements, amendments, correspondence, invoices, certificates,
+              releases, and supporting identity or authority records. The
+              platform will record submitted evidence as submitted evidence and
+              may preserve its source, title association, version, submission
+              time, and review history.
+            </p>
+            <p>
+              Submission or upload is not, by itself, verification, acceptance,
+              legal clearance, proof of execution, transfer of copyright, or a
+              grant of distribution or OTT/TVOD rights. An unsigned, draft,
+              incomplete, expired, disputed, or unexecuted document must not be
+              represented by the platform as an executed agreement or final
+              rights grant. Such material may still be considered by the
+              authorized reviewer as supporting evidence, together with other
+              relevant records and applicable law.
+            </p>
+            <p>
+              Evidence is assessed title by title and for the relevant version,
+              rights category, territory, language, platform, term, exclusivity,
+              and commercial scope. A document relating to one title, version,
+              language, territory, or exploitation right does not automatically
+              establish rights for another.
+            </p>
+          </div>
+
+          <div>
+            <h2 className="font-semibold text-fg">5. Super Admin title-specific review</h2>
+            <p>
+              An authorized Super Admin with the required legal-review
+              permission may review the submitted evidence and record one
+              title-specific decision: approved, rejected, action required,
+              pending, or not verified. The decision must identify the title,
+              evidence reviewed, decision time, and supporting rationale in the
+              platform audit trail. Uploading a document records EVIDENCE
+              SUBMITTED only; it does not automatically approve ownership,
+              copyright, distribution, or OTT/TVOD rights.
+            </p>
+            <p>
+              An unsigned or draft document may be considered as supporting
+              evidence and must not be rejected solely because it is unsigned.
+              The Super Admin must assess whether the complete evidence supports
+              the specific rights, territory, language, platform, and term being
+              approved. A Super Admin decision records the platform's review
+              outcome; it does not create rights that the submitter does not
+              own or have authority to grant. These workflows do not constitute
+              a legal opinion or guarantee that a third party will not dispute
+              a claimed right.
+            </p>
+          </div>
+
+          <div>
+            <h2 className="font-semibold text-fg">6. Bridge-to-Loop publication authorization</h2>
+            <p>
+              Crayons Bridge is the control plane for title, rights, legal,
+              technical, commercial, and delivery approvals. Crayons Loop is a
+              consumer delivery service. A title may be published or made
+              available on Loop only after the applicable title-specific gates
+              have passed and the platform records an authorized publication
+              decision. These gates include, as applicable, rights and Legal
+              clearance, technical QC, master and asset integrity, artwork,
+              subtitles and metadata, packaging, delivery readiness, an
+              authorized Loop licence, and commercial configuration.
+            </p>
+            <p>
+              A title with Legal status pending, rejected, action required, or
+              not verified must remain blocked from publication. Publication
+              must fail closed if a required gate, evidence reference,
+              Super Admin decision, or authorization is missing, expired,
+              revoked, or inconsistent. Passing one gate does not imply that
+              another gate has passed. Super Admin approval does not waive QC,
+              a valid Loop licence, asset integrity, packaging, delivery, or
+              commercial requirements.
+            </p>
+            <p>
+              Only titles individually cleared and authorized may be published.
+              Approval of one title does not approve any other title or the
+              entire catalogue. Publication status, buyer visibility, and
+              playback authorization are separate states and must not be
+              inferred from a title's presence in Bridge, a successful upload,
+              or a draft Loop listing.
+            </p>
+          </div>
+
+          <div>
+            <h2 className="font-semibold text-fg">7. Payments, entitlement, and playback</h2>
+            <p>
+              Where Loop offers a paid rental or other transaction, a successful
+              payment alone does not grant playback access unless the platform
+              has verified the payment and created the corresponding valid
+              title-specific entitlement. Playback must be authorized against
+              that entitlement and the applicable title publication and licence
+              status. Failed, pending, reversed, refunded, disputed, or
+              unverified payments must not create or preserve an unauthorized
+              entitlement. Revenue reporting and settlement must reconcile to
+              verified transactions and the applicable written commercial
+              terms.
+            </p>
+          </div>
+
+          <div>
+            <h2 className="font-semibold text-fg">8. Orders, fees, and payments</h2>
             <p>
               Where a paid service or transaction is offered, the applicable
               price, billing frequency, currency, and taxes will be shown before
@@ -79,7 +185,7 @@ function Terms() {
           </div>
 
           <div>
-            <h2 className="font-semibold text-fg">5. Refunds and cancellations</h2>
+            <h2 className="font-semibold text-fg">9. Refunds and cancellations</h2>
             <p>
               Refund and cancellation terms, where applicable, are the terms
               displayed for the specific transaction and any separate written
@@ -91,7 +197,7 @@ function Terms() {
           </div>
 
           <div>
-            <h2 className="font-semibold text-fg">6. Acceptable use and service availability</h2>
+            <h2 className="font-semibold text-fg">10. Acceptable use and service availability</h2>
             <p>
               You must not use the service to infringe intellectual property,
               violate privacy or law, misrepresent ownership, bypass access
@@ -109,7 +215,7 @@ function Terms() {
           </div>
 
           <div>
-            <h2 className="font-semibold text-fg">7. Intellectual property</h2>
+            <h2 className="font-semibold text-fg">11. Intellectual property</h2>
             <p>
               The platform, its software, branding, and service materials are
               owned by or licensed to their respective rights holders. Except
@@ -121,7 +227,7 @@ function Terms() {
           </div>
 
           <div>
-            <h2 className="font-semibold text-fg">8. Third-party services</h2>
+            <h2 className="font-semibold text-fg">12. Third-party services</h2>
             <p>
               The service may link to or rely on third-party tools, payment
               providers, or storage services. Their services are subject to
@@ -131,7 +237,7 @@ function Terms() {
           </div>
 
           <div>
-            <h2 className="font-semibold text-fg">9. Suspension and termination</h2>
+            <h2 className="font-semibold text-fg">13. Suspension and termination</h2>
             <p>
               You may stop using the service at any time. We may suspend or
               terminate access for a material breach of these Terms, unlawful
@@ -142,7 +248,7 @@ function Terms() {
           </div>
 
           <div>
-            <h2 className="font-semibold text-fg">10. Liability</h2>
+            <h2 className="font-semibold text-fg">14. Liability</h2>
             <p>
               To the extent permitted by applicable law, the service is provided
               on an as-available basis, and we exclude warranties that cannot
@@ -153,7 +259,7 @@ function Terms() {
           </div>
 
           <div>
-            <h2 className="font-semibold text-fg">11. Privacy and updates</h2>
+            <h2 className="font-semibold text-fg">15. Privacy and updates</h2>
             <p>
               Our handling of personal information is described in the{" "}
               <Link to="/privacy" className="font-semibold text-accent underline">
@@ -161,12 +267,27 @@ function Terms() {
               </Link>
               . We may update these Terms from time to time by publishing a
               revised version on this page. The updated date below indicates
-              when this page was last revised.
+              when this page was last revised. Where required, we will request
+              renewed acceptance of material changes and retain the applicable
+              Terms version and acceptance record.
             </p>
           </div>
 
           <div>
-            <h2 className="font-semibold text-fg">12. Contact</h2>
+            <h2 className="font-semibold text-fg">16. No waiver of mandatory rights</h2>
+            <p>
+              Nothing in these Terms waives or replaces any right, consent,
+              signature, licence, statutory obligation, grievance mechanism, or
+              consumer protection requirement that applicable law requires.
+              These Terms do not amend or replace a separate executed title
+              agreement. If a specific written agreement conflicts with these
+              Terms for its subject matter, the specific agreement will govern
+              to the extent legally permitted.
+            </p>
+          </div>
+
+          <div>
+            <h2 className="font-semibold text-fg">17. Contact</h2>
             <p>
               For questions about these Terms, payments, or the service, use the{" "}
               <Link to="/contact" className="font-semibold text-accent underline">
@@ -179,7 +300,7 @@ function Terms() {
         </section>
 
         <p className="border-t border-line pt-5 text-xs text-muted">
-          Last updated: 27 November 2026.
+          Last updated: 11 December 2026.
         </p>
       </article>
     </main>
