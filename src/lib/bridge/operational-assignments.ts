@@ -30,7 +30,7 @@ export async function getOperationalAssignmentRole(
 
 async function requireSuperAdmin(
   actor: Awaited<ReturnType<typeof requireVerifiedActor>>,
-  action: "grant" | "revoke",
+  action: "grant" | "revoke" | "list",
   entityId?: string,
 ) {
   if (actor.internalRole !== "super_admin") {
@@ -49,7 +49,7 @@ export const grantTitleOperationalAssignment = createServerFn({ method: "POST" }
   .middleware([authMiddleware])
   .validator(z.object({
     titleId: z.string().min(8).max(128),
-    assigneeUserId: z.string().min(1).max(256),
+    assigneeEmail: z.string().email().max(320),
     assignmentRole: z.enum(["TITLE_READER", "TITLE_METADATA_EDITOR"]).default("TITLE_METADATA_EDITOR"),
     reason: z.string().trim().min(3).max(1000),
   }))
@@ -75,12 +75,13 @@ export const grantTitleOperationalAssignment = createServerFn({ method: "POST" }
 
     const [assignee] = await sql<{
       user_id: string;
+      email: string;
       account_type: string;
       internal_role: string | null;
       email_verified: boolean;
     }>`
-      select user_id, account_type, internal_role, email_verified
-      from bridge_profiles where user_id = ${data.assigneeUserId} limit 1
+      select user_id, email, account_type, internal_role, email_verified
+      from bridge_profiles where lower(email) = lower(${data.assigneeEmail}) limit 1
     `;
     if (
       !assignee ||
@@ -94,12 +95,14 @@ export const grantTitleOperationalAssignment = createServerFn({ method: "POST" }
         entityType: "bridge_title",
         entityId: data.titleId,
         metadata: {
-          assigneeUserId: data.assigneeUserId,
+          assigneeEmail: data.assigneeEmail,
           reason: "assignee_not_eligible",
         },
       });
       throw new Error("Assignee must be a verified Creator or Studio account with no internal role");
     }
+
+    const assigneeUserId = assignee.user_id;
 
     return sql.transaction(async (tx) => {
       const [existing] = await tx<{
@@ -110,7 +113,7 @@ export const grantTitleOperationalAssignment = createServerFn({ method: "POST" }
         select id, assignment_role, reason
         from bridge_title_operational_assignments
         where title_id = ${data.titleId}
-          and assignee_user_id = ${data.assigneeUserId}
+          and assignee_user_id = ${assigneeUserId}
           and status = 'ACTIVE'
         for update
       `;
@@ -133,7 +136,7 @@ export const grantTitleOperationalAssignment = createServerFn({ method: "POST" }
           insert into bridge_title_operational_assignments
             (title_id, assignee_user_id, assignment_role, assigned_by, reason)
           values
-            (${data.titleId}, ${data.assigneeUserId}, ${data.assignmentRole}, ${actor.userId}, ${data.reason})
+            (${data.titleId}, ${assigneeUserId}, ${data.assignmentRole}, ${actor.userId}, ${data.reason})
           returning id
         `;
         assignmentId = created.id;
@@ -146,14 +149,14 @@ export const grantTitleOperationalAssignment = createServerFn({ method: "POST" }
         entityId: assignmentId,
         metadata: {
           titleId: data.titleId,
-          assigneeUserId: data.assigneeUserId,
+          assigneeUserId,
           assignmentRole: data.assignmentRole,
           previousAssignmentRole: existing?.assignment_role ?? null,
           previousReason: existing?.reason ?? null,
           reason: data.reason,
         },
       }, tx);
-      return { assignmentId, titleId: data.titleId, assigneeUserId: data.assigneeUserId, assignmentRole: data.assignmentRole };
+      return { assignmentId, titleId: data.titleId, assigneeUserId, assigneeEmail: assignee.email, assignmentRole: data.assignmentRole };
     });
   });
 
@@ -225,6 +228,56 @@ export const revokeTitleOperationalAssignment = createServerFn({ method: "POST" 
       }, tx);
       return { assignmentId: assignment.id, status: "REVOKED" as const };
     });
+  });
+
+export const listTitleOperationalAssignments = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8).max(128) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    await requireSuperAdmin(actor, "list", data.titleId);
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string;
+      assignee_user_id: string;
+      email: string;
+      account_type: string;
+      assignment_role: OperationalAssignmentRole;
+      status: "ACTIVE" | "REVOKED";
+      reason: string;
+      assigned_by: string;
+      created_at: string | Date;
+      revoked_at: string | Date | null;
+      revoked_by: string | null;
+      revoke_reason: string | null;
+    }>`
+      select a.id, a.assignee_user_id, p.email, p.account_type,
+        a.assignment_role, a.status, a.reason, a.assigned_by, a.created_at,
+        a.revoked_at, a.revoked_by, a.revoke_reason
+      from bridge_title_operational_assignments a
+      join bridge_profiles p on p.user_id = a.assignee_user_id
+      where a.title_id = ${data.titleId}
+      order by a.created_at desc
+    `;
+    const iso = (value: string | Date | null) =>
+      value == null ? null : value instanceof Date ? value.toISOString() : String(value);
+    return {
+      assignments: rows.map((row) => ({
+        id: row.id,
+        assigneeUserId: row.assignee_user_id,
+        assigneeEmail: row.email,
+        accountType: row.account_type,
+        assignmentRole: row.assignment_role,
+        status: row.status,
+        reason: row.reason,
+        assignedBy: row.assigned_by,
+        createdAt: iso(row.created_at),
+        revokedAt: iso(row.revoked_at),
+        revokedBy: row.revoked_by,
+        revokeReason: row.revoke_reason,
+      })),
+    };
   });
 
 export const listMyOperationalAssignments = createServerFn({ method: "GET" })
