@@ -11,6 +11,7 @@ test("only a verified upload sets the master reference, once, with an audit even
     await db.waitReady;
     await db.exec("create role anon; create role authenticated;");
     await db.exec(readFileSync(join(process.cwd(), "migrations/0004_bridge.sql"), "utf8"));
+    await db.exec("alter table bridge_assets add column if not exists replacement_of_asset_id text; alter table bridge_assets add column if not exists content_sha256 text;");
     await db.exec(readFileSync(join(process.cwd(), "migrations/0021_bridge_organizations.sql"), "utf8"));
     await db.exec(`insert into bridge_titles (id,slug,name,owner_user_id,owner_account_type)
       values ('title1234','title','Title','creator','independent_creator');
@@ -61,6 +62,7 @@ test("same-organization verified Studio member can confirm upload, other organiz
     await db.waitReady;
     await db.exec("create role anon; create role authenticated;");
     await db.exec(readFileSync(join(process.cwd(), "migrations/0004_bridge.sql"), "utf8"));
+    await db.exec("alter table bridge_assets add column if not exists replacement_of_asset_id text; alter table bridge_assets add column if not exists content_sha256 text;");
     await db.exec(readFileSync(join(process.cwd(), "migrations/0021_bridge_organizations.sql"), "utf8"));
     await db.exec(`
       insert into bridge_profiles (user_id,email,display_name,account_type,email_verified)
@@ -132,6 +134,7 @@ test("title owner can confirm an upload when organization tables are absent", as
     await db.waitReady;
     await db.exec("create role anon; create role authenticated;");
     await db.exec(readFileSync(join(process.cwd(), "migrations/0004_bridge.sql"), "utf8"));
+    await db.exec("alter table bridge_assets add column if not exists replacement_of_asset_id text; alter table bridge_assets add column if not exists content_sha256 text;");
     await db.exec(`insert into bridge_titles (id,slug,name,owner_user_id,owner_account_type,status)
       values ('title1234','title','Title','creator','independent_creator','PREPARING');
       insert into bridge_assets (id,title_id,kind,s3_key,content_type,created_by)
@@ -153,6 +156,56 @@ test("title owner can confirm an upload when organization tables are absent", as
       "select byte_size from bridge_assets where id='asset1234'",
     )).rows[0];
     assert.equal(row?.byte_size, 170);
+  } finally {
+    await db.close();
+  }
+});
+
+
+test("replacement verification preserves title pointers and records no promotion", async () => {
+  const db = new PGlite();
+  try {
+    await db.waitReady;
+    await db.exec("create role anon; create role authenticated;");
+    await db.exec(readFileSync(join(process.cwd(), "migrations/0004_bridge.sql"), "utf8"));
+    await db.exec("alter table bridge_assets add column if not exists replacement_of_asset_id text; alter table bridge_assets add column if not exists content_sha256 text;");
+    await db.exec(`
+      alter table bridge_assets add column if not exists replacement_of_asset_id text;
+      alter table bridge_assets add column if not exists content_sha256 text;
+      insert into bridge_titles (id,slug,name,owner_user_id,owner_account_type,status,master_key,poster_key)
+      values ('title1234','title','Title','creator','independent_creator','PREPARING',
+        'old-master-key','old-poster-key');
+      insert into bridge_assets (id,title_id,kind,s3_key,content_type,created_by,byte_size)
+      values ('asset-old','title1234','master','old-master-key','video/mp4','creator',120);
+      insert into bridge_assets (id,title_id,kind,s3_key,content_type,created_by,replacement_of_asset_id)
+      values ('asset-new','title1234','master','new-master-upload-key','video/mp4','super-admin','asset-old');
+    `);
+    const sql = { query: async <T>(query: string, params: unknown[]) => (await db.query<T>(query, params)).rows };
+    assert.equal(await persistVerifiedAsset(sql, {
+      assetId: "asset-new",
+      actorUserId: "super-admin",
+      internalActor: true,
+      titleId: "title1234",
+      kind: "master",
+      byteSize: 240,
+      contentType: "video/mp4",
+      checksum: "etag-replacement",
+      checksumSha256: "c".repeat(64),
+      sourceKey: "new-master-upload-key",
+      sealedKey: "new-master-upload-key.verified/asset-new",
+    }), true);
+    const title = await db.query<{ master_key: string; poster_key: string }>(
+      "select master_key,poster_key from bridge_titles where id='title1234'",
+    );
+    assert.deepEqual(title.rows[0], { master_key: "old-master-key", poster_key: "old-poster-key" });
+    const replacement = await db.query<{ byte_size: number; content_sha256: string }>(
+      "select byte_size,content_sha256 from bridge_assets where id='asset-new'",
+    );
+    assert.deepEqual(replacement.rows[0], { byte_size: 240, content_sha256: "c".repeat(64) });
+    const audit = await db.query<{ action: string }>(
+      "select action from bridge_audit_logs where entity_id='asset-new'",
+    );
+    assert.equal(audit.rows[0]?.action, "asset.upload_verified");
   } finally {
     await db.close();
   }

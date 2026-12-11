@@ -192,6 +192,11 @@ export function hasStaffPermission(actor: Actor, permission: Permission): boolea
   return actor.emailVerified && Boolean(staff) && staff!.includes(permission);
 }
 
+export function canReplaceAsset(actor: Actor): boolean {
+  return actor.emailVerified && actor.internalRole === "super_admin" &&
+    hasStaffPermission(actor, "title.approve");
+}
+
 export function hasPermission(actor: Actor, permission: Permission): boolean {
   if (!actor.emailVerified) return false;
   return actor.internalRole

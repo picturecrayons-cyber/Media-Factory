@@ -96,7 +96,9 @@ function TitlePage() {
 }
 
 function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
+  const qc = useQueryClient();
   const [chosenTab, setChosenTab] = useState<WorkspaceTab | null>(null);
+  const [loadingMoreAssets, setLoadingMoreAssets] = useState(false);
   const buyerView = actor.accountType === "buyer" && !actor.internalRole;
 
   const titleQ = useQuery({
@@ -127,6 +129,24 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   });
   const title = titleQ.data?.title;
   const assets = assetsQ.data?.assets ?? [];
+  async function loadMoreAssets() {
+    const cursor = assetsQ.data?.nextCursor;
+    if (!cursor || assetsQ.isFetching || loadingMoreAssets) return;
+    setLoadingMoreAssets(true);
+    try {
+      const next = await listTitleAssets({ data: { titleId: id, cursor } });
+      qc.setQueryData<Awaited<ReturnType<typeof listTitleAssets>>>(
+        ["bridge-assets", id, actor.userId],
+        (current) => current ? {
+          ...current,
+          assets: [...current.assets, ...next.assets],
+          nextCursor: next.nextCursor,
+        } : next,
+      );
+    } finally {
+      setLoadingMoreAssets(false);
+    }
+  }
   const productionAssets = productionAssetsQ.data?.assets ?? [];
   const pub = pubQ.data?.publication;
   const activeTab: WorkspaceTab = buyerView
@@ -278,6 +298,10 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal") &&
             ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
           }
+          canReplace={actor.internalRole === "super_admin"}
+          hasMore={Boolean(assetsQ.data?.nextCursor)}
+          loadingMore={loadingMoreAssets || assetsQ.isFetching}
+          onLoadMore={() => void loadMoreAssets()}
           titleId={id}
           assets={assets}
           onAssetsChanged={() => assetsQ.refetch()}
@@ -465,8 +489,16 @@ function FilesPanel({
   assets,
   onAssetsChanged,
   canUpload,
+  canReplace,
+  hasMore,
+  loadingMore,
+  onLoadMore,
 }: {
   canUpload: boolean;
+  canReplace: boolean;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onLoadMore: () => void;
   titleId: string;
   assets: Array<{
     id: string;
@@ -972,7 +1004,7 @@ function FilesPanel({
           Still processing: {assets.filter((asset) => !asset.verified).map((asset) => displayKind(asset.kind)).join(", ")}. For a large film, choose the same file to continue. Do not upload it again from the start.
         </p>
       ) : null}
-      <AssetPreviewGallery assets={assets} />
+      <AssetPreviewGallery assets={assets} canReplace={canReplace} hasMore={hasMore} loadingMore={loadingMore} onLoadMore={onLoadMore} onReplaced={onAssetsChanged} />
     </section>
   );
 }

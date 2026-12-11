@@ -375,6 +375,50 @@ export async function sealVerifiedObject(
   return verifyObject(destinationKey, undefined, targetBucket);
 }
 
+/** Stream a sealed OCI object and calculate its SHA-256 digest. */
+export async function computeObjectSha256(key: string, expectedByteSize: number, bucket?: string) {
+  if (!Number.isSafeInteger(expectedByteSize) || expectedByteSize <= 0) {
+    throw new Error("Expected byte size must be a positive safe integer");
+  }
+  const cfg = config();
+  const targetBucket = bucket?.trim() || cfg.bucket;
+  const namespace = await resolveNamespace(cfg);
+  const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}/o/${encodedObjectName(key)}`;
+  const res = await signedFetch({ cfg, method: "GET", path, timeoutMs: 120_000 });
+  if (!res.ok || !res.body) throw new Error(`OCI object checksum read failed (${res.status})`);
+  const declaredSize = Number(res.headers.get("content-length") || 0);
+  if (declaredSize !== expectedByteSize) {
+    await res.body.cancel();
+    throw new Error(`OCI object size mismatch: expected ${expectedByteSize}, received ${declaredSize}`);
+  }
+  const hash = createHash("sha256");
+  const reader = res.body.getReader();
+  let byteSize = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      byteSize += value.byteLength;
+      if (byteSize > expectedByteSize) {
+        await reader.cancel();
+        throw new Error("OCI object exceeded expected byte size during checksum");
+      }
+      hash.update(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (byteSize !== expectedByteSize) throw new Error("OCI object size changed during checksum");
+  return {
+    key,
+    bucket: targetBucket,
+    byteSize,
+    sha256: hash.digest("hex"),
+    etag: res.headers.get("etag")?.replaceAll('"', "") ?? null,
+    verified: true as const,
+  };
+}
+
 /** Stream an OCI object and verify its exact byte length and SHA-256 digest. */
 export async function verifyObjectSha256(
   key: string,
