@@ -135,7 +135,7 @@ try {
     titleStatus: title.rows[0].status,
     persistedReviewRows: reviewCount.rows[0].count,
   }));
-  console.log(JSON.stringify({ suite: "legal_evidence_review_db", status: "passed", assertions: 7 }));
+  console.log(JSON.stringify({ suite: "legal_evidence_review_db", status: "passed", assertions: 8 }));
 } finally {
   await client.query("ROLLBACK");
   await client.end();
