@@ -102,6 +102,7 @@ function Onboarding() {
   const [displayName, setDisplayName] = useState("");
   const [accountType, setAccountType] = useState<PublicAccountType>("independent_creator");
   const [organizationName, setOrganizationName] = useState("");
+  const [legalAccepted, setLegalAccepted] = useState(false);
 
   const [titleName, setTitleName] = useState("");
   const [originalTitle, setOriginalTitle] = useState("");
@@ -223,6 +224,10 @@ function Onboarding() {
   }
 
   async function onCreateWorkspaceOnly() {
+    if (!legalAccepted) {
+      setError("Accept the Terms, Privacy Policy and Rights & Content Declaration before creating your workspace.");
+      return;
+    }
     if (unsupportedSignupRole) {
       setError("This account type needs an invitation or support review. Please contact Crayons Bridge before continuing.");
       return;
@@ -244,6 +249,11 @@ function Onboarding() {
           accountType,
           organizationName: accountType === "studio" ? organizationName.trim() : undefined,
           inviteToken,
+          legalConsent: {
+            termsVersion: "2026-11-27",
+            privacyVersion: "2026-11-27",
+            rightsDeclarationVersion: "2026-12-11",
+          },
         },
       });
       try { sessionStorage.removeItem("bridge-invite"); } catch { /* ignore */ }
@@ -258,6 +268,10 @@ function Onboarding() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!legalAccepted) {
+      setError("Accept the Terms, Privacy Policy and Rights & Content Declaration before creating your workspace.");
+      return;
+    }
     if (unsupportedSignupRole) {
       setError("This account type needs an invitation or support review. Please contact Crayons Bridge before continuing.");
       return;
@@ -277,6 +291,11 @@ function Onboarding() {
           accountType,
           organizationName: accountType === "studio" ? organizationName.trim() : undefined,
           inviteToken,
+          legalConsent: {
+            termsVersion: "2026-11-27",
+            privacyVersion: "2026-11-27",
+            rightsDeclarationVersion: "2026-12-11",
+          },
         },
       });
 
@@ -344,11 +363,20 @@ function Onboarding() {
             <BrandMark />
             <h1 className="mt-5 font-display text-3xl font-semibold tracking-tight">Submit a title to Crayons Bridge</h1>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-              Upload → Prepare → License → Earn. This intake captures the minimum structured information needed to start rights review and buyer preparation.
+              Submit a title or complete your account profile. Workspace creation does not establish ownership, legal clearance, QC approval or distribution authorisation.
             </p>
           </div>
           <span className="hidden rounded-full border border-line bg-elevated px-3 py-1 text-xs text-muted sm:inline-flex">StreamVista OPC Pvt Ltd.</span>
         </div>
+
+        <fieldset className="space-y-3 rounded-xl border border-line bg-elevated p-4">
+          <legend className="px-1 text-sm font-semibold text-fg">Account declarations</legend>
+          <label className="flex items-start gap-2.5 text-xs leading-5 text-muted">
+            <input type="checkbox" required checked={legalAccepted} onChange={(e) => setLegalAccepted(e.target.checked)} className="mt-1 accent-current" />
+            <span>I agree to the <Link to="/terms" className="font-semibold text-accent underline">Terms of Use</Link>, acknowledge the <Link to="/privacy" className="font-semibold text-accent underline">Privacy Policy</Link>, and confirm that I have read the <Link to="/rights" className="font-semibold text-accent underline">Rights & Content Declaration</Link>.</span>
+          </label>
+          <p className="text-[11px] leading-5 text-muted">The policy versions and acceptance event are recorded in the Bridge audit log when this new workspace is created. This acknowledgement does not verify title ownership or approve any rights.</p>
+        </fieldset>
 
         <section className="space-y-4 rounded-2xl border border-line p-5">
           <div>

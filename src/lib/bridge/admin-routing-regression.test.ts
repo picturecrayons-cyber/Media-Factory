@@ -97,3 +97,38 @@ test("Open Titles permits authorised internal catalog readers without weakening 
   assert.match(rbac, /if \(actor\.internalRole\) return hasPermission\(actor, "title\.read_catalog"\)/);
   assert.match(rbac, /actor\.internalRole === "super_admin"/);
 });
+
+
+test("new workspace onboarding requires versioned legal consent and audits acceptance", () => {
+  const profiles = read("./profiles.ts");
+  const onboarding = read("../../routes/onboarding.tsx");
+  const signup = read("../../routes/signup.tsx");
+
+  assert.match(profiles, /legalConsent: z\.object\(\{[\s\S]*termsVersion: z\.literal\("2026-11-27"\)[\s\S]*privacyVersion: z\.literal\("2026-11-27"\)[\s\S]*rightsDeclarationVersion: z\.literal\("2026-12-11"\)/);
+  assert.match(profiles, /action: "legal\.consent\.accepted"/);
+  assert.match(profiles, /\}, tx\);/);
+  assert.match(onboarding, /if \(!legalAccepted\)/);
+  assert.equal((onboarding.match(/legalConsent:/g) ?? []).length, 2);
+  assert.match(signup, /Required acknowledgements/);
+  assert.match(signup, /rightsDeclarationAccepted/);
+});
+
+test("public Legal Centre and account access pages are present", () => {
+  const legal = read("../../routes/legal.tsx");
+  const access = read("../../routes/access.tsx");
+  const about = read("../../routes/about.tsx");
+  const workflow = read("../../routes/workflow.tsx");
+  const copyright = read("../../routes/copyright.tsx");
+  const refund = read("../../routes/refund.tsx");
+  const cookies = read("../../routes/cookies.tsx");
+  const rights = read("../../routes/rights.tsx");
+  const help = read("../../routes/help.tsx");
+
+  for (const source of [legal, access, about, workflow, copyright, refund, cookies, rights, help]) {
+    assert.match(source, /createFileRoute\(/);
+  }
+  assert.match(legal, /Privacy Policy/);
+  assert.match(legal, /Terms of Use/);
+  assert.match(access, /Investor/);
+  assert.match(access, /Legal Reviewer/);
+});

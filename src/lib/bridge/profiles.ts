@@ -179,6 +179,11 @@ export const completeOnboarding = createServerFn({ method: "POST" })
       accountType: z.enum(ACCOUNT_TYPES),
       organizationName: z.string().max(120).optional(),
       inviteToken: z.string().optional(),
+      legalConsent: z.object({
+        termsVersion: z.literal("2026-11-27"),
+        privacyVersion: z.literal("2026-11-27"),
+        rightsDeclarationVersion: z.literal("2026-12-11"),
+      }).strict(),
     }),
   )
   .handler(async ({ context, data }) => {
@@ -336,6 +341,18 @@ export const completeOnboarding = createServerFn({ method: "POST" })
         }
         await persistSupabaseIdentityLink(tx, bridgeUserId, context.userId);
         await claimLegacyCreatorIntake(tx, email, bridgeUserId);
+        await writeAudit({
+          actorUserId: bridgeUserId,
+          action: "legal.consent.accepted",
+          entityType: "legal_consent",
+          entityId: bridgeUserId,
+          metadata: {
+            accountType: data.accountType,
+            termsVersion: data.legalConsent.termsVersion,
+            privacyVersion: data.legalConsent.privacyVersion,
+            rightsDeclarationVersion: data.legalConsent.rightsDeclarationVersion,
+          },
+        }, tx);
         const roleForTransaction: string | null = internalRole;
         return roleForTransaction;
       });

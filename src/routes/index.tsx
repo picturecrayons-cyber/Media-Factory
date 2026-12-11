@@ -10,11 +10,11 @@ export const Route = createFileRoute("/")({ component: Home });
 
 const WORKFLOW_STEPS = [
   { step: "01", title: "Upload", description: "Add masters and supporting assets." },
-  { step: "02", title: "QC", description: "Review technical readiness." },
-  { step: "03", title: "Rights", description: "Manage ownership and availability." },
-  { step: "04", title: "License", description: "Manage screeners and deals." },
-  { step: "05", title: "Deliver", description: "Authorize secure distribution." },
-  { step: "06", title: "Earn", description: "Track approved revenue and settlement activity." },
+  { step: "02", title: "Technical QC", description: "Verify masters, artwork and delivery requirements." },
+  { step: "03", title: "Rights & Legal", description: "Review authority, rights, agreements and evidence." },
+  { step: "04", title: "Licensing", description: "Manage approved commercial terms and buyer agreements." },
+  { step: "05", title: "Secure Delivery", description: "Authorize delivery after the required gates pass." },
+  { step: "06", title: "Revenue & Settlement", description: "Track approved transactions, reconciliation and settlement." },
 ];
 
 function Home() {
@@ -40,9 +40,10 @@ function Home() {
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-5 px-5 py-3.5 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-6 lg:gap-8"><BrandMark /></div>
           <nav aria-label="Main navigation" className="hidden items-center gap-5 text-xs font-semibold text-muted md:flex">
-            <a href="#partners" className="transition-colors hover:text-fg">Partners</a>
+            <Link to="/about" className="transition-colors hover:text-fg">About</Link>
             <a href="#how-it-works" className="transition-colors hover:text-fg">Workflow</a>
             <a href="#audiences" className="transition-colors hover:text-fg">Who it’s for</a>
+            <Link to="/legal" className="transition-colors hover:text-fg">Legal Centre</Link>
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm">
             <SignedOut>
@@ -70,7 +71,7 @@ function Home() {
 
         <section id="partners" aria-labelledby="distribution-partners-heading" className="border-b border-line bg-white py-10 sm:py-12">
           <div className="mx-auto max-w-7xl px-4 sm:px-6"><div className="mx-auto max-w-5xl">
-            <h2 id="distribution-partners-heading" className="text-center text-xs font-semibold uppercase tracking-[0.2em] text-muted">Distribution &amp; Streaming Destinations</h2>
+            <h2 id="distribution-partners-heading" className="text-center text-xs font-semibold uppercase tracking-[0.2em] text-muted">Distribution &amp; Streaming</h2>
             <div className="mt-5 grid gap-3 md:grid-cols-2">
               <article className="flex min-h-32 items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
                 <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" aria-label="Visit Crayons Loop" className="flex h-16 w-28 shrink-0 items-center justify-center"><img src="/brand/crayons-loop-logo.png" alt="Crayons Loop" className="max-h-14 max-w-28 object-contain" loading="lazy" /></a>
@@ -78,7 +79,7 @@ function Home() {
               </article>
               <article className="flex min-h-32 items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
                 <a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" aria-label="Visit BookMyShow" className="flex h-16 w-28 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-3"><span className="text-sm font-bold tracking-tight text-fg">BOOKMYSHOW</span></a>
-                <div><p className="font-semibold text-fg">BookMyShow STREAM</p><p className="mt-1 text-xs font-medium text-muted">Distribution destination</p><p className="mt-1 text-[11px] leading-relaxed text-muted">Content review and acceptance are subject to platform requirements and title-specific rights clearance.</p><a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">Visit BookMyShow ↗</a></div>
+                <div><p className="font-semibold text-fg">BookMyShow STREAM</p><p className="mt-1 text-xs font-medium text-muted">External distribution platform</p><p className="mt-1 text-[11px] leading-relaxed text-muted">Content review and acceptance are subject to platform requirements and title-specific rights clearance.</p><a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">Visit BookMyShow ↗</a></div>
               </article>
             </div>
           </div></div>
@@ -86,7 +87,7 @@ function Home() {
 
         <section id="how-it-works" className="border-b border-line bg-surface/50 py-10 sm:py-12">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
-            <h2 className="font-display text-3xl font-semibold tracking-tight text-fg sm:text-4xl">From upload to delivery.</h2>
+            <h2 className="font-display text-3xl font-semibold tracking-tight text-fg sm:text-4xl">From submission to authorized delivery.</h2>
             <div className="mt-8 grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
               {WORKFLOW_STEPS.map((step, idx) => <div key={step.step} className="bridge-workflow-card flex min-h-40 flex-col justify-between bg-surface p-5">
                 <div><div className="flex items-center justify-between"><span className="font-mono text-xs font-bold text-accent">{step.step}</span>{idx < WORKFLOW_STEPS.length - 1 ? <span className="hidden text-faint text-xs lg:inline">→</span> : null}</div>
@@ -94,6 +95,33 @@ function Home() {
                 </div>
               </div>)}
             </div>
+          </div>
+        </section>
+
+        <section className="border-b border-line bg-white py-14 sm:py-16">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6">
+            <div className="max-w-3xl">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Rights first. Distribution next.</p>
+              <h2 className="mt-3 font-display text-3xl font-semibold tracking-tight text-fg sm:text-4xl">How Crayons Bridge protects the distribution process</h2>
+              <p className="mt-3 text-sm leading-7 text-muted">A title moves forward only when the applicable checks and authorisations are complete. Uploading a title does not establish ownership or approve distribution.</p>
+            </div>
+            <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {[
+                ["Ownership & Rights", "Review ownership claims, authority, agreements and permitted rights."],
+                ["Technical QC", "Verify masters, artwork, subtitles, metadata and packaging."],
+                ["Legal Review", "Track supporting documents and required legal clearances."],
+                ["Licensing", "Manage approved commercial terms, territories, platforms and windows."],
+                ["Distribution Authorisation", "Release delivery only after the required gates are satisfied."],
+                ["Revenue Reconciliation", "Track approved transactions, deductions and settlement status."],
+              ].map(([title, description]) => (
+                <article key={title} className="rounded-2xl border border-line bg-surface p-5">
+                  <h3 className="font-semibold text-fg">{title}</h3>
+                  <p className="mt-2 text-sm leading-6 text-muted">{description}</p>
+                </article>
+              ))}
+            </div>
+            <p className="mt-6 text-sm font-semibold text-fg">Crayons Bridge authorizes. Crayons Loop delivers.</p>
+            <Link to="/workflow" className="mt-3 inline-flex text-sm font-semibold text-accent underline">Explore the workflow →</Link>
           </div>
         </section>
 
@@ -122,7 +150,15 @@ function Home() {
 
       <footer className="bg-surface px-4 py-10 text-xs text-muted sm:px-6"><div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 sm:flex-row">
         <div><span className="font-semibold text-fg">Crayons Bridge</span><span className="mx-2 text-muted/40">·</span><span>© 2026 StreamVista OPC Pvt Ltd.</span><span className="mx-2 text-muted/40">·</span><span>Crayons Bridge v1.0.0</span></div>
-        <nav aria-label="Footer Legal and External Links" className="flex flex-wrap items-center gap-5 text-xs text-muted"><Link to="/privacy" className="transition-colors hover:text-fg">Privacy</Link><Link to="/terms" className="transition-colors hover:text-fg">Terms</Link><Link to="/contact" className="transition-colors hover:text-fg">Contact</Link></nav>
+        <nav aria-label="Footer Company, Legal and Support Links" className="flex flex-wrap items-center gap-4 text-xs text-muted">
+          <Link to="/about" className="transition-colors hover:text-fg">About</Link>
+          <Link to="/workflow" className="transition-colors hover:text-fg">Workflow</Link>
+          <Link to="/legal" className="transition-colors hover:text-fg">Legal Centre</Link>
+          <Link to="/privacy" className="transition-colors hover:text-fg">Privacy</Link>
+          <Link to="/terms" className="transition-colors hover:text-fg">Terms</Link>
+          <Link to="/help" className="transition-colors hover:text-fg">Help & Support</Link>
+          <Link to="/contact" className="transition-colors hover:text-fg">Contact</Link>
+        </nav>
       </div></footer>
     </div>
   );

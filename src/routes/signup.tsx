@@ -25,6 +25,9 @@ function Signup() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [accountType, setAccountType] = useState<AccountChoice>(initialChoice);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [rightsDeclarationAccepted, setRightsDeclarationAccepted] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,6 +41,11 @@ function Signup() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+
+    if (!termsAccepted || !privacyAccepted || !rightsDeclarationAccepted) {
+      setError("Accept the Terms, Privacy Policy and Rights & Content Declaration before creating an account.");
+      return;
+    }
 
     if (password !== confirmPassword) {
       setError("Passwords do not match.");
@@ -226,7 +234,7 @@ function Signup() {
             Create an account
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Join Crayons Bridge to clear rights, license content, and distribute.
+            Join Crayons Bridge to manage titles, rights workflows, licensing and delivery.
           </p>
         </div>
 
@@ -321,6 +329,23 @@ function Signup() {
               className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5 text-sm text-fg placeholder:text-faint transition focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
           </label>
+
+          <fieldset className="space-y-3 rounded-xl border border-line bg-elevated p-4">
+            <legend className="px-1 text-sm font-semibold text-fg">Required acknowledgements</legend>
+            <label className="flex items-start gap-2.5 text-xs leading-5 text-muted">
+              <input type="checkbox" required checked={termsAccepted} onChange={(e) => setTermsAccepted(e.target.checked)} className="mt-1 accent-current" />
+              <span>I agree to the <Link to="/terms" className="font-semibold text-accent underline">Terms of Use</Link>.</span>
+            </label>
+            <label className="flex items-start gap-2.5 text-xs leading-5 text-muted">
+              <input type="checkbox" required checked={privacyAccepted} onChange={(e) => setPrivacyAccepted(e.target.checked)} className="mt-1 accent-current" />
+              <span>I have read the <Link to="/privacy" className="font-semibold text-accent underline">Privacy Policy</Link>.</span>
+            </label>
+            <label className="flex items-start gap-2.5 text-xs leading-5 text-muted">
+              <input type="checkbox" required checked={rightsDeclarationAccepted} onChange={(e) => setRightsDeclarationAccepted(e.target.checked)} className="mt-1 accent-current" />
+              <span>I have read the <Link to="/rights" className="font-semibold text-accent underline">Rights & Content Declaration</Link> and understand that uploading a title does not establish ownership or authorise distribution.</span>
+            </label>
+            <p className="text-[11px] leading-5 text-muted">Your Bridge workspace is created only after email verification and completion of the required onboarding declarations.</p>
+          </fieldset>
 
           {error ? (
             <div
