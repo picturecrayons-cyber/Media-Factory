@@ -225,10 +225,12 @@ describe("PRD authorization matrix", () => {
   it("requires a resolved active Studio organization membership before creating titles", () => {
     const orgId = "11111111-1111-4111-8111-111111111111";
     const studioOwner: Actor = { ...actor("studio-owner", "studio", null, true, "owner"), organizationId: orgId };
+    const studioAdmin: Actor = { ...actor("studio-admin", "studio", null, true, "admin"), organizationId: orgId };
     const studioProducer: Actor = { ...actor("studio-producer", "studio", null, true, "producer"), organizationId: orgId };
     const studioMember: Actor = { ...actor("studio-member", "studio", null, true, "member"), organizationId: orgId };
     const studioDit: Actor = { ...actor("studio-dit", "studio", null, true, "dit"), organizationId: orgId };
     assert.equal(canCreateTitle(studioOwner), true);
+    assert.equal(canCreateTitle(studioAdmin), true);
     assert.equal(canCreateTitle(studioProducer), true);
     assert.equal(canCreateTitle(studioMember), false);
     assert.equal(canCreateTitle(studioDit), false);
