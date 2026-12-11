@@ -126,7 +126,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
         </div>
       </section>
 
-      <section id="add-title" className="scroll-mt-24 grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(280px,.8fr)]">
+      <section id="add-title" className="scroll-mt-24 space-y-4">
         <div className="space-y-3">
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest text-accent">Submission</p>
@@ -135,12 +135,15 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
           </div>
           <NewSubmissionPanel />
         </div>
-        <aside className="space-y-3 rounded-2xl border border-line bg-surface p-5">
+      </section>
+
+      <section aria-label="Story and concept submissions" className="scroll-mt-24 rounded-2xl border border-line bg-surface p-5">
+        <div className="max-w-2xl">
           <p className="text-xs font-semibold uppercase tracking-widest text-muted">Separate workflow</p>
-          <h3 className="font-display text-lg font-semibold">Story & Concept</h3>
-          <p className="text-sm leading-relaxed text-muted">Concept submissions remain separate from finished-film title records and licensing assets.</p>
-          <MyStoryConcepts />
-        </aside>
+          <h2 className="mt-1 font-display text-xl font-semibold">Story & Concept</h2>
+          <p className="mt-2 text-sm leading-relaxed text-muted">Concept submissions remain separate from finished-film title records, rights evidence and licensing assets.</p>
+        </div>
+        <div className="mt-4"><MyStoryConcepts /></div>
       </section>
 
       <section id="activity" className="scroll-mt-24 space-y-3">
