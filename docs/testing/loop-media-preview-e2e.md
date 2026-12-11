@@ -38,3 +38,7 @@ node scripts/loop-media-preview-e2e.mjs
 The harness checks valid HMAC acceptance, OCI poster streaming, HTTP 206 byte-range streaming, invalid HMAC denial (401), wrong-title denial (403), territory mismatch denial (403), unsupported role rejection (400), and multi-range rejection (416).
 
 A PASS proves the tested synthetic Preview request path only. It is not Production certification or authorization to publish any real title.
+
+## Dependency reconciliation record
+
+The PR #1173 feature branch includes the current PR #1158 Studio Operations head `75802e422b7c22b0ece2fdf048ffc8114d36ce28` as a merge parent. Reconciliation commit: `938ef96502ce190e2051dcc7109d38656d78fa1c`. This preserves the current Studio release-clearance panel and the title-specific Loop rights/commercial checks together. Re-run exact-head CI and authenticated Preview verification after this commit; this record does not certify playback or authorize a merge.
