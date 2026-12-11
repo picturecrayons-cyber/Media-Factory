@@ -302,6 +302,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       year: number | null;
       runtime_minutes: number | null;
       loop_title_id: string | null;
+      loop_bridge_title_id: string | null;
+      loop_title_name: string | null;
       authorization_status: string | null;
       window_start: string | Date | null;
       window_end: string | Date | null;
@@ -323,6 +325,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
              b.synopsis, b.year, b.runtime_minutes,
              p.loop_title_id, p.authorization_status, p.window_start, p.window_end,
              p.territories, p.languages, p.exploitation_models,
+             l.bridge_title_id as loop_bridge_title_id, l.title as loop_title_name,
              l.status as loop_status, l.listed, l.published, l.playback_path,
              exists(
                select 1 from bridge_qc_cases q
@@ -349,7 +352,43 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       from bridge_rights_grants where status = 'VALID'
     `;
 
+    const mappingIntegrityIssues = await sql<{
+      loop_title_id: string;
+      bridge_title_id: string | null;
+      loop_title_name: string;
+      bridge_title_name: string | null;
+      publication_bridge_title_id: string | null;
+      authorization_status: string | null;
+    }>`
+      select l.id as loop_title_id, l.bridge_title_id, l.title as loop_title_name,
+             b.name as bridge_title_name, p.bridge_title_id as publication_bridge_title_id,
+             p.authorization_status
+      from loop_titles l
+      left join bridge_titles b on b.id = l.bridge_title_id
+      left join bridge_loop_publications p on p.loop_title_id = l.id
+      where p.id is null
+         or p.bridge_title_id is distinct from l.bridge_title_id
+         or b.id is null
+         or lower(trim(l.title)) is distinct from lower(trim(b.name))
+      order by l.created_at desc
+      limit 100
+    `;
+
     return {
+      mappingIntegrityIssues: mappingIntegrityIssues.map((row) => ({
+        loopTitleId: row.loop_title_id,
+        loopTitle: row.loop_title_name,
+        bridgeTitleId: row.bridge_title_id,
+        bridgeTitle: row.bridge_title_name,
+        publicationBridgeTitleId: row.publication_bridge_title_id,
+        authorizationStatus: row.authorization_status,
+        reasons: [
+          ...(!row.bridge_title_id || !row.bridge_title_name ? ["Loop projection has no valid Bridge title reference."] : []),
+          (!row.publication_bridge_title_id ? ["Loop projection has no Bridge publication authorization record."] : []),
+          (row.publication_bridge_title_id && row.publication_bridge_title_id !== row.bridge_title_id ? ["Publication and Loop projection reference different Bridge title IDs."] : []),
+          (row.bridge_title_name && row.loop_title_name.trim().toLocaleLowerCase() !== row.bridge_title_name.trim().toLocaleLowerCase() ? ["Loop title label differs from the authoritative Bridge title name."] : []),
+        ],
+      })),
       titles: rows.map((r) => {
         const coveringGrant = r.loop_title_id
           ? findCoveringRightsGrant(
@@ -388,7 +427,12 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           publicationWindowEnded && ["AUTHORIZED", "LIVE"].includes((r.authorization_status || "").toUpperCase())
             ? "EXPIRED"
             : (r.authorization_status?.toUpperCase() || "PENDING");
+        const mappingIntegrityOk = !r.loop_title_id || (
+          r.loop_bridge_title_id === r.id &&
+          String(r.loop_title_name || "").trim().toLocaleLowerCase() === r.name.trim().toLocaleLowerCase()
+        );
         const isReady =
+          mappingIntegrityOk &&
           Boolean(coveringGrant) &&
           publicationWindowOpen &&
           legalApproved &&
@@ -406,6 +450,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           Boolean(r.poster_key);
 
         const blockers: string[] = [];
+        if (!mappingIntegrityOk) blockers.push("Loop projection does not match the authoritative Bridge title ID and title name; manual mapping reconciliation is required.");
         if (!coveringGrant)
           blockers.push("A matching rights grant and explicit publication dimensions are required");
         if (!publicationWindowOpen)
@@ -445,6 +490,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
             ? {
                 destination: "CRAYONS_LOOP" as const,
                 loopTitleId: r.loop_title_id,
+                mappingIntegrity: mappingIntegrityOk ? "MATCHED" as const : "MISMATCH" as const,
                 authorizationStatus: effectiveAuthorizationStatus as DistributionAuthorizationStatus,
                 territories: r.territories || ["IN"],
                 languages: r.languages || [r.language],
