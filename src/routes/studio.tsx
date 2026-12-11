@@ -54,11 +54,11 @@ function Studio() {
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="font-display text-xl font-semibold">Members & Roles</h3>
-                  <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Role management — Coming soon</span>
+                  <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">Management controls</span>
                 </div>
-                <p className="mt-1 text-sm text-muted">The verified member roster is read-only. Invitations, access changes and owner transfers are not enabled from this workspace.</p>
+                <p className="mt-1 text-sm text-muted">Manage existing Studio members with audited role changes, access suspension/reactivation and controlled ownership transfer. Invitations remain disabled.</p>
               </div>
-              <StudioMemberDesk />
+              <StudioMemberDesk actor={actor} />
             </section>
 
             <section id="studio-dit" className="space-y-3">
