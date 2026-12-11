@@ -51,6 +51,9 @@ if (
 }
 
 const CANDIDATE_MIGRATIONS = new Set([
+  "20261123220000_bridge_owner_submission_intake_only.sql",
+  "20261204170000_bridge_immutable_owner_submission_packages.sql",
+  "20261204190000_bridge_creator_ownership_legal_submissions.sql",
   "20261209123000_bridge_authoritative_rights_oci_provenance.sql",
 ]);
 const allNames = (await readdir(MIGRATIONS_DIR))

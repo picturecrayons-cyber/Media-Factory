@@ -6,6 +6,8 @@ import { StatusChip } from "@/components/bridge/status-rail";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
+import { CreatorDocumentVault } from "@/components/bridge/creator-document-vault";
+import { CreatorOwnershipLegalSubmission } from "@/components/bridge/creator-ownership-legal-submission";
 import { listTitles } from "@/lib/bridge/titles";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
@@ -200,6 +202,11 @@ function CreatorDashboard({
           action="Review title records"
           href="#my-titles"
         />
+      </section>
+
+      <section id="ownership-legal" className="scroll-mt-20 space-y-5">
+        <CreatorOwnershipLegalSubmission />
+        <CreatorDocumentVault userId={actor.userId} />
       </section>
 
       <section id="assets" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">
