@@ -72,8 +72,8 @@ async function createHarness() {
   await db.query(
     `insert into bridge_organization_memberships(organization_id,user_id,membership_role,status) values
       ($1::uuid,$2,'owner','active'), ($1::uuid,$3,'admin','active'), ($1::uuid,$4,'admin','active'), ($1::uuid,$5,'producer','active'),
-      ($1::uuid,$6,'member','active'), ($1::uuid,$7,'dit','active'), ($2::uuid,$8,'owner','active')`,
-    [organizationId, ids.owner, ids.admin, ids.admin2, ids.producer, ids.member, ids.dit, ids.other],
+      ($1::uuid,$6,'member','active'), ($1::uuid,$7,'dit','active'), ($9::uuid,$8,'owner','active')`,
+    [organizationId, ids.owner, ids.admin, ids.admin2, ids.producer, ids.member, ids.dit, ids.other, otherOrganizationId],
   );
 
   type Queryable = { query<T = Record<string, unknown>>(text: string, params?: unknown[]): Promise<{ rows: T[] }> };
