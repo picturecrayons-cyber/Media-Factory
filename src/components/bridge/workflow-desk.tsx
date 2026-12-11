@@ -16,6 +16,7 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { isTitleCommercialTermsValid } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -314,7 +315,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       <div key={String(label)} className="rounded-lg bg-elevated p-3">
                         <div className="flex items-start justify-between gap-2">
                           <span className="text-xs text-muted">{label}</span>
-                          <span className={`text-xs font-medium ${present ? "text-emerald-600" : "text-amber-600"}`}>{!present ? "Pending" : label === "QC reviewer status" && value === "PASSED" || label === "Legal reviewer status" && value === "APPROVED" ? "Verified" : "Recorded · not verified"}</span>
+                          <span className={`text-xs font-medium ${present ? "text-emerald-600" : "text-amber-600"}`}>{!present ? "Pending" : label === "QC reviewer status" && value === "PASSED" && workflow.data?.qc?.reviewer_findings?.[0]?.masterKey === title.masterKey && workflow.data?.qc?.reviewer_findings?.[0]?.posterKey === title.posterKey ? "Verified" : "Recorded · not verified"}</span>
                         </div>
                         <p className="mt-1 break-words text-sm font-medium">{value}</p>
                         <p className="mt-1 text-xs text-muted">Source: {source}</p>
@@ -447,7 +448,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             const terms = evidence.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
-                            const validSplit = ownerShare === 80 && distributorShare === 20 && terms?.exploitationModel === "TVOD";
+                            const validSplit = isTitleCommercialTermsValid(title.id, terms);
                             const validWindow =
                               Boolean(selectedGrant.window_start) &&
                               Boolean(selectedGrant.window_end) &&
@@ -461,7 +462,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
                               ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
+                              ["Independent legal approval tied to this grant verified", false],
                             ] as const;
                             return (
                               <>
