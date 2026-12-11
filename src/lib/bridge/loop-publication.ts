@@ -9,6 +9,7 @@ import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
+import { validateLoopCommercialTerms, type CommercialTermsSummary } from "./loop-commercial-terms";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -24,14 +25,7 @@ export type DistributionAuthorizationStatus =
 
 export type ExploitationModel = "SVOD" | "TVOD" | "AVOD" | "FREE" | "PROMOTIONAL";
 
-export type CommercialTermsSummary = {
-  rightsOwnerSharePct?: number;
-  distributorSharePct?: number;
-  feePaise?: number;
-  notes?: string;
-  exploitationModel?: string;
-  agreementVersion?: string;
-};
+
 
 export type PublicationRow = {
   bridge_title_id: string;
@@ -115,10 +109,14 @@ export async function verifyDistributionPreflight(
   }
 
   const reasons: string[] = [];
+  if (!title.name.trim() || !title.synopsis.trim() || !title.language.trim() ||
+      !title.content_type || !title.year || !title.runtime_minutes || title.runtime_minutes <= 0) {
+    reasons.push("Complete title metadata (name, synopsis, language, type, year and runtime) is required before Loop publication.");
+  }
   if (!rightsRequest || !rightsRequest.windowStart || !rightsRequest.windowEnd ||
-      rightsRequest.territories.length!==1 || rightsRequest.territories[0]!=="WORLDWIDE" ||
-      rightsRequest.exploitationModels.length!==1 || rightsRequest.exploitationModels[0]!=="TVOD")
-    reasons.push("Loop requires WORLDWIDE TVOD with explicit start and end dates.");
+      !rightsRequest.territories.includes("WORLDWIDE") ||
+      !rightsRequest.exploitationModels.length)
+    reasons.push("Loop requires an explicit WORLDWIDE rights scope, exploitation model and start/end dates.");
 
 
   // 1. QC & Master verification
@@ -161,6 +159,34 @@ export async function verifyDistributionPreflight(
     }
   }
 
+  if (rightsGrantId) {
+    const [license] = await sql<{ id: string }>`
+      select l.id::text
+      from bridge_title_licenses l
+      where l.title_id = ${titleId} and l.rights_grant_id = ${rightsGrantId}
+        and l.status in ('APPROVED','AUTHORIZED')
+        and l.owner_accepted_at is not null and l.approved_at is not null and l.approved_by is not null
+        and l.agreement_document_id is not null
+        and l.effective_at <= now() and l.expires_at > now()
+        and exists (
+          select 1 from bridge_legal_evidence_reviews r
+          where r.title_id=l.title_id and r.source_kind='creator_document'
+            and r.document_id=l.agreement_document_id and r.decision='ACCEPTED_AS_EVIDENCE'
+        )
+        and exists (
+          select 1 from bridge_title_document_links dl
+          join bridge_legal_evidence_reviews r on r.title_id=dl.title_id and r.document_id=dl.document_id
+          where dl.title_id=l.title_id
+            and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+            and r.source_kind='creator_document' and r.decision='ACCEPTED_AS_EVIDENCE'
+        )
+      order by l.approved_at desc limit 1
+    `;
+    if (!license) reasons.push("Owner-accepted, independently approved, unexpired Bridge title licence and accepted agreement/ownership evidence are required.");
+  } else {
+    reasons.push("A matching Bridge rights grant is required before checking owner acceptance.");
+  }
+
   const reviews = await sql<{ qc_ok: boolean; legal_ok: boolean }>`
     select exists(select 1 from bridge_qc_cases q where q.title_id=${titleId} and q.status='PASSED'
       and q.reviewer_findings->0->>'masterKey'=${title.master_key}
@@ -199,14 +225,12 @@ export async function verifyDistributionPreflight(
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  if (
-    !commercialTerms ||
-    commercialTerms.rightsOwnerSharePct !== 80 ||
-    commercialTerms.distributorSharePct !== 20 ||
-    commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
-  )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+  const commercialValidation = validateLoopCommercialTerms(
+    titleId,
+    commercialTerms,
+    rightsRequest?.exploitationModels,
+  );
+  if (!commercialValidation.valid) reasons.push(commercialValidation.reason);
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -237,8 +261,8 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
     const title = titleRows[0];
     if (!title) return { eligible: false, reasons: ["Bridge title record does not exist."], request: null };
 
-    const grants = await sql<BridgeRightsGrant>`
-      select id, status, territories, languages, media, window_start, window_end, exclusivity
+    const grants = await sql<BridgeRightsGrant & { evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null }>`
+      select id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
       from bridge_rights_grants
       where title_id = ${data.bridgeTitleId} and status = 'VALID'
         and window_start is not null and window_end is not null
@@ -254,12 +278,25 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
       windowEnd: string;
     } | null = null;
 
+    const supportedModels = ["SVOD", "TVOD", "AVOD", "FREE", "PROMOTIONAL"];
     for (const grant of grants) {
+      const media = Array.isArray(grant.media) ? grant.media : [];
+      const grantedModels = media.filter(
+        (entry): entry is string => typeof entry === "string" && supportedModels.includes(entry.toUpperCase()),
+      );
+      const evidenceModel = grant.evidence?.[0]?.commercialTerms?.exploitationModel;
+      const exploitationModels = grantedModels.length
+        ? grantedModels
+        : typeof evidenceModel === "string" && supportedModels.includes(evidenceModel)
+          ? [evidenceModel]
+          : [];
+      if (!exploitationModels.length) continue;
+
       const candidate = {
         destination: "CRAYONS_LOOP" as const,
         territories: ["WORLDWIDE"],
         languages: [title.language],
-        exploitationModels: ["TVOD"],
+        exploitationModels,
         windowStart: iso(grant.window_start)!,
         windowEnd: iso(grant.window_end)!,
       };
@@ -272,7 +309,7 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
     if (!request) {
       return {
         eligible: false,
-        reasons: ["No current VALID Bridge grant covers WORLDWIDE TVOD in the title's original language with an explicit active window."],
+        reasons: ["No current VALID Bridge grant covers WORLDWIDE Loop rights in the title's original language with recorded exploitation terms and an explicit active window."],
         title,
         request: null,
       };
@@ -367,10 +404,12 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
-          commercialTerms?.distributorSharePct === 20 &&
-          commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+        const commercialValidation = validateLoopCommercialTerms(
+          r.id,
+          commercialTerms,
+          r.exploitation_models || [],
+        );
+        const commercialTermsValid = commercialValidation.valid;
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -412,7 +451,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (!commercialTermsValid) blockers.push(commercialValidation.reason);
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
@@ -544,13 +583,15 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) {
         throw new Error("Loop destination window must exactly match the owner-accepted Bridge licence term.");
       }
+      const ownerShare = Number(preflight.commercialTerms?.rightsOwnerSharePct);
+      const distributorShare = Number(preflight.commercialTerms?.distributorSharePct);
       if (
-        Number(activeLicense.rights_owner_share_percent) !== 80 ||
-        Number(activeLicense.distributor_share_percent) !== 20 ||
-        Number(preflight.commercialTerms?.rightsOwnerSharePct) !== 80 ||
-        Number(preflight.commercialTerms?.distributorSharePct) !== 20
+        !Number.isFinite(ownerShare) || !Number.isFinite(distributorShare) ||
+        ownerShare + distributorShare !== 100 ||
+        Number(activeLicense.rights_owner_share_percent) !== ownerShare ||
+        Number(activeLicense.distributor_share_percent) !== distributorShare
       ) {
-        throw new Error("Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms.");
+        throw new Error("Approved title licence and Bridge grant must contain matching commercial shares totalling 100%.");
       }
       const title = preflight.title;
       const [qcCase] = await sql<{ id: string }>`select id from bridge_qc_cases

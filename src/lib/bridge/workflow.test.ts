@@ -169,7 +169,16 @@ const license = {
   distributorSharePct: 20,
 };
 
-test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
+test("owner acceptance locks WORLDWIDE, Malayalam and a valid future rights window", () => {
+  const now = Date.parse("2026-12-10T00:00:00.000Z");
+  const base = { territories: ["WORLDWIDE"], languages: ["Malayalam"], windowStart: "2026-01-01T00:00:00.000Z", windowEnd: "2031-01-01T00:00:00.000Z" };
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope(base, now), true);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, territories: ["IN"] }, now), false);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, languages: ["English"] }, now), false);
+  assert.equal(policy.ownerAcceptanceMatchesRightsScope({ ...base, windowEnd: "2026-06-01T00:00:00.000Z" }, now), false);
+});
+
+test("QC review advances to RIGHTS_REVIEW while generic Legal approval is disabled", async () => {
   const f = await fixture();
   try {
     const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
@@ -183,24 +192,22 @@ test("real SQL services persist QC, independently approved license, lifecycle an
         note: "Playback and codec checked",
       }),
     );
-    await f.sql.transaction((tx) =>
-      f.review(tx, legal, {
-        titleId: "title-123",
-        stage: "LEGAL",
-        decision: "APPROVE",
-        note: "Ownership and agreement verified",
-        grantId: saved.grantId,
-      }),
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, legal, {
+        titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
+        note: "Ownership and agreement verified", grantId: saved.grantId,
+      })),
+      /Generic Legal approval is disabled/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
-      "LICENSING_READY",
+      "RIGHTS_REVIEW",
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "VALID",
+      "DRAFT",
     );
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
+    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 2);
   } finally {
     await f.db.close();
   }
@@ -276,6 +283,7 @@ test("license constraints reject unsupported territory, bad window and invalid s
   assert.equal(policy.loopLicenseInput.safeParse(license).success, true);
   for (const data of [
     { ...license, territories: ["IN"] },
+    { ...license, languages: ["English"] },
     { ...license, windowEnd: license.windowStart },
     { ...license, distributorSharePct: 30 },
   ])
@@ -304,7 +312,7 @@ test("concurrent reviewer calls cannot approve the same lifecycle twice", async 
   }
 });
 
-test("verified Super Admin can approve their own license draft as the single Bridge approval authority", async () => {
+test("generic Legal approval stays disabled even for Super Admin", async () => {
   const f = await fixture();
   try {
     const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
@@ -319,32 +327,30 @@ test("verified Super Admin can approve their own license draft as the single Bri
         note: "Super Admin verified current master and artwork",
       }),
     );
-    await f.sql.transaction((tx) =>
-      f.review(tx, superAdmin, {
-        titleId: "title-123",
-        stage: "LEGAL",
-        decision: "APPROVE",
-        note: "Super Admin reviewed the recorded rights agreement evidence",
-        grantId: saved.grantId,
-      }),
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, superAdmin, {
+        titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
+        note: "Super Admin reviewed the recorded rights agreement evidence", grantId: saved.grantId,
+      })),
+      /Generic Legal approval is disabled/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
-      "LICENSING_READY",
+      "RIGHTS_REVIEW",
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "VALID",
+      "DRAFT",
     );
     assert.equal((await f.sql.query("select * from bridge_qc_cases where status='PASSED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
+    assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 0);
+    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 2);
   } finally {
     await f.db.close();
   }
 });
 
-test("license author cannot approve their own agreement", async () => {
+test("legacy Legal workflow cannot approve a draft regardless of author", async () => {
   const f = await fixture();
   try {
     const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
@@ -363,7 +369,7 @@ test("license author cannot approve their own agreement", async () => {
           grantId: saved.grantId,
         }),
       ),
-      /Only the verified Super Admin may approve their own license draft/,
+      /Generic Legal approval is disabled/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,

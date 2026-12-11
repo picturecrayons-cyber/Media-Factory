@@ -4,7 +4,6 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
 import { TitleList } from "@/components/bridge/title-desk";
-import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { listTitles } from "@/lib/bridge/titles";
 
@@ -159,7 +158,7 @@ function CreatorDashboard({
           </a>
         </div>
         <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-          <TitleList empty="No titles are available for this account yet. Start a submission to add your first title." />
+          <TitleList submissionType="finished_film" empty="No finished films are available for this account yet. Start a Finished Film submission to add one." />
         </div>
       </section>
 
@@ -172,15 +171,6 @@ function CreatorDashboard({
             not itself approve QC, ownership, licensing or publication.
           </p>
           <NewSubmissionPanel />
-        </div>
-        <div className="space-y-3 rounded-2xl border border-line bg-surface p-5">
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted">Separate submission path</p>
-          <h3 className="font-display text-xl font-semibold">Story & Concept</h3>
-          <p className="text-sm leading-relaxed text-muted">
-            Keep story concepts separate from finished-film title records. A concept submission is not a
-            finished film or a license-ready asset.
-          </p>
-          <MyStoryConcepts />
         </div>
       </section>
 

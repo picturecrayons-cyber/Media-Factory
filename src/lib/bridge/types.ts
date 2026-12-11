@@ -6,6 +6,7 @@ export const INTERNAL_ROLES = [
   "super_admin",
   "qc_reviewer",
   "legal_reviewer",
+  "licensing_manager",
   "finance",
   "viewer",
 ] as const;
@@ -43,6 +44,7 @@ export type BridgeTitle = {
   id: string;
   slug: string;
   name: string;
+  submissionType?: "finished_film" | "story_concept";
   nameMl: string | null;
   ownerUserId: string;
   ownerAccountType: AccountType;
@@ -88,6 +90,7 @@ export const PERMISSIONS = [
   "title.advance_upload",
   "title.qc_review",
   "title.rights_review",
+  "title.commercial_review",
   "title.license",
   "title.approve",
   "title.negotiate",

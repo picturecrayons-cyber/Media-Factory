@@ -118,7 +118,7 @@ function IngestDesk({ actor, titles }: { actor: any; titles: Array<any> }) {
           {titles.map((title) => <Link key={title.id} to="/title/$id" params={{ id: title.id }} className="group flex min-w-0 items-center justify-between gap-3 rounded-xl border border-line bg-elevated/50 p-4 transition-colors hover:border-accent"><div className="min-w-0"><p className="truncate text-sm font-semibold group-hover:text-accent">{title.name}</p><p className="mt-1 text-xs text-muted">{[title.language, title.year].filter(Boolean).join(" · ")}</p></div><span className="shrink-0 rounded-full border border-line px-2.5 py-1 text-[10px] font-semibold">{String(title.status).replaceAll("_", " ")}</span></Link>)}
         </div>
       </section>
-      {canCreate ? <details className="rounded-2xl border border-line bg-surface p-5"><summary className="cursor-pointer list-none text-sm font-semibold">＋ Create another title <span className="ml-2 text-xs font-normal text-muted">Outside current three-film scope</span></summary><div className="mt-4"><CreateTitleForm concise /></div></details> : null}
+      {canCreate ? <details className="rounded-2xl border border-line bg-surface p-5"><summary className="cursor-pointer list-none text-sm font-semibold">＋ Create another title <span className="ml-2 text-xs font-normal text-muted">Outside current three-film scope</span></summary><div className="mt-4"><CreateTitleForm /></div></details> : null}
     </div>
   );
 }

@@ -51,7 +51,16 @@ if (
 }
 
 const CANDIDATE_MIGRATIONS = new Set([
+  "20261209120000_bridge_creator_document_vault_source_parity.sql",
   "20261209123000_bridge_authoritative_rights_oci_provenance.sql",
+  "20261209130000_bridge_title_evidence_requirements_workflow.sql",
+  "20261209140000_bridge_title_evidence_document_immutability.sql",
+  "20261209150000_bridge_title_evidence_explicit_deny_policies.sql",
+  "20261209160000_bridge_title_evidence_owner_correction_notes.sql",
+  "20261210150000_bridge_production_verification_tvod_snapshots.sql",
+  "20261210170000_bridge_tvod_settlement_evidence.sql",
+  "20261210180000_bridge_licensing_manager_role.sql",
+  "20261210190000_bridge_studio_production_operations.sql",
 ]);
 const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
@@ -734,6 +743,9 @@ try {
     "private.bridge_inbound_mail_events",
     "public.bridge_production_assets",
     "public.bridge_delivery_jobs",
+    "public.bridge_system_verification_runs",
+    "public.bridge_tvod_reconciliation_snapshots",
+    "public.bridge_tvod_settlement_evidence",
   ];
   const tableCheck = await client.query(
     "select name, to_regclass(name) is not null as exists from unnest($1::text[]) as t(name)",

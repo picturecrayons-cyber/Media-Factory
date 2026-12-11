@@ -32,7 +32,7 @@ const legalCase = {
 };
 
 function actor(userId: string, accountType: Actor["accountType"], internalRole: Actor["internalRole"] = null, organizationId: string | null = null): Actor {
-  return { userId, accountType, internalRole, organizationId, emailVerified: true };
+  return { userId, accountType, internalRole, organizationId, studioMembershipRole: accountType === "studio" ? "owner" : null, emailVerified: true };
 }
 
 function buildWorkflowHandler() {
@@ -48,6 +48,7 @@ function buildWorkflowHandler() {
     });
     queries.push(query);
     if (/from bridge_rights_grants/i.test(query)) return [grant as T];
+    if (/from bridge_title_licenses/i.test(query)) return [];
     if (/from bridge_qc_cases/i.test(query) && /reviewer_findings/i.test(query)) return [qcCase as T];
     if (/from bridge_qc_cases/i.test(query)) return [{ status: qcCase.status } as T];
     if (/from bridge_legal_cases/i.test(query)) return [legalCase as T];
@@ -117,7 +118,7 @@ function buildWorkflowHandler() {
   };
 }
 
-test("workflow GET API isolates legal evidence and QC findings across all seven non-super-admin roles", async () => {
+test("workflow GET API isolates legal evidence and QC findings across all internal and customer roles", async () => {
   const f = buildWorkflowHandler();
   const creator = actor("creator-user", "independent_creator");
   const studio = actor("studio-user", "studio", null, studioOrg);
@@ -125,6 +126,7 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
   const investor = actor("investor-user", "investor");
   const admin = actor("admin-user", "independent_creator", "admin");
   const legal = actor("legal-user", "independent_creator", "legal_reviewer");
+  const licensing = actor("licensing-user", "independent_creator", "licensing_manager");
   const qc = actor("qc-user", "independent_creator", "qc_reviewer");
   const viewer = actor("viewer-user", "independent_creator", "viewer");
   const superAdmin = actor("super-user", "independent_creator", "super_admin");
@@ -136,6 +138,7 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
     { name: "Investor", actor: investor, titleId: "creator-title", legal: false, qc: false, denied: true },
     { name: "Admin", actor: admin, titleId: "creator-title", legal: true, qc: true, denied: false },
     { name: "Legal Reviewer", actor: legal, titleId: "creator-title", legal: true, qc: false, denied: false },
+    { name: "Licensing Manager", actor: licensing, titleId: "creator-title", legal: false, qc: false, denied: false },
     { name: "QC Reviewer", actor: qc, titleId: "creator-title", legal: false, qc: true, denied: false },
     { name: "Viewer", actor: viewer, titleId: "creator-title", legal: false, qc: false, denied: false },
     { name: "Super Admin", actor: superAdmin, titleId: "creator-title", legal: true, qc: true, denied: false },

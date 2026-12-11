@@ -87,7 +87,14 @@ function safeDateLabel(value: string | null | undefined) {
 
 const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
 export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
-  const [stage, setStage] = useState<(typeof stages)[number]>("Prepare");
+  // Internal reviewers see only the workflow stage assigned to their role.
+  // Creator, Studio, Admin and Super Admin retain the existing full title workflow.
+  const reviewerStage: (typeof stages)[number] | null =
+    actor.internalRole === "qc_reviewer" ? "Prepare" :
+    actor.internalRole === "legal_reviewer" || actor.internalRole === "licensing_manager" ? "Business" :
+    actor.internalRole === "finance" ? "Revenue" : null;
+  const visibleStages: readonly (typeof stages)[number][] = reviewerStage ? [reviewerStage] : stages;
+  const [stage, setStage] = useState<(typeof stages)[number]>(reviewerStage ?? "Prepare");
   const [settlementRef, setSettlementRef] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
   const [statementRef, setStatementRef] = useState("");
@@ -202,7 +209,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
       ) : null}
       <h2 className="font-display text-xl">Title operations</h2>
       <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
-        {stages.map((s) => (
+        {visibleStages.map((s) => (
           <button
             type="button"
             key={s}
@@ -400,42 +407,10 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           {safeDateLabel(selectedGrant.window_start)} → {safeDateLabel(selectedGrant.window_end)}
                         </p>
                         <p className="break-all text-xs text-muted">Grant record: {selectedGrant.id}</p>
-                        {selectedGrant.status === "DRAFT" && canOperateOnTitle(actor, title, "title.update_own", "title.license") ? (
-                          <div className="space-y-2 rounded-lg border border-line p-3">
-                            <h4 className="text-sm font-semibold">Update this existing DRAFT with verified evidence</h4>
-                            <p className="text-xs text-muted">This attaches an already verified, title-linked document to grant {selectedGrant.id}. It does not create another licence, set dates, add commercial terms, accept the grant or approve rights.</p>
-                            {linkedDocuments.filter((document) => document.status === "VERIFIED" && !document.revoked_at).length ? (
-                              linkedDocuments.filter((document) => document.status === "VERIFIED" && !document.revoked_at).map((document) => {
-                                const evidenceType = document.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE"
-                                  ? "OWNERSHIP_CHAIN_OF_TITLE"
-                                  : ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.evidence_type)
-                                    ? "EXECUTED_DISTRIBUTION_AGREEMENT"
-                                    : null;
-                                const alreadyAttached = selectedGrant.evidence?.some((entry: GrantEvidenceRecord & { documentId?: string }) => entry.documentId === document.document_id);
-                                return evidenceType ? (
-                                  <div key={document.document_id} className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-xs">
-                                    <div className="min-w-0">
-                                      <p className="font-medium">{document.file_name}</p>
-                                      <p className="break-all text-muted">{document.evidence_type} · {document.document_id}</p>
-                                      <p className="text-muted">Document: VERIFIED · Legal review: {document.legal_review_decision ?? "PENDING"}</p>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      disabled={action.isPending || Boolean(alreadyAttached)}
-                                      className="rounded-lg border border-line px-3 py-2 disabled:opacity-50"
-                                      onClick={() => action.mutate(() => attachDraftEvidence({ data: {
-                                        grantId: selectedGrant.id,
-                                        documentId: document.document_id,
-                                        evidenceType,
-                                      }}))}
-                                    >
-                                      {alreadyAttached ? "Attached to this draft" : "Attach to existing draft"}
-                                    </button>
-                                  </div>
-                                ) : null;
-                              })
-                            ) : <p className="text-xs text-muted">No verified, title-linked ownership or executed-agreement documents are available yet.</p>}
-                          </div>
+                        {selectedGrant.status === "DRAFT" && title.status === "RIGHTS_REVIEW" ? (
+                          <p className="border-t border-line pt-3 text-xs text-muted">
+                            Direct draft approval is disabled. Legal approval requires the exact owner-accepted licence and independently verified ownership and executed-agreement evidence.
+                          </p>
                         ) : null}
                         <div className="space-y-2 rounded-lg border border-line bg-surface p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -515,26 +490,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               </div>
                             ) : null;
                         })()}
-                        {selectedGrant.status === "DRAFT" &&
-                        title.status === "RIGHTS_REVIEW" &&
-                        hasPermission(actor, "title.rights_review") ? (
-                          <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-                            {button(
-                              "Review existing rights grant",
-                              () =>
-                                reviewTitleWorkflow({
-                                  data: {
-                                    titleId: title.id,
-                                    stage: "LEGAL",
-                                    decision: "APPROVE",
-                                    note,
-                                    grantId: selectedGrant.id,
-                                  },
-                                }),
-                              note.trim().length < 8,
-                            )}
-                          </div>
-                        ) : null}
+                        {null /* Generic grant approval is intentionally disabled; use evidence-verified title licence approval. */}
                       </article>
                     ) : null}
                   </section>

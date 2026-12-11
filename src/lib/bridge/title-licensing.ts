@@ -6,10 +6,13 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
-import { loopLicenseInput } from "./workflow-policy";
+import { loopLicenseInput, ownerAcceptanceMatchesRightsScope } from "./workflow-policy";
+import { hasIndependentLegalEvidence } from "./title-evidence-policy";
 
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
+  territories: ["WORLDWIDE"],
+  languages: ["Malayalam"],
   exclusivity: "NON_EXCLUSIVE",
   revenueSharePercent: 80,
   
@@ -228,13 +231,23 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
   if (!lic || lic.owner_user_id !== actor.userId || lic.agreement_version !== data.agreementVersion)
     throw new Error("Licence not found for this owner or agreement version");
   if (lic.status !== "PENDING_OWNER_ACCEPTANCE") throw new Error("Licence is not awaiting owner acceptance");
-  const [snapshot] = await tx<{ revenue_share_percent: number; scope: string; exclusivity: string; evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }> }>`select l.revenue_share_percent,l.scope,l.exclusivity,g.evidence from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id where l.id=${lic.id} for update`;
+  const [snapshot] = await tx<{
+    revenue_share_percent: number; scope: string; exclusivity: string;
+    territories: string[]; languages: string[]; window_start: string; window_end: string;
+    evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }>;
+  }>`select l.revenue_share_percent,l.scope,l.exclusivity,g.territories,g.languages,g.window_start,g.window_end,g.evidence
+    from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
+    where l.id=${lic.id} for update`;
   const terms = snapshot?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
-  if (snapshot?.scope !== "DIGITAL_DISTRIBUTION" || snapshot?.exclusivity !== "NON_EXCLUSIVE" ||
+  const rightsScopeValid = snapshot ? ownerAcceptanceMatchesRightsScope({
+    territories: snapshot.territories, languages: snapshot.languages,
+    windowStart: snapshot.window_start, windowEnd: snapshot.window_end,
+  }) : false;
+  if (!rightsScopeValid || snapshot?.scope !== "DIGITAL_DISTRIBUTION" || snapshot?.exclusivity !== "NON_EXCLUSIVE" ||
       Number(snapshot?.revenue_share_percent) !== 80 || terms?.rightsOwnerSharePct !== 80 ||
       terms?.distributorSharePct !== 20 || terms?.exploitationModel !== "TVOD" ||
       terms?.agreementVersion !== lic.agreement_version)
-    throw new Error("Owner acceptance requires the exact immutable 80:20 non-exclusive TVOD agreement snapshot");
+    throw new Error("Owner acceptance requires the exact immutable 80:20 non-exclusive TVOD snapshot, WORLDWIDE territory, Malayalam language and a valid future rights window");
   await tx`update bridge_title_licenses set status='OWNER_ACCEPTED',owner_accepted_at=now(),owner_accepted_by=${actor.userId},updated_at=now() where id=${lic.id}`;
   await notifyTitleOwner(tx, {
     titleId: lic.title_id,
@@ -244,7 +257,7 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
     message: "Your acceptance has been recorded. Bridge will complete its independent rights and publication review.",
     targetPath: `/title/${lic.title_id}?tab=licensing`,
   });
-  await audit(tx, actor.userId, lic.title_id, "license.owner_accepted", { licenseId: lic.id, agreementVersion: lic.agreement_version });
+  await audit(tx, actor.userId, lic.title_id, "license.owner_accepted", { licenseId: lic.id, agreementVersion: lic.agreement_version, territories: snapshot?.territories, languages: snapshot?.languages, windowStart: snapshot?.window_start, windowEnd: snapshot?.window_end, scope: snapshot?.scope, exclusivity: snapshot?.exclusivity, revenueSharePercent: snapshot?.revenue_share_percent, rightsOwnerSharePct: terms?.rightsOwnerSharePct, distributorSharePct: terms?.distributorSharePct, exploitationModel: terms?.exploitationModel });
   return { status: "OWNER_ACCEPTED" as const };
 }
 
@@ -268,7 +281,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
     status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string;
-  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status
+    scope: string; exclusivity: string; revenue_share_percent: number;
+  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,l.scope,l.exclusivity,l.revenue_share_percent,t.status as title_status
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
@@ -279,8 +293,70 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
-  const [grant] = await tx<{ status: string }>`select status from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
+  const [grant] = await tx<{
+    status: string; territories: string[]; languages: string[]; window_start: string; window_end: string;
+    exclusivity: string; media: string[]; evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }>;
+  }>`select status,territories,languages,window_start,window_end,exclusivity,media,evidence
+    from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
+  const grantTerms = grant.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
+  const rightsScopeStillMatches = ownerAcceptanceMatchesRightsScope({
+    territories: grant.territories, languages: grant.languages,
+    windowStart: grant.window_start, windowEnd: grant.window_end,
+  });
+  const licenseWindowStillMatches = new Date(lic.effective_at).getTime() === new Date(grant.window_start).getTime() &&
+    new Date(lic.expires_at).getTime() === new Date(grant.window_end).getTime();
+  if (!rightsScopeStillMatches || !licenseWindowStillMatches || lic.scope !== "DIGITAL_DISTRIBUTION" ||
+      lic.exclusivity !== "NON_EXCLUSIVE" || Number(lic.revenue_share_percent) !== 80 ||
+      grant.exclusivity !== "NON_EXCLUSIVE" || !grant.media.includes("TVOD") || !grant.media.includes("CRAYONS_LOOP") ||
+      grantTerms?.rightsOwnerSharePct !== 80 || grantTerms?.distributorSharePct !== 20 ||
+      grantTerms?.exploitationModel !== "TVOD" || grantTerms?.agreementVersion !== lic.agreement_version) {
+    throw new Error("Rights terms changed after owner acceptance. A new owner acceptance is required before legal approval.");
+  }
+  const [evidence] = await tx<{ ownership_accepted: boolean; agreement_accepted: boolean }>`
+    select
+      exists (
+        select 1
+        from jsonb_array_elements(coalesce(g.evidence, '[]'::jsonb)) item
+        join bridge_title_document_links dl on dl.title_id=g.title_id and dl.document_id=item->>'documentId'
+        join bridge_creator_documents d on d.id=dl.document_id and d.status='VERIFIED' and d.revoked_at is null
+        join lateral (
+          select r.decision,r.reviewer_user_id,r.reviewer_role
+          from bridge_legal_evidence_reviews r
+          where r.title_id=g.title_id and r.source_kind='creator_document' and r.document_id=dl.document_id
+          order by r.reviewed_at desc,r.id desc limit 1
+        ) latest on true
+        where item->>'type'='OWNERSHIP_CHAIN_OF_TITLE'
+          and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+          and latest.decision='ACCEPTED_AS_EVIDENCE'
+          and latest.reviewer_role in ('LEGAL','RIGHTS')
+          and latest.reviewer_user_id <> ${actor.userId}
+          and latest.reviewer_user_id <> ${lic.created_by}
+      ) as ownership_accepted,
+      exists (
+        select 1
+        from jsonb_array_elements(coalesce(g.evidence, '[]'::jsonb)) item
+        join bridge_title_document_links dl on dl.title_id=g.title_id and dl.document_id=item->>'documentId'
+        join bridge_creator_documents d on d.id=dl.document_id and d.status='VERIFIED' and d.revoked_at is null
+        join lateral (
+          select r.decision,r.reviewer_user_id,r.reviewer_role
+          from bridge_legal_evidence_reviews r
+          where r.title_id=g.title_id and r.source_kind='creator_document' and r.document_id=dl.document_id
+          order by r.reviewed_at desc,r.id desc limit 1
+        ) latest on true
+        where item->>'type'='EXECUTED_DISTRIBUTION_AGREEMENT'
+          and upper(dl.evidence_type) in ('FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT')
+          and latest.decision='ACCEPTED_AS_EVIDENCE'
+          and latest.reviewer_role in ('LEGAL','RIGHTS')
+          and latest.reviewer_user_id <> ${actor.userId}
+          and latest.reviewer_user_id <> ${lic.created_by}
+      ) as agreement_accepted
+    from bridge_rights_grants g
+    where g.id=${lic.rights_grant_id} and g.title_id=${lic.title_id}
+  `;
+  if (!hasIndependentLegalEvidence(evidence ?? { ownership_accepted: false, agreement_accepted: false })) {
+    throw new Error("Independent Legal acceptance is required for verified ownership-chain and executed-agreement documents before rights approval.");
+  }
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
   await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now() where id=${lic.id}`;
   await tx`insert into bridge_legal_cases(title_id,status,evidence,restrictions,reviewed_by,reviewed_at)
@@ -296,7 +372,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     message: "Bridge has approved your title-specific digital licence. Your title remains unpublished until a destination-specific publication authorization is issued and its readiness checks pass.",
     targetPath: `/title/${lic.title_id}?tab=licensing`,
   });
-  await audit(tx, actor.userId, lic.title_id, "license.digital_approved", { licenseId: lic.id, grantId: lic.rights_grant_id, note: data.note });
+  await audit(tx, actor.userId, lic.title_id, "license.digital_approved", { licenseId: lic.id, grantId: lic.rights_grant_id, note: data.note, territories: grant.territories, languages: grant.languages, windowStart: grant.window_start, windowEnd: grant.window_end, scope: lic.scope, exclusivity: lic.exclusivity, revenueSharePercent: lic.revenue_share_percent, rightsOwnerSharePct: grantTerms?.rightsOwnerSharePct, distributorSharePct: grantTerms?.distributorSharePct });
   return { status: "APPROVED" as const };
 }
 
@@ -399,14 +475,22 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     if (!data.grantId) throw new Error("Select a license draft");
     const [grant] = await tx<{
       status: string;
-      window_end: string;
+      window_start: string | null;
+      window_end: string | null;
       created_by: string;
-    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
+    }>`select status,window_start,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
     if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
       throw new Error("Only the verified Super Admin may approve their own license draft");
-    if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
-      throw new Error("License has expired");
+    if (data.decision === "APPROVE") {
+      if (!grant.window_start || !grant.window_end)
+        throw new Error("License validity window is missing. Record verified start and end dates before legal approval.");
+      const windowStart = new Date(grant.window_start).getTime();
+      const windowEnd = new Date(grant.window_end).getTime();
+      if (!Number.isFinite(windowStart) || !Number.isFinite(windowEnd) || windowEnd <= windowStart)
+        throw new Error("License validity window is invalid. Verify the start and end dates before legal approval.");
+      if (windowEnd <= Date.now()) throw new Error("License has expired");
+    }
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
       values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
       ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;

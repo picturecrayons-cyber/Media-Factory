@@ -12,6 +12,7 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission } from "./rbac";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
+import { canManageStudioOperations, type StudioMembershipRole } from "./studio-operations-policy";
 import {
   STORY_CONCEPT_ENABLED,
   CURATION_TRANSITIONS,
@@ -89,6 +90,30 @@ function requireCurationStaff(actor: { internalRole?: string | null }) {
   assertPermission(actor as Parameters<typeof assertPermission>[0], "title.rights_review");
 }
 
+async function requireStoryConceptSubmitter(
+  actor: Awaited<ReturnType<typeof requireVerifiedActor>>,
+  sql: Awaited<ReturnType<typeof getSql>>,
+) {
+  if (actor.internalRole) throw new Error("Forbidden");
+  if (actor.accountType === "independent_creator") return { kind: "creator" as const };
+  if (actor.accountType !== "studio" || !actor.organizationId) {
+    throw new Error("Creator or Studio account required");
+  }
+  const memberships = await sql<{ membership_role: string }>`
+    select membership_role
+    from bridge_organization_memberships
+    where organization_id = ${actor.organizationId}
+      and user_id = ${actor.userId}
+      and status = 'active'
+    limit 1
+  `;
+  const role = memberships[0]?.membership_role;
+  if (!role || !canManageStudioOperations(role as StudioMembershipRole)) {
+    throw new Error("An active Studio owner, admin or producer membership is required");
+  }
+  return { kind: "studio" as const, organizationId: actor.organizationId };
+}
+
 const createPayloadSchema = z.object({
   titleName: z.string().min(1).max(160),
   logline: z.string().min(10).max(500),
@@ -111,11 +136,12 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
     }
 
     const actor = await requireVerifiedActor(context.userId);
-    assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "title.create");
+    const sql = await getSql();
+    const ownerScope = await requireStoryConceptSubmitter(actor, sql);
+    assertPermission(actor, "title.create");
 
     const titleId = randomBytes(16).toString("hex");
     const slug = slugify(data.titleName, titleId);
-    const sql = await getSql();
 
     try {
       await sql`
@@ -132,7 +158,7 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
           ${data.synopsis},
           ${data.language},
           ${"OTHER"},
-          ${actor.accountType === "studio" ? actor.organizationId ?? null : null},
+          ${ownerScope.kind === "studio" ? ownerScope.organizationId : null},
           ${"story_concept"}
         )
       `;
@@ -186,18 +212,20 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
+    const ownerScope = await requireStoryConceptSubmitter(actor, sql);
 
     try {
       const rows = await sql<ConceptRow & { title_name: string }>`
         select c.*, t.name as title_name
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
-        where t.owner_user_id = ${actor.userId}
-           or (
-             t.owner_account_type = 'studio'
-             and t.owner_organization_id is not null
-             and t.owner_organization_id = ${actor.organizationId ?? null}
-           )
+        where (
+          (${ownerScope.kind === "creator"} and t.owner_account_type = 'independent_creator'
+            and t.owner_user_id = ${actor.userId})
+          or
+          (${ownerScope.kind === "studio"} and t.owner_account_type = 'studio'
+            and t.owner_organization_id = ${ownerScope.kind === "studio" ? ownerScope.organizationId : null})
+        )
         order by c.created_at desc
         limit 100
       `;

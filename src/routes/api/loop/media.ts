@@ -93,9 +93,9 @@ export const Route = createFileRoute("/api/loop/media")({
             !["AUTHORIZED", "LIVE"].includes(String(publication.authorization_status).toUpperCase()) ||
             !["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(String(publication.title_status).toUpperCase()) ||
             publication.revoked_at || !publication.approved_at ||
-            !publication.window_start ||
+            !publication.window_start || !publication.window_end ||
             new Date(String(publication.window_start)).getTime() > now ||
-            (publication.window_end && new Date(String(publication.window_end)).getTime() <= now)
+            new Date(String(publication.window_end)).getTime() <= now
           ) return Response.json({ error: "Bridge publication is not active" }, { status: 403 });
 
           if (
@@ -141,9 +141,11 @@ export const Route = createFileRoute("/api/loop/media")({
                 and l.owner_accepted_at is not null
                 and l.approved_at is not null and l.approved_by is not null
                 and l.agreement_document_id is not null
-                and l.approved_rights_model is not null
-                and l.approved_term_type is not null
-                and l.approved_third_party_distribution_policy is not null
+                and l.approved_rights_model = 'DIGITAL_NON_EXCLUSIVE'
+                and l.approved_term_type = 'FIXED_TERM'
+                and l.approved_third_party_distribution_policy = 'BRIDGE_APPROVAL_REQUIRED'
+                and l.exclusivity = 'NON_EXCLUSIVE'
+                and l.effective_at <= now() and l.expires_at > now()
                 and d.title_id = l.title_id and d.destination = 'CRAYONS_LOOP'
                 and d.status = 'AUTHORIZED' and d.authorized_at is not null and d.revoked_at is null
             ) as ok

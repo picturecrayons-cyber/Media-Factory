@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
+import * as loopCommercialTerms from "./loop-commercial-terms.ts";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
@@ -29,6 +30,10 @@ function harness(
     name: "Film",
     status: "LICENSED",
     language: "Malayalam",
+    synopsis: "A complete synopsis used by the publication preflight test fixture.",
+    year: 2024,
+    runtime_minutes: 106,
+    content_type: "Film",
     master_key: "sealed/master",
     poster_key: "sealed/poster",
   };
@@ -108,6 +113,7 @@ function harness(
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
+    "./loop-commercial-terms": loopCommercialTerms,
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
@@ -250,7 +256,10 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
   ];
   for (const commercialTerms of invalidSnapshots) {
     const h = harness([grant], true, false, undefined, true, commercialTerms);
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    await assert.rejects(
+      h.authorize({ context, data: { ...data, bridgeTitleId: "cb8c141dc72d727a53a4f35d8851e100" } }),
+      /Distribution Authorization Blocked/,
+    );
     assert.equal(h.writes.length, 0);
   }
 });

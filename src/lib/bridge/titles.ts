@@ -18,6 +18,7 @@ type TitleRow = {
   id: string;
   slug: string;
   name: string;
+  submission_type?: "finished_film" | "story_concept" | null;
   name_ml: string | null;
   owner_user_id: string;
   owner_account_type: string;
@@ -49,6 +50,7 @@ export function mapTitle(r: TitleRow): BridgeTitle {
     id: r.id,
     slug: r.slug,
     name: r.name,
+    submissionType: r.submission_type ?? "finished_film",
     nameMl: r.name_ml,
     ownerUserId: r.owner_user_id,
     ownerAccountType: r.owner_account_type as AccountType,
@@ -94,35 +96,12 @@ async function listCatalog(sql: Sql): Promise<TitleRow[]> {
 async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
   const orgId = organizationId || null;
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
-  if (!orgId) {
+  if (orgId) {
     return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null order by updated_at desc limit 200`
-      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
-  }
-  return mergeColumnAvailable
-    ? sql<TitleRow>`
-        select t.* from bridge_titles t
-        where t.merged_into_title_id is null
-          and (
-            t.owner_user_id = ${userId}
-            or (
-              t.owner_account_type = 'studio'
-              and t.owner_organization_id = ${orgId}
-              and exists (
-                select 1 from bridge_organization_memberships m
-                where m.organization_id = ${orgId}
-                  and m.user_id = ${userId}
-                  and m.status = 'active'
-              )
-            )
-          )
-        order by t.updated_at desc limit 200
-      `
-    : sql<TitleRow>`
-        select t.* from bridge_titles t
-        where t.owner_user_id = ${userId}
-          or (
-            t.owner_account_type = 'studio'
+      ? sql<TitleRow>`
+          select t.* from bridge_titles t
+          where t.merged_into_title_id is null
+            and t.owner_account_type = 'studio'
             and t.owner_organization_id = ${orgId}
             and exists (
               select 1 from bridge_organization_memberships m
@@ -130,9 +109,24 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
                 and m.user_id = ${userId}
                 and m.status = 'active'
             )
-          )
-        order by t.updated_at desc limit 200
-      `;
+          order by t.updated_at desc limit 200
+        `
+      : sql<TitleRow>`
+          select t.* from bridge_titles t
+          where t.owner_account_type = 'studio'
+            and t.owner_organization_id = ${orgId}
+            and exists (
+              select 1 from bridge_organization_memberships m
+              where m.organization_id = ${orgId}
+                and m.user_id = ${userId}
+                and m.status = 'active'
+            )
+          order by t.updated_at desc limit 200
+        `;
+  }
+  return mergeColumnAvailable
+    ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null order by updated_at desc limit 200`
+    : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
 }
 
 function slugify(name: string, id: string): string {
@@ -361,7 +355,12 @@ export const listTitles = createServerFn({ method: "GET" })
       }
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      if (actor.accountType === "studio" && !actor.organizationId) {
+        // A Studio without a verified organization scope has no Studio-owned title visibility.
+        rows = [];
+      } else {
+        rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      }
     }
     return { titles: rows.flatMap((row) => {
       try {
@@ -426,7 +425,7 @@ export const updateTitle = createServerFn({ method: "POST" })
     z.object({
       id: z.string().min(8),
       name: z.string().min(1).max(160).optional(),
-      nameMl: z.string().max(160).optional(),
+      nameMl: z.string().max(160).nullable().optional(),
       synopsis: z.string().max(4000).optional(),
       language: z.string().min(2).max(40).optional(),
       masterLanguage: z.enum(MASTER_LANGUAGES).nullable().optional(),
@@ -434,6 +433,11 @@ export const updateTitle = createServerFn({ method: "POST" })
       runtimeMinutes: z.number().int().min(1).max(600).nullable().optional(),
       licensingFeePaise: z.number().int().min(0).max(2_000_000_000).optional(),
       contentType: z.string().min(1).max(80).optional(),
+      countryOfOrigin: z.string().max(80).nullable().optional(),
+      releaseDate: z.string().max(40).nullable().optional(),
+      director: z.string().max(160).nullable().optional(),
+      producer: z.string().max(200).nullable().optional(),
+      cast: z.array(z.string().trim().min(1).max(160)).max(100).optional(),
     }),
   )
   .handler(async ({ context, data }) => {
@@ -444,19 +448,17 @@ export const updateTitle = createServerFn({ method: "POST" })
     const owns = !actor.internalRole && canMutateTitle(actor, title, "title.update_own", "title.license");
     if (!canMutateTitle(actor, title, "title.update_own", "title.license"))
       throw new Error("Forbidden");
-    if (
-      owns &&
-      title.status !== "DRAFT" &&
-      title.status !== "UPLOADING" &&
-      title.status !== "PREPARING"
-    ) {
-      throw new Error("Title is locked after prepare");
+    // Owners may correct descriptive metadata at any lifecycle stage, but cannot
+    // use this exception to change commercial terms or other title-control fields.
+    const metadataKeys = new Set(["id", "nameMl", "synopsis", "language", "year", "runtimeMinutes", "contentType", "countryOfOrigin", "releaseDate", "director", "producer", "cast"]);
+    if (owns && Object.keys(data).some((key) => !metadataKeys.has(key))) {
+      throw new Error("Only descriptive metadata can be edited after title submission.");
     }
     const sql = await getSql();
     await sql`
       update bridge_titles set
         name = ${data.name ?? title.name},
-        name_ml = ${data.nameMl ?? title.nameMl},
+        name_ml = ${data.nameMl === undefined ? title.nameMl : data.nameMl},
         synopsis = ${data.synopsis ?? title.synopsis},
         language = ${data.language ?? title.language},
         master_language = ${data.masterLanguage === undefined ? title.masterLanguage ?? null : data.masterLanguage},
@@ -464,6 +466,20 @@ export const updateTitle = createServerFn({ method: "POST" })
         runtime_minutes = ${data.runtimeMinutes === undefined ? title.runtimeMinutes : data.runtimeMinutes},
         licensing_fee_paise = ${data.licensingFeePaise ?? title.licensingFeePaise},
         content_type = ${data.contentType ? loopStageType(data.contentType) : title.contentType},
+        country_of_origin = ${data.countryOfOrigin === undefined ? title.countryOfOrigin : data.countryOfOrigin},
+        release_date = ${data.releaseDate === undefined ? title.releaseDate : data.releaseDate},
+        credits = ${JSON.stringify([
+          ...(title.credits.filter((credit) => !["Director", "Producer", "Cast"].includes(credit.role))),
+          ...(data.director === undefined
+            ? title.credits.filter((credit) => credit.role === "Director")
+            : data.director ? [{ role: "Director", name: data.director }] : []),
+          ...(data.producer === undefined
+            ? title.credits.filter((credit) => credit.role === "Producer")
+            : data.producer ? [{ role: "Producer", name: data.producer }] : []),
+          ...(data.cast === undefined
+            ? title.credits.filter((credit) => credit.role === "Cast")
+            : data.cast.map((name) => ({ role: "Cast", name }))),
+        ])}::jsonb,
         updated_at = now()
       where id = ${title.id}
     `;
@@ -676,4 +692,111 @@ export const listAuditLogs = createServerFn({ method: "GET" })
         createdAt: asIso(r.created_at),
       })),
     };
+  });
+
+
+const productionDetailsSchema = z.object({
+  titleId: z.string().min(8),
+  productionCompany: z.string().trim().max(200).nullable(),
+  productionStartDate: z.string().date().nullable(),
+  productionEndDate: z.string().date().nullable(),
+  productionLocations: z.array(z.string().trim().min(2).max(160)).max(50),
+  productionStage: z.enum(["NOT_RECORDED", "PRE_PRODUCTION", "PRINCIPAL_PHOTOGRAPHY", "POST_PRODUCTION", "COMPLETED", "ON_HOLD"]),
+  productionNotes: z.string().max(4000).nullable(),
+  productionCrew: z.array(z.object({
+    name: z.string().trim().min(1).max(160),
+    department: z.string().trim().min(1).max(80),
+    role: z.string().trim().min(1).max(100),
+  })).max(100),
+}).superRefine((data, ctx) => {
+  if (data.productionStartDate && data.productionEndDate && data.productionEndDate < data.productionStartDate) {
+    ctx.addIssue({ code: "custom", path: ["productionEndDate"], message: "Production end date must not be before start date." });
+  }
+});
+
+async function assertProductionTitleAccess(userId: string, titleId: string) {
+  assertNotDevUser(userId);
+  const actor = await requireVerifiedActor(userId);
+  assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "title.update_own");
+  const title = await loadTitle(titleId);
+  if (!title || !canMutateTitle(actor, title, "title.update_own", "title.license")) throw new Error("Forbidden");
+  return { actor, title };
+}
+
+export const getTitleProductionDetails = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    const { title } = await assertProductionTitleAccess(context.userId, data.titleId);
+    const sql = await getSql();
+    const [row] = await sql<{
+      production_company: string | null;
+      production_start_date: string | null;
+      production_end_date: string | null;
+      production_locations: string[] | null;
+      production_stage: string;
+      production_notes: string | null;
+      production_crew: Array<{ name: string; department: string; role: string }> | null;
+    }>`
+      select production_company, production_start_date::text, production_end_date::text,
+        production_locations, production_stage, production_notes, production_crew
+      from bridge_titles where id = ${title.id} limit 1
+    `;
+    const ditSessions = await sql<{
+      id: string;
+      camera_unit: string;
+      camera_label: string;
+      card_label: string;
+      shoot_date: string;
+      status: string;
+      source_file_count: number;
+      source_total_bytes: number;
+      signed_off_at: string | null;
+      created_at: string;
+    }>`
+      select id::text, camera_unit, camera_label, card_label, shoot_date::text, status,
+        source_file_count, source_total_bytes, signed_off_at::text, created_at::text
+      from bridge_dit_ingest_sessions where title_id = ${title.id}
+      order by created_at desc limit 100
+    `;
+    return {
+      details: {
+        productionCompany: row?.production_company ?? null,
+        productionStartDate: row?.production_start_date ?? null,
+        productionEndDate: row?.production_end_date ?? null,
+        productionLocations: row?.production_locations ?? [],
+        productionStage: row?.production_stage ?? "NOT_RECORDED",
+        productionNotes: row?.production_notes ?? null,
+        productionCrew: row?.production_crew ?? [],
+      },
+      ditSessions,
+    };
+  });
+
+export const updateTitleProductionDetails = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(productionDetailsSchema)
+  .handler(async ({ context, data }) => {
+    const { actor, title } = await assertProductionTitleAccess(context.userId, data.titleId);
+    const sql = await getSql();
+    await sql`
+      update bridge_titles set
+        production_company = ${data.productionCompany},
+        production_start_date = ${data.productionStartDate}::date,
+        production_end_date = ${data.productionEndDate}::date,
+        production_locations = ${JSON.stringify(data.productionLocations)}::jsonb,
+        production_stage = ${data.productionStage},
+        production_notes = ${data.productionNotes},
+        production_crew = ${JSON.stringify(data.productionCrew)}::jsonb,
+        updated_at = now()
+      where id = ${title.id}
+    `;
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "title.production_details.update",
+      entityType: "bridge_title",
+      entityId: title.id,
+      metadata: { productionStage: data.productionStage, crewCount: data.productionCrew.length, locationCount: data.productionLocations.length },
+    });
+    return { saved: true };
   });
