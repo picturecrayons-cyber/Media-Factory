@@ -1,5 +1,6 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { getBearerToken } from "@/lib/auth/client";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { listTitles } from "@/lib/bridge/titles";
@@ -9,6 +10,49 @@ import { reviewLegalEvidence } from "@/lib/bridge/legal-evidence-review";
 type EvidenceDecision = "ACCEPTED_AS_EVIDENCE" | "REQUEST_CHANGES" | "REJECTED_AS_EVIDENCE";
 type EvidenceSource = "creator_document" | "production_asset";
 type ReviewInput = { titleId: string; documentId: string; sourceKind: EvidenceSource; decision: EvidenceDecision };
+
+function PrivateAssetPreview({ assetId, fileName, contentType }: { assetId: string; fileName: string; contentType: string | null }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  async function openPreview() {
+    setLoading(true);
+    setError("");
+    try {
+      const token = await getBearerToken();
+      if (!token) throw new Error("Your authenticated session has expired.");
+      const response = await fetch(`/api/internal/production-asset/${encodeURIComponent(assetId)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error(response.status === 403 ? "Independent reviewer access denied." : "Private asset preview unavailable.");
+      const blob = await response.blob();
+      const nextUrl = URL.createObjectURL(blob);
+      setUrl((current) => { if (current) URL.revokeObjectURL(current); return nextUrl; });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Private asset preview unavailable.");
+    } finally {
+      setLoading(false);
+    }
+  }
+  return (
+    <div className="space-y-2">
+      <Button size="sm" variant="outline" disabled={loading} onClick={openPreview}>
+        {loading ? "Opening private preview…" : url ? "Reload private preview" : "View private evidence"}
+      </Button>
+      {error ? <p role="alert" className="text-xs text-muted">{error}</p> : null}
+      {url && contentType?.startsWith("image/") ? (
+        <img src={url} alt={fileName} className="max-h-[32rem] max-w-full rounded-lg border border-line object-contain" />
+      ) : null}
+      {url && contentType === "application/pdf" ? (
+        <iframe src={url} title={fileName} className="h-[32rem] w-full rounded-lg border border-line" />
+      ) : null}
+      {url ? <p className="text-xs text-muted">Private preview loaded. Access is audited; no OCI URL or object key is exposed.</p> : null}
+    </div>
+  );
+}
 
 function EvidenceCard({ titleId, sourceKind, evidence, reasons, setReason, submit, pending }: {
   titleId: string;
@@ -43,7 +87,7 @@ function EvidenceCard({ titleId, sourceKind, evidence, reasons, setReason, submi
         <span className="text-xs text-muted">{evidence.legal_review_decision ?? "PENDING REVIEW"}</span>
       </div>
       {sourceKind === "production_asset" ? (
-        <p className="text-xs text-muted">Asset metadata only. The private file itself is not previewed or exposed by this review panel.</p>
+        <PrivateAssetPreview assetId={id} fileName={evidence.file_name} contentType={evidence.content_type} />
       ) : null}
       {evidence.legal_review_decision ? (
         <p className="text-xs text-muted">
