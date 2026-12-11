@@ -61,6 +61,7 @@ jobs:
       - name: Bootstrap Supabase-compatible roles in disposable workflow database
         run: |
           PGPASSWORD=workflow_test psql -h 127.0.0.1 -U workflow_test -d bridge_workflow_test -v ON_ERROR_STOP=1 <<'SQL'
+          # Named delimiter keeps the SQL block boundary explicit in this YAML run step.
           DO $roles$
           BEGIN
             IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
