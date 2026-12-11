@@ -9,6 +9,12 @@ const replayScript = fileURLToPath(
 );
 const replaySource = readFileSync(replayScript, "utf8");
 
+test("Super Admin RLS migration is replayed only as an explicit local candidate", () => {
+  assert.match(replaySource, /const EXPECTED_MIGRATIONS = 71/);
+  assert.match(replaySource, /20261205042300_bridge_super_admin_rls_authorization\\.sql/);
+  assert.match(replaySource, /applied candidate \\$\\{name\\} to local replay DB only/);
+});
+
 test("local replay restores Production Bridge RLS on every public Bridge table", () => {
   assert.match(replaySource, /substring\(c\.relname from 1 for 7\) = 'bridge_'/);
   assert.match(replaySource, /alter table public\.%I enable row level security/);
