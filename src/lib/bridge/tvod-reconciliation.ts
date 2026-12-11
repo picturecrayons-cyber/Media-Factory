@@ -92,7 +92,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
       where (lt.bridge_title_id = ${data.titleId} or bp.title_id = ${data.titleId})
         and e.received_at >= ${data.periodStart}::timestamptz
         and e.received_at < ${data.periodEnd}::timestamptz
-      order by e.received_at,e.event_id
+      order by e.event_id
     `;
     const providerEvidence: Array<{
       paymentId: string; orderId: string | null; status: string | null; currency: string | null;
@@ -106,7 +106,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
     ).map((event) => event.razorpay_payment_id)).size;
     const uniqueLoopPayments = [...new Map(loopEvents.filter((event) =>
       event.razorpay_payment_id && ["captured", "processed", "refunded"].includes(event.status)
-    ).map((event) => [event.razorpay_payment_id!, event])).values()].slice(0, 6);
+    ).map((event) => [event.razorpay_payment_id!, event])).values()];
     for (let offset = 0; offset < uniqueLoopPayments.length; offset += 3) {
       const batch = await Promise.all(uniqueLoopPayments.slice(offset, offset + 3).map(async (event) => {
         const paymentId = event.razorpay_payment_id!;
