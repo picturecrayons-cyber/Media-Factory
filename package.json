@@ -28,8 +28,7 @@
     "test:cra101": "node --test scripts/cra-101-auth-flow.test.mjs",
     "test:workflow": "node --experimental-strip-types --test src/lib/bridge/workflow.test.ts src/lib/bridge/studio-operations-policy.test.ts",
     "test:workflow-read": "node --experimental-strip-types --test src/lib/bridge/workflow-read-authorization.test.ts",
-    "test:staging-rbac": "node --experimental-strip-types scripts/staging-rbac-smoke.mjs",
-    "test:loop-media-preview-e2e": "node scripts/loop-media-preview-e2e.mjs"
+    "test:staging-rbac": "node --experimental-strip-types scripts/staging-rbac-smoke.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.864.0",
@@ -65,7 +64,7 @@
     "@tanstack/react-table": "^8.21.0",
     "@tanstack/router-plugin": "^1.168.0",
     "@vercel/analytics": "^2.0.1",
-    "better-auth": "^1.7.30",
+    "better-auth": "~1.6.30",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -73,7 +72,7 @@
     "jose": "6.2.9",
     "kysely": "^0.28.5",
     "lucide-react": "^0.510.0",
-    "nodemailer": "^10.6.6",
+    "nodemailer": "^7.0.6",
     "pg": "^8.16.3",
     "react": "^19.2.0",
     "react-day-picker": "^9.14.0",
@@ -92,7 +91,7 @@
   "devDependencies": {
     "@eslint/js": "^9.20.0",
     "@types/node": "^22.16.5",
-    "@types/nodemailer": "^8.0.2",
+    "@types/nodemailer": "^6.4.17",
     "@types/pg": "^8.11.10",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
