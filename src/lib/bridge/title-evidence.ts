@@ -544,7 +544,6 @@ export const getTitleEvidenceDownloadUrl = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    const adminView = actor.internalRole === "admin" || actor.internalRole === "super_admin";
     const sql = await getSql();
     const rows = await sql<{ storage_key: string; reviewer_role: TitleEvidenceReviewRole; status: string }>`
       select d.storage_key, r.reviewer_role, r.status
