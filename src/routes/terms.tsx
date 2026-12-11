@@ -97,25 +97,27 @@ function Terms() {
           </div>
 
           <div>
-            <h2 className="font-semibold text-fg">5. Independent Legal Reviewer decision</h2>
+            <h2 className="font-semibold text-fg">5. Super Admin title-specific review</h2>
             <p>
-              Legal clearance is a separate, recorded decision made by an
-              authorized Legal Reviewer with the required permission. The
-              reviewer may mark a review as approved, rejected, action required,
-              pending, or not verified, and must record the decision and its
-              supporting rationale or evidence references in the platform's
-              audit trail. A submission receipt, automated check, account
-              declaration, operational administrator, or Super Admin inspection
-              is not a substitute for the authorized Legal Reviewer's decision.
+              An authorized Super Admin with the required legal-review
+              permission may review the submitted evidence and record one
+              title-specific decision: approved, rejected, action required,
+              pending, or not verified. The decision must identify the title,
+              evidence reviewed, decision time, and supporting rationale in the
+              platform audit trail. Uploading a document records EVIDENCE
+              SUBMITTED only; it does not automatically approve ownership,
+              copyright, distribution, or OTT/TVOD rights.
             </p>
             <p>
-              Legal review must remain independent. No creator, studio, buyer,
-              investor, operational administrator, or Super Admin may bypass,
-              impersonate, or self-approve the required Legal Reviewer decision.
-              Any permitted correction or reassignment must preserve the review
-              history and applicable role separation. These platform workflows
-              do not constitute a legal opinion or guarantee that a third party
-              will not dispute a claimed right.
+              An unsigned or draft document may be considered as supporting
+              evidence and must not be rejected solely because it is unsigned.
+              The Super Admin must assess whether the complete evidence supports
+              the specific rights, territory, language, platform, and term being
+              approved. A Super Admin decision records the platform's review
+              outcome; it does not create rights that the submitter does not
+              own or have authority to grant. These workflows do not constitute
+              a legal opinion or guarantee that a third party will not dispute
+              a claimed right.
             </p>
           </div>
 
@@ -135,11 +137,12 @@ function Terms() {
             <p>
               A title with Legal status pending, rejected, action required, or
               not verified must remain blocked from publication. Publication
-              must fail closed if a required gate, evidence reference, reviewer
-              decision, or authorization is missing, expired, revoked, or
-              inconsistent. Passing one gate does not imply that another gate
-              has passed. Super Admin or operational access does not create an
-              exception to these requirements.
+              must fail closed if a required gate, evidence reference,
+              Super Admin decision, or authorization is missing, expired,
+              revoked, or inconsistent. Passing one gate does not imply that
+              another gate has passed. Super Admin approval does not waive QC,
+              a valid Loop licence, asset integrity, packaging, delivery, or
+              commercial requirements.
             </p>
             <p>
               Only titles individually cleared and authorized may be published.
