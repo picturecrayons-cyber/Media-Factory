@@ -25,6 +25,9 @@ test("reviewers can inspect only an assigned title and matching discipline", () 
   assert.equal(canInspectTitleEvidence({ actor: legal, reviewerRole: "LEGAL", assigned: true }), true);
   assert.equal(canInspectTitleEvidence({ actor: legal, reviewerRole: "QC", assigned: true }), false);
   assert.equal(canInspectTitleEvidence({ actor: qc, reviewerRole: "QC", assigned: false }), false);
+  assert.equal(canInspectTitleEvidence({ actor: admin, reviewerRole: "LEGAL", assigned: true }), false);
+  assert.equal(canInspectTitleEvidence({ actor: superAdmin, reviewerRole: "QC", assigned: true }), false);
+  assert.equal(canInspectTitleEvidence({ actor: admin, reviewerRole: "DISTRIBUTION", assigned: true }), true);
 });
 
 test("Internal Admin and Super Admin cannot inspect private legal or QC evidence", () => {
