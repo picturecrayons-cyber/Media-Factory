@@ -10,16 +10,13 @@ import { listTitles } from "@/lib/bridge/titles";
 export const Route = createFileRoute("/creator")({ component: Creator });
 
 const LIVE = new Set(["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"]);
-const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"]);
+const IN_PROGRESS = new Set(["DRAFT", "SUBMITTED", "UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"]);
 
 const SECTIONS = [
   ["Overview", "#overview"],
   ["My Titles", "#my-titles"],
   ["Add Title", "#add-title"],
-  ["Metadata & Credits", "#metadata"],
-  ["Rights & Ownership", "#rights"],
   ["Assets & Review", "#assets"],
-  ["Review & Corrections", "#review"],
   ["Activity", "#activity"],
   ["Statements", "#statements"],
 ] as const;
@@ -70,33 +67,27 @@ function CreatorDashboard({
               Crayons Bridge · Creator Desk
             </p>
             <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-              Your films. Your rights. Your workspace.
+              Your films. Your workspace.
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-muted sm:text-base">
-              Manage your own submissions from first details and secure assets through review,
-              rights clearance and authorized delivery.
+              Manage your own titles, metadata, secure assets and review progress. Rights and release
+              decisions remain with the authorized Bridge reviewers.
             </p>
           </div>
-          <Link
-            to="/account"
-            className="inline-flex min-h-10 items-center rounded-full border border-line-strong px-4 py-2 text-sm font-semibold transition hover:border-accent"
-          >
-            Account & access <span aria-hidden="true" className="ml-2">↗</span>
-          </Link>
-        </div>
-        <div className="relative mt-7 grid gap-2 sm:grid-cols-4">
-          {[
-            ["01", "Submit", "Create your title record"],
-            ["02", "Prepare", "Add metadata and assets"],
-            ["03", "Review", "Track QC and rights feedback"],
-            ["04", "Deliver", "Follow authorized delivery"],
-          ].map(([number, label, description]) => (
-            <div key={number} className="rounded-xl border border-line bg-bg/70 p-3">
-              <p className="text-[11px] font-semibold tracking-widest text-accent">{number}</p>
-              <p className="mt-1 text-sm font-semibold">{label}</p>
-              <p className="mt-1 text-xs text-muted">{description}</p>
-            </div>
-          ))}
+          <div className="flex flex-wrap gap-2">
+            <Link
+              to="/submit-film"
+              className="inline-flex min-h-10 items-center rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg transition hover:opacity-90"
+            >
+              + Add title
+            </Link>
+            <Link
+              to="/account"
+              className="inline-flex min-h-10 items-center rounded-full border border-line-strong px-4 py-2 text-sm font-semibold transition hover:border-accent"
+            >
+              Account
+            </Link>
+          </div>
         </div>
       </header>
 
@@ -118,7 +109,17 @@ function CreatorDashboard({
       <section className="space-y-4" aria-label="Creator title overview">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-2xl font-semibold">Overview</h2>
-          <span className="text-xs text-muted">Authenticated account scope · up to 200 returned records</span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-muted">Live account data</span>
+            <button
+              type="button"
+              onClick={() => void titlesQ.refetch()}
+              disabled={titlesQ.isFetching}
+              className="rounded-full border border-line px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
+            >
+              {titlesQ.isFetching ? "Refreshing…" : "Refresh"}
+            </button>
+          </div>
         </div>
         {titlesQ.isPending ? (
           <p className="text-sm text-muted">Loading your title records…</p>
@@ -137,7 +138,7 @@ function CreatorDashboard({
         ) : !titlesQ.isPending ? (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Metric label="My titles" value={titles.length} note="Records returned for your Creator account" />
-            <Metric label="In progress" value={inProgress.length} note="Upload, preparation, QC or rights review" />
+            <Metric label="In progress" value={inProgress.length} note="Draft, submission, upload, preparation or review" />
             <Metric label="Licensing ready" value={licensingReady.length} note="Titles in the licensing-ready stage" />
             <Metric label="Live / licensed" value={live.length} note="Buyer-facing or licensed lifecycle records" />
           </div>
@@ -150,11 +151,11 @@ function CreatorDashboard({
             <p className="text-xs font-semibold uppercase tracking-widest text-accent">Your catalogue</p>
             <h2 className="mt-1 font-display text-2xl font-semibold">My Titles</h2>
             <p className="mt-1 text-sm text-muted">
-              Only records returned by the authenticated, server-scoped Creator title query are shown.
+              Only titles authorized for your account are shown.
             </p>
           </div>
           <a href="#add-title" className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-bg hover:opacity-90">
-            + Add a title
+            Create a title →
           </a>
         </div>
         <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
@@ -162,68 +163,44 @@ function CreatorDashboard({
         </div>
       </section>
 
-      <section id="add-title" className="scroll-mt-20 grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.85fr)]">
-        <div className="space-y-3">
+      <section id="add-title" className="scroll-mt-20 space-y-3">
+        <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-accent">Start here</p>
           <h2 className="font-display text-2xl font-semibold">Add New Title</h2>
           <p className="max-w-2xl text-sm leading-relaxed text-muted">
-            Submit a finished film through the existing Bridge form. Submission creates a record; it does
-            not itself approve QC, ownership, licensing or publication.
+            Create a finished-film record. Submission does not approve QC, ownership, licensing or publication.
           </p>
-          <NewSubmissionPanel />
         </div>
+        <NewSubmissionPanel />
       </section>
 
-      <section id="metadata" className="scroll-mt-20 grid gap-4 md:grid-cols-2">
+      <section id="assets" className="scroll-mt-20 grid gap-4 md:grid-cols-2">
         <InfoPanel
-          eyebrow="Title workspace"
-          title="Metadata & Credits"
-          description="Open one of your title records to review and update the metadata and credits fields currently enabled for your account."
-          action="Open My Titles"
+          eyebrow="Metadata & credits"
+          title="Title details"
+          description="Open a title to review the metadata and credits fields enabled for your account."
+          action="Open my titles"
           href="#my-titles"
         />
         <InfoPanel
-          id="rights"
-          eyebrow="Ownership evidence"
-          title="Rights & Ownership"
-          description="Provide ownership and authorization information where requested. Attestations do not replace signed chain-of-title documents or Legal verification."
+          eyebrow="Rights & ownership"
+          title="Evidence submission"
+          description="Provide requested ownership evidence. Attestations do not replace signed chain-of-title documents or Legal verification."
           action="Review title records"
           href="#my-titles"
         />
-      </section>
-
-      <section id="assets" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-accent">Secure media</p>
-            <h2 className="mt-1 font-display text-2xl font-semibold">My Assets & Uploads</h2>
-          </div>
-          <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">Title-scoped access</span>
-        </div>
-        <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted">
-          Uploads, verified file details, processing progress and asset versions remain inside each title's
-          secure workspace. This dashboard does not invent file sizes, resolutions, upload percentages or
-          completion states when no verified asset feed is available.
-        </p>
-        <a href="#my-titles" className="mt-4 inline-flex text-sm font-semibold text-accent hover:underline">
-          Open a title's asset workspace →
-        </a>
-      </section>
-
-      <section id="review" className="scroll-mt-20 grid gap-4 md:grid-cols-2">
         <InfoPanel
-          eyebrow="QC & feedback"
-          title="Review & Corrections"
-          description="Track the title's current review stage and open its record for available feedback. Creator accounts cannot approve QC or Legal decisions."
-          action="View title status"
+          eyebrow="My assets & uploads"
+          title="Secure title storage"
+          description="Upload status, verified file details and asset versions are shown inside each title's secure workspace."
+          action="Open title assets"
           href="#my-titles"
         />
         <InfoPanel
-          id="delivery"
-          eyebrow="Release control"
-          title="Delivery Status"
-          description="Delivery is visible only after the required Bridge authorization. Submission or upload alone does not publish a title to Loop or buyers."
-          action="View authorized title records"
+          eyebrow="Review & delivery"
+          title="Review progress"
+          description="Track QC and rights feedback. Delivery appears only after the required Bridge authorization."
+          action="View title status"
           href="#my-titles"
         />
       </section>
@@ -260,17 +237,16 @@ function CreatorDashboard({
         <p className="text-xs font-semibold uppercase tracking-widest text-muted">Creator finance</p>
         <h2 className="mt-1 font-display text-2xl font-semibold">Statements</h2>
         <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted">
-          Creator earnings, commissions, adjustments and downloadable statements are shown only when
-          verified creator-payable ledger and reconciliation data are available. Title licensing values
-          are not treated as creator earnings.
+          Creator earnings and downloadable statements appear only when verified creator-payable ledger
+          and reconciliation data are connected. Title licensing values are not creator earnings.
         </p>
         <p className="mt-4 inline-flex rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
-          NOT VERIFIED · No statement feed connected
+          Statement feed: not connected / not verified
         </p>
       </section>
 
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5 text-xs text-muted">
-        <p>Creator access is limited to your own authorized records. QC, Legal and publishing approvals remain separate.</p>
+        <p>Creator access is limited to your authorized records. QC, Legal and publishing approvals remain separate.</p>
         <Link to="/account" className="font-semibold hover:text-fg">Manage account →</Link>
       </footer>
     </div>
@@ -288,14 +264,12 @@ function Metric({ label, value, note }: { label: string; value: number; note: st
 }
 
 function InfoPanel({
-  id,
   eyebrow,
   title,
   description,
   action,
   href,
 }: {
-  id?: string;
   eyebrow: string;
   title: string;
   description: string;
@@ -303,7 +277,7 @@ function InfoPanel({
   href: string;
 }) {
   return (
-    <article id={id} className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">
+    <article className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
       <p className="text-xs font-semibold uppercase tracking-widest text-accent">{eyebrow}</p>
       <h2 className="mt-2 font-display text-xl font-semibold">{title}</h2>
       <p className="mt-2 text-sm leading-relaxed text-muted">{description}</p>
