@@ -11,7 +11,7 @@ const replaySource = readFileSync(replayScript, "utf8");
 
 test("migration replay preserves the Production manifest and replays additional branch migrations", () => {
   assert.match(replaySource, /EXPECTED_PRODUCTION_MIGRATIONS = 71/);
-  assert.match(replaySource, /const branchNames = names\.filter\(\(name\) => !manifestRows\.has\(name\)\)/);
+  assert.ok(replaySource.includes("const branchNames = names.filter((name) => !manifestRows.has(name))"));
   assert.ok(replaySource.includes("additional branch migrations"));
 });
 
