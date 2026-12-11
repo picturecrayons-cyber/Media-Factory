@@ -45,7 +45,10 @@ function asIso(v: string | Date | null | undefined): string {
   return v instanceof Date ? v.toISOString() : String(v);
 }
 
-function operationalTitleView(title: BridgeTitle): BridgeTitle {
+function operationalTitleView(
+  title: BridgeTitle,
+  assignmentRole: "TITLE_READER" | "TITLE_METADATA_EDITOR",
+): BridgeTitle {
   // Preserve the public DTO shape while redacting canonical owner identifiers
   // and every private asset key from the assigned operational account.
   return {
@@ -54,6 +57,7 @@ function operationalTitleView(title: BridgeTitle): BridgeTitle {
     ownerOrganizationId: null,
     posterKey: null,
     masterKey: null,
+    operationalAssignmentRole: assignmentRole,
   };
 }
 
@@ -376,7 +380,7 @@ export const listTitles = createServerFn({ method: "GET" })
     } else {
       assertPermission(actor, "title.read_own");
       const ownedRows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
-      const assignedRows = await sql<TitleRow>`
+      const assignedRows = await sql<TitleRow & { assignment_role: "TITLE_READER" | "TITLE_METADATA_EDITOR" }>`
         select t.*
         from bridge_titles t
         join bridge_title_operational_assignments a on a.title_id = t.id
@@ -390,6 +394,8 @@ export const listTitles = createServerFn({ method: "GET" })
         limit 200
       `;
       for (const row of assignedRows) operationalTitleIds.add(row.id);
+      const assignmentRoles = new Map<string, "TITLE_READER" | "TITLE_METADATA_EDITOR">();
+      for (const row of assignedRows) assignmentRoles.set(row.id, row.assignment_role);
       const byId = new Map<string, TitleRow>();
       for (const row of [...ownedRows, ...assignedRows]) byId.set(row.id, row);
       rows = [...byId.values()].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()).slice(0, 200);
@@ -397,7 +403,8 @@ export const listTitles = createServerFn({ method: "GET" })
     return { titles: rows.flatMap((row) => {
       try {
         const mapped = mapTitle(row);
-        return [operationalTitleIds.has(row.id) ? operationalTitleView(mapped) : mapped];
+        const assignmentRole = assignmentRoles.get(row.id);
+        return [assignmentRole ? operationalTitleView(mapped, assignmentRole) : mapped];
       } catch (error) {
         console.error("[bridge] skipped unreadable title", row?.id, error);
         return [];
@@ -471,7 +478,7 @@ export const getTitle = createServerFn({ method: "GET" })
     `;
     return {
       title: restrictedOperationalView
-        ? operationalTitleView(title)
+        ? operationalTitleView(title, operationalRole!)
         : buyerView
           ? { ...title, ownerUserId: "", ownerOrganizationId: null, posterKey: null, masterKey: null }
           : title,
