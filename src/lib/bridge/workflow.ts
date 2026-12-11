@@ -146,6 +146,9 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     const sql = await getSql();
     const canReadLegal = canReadLegalReviewData(actor);
     const canReadQc = canReadQcReviewData(actor);
+    const canReadOwnerDocuments = !actor.internalRole &&
+      (actor.accountType === "studio" || actor.accountType === "independent_creator") &&
+      canOperateOnTitle(actor, title, "title.read_own", "title.license");
     const ownerProfile = canReadLegal ? await sql<{
       display_name: string;
       organization_name: string | null;
@@ -193,7 +196,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       }>;
     }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
 
-    const documents = canReadLegal ? await sql<{
+    const documents = canReadLegal || canReadOwnerDocuments ? await sql<{
       document_id: string;
       evidence_type: string;
       document_type: string;
@@ -215,6 +218,11 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         order by reviewed_at desc limit 1
       ) latest on true
       where dl.title_id=${data.titleId}
+        and (
+          ${canReadLegal}
+          or d.owner_user_id = ${actor.userId}
+          or (${title.ownerAccountType === "studio"} and d.owner_organization_id = ${title.ownerOrganizationId ?? null})
+        )
       order by dl.created_at desc` : [];
 
     const qcFindings = canReadQc ? await sql<{
