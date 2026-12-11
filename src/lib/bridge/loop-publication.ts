@@ -95,6 +95,7 @@ export async function verifyDistributionPreflight(
 ) {
   const titles = await sql<{
     id: string;
+    owner_user_id: string | null;
     slug: string;
     name: string;
     status: string;
@@ -106,7 +107,7 @@ export async function verifyDistributionPreflight(
     runtime_minutes: number | null;
     content_type: string | null;
   }>`
-    select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type
+    select id, owner_user_id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type
     from bridge_titles
     where id = ${titleId}
     limit 1
