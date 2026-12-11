@@ -41,11 +41,40 @@ function harness(
     status: "APPROVED",
     effective_at: data.windowStart,
     expires_at: data.windowEnd,
+    owner_accepted_at: "2026-01-01T00:00:00.000Z",
+    approved_at: "2026-01-01T00:00:00.000Z",
+    approved_by: "legal-reviewer",
+    exclusivity: "NON_EXCLUSIVE",
+    rights_owner_share_percent: 80,
+    distributor_share_percent: 20,
+    approved_rights_model: "DIGITAL_NON_EXCLUSIVE",
+    approved_term_type: "FIXED_TERM",
+    approved_third_party_distribution_policy: "BRIDGE_APPROVAL_REQUIRED",
+    agreement_document_id: "agreement-1",
   };
+  const verifiedAssets = [
+    {
+      asset_version_id: "asset-master-version", kind: "master", verified_object_key: "sealed/master",
+      storage_provider: "OCI", storage_bucket: "primary", storage_verified_at: "2026-01-01T00:00:00.000Z",
+      checksum_sha256: "a".repeat(64), byte_size: 100, storage_business_state: "ACTIVE",
+      restore_state: "READY", legal_hold: false, commercial_hold: false,
+    },
+    {
+      asset_version_id: "asset-poster-version", kind: "poster", verified_object_key: "sealed/poster",
+      storage_provider: "OCI", storage_bucket: "primary", storage_verified_at: "2026-01-01T00:00:00.000Z",
+      checksum_sha256: "b".repeat(64), byte_size: 20, storage_business_state: "ACTIVE",
+      restore_state: "READY", legal_hold: false, commercial_hold: false,
+    },
+  ];
   const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join("?");
     if (query.includes("from bridge_title_licenses"))
       return licenseAvailable ? [license] : [];
+    if (query.includes("select id from bridge_qc_cases")) return [{ id: "qc-1" }];
+    if (query.includes("select id from bridge_legal_cases")) return [{ id: "legal-1" }];
+    if (query.includes("from bridge_assets")) return verifiedAssets;
+    if (query.includes("select coalesce(max(package_version),0)+1 as next_version")) return [{ next_version: 1 }];
+    if (query.includes("insert into bridge_destination_packages")) { writes.push({ query, values }); return [{ id: "destination-package-1" }]; }
     if (query.includes("from bridge_titles")) return [title];
     if (query.includes("select evidence from bridge_rights_grants"))
       return [
@@ -53,8 +82,8 @@ function harness(
       ];
     if (query.includes("from bridge_rights_grants")) return grants;
     if (query.includes("as qc_ok")) return [{ qc_ok: true, legal_ok: true }];
-    if (query.includes("from bridge_title_gate_certifications")) return [gates];
     if (query.includes("from bridge_title_evidence_requirements")) return [evidenceCounts];
+    if (query.includes("from bridge_title_gate_certifications")) return [gates];
     if (query.includes("select id from bridge_titles")) return [title];
     if (query.includes("select id from loop_titles"))
       return existing ? [{ id: "loop-existing" }] : [];
@@ -81,8 +110,8 @@ function harness(
     "./session": { requireVerifiedActor: async () => ({ userId: "operator", emailVerified: true }) },
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
-    "./rights-coverage": rights,
     "./title-evidence-policy": evidencePolicy,
+    "./rights-coverage": rights,
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
@@ -113,8 +142,8 @@ const grant = {
   window_end: null,
   exclusivity: "NON_EXCLUSIVE",
 };
-const data = {
   bridgeTitleId: "cb8c141dc72d727a53a4f35d8851e100",
+  bridgeTitleId: "title-1",
   destination: "CRAYONS_LOOP",
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
@@ -141,6 +170,16 @@ test("new and existing publications emit the status accepted by the Loop catalog
     );
     assert.ok(destinationGrant);
     assert.match(destinationGrant.query, /'AUTHORIZED'/);
+    assert.match(publication.query, /title_license_id/);
+    assert.ok(publication.values.includes("license-1"));
+    assert.ok(publication.values.includes("grant-1"));
+    const destinationPackage = h.writes.find((write) =>
+      write.query.includes("insert into bridge_destination_packages"),
+    );
+    assert.ok(destinationPackage);
+    assert.match(destinationPackage.query, /'AUTHORIZED'/);
+    assert.ok(destinationPackage.values.some((value) => typeof value === "string" && value.includes("asset-master-version")));
+    assert.ok(destinationPackage.values.some((value) => typeof value === "string" && value.includes("asset-poster-version")));
     assert.ok(publication.values.includes(data.territories));
     assert.ok(publication.values.includes(data.windowEnd));
   }
@@ -184,8 +223,6 @@ test("publication requires all four release certifications", async () => {
     assert.equal(h.writes.length, 0);
   }
 });
-
-
 test("Loop publication requires every title evidence requirement to be VERIFIED", async () => {
   for (const evidenceCounts of [
     { total: 0, verified: 0 },
@@ -199,6 +236,8 @@ test("Loop publication requires every title evidence requirement to be VERIFIED"
     assert.equal(h.writes.length, 0);
   }
 });
+
+
 
 test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () => {
   const valid = {
