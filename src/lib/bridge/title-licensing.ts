@@ -76,7 +76,7 @@ export async function saveLoopLicense(
   if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(data.titleId))
     throw new Error("The approved 80:20 TVOD template is limited to the three production films");
   if (data.rightsOwnerSharePct !== 80 || data.distributorSharePct !== 20)
-    throw new Error("Jananam's approved split is 80% rights holder / 20% Crayons Loop");
+    throw new Error("The approved non-exclusive TVOD licence requires 80% rights holder / 20% Crayons Loop.");
   const start = new Date(data.windowStart);
   const end = new Date(data.windowEnd);
   const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
