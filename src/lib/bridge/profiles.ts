@@ -12,11 +12,34 @@ import { bridgeEnv } from "./env";
 import { bridgeInvitationUrl, bridgeVerificationUrl } from "./origin";
 import { assertNotDevUser } from "./guards";
 import { ONBOARDING_EMAIL_CONFLICT_MESSAGE, isBridgeProfileEmailConflict } from "./onboarding-errors";
+import { normalizeSignupLegalAcceptance } from "./legal-acceptance";
 
 function tokenPair() {
   const token = randomBytes(32).toString("hex");
   const hash = createHash("sha256").update(token).digest("hex");
   return { token, hash };
+}
+
+
+async function persistSignupLegalAcceptance(sql: Sql, bridgeUserId: string, authUserId: string) {
+  const rows = await sql<{ raw_user_meta_data: Record<string, unknown> | null }>`
+    select raw_user_meta_data from auth.users where id = ${authUserId}::uuid limit 1
+  `;
+  const acceptance = normalizeSignupLegalAcceptance(rows[0]?.raw_user_meta_data?.bridge_legal_acceptance);
+  if (!acceptance) {
+    throw new Error("Accept the current Crayons Bridge Terms & Conditions and Privacy Policy before completing account setup.");
+  }
+
+  await sql`
+    insert into bridge_legal_acceptances (
+      bridge_user_id, auth_user_id, terms_version, privacy_version,
+      client_acknowledged_at, source
+    ) values (
+      ${bridgeUserId}, ${authUserId}::uuid, ${acceptance.termsVersion},
+      ${acceptance.privacyVersion}, ${acceptance.clientAcknowledgedAt}, 'signup'
+    )
+    on conflict (bridge_user_id, terms_version, privacy_version) do nothing
+  `;
 }
 
 async function mail(opts: { to: string; subject: string; text: string }) {
@@ -334,6 +357,7 @@ export const completeOnboarding = createServerFn({ method: "POST" })
             `;
           }
         }
+        await persistSignupLegalAcceptance(tx, bridgeUserId, context.userId);
         await persistSupabaseIdentityLink(tx, bridgeUserId, context.userId);
         await claimLegacyCreatorIntake(tx, email, bridgeUserId);
         const roleForTransaction: string | null = internalRole;

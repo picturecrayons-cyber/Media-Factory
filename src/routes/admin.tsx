@@ -85,7 +85,7 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
   const releaseTitleIds = new Set([
     "f15e0a5385aaf8365f6ad730de747da0",
     "cb8c141dc72d727a53a4f35d8851e100",
-    "858f0ec5a11bc9acd2e9c20266541a3",
+    "858f0ec5a11bc9acd2e9c20266541a3a",
   ]);
   const releaseTitles = titles.filter((title) => releaseTitleIds.has(title.id));
   const [results, setResults] = useState<Record<string, {

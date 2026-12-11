@@ -1,4 +1,3 @@
-import { useNavigate } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -30,7 +29,6 @@ const PLATFORMS = [
 ];
 
 export function StoryConceptForm() {
-  const navigate = useNavigate();
   const [titleName, setTitleName] = useState("");
   const [logline, setLogline] = useState("");
   const [synopsis, setSynopsis] = useState("");
@@ -40,6 +38,7 @@ export function StoryConceptForm() {
   const [estimatedBudgetRange, setEstimatedBudgetRange] = useState("");
   const [treatmentUrl, setTreatmentUrl] = useState("");
   const [screenplayUrl, setScreenplayUrl] = useState("");
+  const [receipt, setReceipt] = useState<{ id: string; title: string; status: string } | null>(null);
 
   const mut = useMutation({
     mutationFn: () =>
@@ -56,9 +55,14 @@ export function StoryConceptForm() {
           screenplayUrl: screenplayUrl || undefined,
         },
       }),
-    onSuccess: (res) => {
+    onSuccess: (result) => {
       toast("Story / Concept submitted for review");
-      void navigate({ to: "/title/$id", params: { id: res.titleId } });
+      // A concept is an intake record, not a finished-film title workspace.
+      setReceipt({
+        id: result.concept.id,
+        title: titleName.trim(),
+        status: result.concept.curation_status,
+      });
     },
     onError: (err) =>
       toast(err instanceof Error ? err.message : "Could not submit concept"),
@@ -79,6 +83,24 @@ export function StoryConceptForm() {
       return;
     }
     mut.mutate();
+  }
+
+  if (receipt) {
+    return (
+      <section role="status" aria-live="polite" className="space-y-4 rounded-xl border border-line bg-elevated p-5">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted">Submission receipt</p>
+          <h3 className="mt-2 text-lg font-semibold text-fg">Concept received</h3>
+          <p className="mt-1 text-sm text-muted">{receipt.title} has entered the admin curation queue.</p>
+        </div>
+        <dl className="grid gap-3 text-sm sm:grid-cols-2">
+          <div><dt className="text-xs text-muted">Reference ID</dt><dd className="mt-1 break-all font-mono text-xs">{receipt.id}</dd></div>
+          <div><dt className="text-xs text-muted">Current status</dt><dd className="mt-1 font-semibold">{receipt.status.replaceAll("_", " ")}</dd></div>
+        </dl>
+        <p className="text-xs leading-relaxed text-muted">This is a Story / Concept intake receipt. It does not create or open a Finished Film Title Workspace, grant rights, or publish the concept to Loop or the buyer catalogue.</p>
+        <Button type="button" variant="outline" onClick={() => setReceipt(null)}>Submit another concept</Button>
+      </section>
+    );
   }
 
   return (

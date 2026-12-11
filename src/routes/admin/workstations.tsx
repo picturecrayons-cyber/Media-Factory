@@ -12,7 +12,7 @@ import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from
 
 export const Route = createFileRoute("/admin/workstations")({ component: AdminWorkstations });
 
-const TABS = ["Titles", "Concepts", "QC", "Rights", "Assets", "Buyers", "Deliveries", "Audit"] as const;
+const TABS = ["Submissions", "Titles", "Concepts", "QC", "Rights", "Assets", "Buyers", "Deliveries", "Audit"] as const;
 type Tab = (typeof TABS)[number];
 
 const STATUS_LABELS: Record<string, string> = {
@@ -40,7 +40,7 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
     mutationFn: setBuyerPublicationGate,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-workstations"] }),
   });
-  const [activeTab, setActiveTab] = useState<Tab>("Titles");
+  const [activeTab, setActiveTab] = useState<Tab>("Submissions");
 
   const data = query.data;
   if (query.isLoading) return <div className="p-8 text-sm text-muted">Loading Admin…</div>;
@@ -50,6 +50,15 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
   const qcQueue = data.titles.filter((t: any) => t.status === "QC_REVIEW");
   const rightsQueue = data.titles.filter((t: any) => t.status === "RIGHTS_REVIEW");
   const ready = data.titles.filter((t: any) => ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(t.status));
+  const submittedIds = new Set((data.submissions ?? []).map((submission: any) => submission.title_id));
+  const productionTitleIds = new Set([
+    "cb8c141dc72d727a53a4f35d8851e100",
+    "f15e0a5385aaf8365f6ad730de747da0",
+    "858f0ec5a11bc9acd2e9c20266541a3a",
+  ]);
+  const existingFilmsAwaitingOwnerSubmission = data.titles.filter(
+    (title: any) => productionTitleIds.has(title.id) && !submittedIds.has(title.id),
+  );
 
   return (
     <div className="space-y-6">
@@ -73,7 +82,12 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
         ))}
       </nav>
 
-      {activeTab === "Titles" ? (
+      {activeTab === "Submissions" ? (
+        <SubmissionInbox
+          submissions={data.submissions ?? []}
+          existingFilmsAwaitingOwnerSubmission={existingFilmsAwaitingOwnerSubmission}
+        />
+      ) : activeTab === "Titles" ? (
         <TitleQueue titles={data.titles} review={review} />
       ) : activeTab === "Concepts" ? (
         <StoryConceptDesk />
@@ -104,6 +118,78 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
       )}
 
       {review.isError || gate.isError ? <p className="rounded-xl border border-line p-4 text-sm">Action failed: {String(review.error ?? gate.error)}</p> : null}
+    </div>
+  );
+}
+
+function SubmissionInbox({
+  submissions,
+  existingFilmsAwaitingOwnerSubmission,
+}: {
+  submissions: any[];
+  existingFilmsAwaitingOwnerSubmission: any[];
+}) {
+  return (
+    <div className="space-y-6">
+      <section className="space-y-3">
+        <SectionHeader
+          title="Finished Film submissions"
+          description="Owner-submitted intake records received by Bridge. Receipt is not QC approval, rights clearance or publication."
+        />
+        {submissions.length ? (
+          <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+            {submissions.map((submission) => (
+              <div key={submission.title_id} className="flex flex-col gap-3 border-b border-line p-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="font-medium">{submission.name}</p>
+                  <p className="mt-1 text-xs text-muted">
+                    Submission received · {STATUS_LABELS[submission.status] ?? submission.status} · {submission.language}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">
+                    Receipt · <strong>{submission.receipt_reference}</strong>
+                    {" · "}{submission.submitted_at ? new Date(submission.submitted_at).toLocaleString() : "Receipt date unavailable"}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">
+                    {submission.authority_type.replaceAll("_", " ")}
+                    {" · "}{submission.authorization_evidence_type.replaceAll("_", " ")}
+                  </p>
+                </div>
+                <Link to="/title/$id" params={{ id: submission.title_id }} className="shrink-0 rounded-full border border-line px-3.5 py-1.5 text-xs text-muted hover:border-line-strong hover:text-fg">
+                  Review title
+                </Link>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <Empty text="No Finished Film intake receipts have been received yet." />
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <SectionHeader
+          title="Existing production films — awaiting owner submission"
+          description="These are existing Bridge master records without a Finished Film intake receipt. They are not treated as submitted or rights-cleared."
+        />
+        {existingFilmsAwaitingOwnerSubmission.length ? (
+          <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+            {existingFilmsAwaitingOwnerSubmission.map((title) => (
+              <div key={title.id} className="flex flex-col gap-3 border-b border-line p-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="font-medium">{title.name}</p>
+                  <p className="mt-1 text-xs text-muted">
+                    Existing master record · Owner submission not received · {STATUS_LABELS[title.status] ?? title.status}
+                  </p>
+                </div>
+                <Link to="/title/$id" params={{ id: title.id }} className="shrink-0 rounded-full border border-line px-3.5 py-1.5 text-xs text-muted hover:border-line-strong hover:text-fg">
+                  Open title
+                </Link>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <Empty text="All scoped production titles have a Finished Film intake receipt." />
+        )}
+      </section>
     </div>
   );
 }

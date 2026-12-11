@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listTitles } from "@/lib/bridge/titles";
-import { getDashboardSession } from "@/lib/bridge/session";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
+import { needsSuperAdminAttention, SUPER_ADMIN_ACTION_GUIDANCE } from "@/lib/bridge/dashboard-queue";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -16,12 +16,6 @@ const PRODUCTION_TITLE_IDS = new Set([
   "f15e0a5385aaf8365f6ad730de747da0",
   "858f0ec5a11bc9acd2e9c20266541a3a",
 ]);
-
-const ACTION_GUIDANCE: Record<string, string> = {
-  QC_REVIEW: "QC review pending",
-  RIGHTS_REVIEW: "Rights review pending",
-  LICENSING_READY: "Licensing decision pending",
-};
 
 function Dashboard() {
   return (
@@ -36,23 +30,14 @@ function Dashboard() {
 }
 
 function DashboardBody() {
-  const dashboardQ = useQuery({
-    queryKey: ["bridge-dashboard-session"],
-    queryFn: () => getDashboardSession(),
-    retry: false,
-  });
   const titlesQ = useQuery({
     queryKey: ["bridge-titles"],
     queryFn: () => listTitles(),
-    enabled: dashboardQ.isSuccess,
     retry: 1,
   });
 
-  if (dashboardQ.isPending) return <p className="text-sm text-muted">Checking access…</p>;
-  if (dashboardQ.isError) return <p role="alert" className="text-sm text-accent">Super Admin access required.</p>;
-
   const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
-  const actionItems = titles.filter((title) => title.status in ACTION_GUIDANCE);
+  const actionItems = titles.filter((title) => needsSuperAdminAttention(title.status));
   const liveOrCommercial = titles.filter((title) =>
     ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status),
   );
@@ -93,7 +78,7 @@ function DashboardBody() {
               <li key={title.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                 <div className="min-w-0">
                   <p className="font-medium">{title.name}</p>
-                  <p className="mt-1 text-xs text-muted">{ACTION_GUIDANCE[title.status]} · {title.status.replaceAll("_", " ").toLowerCase()}</p>
+                  <p className="mt-1 text-xs text-muted">{SUPER_ADMIN_ACTION_GUIDANCE[title.status]} · {title.status.replaceAll("_", " ").toLowerCase()}</p>
                 </div>
                 <Link to="/title/$id" params={{ id: title.id }} className="shrink-0 text-sm font-semibold text-accent hover:underline">
                   Review title →

@@ -268,8 +268,23 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     throw new Error("This approved 80:20 TVOD licence flow is scoped to Jananam");
   if (lic.title_status !== "RIGHTS_REVIEW")
     throw new Error("Jananam must remain in RIGHTS_REVIEW until this independent legal approval");
+  const [submission] = await tx<{ submission_status: string; receipt_reference: string | null }>`
+    select submission_status, receipt_reference
+    from bridge_title_submission_intake where title_id = ${lic.title_id} for update
+  `;
+  if (submission?.submission_status !== "SUBMITTED" || !submission.receipt_reference) {
+    throw new Error("A genuine owner Finished Film receipt is required before legal licence approval");
+  }
   if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
+  const evidence = await tx<{ required: number; verified: number }>`
+    select count(*) filter (where reviewer_role in ('LEGAL','RIGHTS'))::int as required,
+      count(*) filter (where reviewer_role in ('LEGAL','RIGHTS') and status = 'VERIFIED')::int as verified
+    from bridge_title_evidence_requirements where title_id = ${lic.title_id}
+  `;
+  if (Number(evidence[0]?.required ?? 0) < 1 || Number(evidence[0]?.verified ?? 0) !== Number(evidence[0]?.required ?? 0)) {
+    throw new Error("Independent Legal and Rights evidence reviews must be fully verified before this licence can be approved");
+  }
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
   const [grant] = await tx<{ status: string }>`select status from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
