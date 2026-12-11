@@ -51,7 +51,8 @@ export const Route = createFileRoute("/title/$id")({
 });
 
 const WORKSPACE_TABS = ["Overview", "Files", "Production"] as const;
-type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
+const STAFF_WORKSPACE_TABS = ["Review", "Overview"] as const;
+type WorkspaceTab = (typeof WORKSPACE_TABS)[number] | (typeof STAFF_WORKSPACE_TABS)[number];
 
 function LaneStore({ titleId, stored, locked }: { titleId: string; stored: string; locked: boolean }) {
   const qc = useQueryClient();
@@ -102,6 +103,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const queryClient = useQueryClient();
   const [chosenTab, setChosenTab] = useState<WorkspaceTab | null>(null);
   const buyerView = actor.accountType === "buyer" && !actor.internalRole;
+  const internalStaff = Boolean(actor.internalRole);
+  const workspaceOwner = !internalStaff && ["independent_creator", "studio"].includes(actor.accountType);
 
   const titleQ = useQuery({
     // The same title has a redacted Buyer DTO and a full internal DTO.
@@ -135,8 +138,10 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const pub = pubQ.data?.publication;
   const activeTab: WorkspaceTab = buyerView
     ? "Overview"
-    : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
-  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS;
+    : internalStaff
+      ? chosenTab ?? "Review"
+      : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
+  const visibleTabs = buyerView ? (["Overview"] as const) : internalStaff ? STAFF_WORKSPACE_TABS : WORKSPACE_TABS;
 
   if (titleQ.isPending) return <p className="text-sm text-muted">Loading title workspace…</p>;
   if (titleQ.isError)
@@ -181,12 +186,10 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   });
   return (
     <div className="space-y-5">
-      <WorkflowDesk title={title} actor={actor} />
-      <OwnerTitleLicenseDesk actor={actor} titleId={title.id} />
-      {!actor.internalRole && ["independent_creator", "studio"].includes(actor.accountType)
-        ? <FinishedFilmSubmissionCard titleId={title.id} />
-        : null}
-      {(!actor.internalRole && ["independent_creator", "studio"].includes(actor.accountType)) || ["admin", "super_admin", "legal_reviewer", "qc_reviewer"].includes(actor.internalRole ?? "") ? <TitleEvidencePanel actor={actor} titleId={title.id} /> : null}
+      {!internalStaff ? <WorkflowDesk title={title} actor={actor} /> : null}
+      {workspaceOwner ? <OwnerTitleLicenseDesk actor={actor} titleId={title.id} /> : null}
+      {workspaceOwner ? <FinishedFilmSubmissionCard titleId={title.id} /> : null}
+      {!internalStaff && workspaceOwner ? <TitleEvidencePanel actor={actor} titleId={title.id} /> : null}
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <div className="grid gap-5 md:grid-cols-[180px_1fr]">
@@ -207,7 +210,11 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 </p>
               </div>
               <span className="rounded-full border border-line bg-elevated px-3 py-1.5 text-xs font-semibold">
-                {title.status}
+                {internalStaff && title.status === "LICENSING_READY" && readiness.rights !== "READY"
+                  ? "REVIEW BLOCKED · RIGHTS"
+                  : internalStaff && title.status === "RIGHTS_REVIEW"
+                    ? "RIGHTS REVIEW"
+                    : title.status}
               </span>
             </div>
             {title.synopsis ? (
@@ -233,7 +240,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 </span>
               ) : null}
             </div>
-            {!buyerView ? (
+            {workspaceOwner ? (
               <div className="mt-5 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
@@ -242,7 +249,6 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 >
                   Upload Files
                 </button>
-                
               </div>
             ) : null}
           </div>
@@ -265,14 +271,21 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
         ))}
       </nav>
 
-      {activeTab === "Overview" ? (
+      {internalStaff && activeTab === "Review" ? (
+        <section className="space-y-5">
+          <WorkflowDesk title={title} actor={actor} />
+          {["admin", "super_admin", "legal_reviewer", "qc_reviewer"].includes(actor.internalRole ?? "")
+            ? <TitleEvidencePanel actor={actor} titleId={title.id} />
+            : null}
+        </section>
+      ) : activeTab === "Overview" ? (
         <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Metadata</p>
               <h2 className="mt-1 font-display text-xl font-semibold">OTT title details</h2>
             </div>
-            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{title.status}</span>
+            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{internalStaff && title.status === "LICENSING_READY" && readiness.rights !== "READY" ? "REVIEW BLOCKED · RIGHTS" : title.status}</span>
           </div>
           <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Metric label="Original title" value={title.nameMl || "—"} />
@@ -287,7 +300,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           </div>
           {!buyerView ? (
             <>
-              <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
+              {!internalStaff ? <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} /> : null}
               {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Metric label="QC" value={readiness.qc} />
