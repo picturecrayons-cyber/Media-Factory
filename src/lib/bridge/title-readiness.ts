@@ -60,7 +60,6 @@ export function deriveTitleReadiness(input: TitleReadinessInput) {
     rights: rightsReady ? "READY" as const : "PENDING" as const,
     licensing: licensingReady ? "READY" as const : "PENDING" as const,
     publish: publishReady ? "READY" as const : "PENDING" as const,
-    blockers: checks
-.filter(([, passed]) => !passed).map(([label]) => label),
+    blockers: checks.filter(([, passed]) => !passed).map(([label]) => label),
   };
 }
