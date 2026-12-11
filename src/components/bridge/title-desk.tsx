@@ -62,34 +62,45 @@ export function CreateTitleForm({ concise = false }: { concise?: boolean } = {})
   const [year, setYear] = useState("");
   const [fee, setFee] = useState("");
   const mut = useMutation({
-    mutationFn: () => createTitle({ data: { name, nameMl: nameMl || undefined, synopsis: synopsis || undefined, language: language || undefined, year: year ? Number(year) : undefined, runtimeMinutes: runtimeMinutes ? Number(runtimeMinutes) : undefined, licensingFeePaise: fee ? Math.round(Number(fee) * 100) : undefined, contentType: contentType || undefined, countryOfOrigin: country || undefined, releaseDate: releaseDate || undefined, director: director || undefined, producer: producer || undefined, cast: cast ? cast.split(",").map((v) => v.trim()).filter(Boolean) : undefined } }),
+    mutationFn: () => createTitle({ data: { name: name.trim(), nameMl: nameMl.trim() || undefined, synopsis: synopsis.trim() || undefined, language: language.trim() || undefined, year: year ? Number(year) : undefined, runtimeMinutes: runtimeMinutes ? Number(runtimeMinutes) : undefined, licensingFeePaise: fee ? Math.round(Number(fee) * 100) : undefined, contentType: contentType || undefined, countryOfOrigin: country || undefined, releaseDate: releaseDate || undefined, director: director.trim() || undefined, producer: producer.trim() || undefined, cast: cast ? cast.split(",").map((v) => v.trim()).filter(Boolean) : undefined } }),
     onSuccess: (res) => { toast("Title opened as DRAFT"); void qc.invalidateQueries({ queryKey: ["bridge-titles"] }); if (res.title) navigate({ to: "/title/$id", params: { id: res.title.id } }); },
     onError: (err) => toast(err instanceof Error ? err.message : "Could not create title"),
   });
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     const feeInr = fee ? Number(fee) : undefined;
+    const yearNumber = year ? Number(year) : undefined;
+    const runtimeNumber = runtimeMinutes ? Number(runtimeMinutes) : undefined;
+    if (!name.trim()) { toast("Enter the film title"); return; }
+    if (!language.trim()) { toast("Enter the film language"); return; }
+    if (yearNumber !== undefined && (!Number.isInteger(yearNumber) || yearNumber < 1895 || yearNumber > 2100)) { toast("Enter a valid release year"); return; }
+    if (runtimeNumber !== undefined && (!Number.isInteger(runtimeNumber) || runtimeNumber < 1 || runtimeNumber > 600)) { toast("Runtime must be between 1 and 600 minutes"); return; }
     if (feeInr !== undefined && (!Number.isFinite(feeInr) || feeInr < 0 || feeInr > 20_000_000)) { toast("License fee must be between ₹0 and ₹2,00,00,000"); return; }
+    if (releaseDate && !/^\\d{4}-\\d{2}-\\d{2}$/.test(releaseDate)) { toast("Enter a valid release date"); return; }
+    if (!concise && synopsis.trim().length > 0 && synopsis.trim().length < 20) { toast("Synopsis must contain at least 20 characters"); return; }
     mut.mutate();
   }
   return (
     <form onSubmit={onSubmit} className="grid gap-3 rounded-xl border border-line bg-surface p-4 sm:grid-cols-2">
-      <label className="text-sm sm:col-span-2">Title<input required value={name} onChange={(e) => setName(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
-      <label className="text-sm">Language<input value={language} onChange={(e) => setLanguage(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
-      <label className="text-sm">Loop lane<select value={contentType} onChange={(e) => setContentType(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3">{BRIDGE_LOOP_LANES.map((lane) => <option key={lane.id} value={lane.loopType}>{lane.label}</option>)}</select></label>
+      <label className="text-sm sm:col-span-2">Title *<input required maxLength={160} value={name} onChange={(e) => setName(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+      <label className="text-sm">Original language *<input required minLength={2} maxLength={40} value={language} onChange={(e) => setLanguage(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+      <label className="text-sm">Content type<select value={contentType} onChange={(e) => setContentType(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3">{BRIDGE_LOOP_LANES.map((lane) => <option key={lane.id} value={lane.loopType}>{lane.label}</option>)}</select></label>
       {!concise && <>
-        <label className="text-sm">Malayalam title<input value={nameMl} onChange={(e) => setNameMl(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
-        <label className="text-sm">Year<input inputMode="numeric" value={year} onChange={(e) => setYear(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
-        <label className="text-sm">Country<input value={country} onChange={(e) => setCountry(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+        <label className="text-sm">Malayalam title<input maxLength={160} value={nameMl} onChange={(e) => setNameMl(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+        <label className="text-sm">Release year<input type="number" min={1895} max={2100} inputMode="numeric" value={year} onChange={(e) => setYear(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+        <label className="text-sm">Country<input maxLength={80} value={country} onChange={(e) => setCountry(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
         <label className="text-sm">Release date<input type="date" value={releaseDate} onChange={(e) => setReleaseDate(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
-        <label className="text-sm">Runtime (minutes)<input inputMode="numeric" value={runtimeMinutes} onChange={(e) => setRuntimeMinutes(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
-        <label className="text-sm">Director<input value={director} onChange={(e) => setDirector(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
-        <label className="text-sm">Producer / Production<input value={producer} onChange={(e) => setProducer(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+        <label className="text-sm">Runtime (minutes)<input type="number" min={1} max={600} inputMode="numeric" value={runtimeMinutes} onChange={(e) => setRuntimeMinutes(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+        <label className="text-sm">Director<input maxLength={160} value={director} onChange={(e) => setDirector(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+        <label className="text-sm">Producer / Production<input maxLength={200} value={producer} onChange={(e) => setProducer(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
         <label className="text-sm sm:col-span-2">Cast<textarea value={cast} onChange={(e) => setCast(e.target.value)} rows={2} placeholder="Comma-separated names" className="mt-1 w-full rounded-lg border border-line-strong bg-elevated px-3 py-2" /></label>
-        <label className="text-sm sm:col-span-2">Synopsis<textarea value={synopsis} onChange={(e) => setSynopsis(e.target.value)} rows={3} className="mt-1 w-full rounded-lg border border-line-strong bg-elevated px-3 py-2" /></label>
-        <label className="text-sm">License fee (INR)<input inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} placeholder="Optional" className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
+        <label className="text-sm sm:col-span-2">Synopsis <span className="text-xs text-muted">(optional while creating a draft; 20–4,000 characters when provided)</span><textarea value={synopsis} onChange={(e) => setSynopsis(e.target.value)} rows={3} maxLength={4000} className="mt-1 w-full rounded-lg border border-line-strong bg-elevated px-3 py-2" /></label>
+        <label className="text-sm">License fee (INR)<input type="number" min={0} max={20000000} step="0.01" inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} placeholder="Optional" className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label>
       </>}
-      <div className="flex items-end sm:col-span-2"><Button type="submit" disabled={mut.isPending} className="rounded-full px-6">{mut.isPending ? "Creating…" : "Create Title"}</Button></div>
+      <div className="flex items-center justify-between gap-3 sm:col-span-2">
+        <p className="text-xs text-muted">Creates a DRAFT only. QC, ownership, rights and Loop publication remain separate approvals.</p>
+        <Button type="submit" disabled={mut.isPending} className="rounded-full px-6">{mut.isPending ? "Creating…" : "Create Title"}</Button>
+      </div>
     </form>
   );
 }

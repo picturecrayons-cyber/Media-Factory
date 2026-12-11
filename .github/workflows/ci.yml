@@ -4,7 +4,7 @@ on:
   push:
     branches: ["main", "feat/crayons-bridge-production", "fix/bridge-production-gate-20260923", "fix/bridge-final-production-gate-20260924", "fix/canonical-supabase-url-resolution-20261024", "fix/signup-role-dashboards-rbac-20261024", "fix/workspace-studio-rbac-20261024", "feat/super-admin-command-dashboard", "feat/cms-command-ux-three-film-scope"]
   pull_request:
-    branches: ["main", "feat/super-admin-command-dashboard", "fix/canonical-supabase-url-resolution-20261024", "fix/signup-role-dashboards-rbac-20261024", "fix/workspace-studio-rbac-20261024"]
+    branches: ["main", "feat/super-admin-command-dashboard", "fix/canonical-supabase-url-resolution-20261024", "fix/signup-role-dashboards-rbac-20261024", "fix/workspace-studio-rbac-20261024", "fix/creator-workspace-cleanup-v2-20261211"]
   workflow_dispatch:
 
 jobs:
