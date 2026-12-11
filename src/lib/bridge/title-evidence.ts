@@ -199,7 +199,6 @@ export const getTitleEvidenceChecklist = createServerFn({ method: "GET" })
     const title = await loadTitle(data.titleId);
     if (!title) throw new Error("Title not found");
     const ownerView = !actor.internalRole && canMutateTitle(actor, title, "title.read_own", "title.read_own");
-    const adminView = actor.internalRole === "admin" || actor.internalRole === "super_admin";
     const sql = await getSql();
     if (ownerView) {
       await assertTitleOwner(actor, title.id);
@@ -211,19 +210,18 @@ export const getTitleEvidenceChecklist = createServerFn({ method: "GET" })
         order by reviewer_role, evidence_key
       `;
     }
+    if (!actor.internalRole) throw new Error("Forbidden");
+    const adminView = actor.internalRole === "admin" || actor.internalRole === "super_admin";
+    // Admin/Super Admin receive operational checklist state only, never private document metadata.
     if (adminView) {
       return sql<TitleEvidenceChecklistRow>`
-        select r.id, r.evidence_key as "evidenceKey", r.label, r.reviewer_role as "reviewerRole",
-          r.status, r.updated_at as "updatedAt", d.id as "documentId",
-          d.file_name as "fileName", d.byte_size as "fileSizeBytes", d.checksum_sha256 as "sha256",
-          d.created_by as "uploadedBy", d.created_at as "receivedAt"
-        from bridge_title_evidence_requirements r
-        left join bridge_creator_documents d on d.id = r.latest_document_id
-        where r.title_id = ${title.id}
-        order by r.reviewer_role, r.evidence_key
+        select id, evidence_key as "evidenceKey", label, reviewer_role as "reviewerRole",
+          status, updated_at as "updatedAt"
+        from bridge_title_evidence_requirements
+        where title_id = ${title.id}
+        order by reviewer_role, evidence_key
       `;
     }
-    if (!actor.internalRole) throw new Error("Forbidden");
     const roles = actor.internalRole === "legal_reviewer" ? ["LEGAL", "RIGHTS"] : actor.internalRole === "qc_reviewer" ? ["QC"] : [];
     if (!roles.length) throw new Error("No evidence reviewer access for this internal role");
     const rows = await sql<TitleEvidenceChecklistRow>`
@@ -474,12 +472,21 @@ export const decideTitleEvidence = createServerFn({ method: "POST" })
       const rows = await tx<{
         id: string; reviewer_role: TitleEvidenceReviewRole; status: string;
         latest_document_id: string | null; owner_user_id: string; uploaded_by: string | null;
+        owner_organization_id: string | null; reviewer_organization_id: string | null;
+        grant_author_id: string | null;
       }>`
         select r.id, r.reviewer_role, r.status, r.latest_document_id,
-          t.owner_user_id, d.created_by as uploaded_by
+          t.owner_user_id, t.owner_organization_id, d.created_by as uploaded_by,
+          reviewer.organization_id as reviewer_organization_id,
+          grant.created_by as grant_author_id
         from bridge_title_evidence_requirements r
         join bridge_titles t on t.id = r.title_id
         left join bridge_creator_documents d on d.id = r.latest_document_id
+        left join bridge_profiles reviewer on reviewer.user_id = ${actor.userId}
+        left join bridge_rights_grants grant on grant.id = (
+          select g.id from bridge_rights_grants g
+          where g.title_id = t.id order by g.created_at desc limit 1
+        )
         where r.id = ${data.requirementId}::uuid and r.title_id = ${data.titleId}
         for update of r
       `;
@@ -495,10 +502,21 @@ export const decideTitleEvidence = createServerFn({ method: "POST" })
         ) as active
       `;
       if (!canReviewTitleEvidence({
-        actor, reviewerRole: row.reviewer_role, assigned: Boolean(assigned[0]?.active),
-        ownerUserId: row.owner_user_id, uploadedBy: row.uploaded_by,
+        actor,
+        reviewerRole: row.reviewer_role,
+        assigned: Boolean(assigned[0]?.active),
+        ownerUserId: row.owner_user_id,
+        uploadedBy: row.uploaded_by,
+        ownerOrganizationId: row.owner_organization_id,
+        reviewerOrganizationId: row.reviewer_organization_id,
+        organizationConflictChecked:
+          row.reviewer_organization_id !== undefined &&
+          (row.owner_organization_id === null || row.reviewer_organization_id !== null),
       })) {
         throw new Error("Reviewer is not independently authorized for this title and evidence discipline");
+      }
+      if (row.grant_author_id === actor.userId) {
+        throw new Error("The rights-grant author cannot review evidence for that grant");
       }
       const decision = data.decision === "VERIFIED" ? "ACCEPTED_AS_EVIDENCE" : "REQUEST_CHANGES";
       await tx`
@@ -536,7 +554,6 @@ export const getTitleEvidenceDownloadUrl = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    const adminView = actor.internalRole === "admin" || actor.internalRole === "super_admin";
     const sql = await getSql();
     const rows = await sql<{ storage_key: string; reviewer_role: TitleEvidenceReviewRole; status: string }>`
       select d.storage_key, r.reviewer_role, r.status
@@ -548,7 +565,7 @@ export const getTitleEvidenceDownloadUrl = createServerFn({ method: "GET" })
     `;
     const doc = rows[0];
     if (!doc || doc.status === "MISSING") throw new Error("Evidence document not found");
-    if (!adminView) {
+    {
       if (!actor.internalRole) throw new Error("Owner, Buyer and Investor accounts cannot download submitted legal evidence");
       const assigned = await sql<{ active: boolean }>`
         select exists (
