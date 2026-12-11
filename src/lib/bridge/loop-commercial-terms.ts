@@ -16,6 +16,7 @@ export function validateLoopCommercialTerms(
   titleId: string,
   terms: CommercialTermsSummary | undefined,
   requestedModels?: readonly string[],
+  exclusivity?: string,
 ): { valid: boolean; reason: string } {
   if (!terms) {
     return { valid: false, reason: "Commercial terms are missing from the matching rights grant." };
@@ -39,7 +40,8 @@ export function validateLoopCommercialTerms(
       ownerShare === 80 &&
       distributorShare === 20 &&
       terms.exploitationModel === "TVOD" &&
-      terms.agreementVersion === JANANAM_AGREEMENT_VERSION;
+      terms.agreementVersion === JANANAM_AGREEMENT_VERSION &&
+      exclusivity === "NON_EXCLUSIVE";
     return {
       valid,
       reason: "Jananam requires its approved 80:20 TVOD commercial terms and matching agreement version.",
@@ -47,7 +49,8 @@ export function validateLoopCommercialTerms(
   }
 
   return {
-    valid: sharesValid && agreementVersionValid && modelValid,
-    reason: "This title requires its own recorded commercial split (totalling 100%), agreement version and matching approved exploitation model.",
+    valid: sharesValid && agreementVersionValid && modelValid &&
+      (exclusivity === "EXCLUSIVE" || exclusivity === "NON_EXCLUSIVE"),
+    reason: "This title requires its own recorded commercial split (totalling 100%), agreement version, matching approved exploitation model and recorded exclusivity.",
   };
 }
