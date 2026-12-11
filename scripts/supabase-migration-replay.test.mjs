@@ -9,6 +9,13 @@ const replayScript = fileURLToPath(
 );
 const replaySource = readFileSync(replayScript, "utf8");
 
+test("migration replay preserves the Production manifest and replays additional branch migrations", () => {
+  assert.match(replaySource, /EXPECTED_PRODUCTION_MIGRATIONS = 71/);
+  assert.ok(replaySource.includes("const branchNames = names.filter((name) => !manifestRows.has(name))"));
+  assert.ok(replaySource.includes("additional branch migrations"));
+});
+
+
 test("local replay restores Production Bridge RLS on every public Bridge table", () => {
   assert.match(replaySource, /substring\(c\.relname from 1 for 7\) = 'bridge_'/);
   assert.match(replaySource, /alter table public\.%I enable row level security/);

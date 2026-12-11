@@ -381,6 +381,7 @@ export async function verifyObjectSha256(
   expectedSha256: string,
   expectedByteSize: number,
   bucket?: string,
+  expectedPrefix?: string,
 ) {
   if (!/^[a-f0-9]{64}$/i.test(expectedSha256)) {
     throw new Error("Expected SHA-256 must be a 64-character hexadecimal digest");
@@ -402,11 +403,20 @@ export async function verifyObjectSha256(
   const hash = createHash("sha256");
   const reader = res.body.getReader();
   let byteSize = 0;
+  let prefixBytes = new Uint8Array(0);
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       byteSize += value.byteLength;
+      if (expectedPrefix && prefixBytes.length < expectedPrefix.length) {
+        const needed = expectedPrefix.length - prefixBytes.length;
+        const next = value.subarray(0, needed);
+        const combined = new Uint8Array(prefixBytes.length + next.length);
+        combined.set(prefixBytes);
+        combined.set(next, prefixBytes.length);
+        prefixBytes = combined;
+      }
       if (byteSize > expectedByteSize) {
         await reader.cancel();
         throw new Error("OCI object exceeded expected byte size during checksum");
@@ -417,6 +427,9 @@ export async function verifyObjectSha256(
     reader.releaseLock();
   }
   const sha256 = hash.digest("hex");
+  if (expectedPrefix && String.fromCharCode(...prefixBytes) !== expectedPrefix) {
+    throw new Error("OCI object content signature does not match the expected file type");
+  }
   if (byteSize !== expectedByteSize || sha256.toLowerCase() !== expectedSha256.toLowerCase()) {
     throw new Error(`OCI object SHA-256 mismatch for ${key}`);
   }
@@ -451,7 +464,6 @@ export async function fetchObjectResponse(key: string, bucket?: string, range?: 
   const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}/o/${encodedObjectName(key)}`;
   // The response body is streamed after fetch() resolves. Allow enough time
   // for a large poster to finish instead of aborting the body at the default
-  // 15-second control-plane deadline.
   return signedFetch({
     cfg,
     method: "GET",
@@ -459,4 +471,5 @@ export async function fetchObjectResponse(key: string, bucket?: string, range?: 
     timeoutMs: 120_000,
     headers: range ? { range } : undefined,
   });
+  return signedFetch({ cfg, method: "GET", path, timeoutMs: 120_000 });
 }

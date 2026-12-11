@@ -16,8 +16,7 @@ const DEFAULT_DIGITAL_LICENSE = {
   agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
 } as const;
 
-// The same non-exclusive 80/20 TVOD licence the desk already uses for Jananam.
-// These are the three production masters on the Founder Centre, not a public catalogue bypass.
+// Keep the shared 80:20 TVOD draft template limited to the three approved production masters.
 const APPROVED_LOOP_TVOD_TITLE_IDS = new Set([
   "cb8c141dc72d727a53a4f35d8851e100", // Jananam 1947 Pranayam Thudarunnu
   "f15e0a5385aaf8365f6ad730de747da0", // Pranayam 1947
@@ -76,7 +75,7 @@ export async function saveLoopLicense(
   if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(data.titleId))
     throw new Error("The approved 80:20 TVOD template is limited to the three production films");
   if (data.rightsOwnerSharePct !== 80 || data.distributorSharePct !== 20)
-    throw new Error("Jananam's approved split is 80% rights holder / 20% Crayons Loop");
+    throw new Error("The approved non-exclusive TVOD licence requires 80% rights holder / 20% Crayons Loop.");
   const start = new Date(data.windowStart);
   const end = new Date(data.windowEnd);
   const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
@@ -276,8 +275,23 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     throw new Error("This approved 80:20 TVOD licence flow is limited to the three production films");
   if (lic.title_status !== "RIGHTS_REVIEW")
     throw new Error("The title must remain in RIGHTS_REVIEW until this independent legal approval");
+  const [submission] = await tx<{ submission_status: string; receipt_reference: string | null }>`
+    select submission_status, receipt_reference
+    from bridge_title_submission_intake where title_id = ${lic.title_id} for update
+  `;
+  if (submission?.submission_status !== "SUBMITTED" || !submission.receipt_reference) {
+    throw new Error("A genuine owner Finished Film receipt is required before legal licence approval");
+  }
   if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
+  const evidence = await tx<{ required: number; verified: number }>`
+    select count(*) filter (where reviewer_role in ('LEGAL','RIGHTS'))::int as required,
+      count(*) filter (where reviewer_role in ('LEGAL','RIGHTS') and status = 'VERIFIED')::int as verified
+    from bridge_title_evidence_requirements where title_id = ${lic.title_id}
+  `;
+  if (Number(evidence[0]?.required ?? 0) < 1 || Number(evidence[0]?.verified ?? 0) !== Number(evidence[0]?.required ?? 0)) {
+    throw new Error("Independent Legal and Rights evidence reviews must be fully verified before this licence can be approved");
+  }
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
   const [grant] = await tx<{ status: string }>`select status from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");

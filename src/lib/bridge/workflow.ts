@@ -85,9 +85,28 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     poster_key: string | null;
   }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
+  const [submission] = await tx<{ submission_status: string; receipt_reference: string | null }>`
+    select submission_status, receipt_reference
+    from bridge_title_submission_intake where title_id = ${data.titleId} for update
+  `;
+  if (submission?.submission_status !== "SUBMITTED" || !submission.receipt_reference) {
+    throw new Error("A genuine owner Finished Film receipt is required before independent QC or Rights review");
+  }
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
   if (data.stage === "QC") {
+    if (data.decision === "APPROVE") {
+      const evidence = await tx<{ required: number; verified: number }>`
+        select count(*) filter (where reviewer_role = 'QC')::int as required,
+          count(*) filter (where reviewer_role = 'QC' and status = 'VERIFIED')::int as verified
+        from bridge_title_evidence_requirements where title_id = ${data.titleId}
+      `;
+      const required = Number(evidence[0]?.required ?? 0);
+      const verified = Number(evidence[0]?.verified ?? 0);
+      if (required < 1 || verified !== required) {
+        throw new Error("Independent QC evidence review must be fully verified before QC approval");
+      }
+    }
     const assets = await tx<{
       id: string;
       kind: string;
@@ -102,6 +121,18 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       values (${data.titleId},${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
       ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
   } else {
+    if (data.decision === "APPROVE") {
+      const evidence = await tx<{ required: number; verified: number }>`
+        select count(*) filter (where reviewer_role in ('LEGAL','RIGHTS'))::int as required,
+          count(*) filter (where reviewer_role in ('LEGAL','RIGHTS') and status = 'VERIFIED')::int as verified
+        from bridge_title_evidence_requirements where title_id = ${data.titleId}
+      `;
+      const required = Number(evidence[0]?.required ?? 0);
+      const verified = Number(evidence[0]?.verified ?? 0);
+      if (required < 1 || verified !== required) {
+        throw new Error("Independent Legal and Rights evidence reviews must both be fully verified before rights approval");
+      }
+    }
     if (!data.grantId) throw new Error("Select a license draft");
     const [grant] = await tx<{
       status: string;
@@ -180,9 +211,9 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       ? await sql<{
           id: string; rights_grant_id: string; status: string; scope: string; exclusivity: string;
           revenue_share_percent: number; term_years: number; effective_at: string | Date;
-          expires_at: string | Date; owner_accepted_at: string | Date | null; agreement_version: string;
+          expires_at: string | Date; owner_accepted_at: string | Date | null; owner_accepted_by: string | null; agreement_version: string;
         }>`select id,rights_grant_id,status,scope,exclusivity,revenue_share_percent,term_years,
-          effective_at,expires_at,owner_accepted_at,agreement_version
+          effective_at,expires_at,owner_accepted_at,owner_accepted_by,agreement_version
           from bridge_title_licenses
           where title_id=${data.titleId} and (
             owner_user_id=${actor.userId} or ${canReadLegal}
@@ -224,15 +255,19 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       checksum_sha256: string | null;
       legal_review_decision: string | null;
       legal_reviewed_at: string | Date | null;
+      legal_reviewer_role: string | null;
+      legal_reviewer_user_id: string | null;
     }>`select dl.document_id,dl.evidence_type,d.document_type,d.file_name,d.status,
-        d.verified_at,d.revoked_at,null::text as checksum_sha256,
-        latest.decision as legal_review_decision,latest.reviewed_at as legal_reviewed_at
+        d.verified_at,d.revoked_at,d.checksum_sha256,
+        latest.decision as legal_review_decision,latest.reviewed_at as legal_reviewed_at,
+        latest.reviewer_role as legal_reviewer_role,latest.reviewer_user_id as legal_reviewer_user_id
       from bridge_title_document_links dl
       join bridge_creator_documents d on d.id=dl.document_id
       left join lateral (
-        select decision,reviewed_at from bridge_legal_evidence_reviews
+        select decision,reviewed_at,reviewer_role,reviewer_user_id
+        from bridge_legal_evidence_reviews
         where title_id=dl.title_id and document_id=dl.document_id
-        order by reviewed_at desc limit 1
+        order by reviewed_at desc nulls last,created_at desc limit 1
       ) latest on true
       where dl.title_id=${data.titleId}
       order by dl.created_at desc` : [];
@@ -251,10 +286,54 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     // reviewer identity or internal review timestamps.
     const qcStatus = canReadQc ? [] : await sql<{ status: string }>`select status from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
 
-    const legal = canReadLegal ? await sql<{
+    const legalAssignments = canReadLegal ? await sql<{
+      reviewer_user_id: string;
+      reviewer_role: string;
+      organization_id: string | null;
+    }>`select a.reviewer_user_id,a.reviewer_role,p.organization_id::text as organization_id
+      from bridge_title_legal_reviewer_assignments a
+      join bridge_profiles p on p.user_id=a.reviewer_user_id
+      where a.title_id=${data.titleId}
+        and a.status='ACTIVE' and a.revoked_at is null
+        and a.reviewer_role in ('LEGAL','RIGHTS')
+        and p.internal_role='legal_reviewer' and p.email_verified is true
+        and a.reviewer_user_id <> ${title.ownerUserId}
+        and ${title.ownerOrganizationId ?? null}::uuid is not null
+        and p.organization_id is not null
+        and p.organization_id <> ${title.ownerOrganizationId}::uuid
+      order by a.assigned_at desc` : [];
+
+    const legalCases = canReadLegal ? await sql<{
       status: string;
-      reviewed_at: string | Date;
-    }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
+      rights_grant_id: string | null;
+      reviewed_by: string | null;
+      reviewed_at: string | Date | null;
+    }>`select status,rights_grant_id,reviewed_by,reviewed_at
+      from bridge_legal_cases where title_id=${data.titleId}
+      order by created_at desc limit 30` : [];
+
+    const independentReviewerIds = new Set(legalAssignments.map((row) => row.reviewer_user_id));
+    const verifiedGrantIds = legalCases
+      .filter((row) => row.status === "APPROVED" && Boolean(row.rights_grant_id) &&
+        Boolean(row.reviewed_by && independentReviewerIds.has(row.reviewed_by)) && Boolean(row.reviewed_at))
+      .map((row) => row.rights_grant_id as string);
+
+    const gateCertification = canReadLegal ? await sql<{
+      ott_preparation_status: string;
+      packaging_status: string;
+      curation_status: string;
+      delivery_status: string;
+    }>`select ott_preparation_status,packaging_status,curation_status,delivery_status
+      from bridge_title_gate_certifications where title_id=${data.titleId}
+      order by updated_at desc limit 1` : [];
+
+    const legal = canReadLegal ? {
+      status: legalCases[0]?.status ?? null,
+      reviewed_at: legalCases[0]?.reviewed_at ? safeIsoDate(legalCases[0].reviewed_at) : null,
+      verifiedGrantIds,
+      hasActiveIndependentLegalReviewer: legalAssignments.length > 0,
+      independentReviewerUserIds: Array.from(independentReviewerIds),
+    } : null;
 
     return {
       owner: ownerProfile[0] ?? null,
@@ -278,9 +357,8 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       qc: canReadQc && qcFindings[0]
         ? { ...qcFindings[0], reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString() }
         : qcStatus[0] ? { status: qcStatus[0].status, reviewer_findings: [] } : null,
-      legal: canReadLegal && legal[0]
-        ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
-        : null,
+      legal,
+      gateCertification: gateCertification[0] ?? null,
     };
   });
 

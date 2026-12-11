@@ -110,8 +110,8 @@ export function RequireBridge({
   // has already applied its own explicit Creator/Studio and internal catalog-read
   // permission gate above; do not reject authorised internal staff by account type.
   // Internal surfaces remain protected by the explicit "internal"/"super_admin" checks.
-  if (allow === "super_admin" && profile.internalRole !== "super_admin") return <Navigate to={sessionQ.data?.home ?? "/"} />;
-  if (allow === "internal" && !profile.internalRole) return <Navigate to={sessionQ.data?.home ?? "/"} />;
+  if (allow === "super_admin" && !sessionQ.data?.access?.superAdmin) return <Navigate to={sessionQ.data?.home ?? "/"} />;
+  if (allow === "internal" && !sessionQ.data?.access?.internal) return <Navigate to={sessionQ.data?.home ?? "/"} />;
   if (allow && allow !== "internal" && allow !== "super_admin" && allow !== "workspace" && (profile.internalRole || profile.accountType !== (
     allow === "creator" ? "independent_creator" : allow
   ))) {

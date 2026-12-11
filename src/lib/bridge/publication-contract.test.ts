@@ -5,7 +5,8 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
-import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
+import * as evidencePolicy from "./title-evidence-policy.ts";
+import { isTitleCommercialTermsValid, loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
 // No database or AWS requests are made by this harness.
@@ -21,14 +22,16 @@ function harness(
   },
   licenseAvailable = true,
   commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+  evidenceCounts = { total: 1, verified: 1 },
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
-    id: "title-1",
+    id: "cb8c141dc72d727a53a4f35d8851e100",
     slug: "film",
     name: "Film",
     status: "LICENSED",
     language: "Malayalam",
+    owner_user_id: "owner-1",
     master_key: "sealed/master",
     poster_key: "sealed/poster",
   };
@@ -40,6 +43,7 @@ function harness(
     effective_at: data.windowStart,
     expires_at: data.windowEnd,
     owner_accepted_at: "2026-01-01T00:00:00.000Z",
+    owner_accepted_by: "owner-1",
     approved_at: "2026-01-01T00:00:00.000Z",
     approved_by: "legal-reviewer",
     exclusivity: "NON_EXCLUSIVE",
@@ -68,6 +72,10 @@ function harness(
     const query = strings.join("?");
     if (query.includes("from bridge_title_licenses"))
       return licenseAvailable ? [license] : [];
+    if (query.includes("as poster_asset_found")) return [{ poster_asset_found: true, poster_oci_verified: true, master_asset_found: true, master_oci_verified: true }];
+    if (query.includes("from bridge_legal_evidence_reviews")) return [{ approved_count: 1 }];
+    if (query.includes("from bridge_title_license_destinations")) return [{ status: "AUTHORIZED" }];
+    if (query.includes("from bridge_destination_packages")) return [{ readiness_state: "READY" }];
     if (query.includes("select id from bridge_qc_cases")) return [{ id: "qc-1" }];
     if (query.includes("select id from bridge_legal_cases")) return [{ id: "legal-1" }];
     if (query.includes("from bridge_assets")) return verifiedAssets;
@@ -81,6 +89,7 @@ function harness(
     if (query.includes("from bridge_rights_grants")) return grants;
     if (query.includes("as qc_ok")) return [{ qc_ok: true, legal_ok: true }];
     if (query.includes("from bridge_title_gate_certifications")) return [gates];
+    if (query.includes("from bridge_title_evidence_requirements")) return [evidenceCounts];
     if (query.includes("select id from bridge_titles")) return [title];
     if (query.includes("select id from loop_titles"))
       return existing ? [{ id: "loop-existing" }] : [];
@@ -103,11 +112,14 @@ function harness(
     zod: { z },
     "@/lib/auth/middleware": { authMiddleware: {} },
     "@/lib/db": { getSql: async () => sql },
+    "@/lib/bridge/env": { bridgeEnv: { ociBucket: () => "primary" } },
     "./rbac": { assertPermission: () => { if (!allowed) throw new Error("Forbidden"); } },
     "./session": { requireVerifiedActor: async () => ({ userId: "operator", emailVerified: true }) },
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
+    "./title-evidence-policy": evidencePolicy,
+    "./workflow-policy": { isTitleCommercialTermsValid },
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
@@ -139,7 +151,7 @@ const grant = {
   exclusivity: "NON_EXCLUSIVE",
 };
 const data = {
-  bridgeTitleId: "title-1",
+  bridgeTitleId: "cb8c141dc72d727a53a4f35d8851e100",
   destination: "CRAYONS_LOOP",
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
@@ -221,6 +233,20 @@ test("publication requires all four release certifications", async () => {
 });
 
 
+test("Loop publication requires every title evidence requirement to be VERIFIED", async () => {
+  for (const evidenceCounts of [
+    { total: 0, verified: 0 },
+    { total: 13, verified: 12 },
+  ]) {
+    const h = harness([grant], true, false, undefined, true, undefined, evidenceCounts);
+    await assert.rejects(
+      h.authorize({ context, data }),
+      /Title-specific owner evidence checklist has not been initialized|Owner evidence review is incomplete/,
+    );
+    assert.equal(h.writes.length, 0);
+  }
+});
+
 test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () => {
   const valid = {
     titleId: "cb8c141dc72d727a53a4f35d8851e100",
@@ -253,4 +279,30 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
     await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
     assert.equal(h.writes.length, 0);
   }
+});
+
+
+test("commercial terms are title-scoped and Jananam's 80:20 rule does not leak", () => {
+  const jananamId = "cb8c141dc72d727a53a4f35d8851e100";
+  const otherTitleId = "f15e0a5385aaf8365f6ad730de747da0";
+  assert.equal(isTitleCommercialTermsValid(jananamId, {
+    rightsOwnerSharePct: 80, distributorSharePct: 20,
+    exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
+  }), true);
+  assert.equal(isTitleCommercialTermsValid(jananamId, {
+    rightsOwnerSharePct: 65, distributorSharePct: 35,
+    exploitationModel: "TVOD", agreementVersion: "other-agreement-v1",
+  }), false);
+  assert.equal(isTitleCommercialTermsValid(otherTitleId, {
+    rightsOwnerSharePct: 65, distributorSharePct: 35,
+    exploitationModel: "TVOD", agreementVersion: "other-agreement-v1",
+  }), true);
+  assert.equal(isTitleCommercialTermsValid(otherTitleId, {
+    rightsOwnerSharePct: 80, distributorSharePct: 15,
+    exploitationModel: "TVOD", agreementVersion: "incomplete-split-v1",
+  }), false);
+  assert.equal(isTitleCommercialTermsValid(otherTitleId, {
+    rightsOwnerSharePct: 80, distributorSharePct: 20,
+    exploitationModel: "FREE", agreementVersion: "wrong-model-v1",
+  }), false);
 });

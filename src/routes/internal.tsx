@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
+import { BuyerDealRoom } from "@/components/bridge/buyer-deal-room";
+import { DistributionDiscoveryQueue } from "@/components/bridge/distribution-discovery-queue";
 import { Button } from "@/components/ui/button";
 import { inviteInternalRole } from "@/lib/bridge/profiles";
 import { listAuditLogs, listTitles } from "@/lib/bridge/titles";
@@ -33,6 +35,7 @@ function Internal() {
             canInvite={hasPermission(actor, "users.invite_internal")}
             canPublish={hasPermission(actor, "loop.publish")}
             canRevoke={hasPermission(actor, "loop.revoke")}
+            canNegotiate={hasPermission(actor, "title.negotiate")}
           />
         </BridgeShell>
       )}
@@ -44,10 +47,12 @@ function InternalBody({
   canInvite,
   canPublish,
   canRevoke,
+  canNegotiate,
 }: {
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
+  canNegotiate: boolean;
 }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
@@ -60,7 +65,12 @@ function InternalBody({
       {/* 1. Master Distribution Desk */}
       <DistributionDesk canPublish={canPublish} canRevoke={canRevoke} />
 
-      {/* 2. Team Invitation Module */}
+      {/* 2. Commercial Deal Room */}
+      {canNegotiate ? <BuyerDealRoom /> : null}
+
+      {canNegotiate ? <DistributionDiscoveryQueue /> : null}
+
+      {/* 3. Team Invitation Module */}
       {canInvite ? <InviteForm /> : null}
 
       {/* 3. Catalog Queue */}

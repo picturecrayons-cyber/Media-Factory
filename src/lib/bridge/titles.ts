@@ -302,12 +302,13 @@ export const createTitle = createServerFn({ method: "POST" })
         await tx`
           insert into bridge_title_submission_intake (
             title_id, authority_type, authorization_evidence_type,
-            authorization_confirmed, buyer_channels, screener_mode, screener_url
+            authorization_confirmed, buyer_channels, screener_mode, screener_url,
+            submission_status, receipt_reference, submitted_at
           ) values (
             ${id}, ${authorityType[rightsPackage.rightsBasis]},
             ${rightsPackage.evidenceType}, true,
             ${JSON.stringify(rightsPackage.destinations)}::jsonb,
-            'NONE', null
+            'NONE', null, 'DRAFT', null, null
           )
         `;
       }
@@ -317,7 +318,7 @@ export const createTitle = createServerFn({ method: "POST" })
         from: null,
         to: "DRAFT",
         actorUserId: actor.userId,
-        note: isPublicSubmission ? "public title intake received; rights and evidence review pending" : "created",
+        note: isPublicSubmission ? "owner declaration saved; Finished Film package remains a draft" : "created",
       }, tx);
       await writeAudit({
         actorUserId: actor.userId,
@@ -600,6 +601,16 @@ export const advanceTitle = createServerFn({ method: "POST" })
     }
     if (["RIGHTS_REVIEW", "LICENSING_READY"].includes(data.to))
       throw new Error("Use the recorded QC or legal review action");
+    if (title.status === "DRAFT" && data.to === "UPLOADING") {
+      const sql = await getSql();
+      const [submission] = await sql<{ submission_status: string; receipt_reference: string | null }>`
+        select submission_status, receipt_reference
+        from bridge_title_submission_intake where title_id = ${title.id} limit 1
+      `;
+      if (submission?.submission_status !== "SUBMITTED" || !submission.receipt_reference) {
+        throw new Error("The rightful owner must complete Finished Film submission and receive a Bridge receipt before ingest can start");
+      }
+    }
     assertTransition(title.status, data.to);
     const perm = permissionForTransition(title.status, data.to);
     if (!perm) throw new Error("Transition is not available");

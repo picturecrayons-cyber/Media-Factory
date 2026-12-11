@@ -14,16 +14,22 @@ test("missing Bridge profiles fall back to onboarding without granting access", 
 test("authenticated profiles route through the server-resolved workspace home", () => {
   const session = read("./session.ts");
   const onboarding = read("../../routes/onboarding.tsx");
-  assert.match(session, /profile: actor, home: workspaceHome\(actor\)/);
+  assert.match(session, /profile: actor,\s*home: workspaceHome\(actor\)/);
   assert.match(onboarding, /const home = sessionQ\.data\?\.profile \? sessionQ\.data\.home : null/);
   assert.match(onboarding, /if \(home\) goHome\(home, navigate\)/);
 });
 
-test("dashboard access is enforced server-side for verified super admins", () => {
+test("dashboard gate uses server-resolved role and retains email verification before rendering", () => {
   const session = read("./session.ts");
+  const gate = read("../../components/bridge/gate.tsx");
   const rbac = read("./rbac.ts");
-  assert.match(session, /if \(!canAccessDashboard\(actor\)\) throw new Error\("Super admin access required"\)/);
+  const titles = read("./titles.ts");
+  assert.match(session, /superAdmin: actor\.internalRole === "super_admin"/);
+  assert.match(gate, /allow === "super_admin" && !sessionQ\.data\?\.access\?\.superAdmin/);
+  assert.match(gate, /if \(!profile\.emailVerified\)/);
   assert.match(rbac, /return actor\.emailVerified && actor\.internalRole === "super_admin"/);
+  assert.match(titles, /const actor = await requireVerifiedActor\(context\.userId\)/);
+  assert.match(titles, /assertPermission\(actor, "title\.read_catalog"\)/);
 });
 
 test("public onboarding does not silently treat a missing profile as an admin session", () => {
