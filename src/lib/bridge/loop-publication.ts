@@ -255,6 +255,7 @@ export async function verifyDistributionPreflight(
   }
 
   let rightsGrantId: string | null = null;
+  let rightsGrantExclusivity: string | undefined;
   if (!rightsRequest)
     reasons.push("Publication rights dimensions are required for distribution preflight.");
   if (rightsRequest) {
@@ -268,6 +269,7 @@ export async function verifyDistributionPreflight(
 
     const coveringGrant = findCoveringRightsGrant(grants, rightsRequest);
     rightsGrantId = coveringGrant?.id ?? null;
+    rightsGrantExclusivity = coveringGrant?.exclusivity;
     if (!coveringGrant) {
       reasons.push(
         "No active Bridge rights grant covers the requested Loop destination, territory, language, exploitation model, and window.",
@@ -395,6 +397,7 @@ export async function verifyDistributionPreflight(
     titleId,
     commercialTerms,
     rightsRequest?.exploitationModels,
+    rightsGrantExclusivity,
   );
   if (!commercialValidation.valid) reasons.push(commercialValidation.reason);
 
@@ -619,7 +622,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.find(
           (entry) => entry?.commercialTerms?.agreementVersion === r.license_agreement_version,
         )?.commercialTerms;
-        const commercialValidation = validateLoopCommercialTerms(r.id, commercialTerms, r.exploitation_models || []);
+        const commercialValidation = validateLoopCommercialTerms(r.id, commercialTerms, r.exploitation_models || [], coveringGrant?.exclusivity);
         const ownerAcceptedLicense = Boolean(r.active_title_license_id);
         const licenseSharesMatch = Boolean(
           ownerAcceptedLicense &&
@@ -850,6 +853,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         data.bridgeTitleId,
         preflight.commercialTerms,
         data.exploitationModels,
+        activeLicense.exclusivity,
       );
       if (
         !commercialValidation.valid ||
