@@ -51,6 +51,7 @@ if (
 }
 
 const CANDIDATE_MIGRATIONS = new Set([
+  "20261205042300_bridge_super_admin_rls_authorization.sql",
   "20261209123000_bridge_authoritative_rights_oci_provenance.sql",
 ]);
 const allNames = (await readdir(MIGRATIONS_DIR))
