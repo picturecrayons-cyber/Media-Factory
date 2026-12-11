@@ -322,24 +322,49 @@ export const listTitleAssets = createServerFn({ method: "GET" })
       s3_key: string;
       content_type: string | null;
       byte_size: number | null;
+      created_by: string | null;
       created_at: string | Date;
+      checksum: string | null;
+      storage_business_state: string | null;
+      restore_state: string | null;
     }>`
-      select id, kind, s3_key, content_type, byte_size, created_at
-      from bridge_assets where title_id = ${title.id} and byte_size > 0 order by created_at desc
+      select
+        a.id, a.kind, a.s3_key, a.content_type, a.byte_size, a.created_by, a.created_at,
+        a.storage_business_state, a.restore_state,
+        (
+          select nullif(al.metadata::jsonb ->> 'checksum', '')
+          from bridge_audit_logs al
+          where al.entity_type = 'bridge_asset'
+            and al.entity_id = a.id
+            and al.action = 'asset.upload_verified'
+          order by al.created_at desc
+          limit 1
+        ) as checksum
+      from bridge_assets a
+      where a.title_id = ${title.id} and a.byte_size > 0
+      order by a.created_at desc
+      limit 500
     `;
     return {
       assets: rows
         .filter((r) => !buyer || !["master", "technical", "censor_certificate"].includes(r.kind))
-        .map((r) => ({
-          id: r.id,
-          kind: r.kind,
-          key: buyer ? null : r.s3_key,
-          contentType: r.content_type,
-          byteSize: r.byte_size,
-          verified: Number(r.byte_size) > 0,
-          createdAt:
-            r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
-        })),
+        .map((r) => {
+          const originalKey = r.s3_key.split(".verified/")[0];
+          const fileName = originalKey.split("/").pop() || r.kind;
+          return {
+            id: r.id,
+            kind: r.kind,
+            fileName,
+            contentType: r.content_type,
+            byteSize: r.byte_size,
+            checksum: buyer ? null : r.checksum,
+            createdBy: buyer ? null : r.created_by,
+            createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+            storageState: r.storage_business_state,
+            restoreState: r.restore_state,
+            verified: Number(r.byte_size) > 0 && r.storage_business_state === "ACTIVE" && r.restore_state === "READY",
+          };
+        }),
     };
   });
 
