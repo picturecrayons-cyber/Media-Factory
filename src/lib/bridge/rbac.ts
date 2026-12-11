@@ -209,6 +209,7 @@ export function assertPermission(actor: Actor, permission: Permission): void {
 export function canReadTitle(
   actor: Actor,
   title: { ownerUserId: string; status: TitleStatus; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
+  operationalAssignmentRole: "TITLE_READER" | "TITLE_METADATA_EDITOR" | null = null,
 ): boolean {
   if (!actor.emailVerified) return false;
   if (
@@ -216,8 +217,24 @@ export function canReadTitle(
     !actor.internalRole
   ) return hasPermission(actor, "title.read_own");
   if (actor.internalRole) return hasPermission(actor, "title.read_catalog");
+  if (
+    operationalAssignmentRole &&
+    (actor.accountType === "independent_creator" || actor.accountType === "studio")
+  ) return true;
   if (actor.accountType === "buyer") return ["LIVE_FOR_BUYERS","IN_NEGOTIATION","LICENSED","DELIVERED"].includes(title.status) && hasPermission(actor, "title.read_catalog");
   return false;
+}
+
+/** An operational assignment grants metadata editing only; it never grants
+ * lifecycle, rights, legal/QC, asset, finance, licensing, or publication actions. */
+export function canEditOperationalTitleMetadata(
+  actor: Actor,
+  operationalAssignmentRole: "TITLE_READER" | "TITLE_METADATA_EDITOR" | null,
+): boolean {
+  return actor.emailVerified &&
+    !actor.internalRole &&
+    (actor.accountType === "independent_creator" || actor.accountType === "studio") &&
+    operationalAssignmentRole === "TITLE_METADATA_EDITOR";
 }
 
 export function canMutateTitle(
