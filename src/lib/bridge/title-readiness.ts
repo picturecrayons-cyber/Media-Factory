@@ -37,12 +37,7 @@ export function deriveTitleReadiness(input: TitleReadinessInput) {
     input.destinationAuthorized &&
     input.publicationWindowActive;
 
-  return {
-    qc: input.qcMatchesCurrentAssets ? "READY" as const : "PENDING" as const,
-    rights: rightsReady ? "READY" as const : "PENDING" as const,
-    licensing: licensingReady ? "READY" as const : "PENDING" as const,
-    publish: publishReady ? "READY" as const : "PENDING" as const,
-    blockers: [
+  const checks: ReadonlyArray<readonly [string, boolean]> = [
       ["Current-asset QC approval", input.qcMatchesCurrentAssets],
       ["Active rights grant in the title's language", input.activeGrantMatchesTitleLanguage],
       ["Verified title-specific territory scope", input.territoryScopeVerified],
@@ -58,6 +53,14 @@ export function deriveTitleReadiness(input: TitleReadinessInput) {
       ["Final delivery", input.deliveryReady],
       ["Bridge destination authorization", input.destinationAuthorized],
       ["Active publication window", input.publicationWindowActive],
-    ].filter(([, passed]) => !passed).map(([label]) => label),
+  ];
+
+  return {
+    qc: input.qcMatchesCurrentAssets ? "READY" as const : "PENDING" as const,
+    rights: rightsReady ? "READY" as const : "PENDING" as const,
+    licensing: licensingReady ? "READY" as const : "PENDING" as const,
+    publish: publishReady ? "READY" as const : "PENDING" as const,
+    blockers: checks
+.filter(([, passed]) => !passed).map(([label]) => label),
   };
 }
