@@ -15,8 +15,7 @@ import {
   suspendLoopPublication,
 } from "@/lib/bridge/loop-publication";
 import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
-import { publicationIsActive } from "@/lib/bridge/workflow-policy";
-import { isTitleCommercialTermsValid } from "@/lib/bridge/workflow-policy";
+import { isTitleCommercialTermsValid, publicationIsActive } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
