@@ -9,15 +9,17 @@ set search_path = public, pg_temp
 as $function$
 declare
   reviewer_role text;
+  reviewer_verified boolean;
   document_owner text;
   document_creator text;
   document_uploader text;
 begin
-  select internal_role into reviewer_role
+  select internal_role, email_verified into reviewer_role, reviewer_verified
   from public.bridge_profiles
   where user_id = new.reviewer_user_id;
 
   if reviewer_role is distinct from 'legal_reviewer'
+     or reviewer_verified is distinct from true
      or new.reviewer_role is distinct from 'LEGAL' then
     raise exception 'An appointed Legal Reviewer is required for evidence review'
       using errcode = '42501';
