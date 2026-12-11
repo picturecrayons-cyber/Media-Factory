@@ -29,10 +29,10 @@ StreamVista OPC Pvt Ltd operates Crayons Bridge as the SaaS platform owner. Its 
 - `20261211123000_bridge_buyer_investor_organization_scopes.sql` adds optional Buyer organization ownership to deals and Investor organization ownership to individual agreements and title-investor records.
 - Session loading resolves Studio, Buyer and Investor organization context only from an active membership joined to an active organization whose type matches the profile account type. Missing schema fails closed with no organization scope.
 - Buyer Deal Room listing is filtered by the authenticated Buyer user or matching Buyer organization membership.
-- Investor agreement listing is filtered by the authenticated Investor user or matching Investor organization membership, agreement by agreement.
+- Investor portfolio, agreement listing and title-detail access are filtered by the authenticated Investor user or matching Investor organization membership, record by record.
 - Deal and investment tables remain server-only. Restrictive RLS deny policies block browser-role access even if another permissive policy is introduced. Server handlers must still enforce the matching authorization helpers.
 
-Testing migration 1 has been applied and read-back verified. Migration 2 is queued for Testing after its exact-head CI and replay checks pass. No organization memberships, deals, agreements or investor records were created or reassigned.
+Both Testing migrations have been applied and read-back verified after exact-head CI and disposable migration replay passed. No organization memberships, deals, agreements or investor records were created or reassigned. PR #1174 remains Draft and unmerged; Production has not been modified.
 
 ## Rollout order
 
