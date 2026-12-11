@@ -16,7 +16,7 @@ const SECTIONS = [
   ["Overview", "#overview"],
   ["My Titles", "#my-titles"],
   ["Add Title", "#add-title"],
-  ["Assets & Review", "#assets"],
+  ["Assets & Review", "#assets-review"],
   ["Activity", "#activity"],
   ["Statements", "#statements"],
 ] as const;
@@ -174,7 +174,7 @@ function CreatorDashboard({
         <NewSubmissionPanel />
       </section>
 
-      <section id="assets" className="scroll-mt-20 grid gap-4 md:grid-cols-2">
+      <section id="assets-review" className="scroll-mt-20 grid gap-4 md:grid-cols-2">
         <InfoPanel
           eyebrow="Metadata & credits"
           title="Title details"
