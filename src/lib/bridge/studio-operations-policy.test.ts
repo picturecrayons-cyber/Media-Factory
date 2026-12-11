@@ -28,3 +28,10 @@ test("schedule windows reject invalid or non-positive durations", () => {
   assert.equal(isValidScheduleWindow("2026-12-10T18:00:00.000Z", "2026-12-10T09:00:00.000Z"), false);
   assert.equal(isValidScheduleWindow("not-a-date", "2026-12-10T18:00:00.000Z"), false);
 });
+
+test("schedule date matching normalizes ISO strings and Date objects to the same calendar day", async () => {
+  const { studioScheduleDateKey } = await import("./studio-operations-policy.ts");
+  assert.equal(studioScheduleDateKey("2026-12-12"), "2026-12-12");
+  assert.equal(studioScheduleDateKey(new Date("2026-12-12T00:00:00.000Z")), "2026-12-12");
+  assert.equal(studioScheduleDateKey(null), "");
+});
