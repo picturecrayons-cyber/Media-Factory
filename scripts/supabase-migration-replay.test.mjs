@@ -60,3 +60,11 @@ for (const [label, databaseUrl] of rejectedTargets) {
     assert.doesNotMatch(result.stderr, /ECONNREFUSED|ENOTFOUND|ETIMEDOUT/);
   });
 }
+
+test("migration replay preserves the 70-file Production baseline and includes post-baseline PR migrations", () => {
+  assert.match(replaySource, /EXPECTED_BASELINE_MIGRATIONS = 70/);
+  assert.match(replaySource, /manifestRows\.size !== EXPECTED_BASELINE_MIGRATIONS/);
+  assert.match(replaySource, /name\.slice\(0, 14\) <= latestBaselineVersion/);
+  assert.match(replaySource, /including post-baseline branch migration/);
+  assert.match(replaySource, /branchOnlyMigrationCount/);
+});
