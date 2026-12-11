@@ -9,6 +9,13 @@ const replayScript = fileURLToPath(
 );
 const replaySource = readFileSync(replayScript, "utf8");
 
+test("Super Admin RLS migration is replayed from the branch migration set without changing the historical ledger", () => {
+  assert.match(replaySource, /EXPECTED_PRODUCTION_MIGRATIONS = 71/);
+  assert.match(replaySource, /const branchNames = names\.filter\(\(name\) => !manifestRows\.has\(name\)\)/);
+  assert.ok(replaySource.includes("20261205042300_bridge_super_admin_rls_authorization.sql"));
+  assert.ok(replaySource.includes("20261209123000_bridge_authoritative_rights_oci_provenance.sql"));
+});
+
 test("local replay restores Production Bridge RLS on every public Bridge table", () => {
   assert.match(replaySource, /substring\(c\.relname from 1 for 7\) = 'bridge_'/);
   assert.match(replaySource, /alter table public\.%I enable row level security/);
