@@ -70,3 +70,29 @@ $function$;
 
 revoke all on function public.bridge_enforce_legal_evidence_review_independence() from public, anon, authenticated;
 grant execute on function public.bridge_enforce_legal_evidence_review_independence() to service_role;
+
+drop trigger if exists bridge_legal_evidence_review_independence
+  on public.bridge_legal_evidence_reviews;
+create trigger bridge_legal_evidence_review_independence
+before insert on public.bridge_legal_evidence_reviews
+for each row execute function public.bridge_enforce_legal_evidence_review_independence();
+
+create or replace function public.bridge_legal_evidence_reviews_append_only()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $function$
+begin
+  raise exception 'Legal evidence review records are append-only'
+    using errcode = '23514';
+end;
+$function$;
+
+drop trigger if exists bridge_legal_evidence_reviews_immutable
+  on public.bridge_legal_evidence_reviews;
+create trigger bridge_legal_evidence_reviews_immutable
+before update or delete on public.bridge_legal_evidence_reviews
+for each row execute function public.bridge_legal_evidence_reviews_append_only();
+
+revoke all on function public.bridge_legal_evidence_reviews_append_only() from public, anon, authenticated;
+grant execute on function public.bridge_legal_evidence_reviews_append_only() to service_role;
