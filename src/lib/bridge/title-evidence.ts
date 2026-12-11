@@ -196,6 +196,7 @@ export const getTitleEvidenceChecklist = createServerFn({ method: "GET" })
       `;
     }
     if (!actor.internalRole) throw new Error("Forbidden");
+    const adminView = actor.internalRole === "admin" || actor.internalRole === "super_admin";
     // Internal Admin/Super Admin receives operational status only. The private
     // document identifiers, filenames, checksums and upload provenance remain
     // visible solely to the assigned reviewer for that evidence discipline.
