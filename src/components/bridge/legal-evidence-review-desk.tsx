@@ -44,7 +44,7 @@ export function LegalEvidenceReviewDesk() {
       {titles.map((title, index) => {
         const workflow = workflows[index];
         const documents = workflow.data?.documents ?? [];
-        const pending = documents.filter((doc: any) => !doc.legal_review_decision || doc.legal_review_decision === "REQUEST_CHANGES");
+        const pending = documents;
         return (
           <article key={title.id} className="space-y-3 rounded-2xl border border-line bg-surface p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -59,14 +59,15 @@ export function LegalEvidenceReviewDesk() {
                   <div><p className="text-sm font-medium">{doc.file_name}</p><p className="text-xs text-muted">{doc.document_type} · {doc.evidence_type} · {doc.status}</p></div>
                   <span className="text-xs text-muted">{doc.legal_review_decision ?? "PENDING REVIEW"}</span>
                 </div>
+                {doc.legal_review_decision ? <p className="text-xs text-muted">Previous decision: {doc.legal_review_decision} · {doc.legal_reviewed_at ? new Date(doc.legal_reviewed_at).toLocaleString() : "timestamp unavailable"}</p> : null}
                 <label className="block space-y-1 text-xs text-muted">
                   Review reason (required)
                   <textarea value={reasons[doc.document_id] ?? ""} onChange={(event) => setReasons((current) => ({ ...current, [doc.document_id]: event.target.value }))} minLength={8} maxLength={2000} rows={2} className="w-full rounded-lg border border-line bg-elevated p-2 text-fg" placeholder="Record the evidence-specific basis for this decision." />
                 </label>
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" disabled={mutation.isPending || (reasons[doc.document_id] ?? "").trim().length < 8 || doc.status !== "VERIFIED" || Boolean(doc.revoked_at)} onClick={() => mutation.mutate({ titleId: title.id, documentId: doc.document_id, decision: "ACCEPTED_AS_EVIDENCE" })}>Accept evidence</Button>
-                  <Button size="sm" variant="outline" disabled={mutation.isPending || (reasons[doc.document_id] ?? "").trim().length < 8} onClick={() => mutation.mutate({ titleId: title.id, documentId: doc.document_id, decision: "REQUEST_CHANGES" })}>Request changes</Button>
-                  <Button size="sm" variant="outline" disabled={mutation.isPending || (reasons[doc.document_id] ?? "").trim().length < 8} onClick={() => mutation.mutate({ titleId: title.id, documentId: doc.document_id, decision: "REJECTED_AS_EVIDENCE" })}>Reject evidence</Button>
+                  <Button size="sm" disabled={mutation.isPending || (reasons[doc.document_id] ?? "").trim().length < 8 || doc.status !== "VERIFIED" || Boolean(doc.revoked_at) || doc.legal_review_decision === "ACCEPTED_AS_EVIDENCE" || doc.legal_review_decision === "REJECTED_AS_EVIDENCE"} onClick={() => mutation.mutate({ titleId: title.id, documentId: doc.document_id, decision: "ACCEPTED_AS_EVIDENCE" })}>Accept evidence</Button>
+                  <Button size="sm" variant="outline" disabled={mutation.isPending || (reasons[doc.document_id] ?? "").trim().length < 8 || doc.legal_review_decision === "ACCEPTED_AS_EVIDENCE" || doc.legal_review_decision === "REJECTED_AS_EVIDENCE"} onClick={() => mutation.mutate({ titleId: title.id, documentId: doc.document_id, decision: "REQUEST_CHANGES" })}>Request changes</Button>
+                  <Button size="sm" variant="outline" disabled={mutation.isPending || (reasons[doc.document_id] ?? "").trim().length < 8 || doc.legal_review_decision === "ACCEPTED_AS_EVIDENCE" || doc.legal_review_decision === "REJECTED_AS_EVIDENCE"} onClick={() => mutation.mutate({ titleId: title.id, documentId: doc.document_id, decision: "REJECTED_AS_EVIDENCE" })}>Reject evidence</Button>
                 </div>
                 {doc.legal_reviewed_at ? <p className="text-xs text-muted">Latest decision recorded: {new Date(doc.legal_reviewed_at).toLocaleString()}</p> : null}
               </div>
