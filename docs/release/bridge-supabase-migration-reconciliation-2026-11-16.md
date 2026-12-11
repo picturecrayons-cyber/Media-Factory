@@ -18,6 +18,7 @@
 
 | Version | Name | SQL bytes | SHA-256 |
 |---|---|---:|---|
+| 20261208110000 | bridge_title_archive_restore_workflow | 4820 | `2154adbb3dc32d92fbf936c15635b7bde3c9e8c6551a446ec13d1d2df0ab1d6b` |
 | 20261207170000 | bridge_title_license_control_plane | 4807 | `13452b2c01ed43fe5a218f182d05be89095b22bba430d77a0333ae4475704365` |
 | 20260925141006 | create_legacy_import_schema | 5132 | `3acbcbd468f5548961115a5330ee1dcc31fb1a86710a67f82d12a01e219ae94a` |
 | 20260925170237 | bridge_auth_schema | 1661 | `4976e9459298d9aceac9d7b0e2b32db95a6bb73f04784eb2ab27f9c1da7fb50b` |

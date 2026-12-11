@@ -22,6 +22,8 @@ function navigationFor(actor: BridgeActor): NavItem[] {
 
     if (actor.internalRole === "super_admin") {
       items.unshift({ to: "/dashboard", label: "Founder Centre" });
+      items.push({ to: "/title-audit", label: "Test Record Audit" });
+      items.push({ to: "/title-archive", label: "Title Archive" });
       items.push({ to: "/cms", label: "Loop Gateway" });
     }
 
