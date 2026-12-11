@@ -11,7 +11,7 @@ import { listTitles } from "@/lib/bridge/titles";
 export const Route = createFileRoute("/creator")({ component: Creator });
 
 const LIVE = new Set(["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"]);
-const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"]);
+const IN_PROGRESS = new Set(["DRAFT", "SUBMITTED", "UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"]);
 
 function Creator() {
   return (
@@ -70,9 +70,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
             ["Overview", "#overview"],
             ["My Titles", "#my-titles"],
             ["Add Title", "#add-title"],
-            ["Assets & Review", "#assets-review"],
             ["Activity", "#activity"],
-            ["Statements", "#statements"],
           ].map(([label, href]) => (
             <a key={href} href={href} className="rounded-full border border-line px-3 py-2 text-xs font-medium text-muted transition hover:border-accent hover:text-fg">
               {label}
@@ -128,7 +126,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
         </div>
       </section>
 
-      <section id="add-title" className="scroll-mt-24 grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(280px,.8fr)]">
+      <section id="add-title" className="scroll-mt-24 space-y-4">
         <div className="space-y-3">
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest text-accent">Submission</p>
@@ -137,19 +135,15 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
           </div>
           <NewSubmissionPanel />
         </div>
-        <aside className="space-y-3 rounded-2xl border border-line bg-surface p-5">
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted">Separate workflow</p>
-          <h3 className="font-display text-lg font-semibold">Story & Concept</h3>
-          <p className="text-sm leading-relaxed text-muted">Concept submissions remain separate from finished-film title records and licensing assets.</p>
-          <MyStoryConcepts />
-        </aside>
       </section>
 
-      <section id="assets-review" className="scroll-mt-24 grid gap-3 md:grid-cols-2">
-        <InfoPanel title="Metadata & Credits" description="Open a title to review the metadata and credits fields enabled for your account." href="#my-titles" action="Open my titles" />
-        <InfoPanel title="Rights & Ownership" description="Provide requested ownership evidence. Attestations do not replace signed chain-of-title documents or Legal verification." href="#my-titles" action="Review title records" />
-        <InfoPanel title="My Assets & Uploads" description="Upload status, verified file details and asset versions are shown inside each title's secure workspace." href="#my-titles" action="Open title assets" />
-        <InfoPanel title="Review & Delivery" description="Track QC and rights feedback. Delivery appears only after the required Bridge authorization." href="#my-titles" action="View title status" />
+      <section aria-label="Story and concept submissions" className="scroll-mt-24 rounded-2xl border border-line bg-surface p-5">
+        <div className="max-w-2xl">
+          <p className="text-xs font-semibold uppercase tracking-widest text-muted">Separate workflow</p>
+          <h2 className="mt-1 font-display text-xl font-semibold">Story & Concept</h2>
+          <p className="mt-2 text-sm leading-relaxed text-muted">Concept submissions remain separate from finished-film title records, rights evidence and licensing assets.</p>
+        </div>
+        <div className="mt-4"><MyStoryConcepts /></div>
       </section>
 
       <section id="activity" className="scroll-mt-24 space-y-3">
@@ -175,17 +169,8 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
         {!titlesQ.isPending && !titlesQ.isError && !recent.length ? <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">No title updates yet.</p> : null}
       </section>
 
-      <section id="statements" className="scroll-mt-24 rounded-2xl border border-line bg-surface p-5">
-        <p className="text-xs font-semibold uppercase tracking-widest text-muted">Creator finance</p>
-        <h2 className="mt-1 font-display text-xl font-semibold">Statements</h2>
-        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">
-          Creator earnings and downloadable statements appear only when verified creator-payable ledger and reconciliation data are connected. Title licensing values are not creator earnings.
-        </p>
-        <p className="mt-3 text-xs font-semibold text-muted">Statement feed: not connected / not verified</p>
-      </section>
-
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5 text-xs text-muted">
-        <p>Creator access is limited to your authorized records. QC, Legal and publishing approvals remain separate.</p>
+        <p>Creator access is limited to your authorized records. QC, Legal and publishing approvals remain separate. Statements are unavailable until verified payout data is connected.</p>
         <Link to="/account" className="font-semibold hover:text-fg">Manage account →</Link>
       </footer>
     </div>

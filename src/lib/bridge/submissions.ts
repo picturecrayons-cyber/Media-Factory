@@ -65,8 +65,9 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
     const id = randomBytes(16).toString("hex");
     const slug = `${data.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "title"}-${id.slice(0, 6)}`;
     const sql = await getSql();
+    await sql.transaction(async (tx) => {
 
-    await sql`
+    await tx`
       insert into bridge_titles (
         id, slug, name, original_title, owner_user_id, owner_account_type, owner_organization_id, status,
         synopsis, long_synopsis, language, original_language, year, runtime_minutes,
@@ -80,7 +81,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
       )
     `;
 
-    const rightsRows = await sql<{ id: string }>`
+    const rightsRows = await tx<{ id: string }>`
       insert into bridge_rights_grants (
         title_id, grant_type, territories, languages, media, window_start, window_end,
         exclusivity, evidence, status, created_by
@@ -94,7 +95,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
       returning id::text
     `;
 
-    await sql`
+    await tx`
       insert into bridge_legal_cases (title_id, status, evidence)
       values (
         ${id}, 'PENDING',
@@ -107,7 +108,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
       )
     `;
 
-    await sql`
+    await tx`
       insert into bridge_title_submission_intake (
         title_id, authority_type, authorization_evidence_type, authorization_confirmed,
         buyer_channels, screener_mode, screener_url
@@ -117,7 +118,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
       )
     `;
 
-    await sql`
+    await tx`
       insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note)
       values (${id}, null, 'DRAFT', ${actor.userId}, 'rights-ready public submission')
     `;
@@ -132,7 +133,8 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
         screenerMode: data.screenerMode,
         buyerChannels: data.buyerChannels,
       },
-    });
+    }, tx);
 
+    });
     return { titleId: id, status: "DRAFT" as const };
   });

@@ -12,10 +12,21 @@ export function NewSubmissionPanel() {
 
   if (path === "none") {
     return (
-      <div className="flex justify-end">
-        <Button type="button" onClick={() => setPath("finished_film")} className="rounded-full px-6">
-          + New submission
-        </Button>
+      <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
+        <p className="text-sm font-semibold">Choose what you want to submit</p>
+        <p className="mt-1 text-xs text-muted">Finished films and early-stage concepts follow separate review paths.</p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <button type="button" onClick={() => setPath("finished_film")} className="rounded-xl border border-line p-4 text-left transition hover:border-accent">
+            <p className="font-medium">Finished Film</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted">Create a draft title, then complete assets, QC and rights review.</p>
+            <span className="mt-3 inline-flex text-xs font-semibold text-accent">Start finished-film record →</span>
+          </button>
+          <button type="button" onClick={() => setPath(STORY_CONCEPT_ENABLED ? "story_concept" : "finished_film")} disabled={!STORY_CONCEPT_ENABLED} className="rounded-xl border border-line p-4 text-left transition enabled:hover:border-accent disabled:cursor-not-allowed disabled:opacity-60">
+            <p className="font-medium">Story / Concept</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted">{STORY_CONCEPT_ENABLED ? "Submit an idea for separate admin curation." : "Temporarily unavailable."}</p>
+            <span className="mt-3 inline-flex text-xs font-semibold text-accent">{STORY_CONCEPT_ENABLED ? "Start concept submission →" : "Coming soon"}</span>
+          </button>
+        </div>
       </div>
     );
   }
@@ -33,41 +44,9 @@ export function NewSubmissionPanel() {
         </button>
       </div>
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <button
-          type="button"
-          onClick={() => setPath("finished_film")}
-          className={`rounded-xl border p-4 text-left transition ${
-            path === "finished_film" ? "border-fg bg-fg/5" : "border-line hover:border-line-strong"
-          }`}
-        >
-          <p className="font-medium">Finished Film</p>
-          <p className="mt-1 text-xs leading-relaxed text-muted">
-            Free path. Record → QC → Rights → License → Deliver.
-          </p>
-        </button>
-
-        {STORY_CONCEPT_ENABLED ? (
-          <button
-            type="button"
-            onClick={() => setPath("story_concept")}
-            className={`rounded-xl border p-4 text-left transition ${
-              path === "story_concept" ? "border-fg bg-fg/5" : "border-line hover:border-line-strong"
-            }`}
-          >
-            <p className="font-medium">Story / Concept</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted">
-              Network submission. Admin curation → buyers & investors.
-            </p>
-          </button>
-        ) : (
-          <div className="rounded-xl border border-dashed border-line p-4 text-left opacity-60">
-            <p className="font-medium">Story / Concept</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted">
-              Coming soon. Enable after migration + STORY_CONCEPT_ENABLED.
-            </p>
-          </div>
-        )}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm font-medium">{path === "finished_film" ? "Finished Film" : "Story / Concept"}</p>
+        <button type="button" onClick={() => setPath("none")} className="text-xs text-muted underline">Change submission type</button>
       </div>
 
       {path === "finished_film" && (
