@@ -461,7 +461,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
                               ["Verified title-specific commercial split and exploitation model", validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Independent legal approval tied to this grant verified", false],
+                              ["Independent legal approval tied to this grant verified", Boolean(workflow.data?.legal?.verifiedGrantIds?.includes(selectedGrant.id))],
                             ] as const;
                             return (
                               <>
