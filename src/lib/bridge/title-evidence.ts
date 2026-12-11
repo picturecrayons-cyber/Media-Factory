@@ -263,7 +263,7 @@ export const assignTitleEvidenceReviewer = createServerFn({ method: "POST" })
           insert into bridge_title_evidence_events
             (title_id, actor_user_id, event_type, event_data)
           values (${title.id}, ${actor.userId}, 'REVIEWER_REVOKED',
-            jsonb_build_object('reviewerUserId', ${previous.reviewer_user_id}, 'reviewerRole', ${previous.reviewer_role}, 'reason', 'Replaced by a new active assignment'))
+            jsonb_build_object('reviewerUserId', ${previous.reviewer_user_id}::text, 'reviewerRole', ${previous.reviewer_role}::text, 'reason', 'Replaced by a new active assignment'::text))
         `;
       }
       await tx`
@@ -275,7 +275,7 @@ export const assignTitleEvidenceReviewer = createServerFn({ method: "POST" })
         insert into bridge_title_evidence_events
           (title_id, actor_user_id, event_type, event_data)
         values (${title.id}, ${actor.userId}, 'REVIEWER_ASSIGNED',
-          jsonb_build_object('reviewerUserId', ${data.reviewerUserId}, 'reviewerRole', ${data.reviewerRole}, 'reason', ${data.reason}))
+          jsonb_build_object('reviewerUserId', ${data.reviewerUserId}::text, 'reviewerRole', ${data.reviewerRole}::text, 'reason', ${data.reason}::text))
       `;
       await writeAudit({
         actorUserId: actor.userId, action: "title_evidence.reviewer_assigned",
@@ -505,7 +505,7 @@ export const decideTitleEvidence = createServerFn({ method: "POST" })
           (title_id, requirement_id, document_id, actor_user_id, event_type, event_data)
         values (${data.titleId}, ${row.id}::uuid, ${row.latest_document_id}, ${actor.userId},
           ${data.decision === "VERIFIED" ? "DOCUMENT_VERIFIED" : "DOCUMENT_REJECTED"},
-          jsonb_build_object('reviewerRole', ${row.reviewer_role}, 'decision', ${decision}, 'note', ${data.note}, 'ownerCorrectionNote', ${data.ownerCorrectionNote ?? null}))
+          jsonb_build_object('reviewerRole', ${row.reviewer_role}::text, 'decision', ${decision}::text, 'note', ${data.note}::text, 'ownerCorrectionNote', ${data.ownerCorrectionNote ?? null}::text))
       `;
       await writeAudit({
         actorUserId: actor.userId, action: `title_evidence.${data.decision.toLowerCase()}`,
