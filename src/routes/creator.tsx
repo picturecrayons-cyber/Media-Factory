@@ -11,7 +11,7 @@ import { listTitles } from "@/lib/bridge/titles";
 export const Route = createFileRoute("/creator")({ component: Creator });
 
 const LIVE = new Set(["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"]);
-const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"]);
+const IN_PROGRESS = new Set(["DRAFT", "SUBMITTED", "UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"]);
 
 function Creator() {
   return (
