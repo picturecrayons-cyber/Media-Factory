@@ -2,6 +2,8 @@ import { supabase } from "@/lib/supabase";
 import type { Session, User } from "@supabase/supabase-js";
 import { restoreSupabaseSession } from "./session-restoration";
 import { bridgeCallbackUrl } from "../bridge/origin";
+import { BRIDGE_PRIVACY_VERSION, BRIDGE_TERMS_VERSION } from "../bridge/legal-acceptance";
+import { assertPasswordNotBreached } from "./password-security";
 
 export const authEnabled = import.meta.env.VITE_AUTH_ENABLED !== "false";
 
@@ -42,7 +44,9 @@ export async function signUpWithEmail(input: {
   password: string;
   name: string;
   accountType?: "independent_creator" | "studio" | "buyer" | "investor";
+  legalAcceptedAt: string;
 }) {
+  await assertPasswordNotBreached(input.password);
   const callbackUrl = bridgeCallbackUrl(typeof window !== "undefined" ? window.location.origin : undefined);
 
   const { data, error } = await supabase.auth.signUp({
@@ -53,6 +57,13 @@ export async function signUpWithEmail(input: {
         name: input.name,
         full_name: input.name,
         account_type: input.accountType || "independent_creator",
+        bridge_legal_acceptance: {
+          termsAccepted: true,
+          privacyAccepted: true,
+          termsVersion: BRIDGE_TERMS_VERSION,
+          privacyVersion: BRIDGE_PRIVACY_VERSION,
+          clientAcknowledgedAt: input.legalAcceptedAt,
+        },
       },
       emailRedirectTo: callbackUrl,
     },
@@ -100,6 +111,7 @@ export async function resetPasswordForEmail(email: string) {
 
 export async function updatePassword(password: string) {
   if (!(await hasSupabaseRecoverySession())) throw new Error("Reset link is invalid or expired. Request a new one.");
+  await assertPasswordNotBreached(password);
   const { data, error } = await supabase.auth.updateUser({
     password,
   });

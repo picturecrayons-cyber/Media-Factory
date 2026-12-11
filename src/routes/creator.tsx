@@ -5,6 +5,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
+import { DistributionDiscoveryDesk } from "@/components/bridge/distribution-discovery-desk";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { listTitles } from "@/lib/bridge/titles";
 
@@ -16,7 +17,7 @@ const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVI
 const SECTIONS = [
   ["Overview", "#overview"],
   ["My Titles", "#my-titles"],
-  ["Add New Title", "#add-title"],
+  ["New submission", "#add-title"],
   ["Metadata & Credits", "#metadata"],
   ["Rights & Ownership", "#rights"],
   ["My Assets", "#assets"],
@@ -78,12 +79,12 @@ function CreatorDashboard({
               rights clearance and authorized delivery.
             </p>
           </div>
-          <Link
-            to="/account"
-            className="inline-flex min-h-10 items-center rounded-full border border-line-strong px-4 py-2 text-sm font-semibold transition hover:border-accent"
+          <a
+            href="#add-title"
+            className="inline-flex min-h-11 items-center rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-bg transition hover:opacity-90"
           >
-            Account & access <span aria-hidden="true" className="ml-2">↗</span>
-          </Link>
+            + New submission
+          </a>
         </div>
         <div className="relative mt-7 grid gap-2 sm:grid-cols-4">
           {[
@@ -100,6 +101,17 @@ function CreatorDashboard({
           ))}
         </div>
       </header>
+
+      <section id="add-title" className="scroll-mt-20 space-y-4" aria-labelledby="creator-submission-heading">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-accent">Start here</p>
+          <h2 id="creator-submission-heading" className="mt-1 font-display text-2xl font-semibold">New submission</h2>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted">
+            Choose a dedicated workflow. Finished films enter the title, rights, QC and delivery process; Story / Concept submissions follow a separate curation path.
+          </p>
+        </div>
+        <NewSubmissionPanel />
+      </section>
 
       <nav
         aria-label="Creator workspace navigation"
@@ -161,25 +173,9 @@ function CreatorDashboard({
         <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
           <TitleList empty="No titles are available for this account yet. Start a submission to add your first title." />
         </div>
-      </section>
-
-      <section id="add-title" className="scroll-mt-20 grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.85fr)]">
-        <div className="space-y-3">
-          <p className="text-xs font-semibold uppercase tracking-widest text-accent">Start here</p>
-          <h2 className="font-display text-2xl font-semibold">Add New Title</h2>
-          <p className="max-w-2xl text-sm leading-relaxed text-muted">
-            Submit a finished film through the existing Bridge form. Submission creates a record; it does
-            not itself approve QC, ownership, licensing or publication.
-          </p>
-          <NewSubmissionPanel />
-        </div>
         <div className="space-y-3 rounded-2xl border border-line bg-surface p-5">
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted">Separate submission path</p>
-          <h3 className="font-display text-xl font-semibold">Story & Concept</h3>
-          <p className="text-sm leading-relaxed text-muted">
-            Keep story concepts separate from finished-film title records. A concept submission is not a
-            finished film or a license-ready asset.
-          </p>
+          <h3 className="font-display text-lg font-semibold">My Story / Concept submissions</h3>
+          <p className="text-sm text-muted">Story and concept records stay separate from your finished-film title library.</p>
           <MyStoryConcepts />
         </div>
       </section>
@@ -264,6 +260,21 @@ function CreatorDashboard({
         ) : (
           <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">No title updates yet.</p>
         )}
+      </section>
+
+      <DistributionDiscoveryDesk userId={actor.userId} />
+
+      <section id="creator-storage" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">
+        <p className="text-xs font-semibold uppercase tracking-wider text-accent">Separate digital product</p>
+        <h2 className="mt-1 font-display text-2xl font-semibold">Storage Space</h2>
+        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">
+          Secure production-media storage, verified copies and archive capacity. Storage plans are not yet purchasable because active customer rates, quota rules and title-independent order handling have not been certified. No charge or quota change can be triggered here.
+        </p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-line p-3"><strong className="text-sm">Usage</strong><p className="mt-1 text-xs text-muted">Storage usage meter not connected.</p></div>
+          <div className="rounded-xl border border-line p-3"><strong className="text-sm">Plans</strong><p className="mt-1 text-xs text-muted">No active customer-facing storage rates.</p></div>
+          <div className="rounded-xl border border-line p-3"><strong className="text-sm">Capacity</strong><p className="mt-1 text-xs text-muted">Checkout and quota changes disabled.</p></div>
+        </div>
       </section>
 
       <section id="statements" className="scroll-mt-20 rounded-2xl border border-line bg-surface p-5 sm:p-6">

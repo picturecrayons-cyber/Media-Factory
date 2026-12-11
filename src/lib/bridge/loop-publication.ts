@@ -9,6 +9,7 @@ import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
+import { isTitleEvidenceChecklistReady } from "./title-evidence-policy";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -192,6 +193,20 @@ export async function verifyDistributionPreflight(
     reasons.push("Editorial curation must be APPROVED.");
   if (gates?.delivery_status !== "READY")
     reasons.push("Final delivery must be certified READY.");
+
+  const evidenceCounts = await sql<{ total: number; verified: number }>` 
+    select count(*)::int as total,
+      count(*) filter (where status = 'VERIFIED')::int as verified
+    from bridge_title_evidence_requirements
+    where title_id = ${titleId}
+  `;
+  const totalEvidenceRequirements = Number(evidenceCounts[0]?.total ?? 0);
+  const verifiedEvidenceRequirements = Number(evidenceCounts[0]?.verified ?? 0);
+  if (!isTitleEvidenceChecklistReady(totalEvidenceRequirements, verifiedEvidenceRequirements)) {
+    reasons.push(totalEvidenceRequirements === 0
+      ? "Title-specific owner evidence checklist has not been initialized."
+      : `Owner evidence review is incomplete (${verifiedEvidenceRequirements}/${totalEvidenceRequirements} requirements VERIFIED).`);
+  }
 
   const licenses = rightsGrantId
     ? await sql<{ evidence: Array<{ commercialTerms?: CommercialTermsSummary }> }>`

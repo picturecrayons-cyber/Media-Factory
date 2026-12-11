@@ -173,7 +173,15 @@ export const getBridgeSession = createServerFn({ method: "GET" })
       if (!actor) {
         return { userId: context.userId, profile: null, home: "/onboarding" };
       }
-      return { userId: context.userId, profile: actor, home: workspaceHome(actor) };
+      return {
+        userId: context.userId,
+        profile: actor,
+        home: workspaceHome(actor),
+        access: {
+          internal: Boolean(actor.internalRole),
+          superAdmin: actor.internalRole === "super_admin",
+        },
+      };
     } catch (error) {
       const code = workspaceFailureCode(error);
       console.error("[bridge-session] workspace session resolution failed", { code, error });

@@ -95,8 +95,8 @@ function RightsReadySubmission() {
         <BrandMark />
         <header>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">Crayons Bridge</p>
-          <h1 className="mt-2 font-display text-3xl">Submit a title for buyer review</h1>
-          <p className="mt-2 text-sm leading-relaxed text-muted">Prepare the rights scope once. Bridge verifies the evidence before a title can become Licensing Ready.</p>
+          <h1 className="mt-2 font-display text-3xl">Create a Finished Film draft</h1>
+          <p className="mt-2 text-sm leading-relaxed text-muted">Save title details and the owner's rights declaration first. Bridge issues a receipt only after the actual master, poster and private ownership evidence are uploaded and verified.</p>
         </header>
 
         <section className="space-y-4">
@@ -149,11 +149,11 @@ function RightsReadySubmission() {
         <section className="rounded-2xl border border-line bg-elevated p-4">
           <h2 className="font-display text-lg">Submission check</h2>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">{checks.map(([label, ok]) => <p key={label as string} className="text-sm">{ok ? "✓" : "○"} {label as string}</p>)}</div>
-          <p className="mt-3 text-xs leading-relaxed text-muted">Submitting creates one canonical Bridge title in DRAFT. It does not make the title Licensing Ready or publish it to buyers or Loop.</p>
+          <p className="mt-3 text-xs leading-relaxed text-muted">Saving creates one canonical DRAFT title only. It does not create a Super Admin receipt. Complete the private master, poster and ownership-evidence uploads in the Title Workspace, then submit the finished package as its rightful owner. This action never publishes to buyers or Loop.</p>
         </section>
 
         {error ? <p role="alert" className="text-sm text-accent">{error}</p> : null}
-        <Button type="submit" disabled={busy || !confirmed} className="w-full rounded-full">{busy ? "Creating submission…" : "Submit for Bridge review"}</Button>
+        <Button type="submit" disabled={busy || !confirmed} className="w-full rounded-full">{busy ? "Saving draft…" : "Save draft & continue"}</Button>
         <p className="text-center text-xs text-muted">Crayons Bridge is operated by StreamVista OPC Pvt Ltd.</p>
       </form>
     </main>

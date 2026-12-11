@@ -17,7 +17,7 @@ const { Pool } = pg;
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
-const EXPECTED_MIGRATIONS = 71;
+const EXPECTED_PRODUCTION_MIGRATIONS = 71;
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -50,25 +50,10 @@ if (
   );
 }
 
-const CANDIDATE_MIGRATIONS = new Set([
-  "20261209123000_bridge_authoritative_rights_oci_provenance.sql",
-]);
-const allNames = (await readdir(MIGRATIONS_DIR))
+const names = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
-const candidateNames = allNames.filter((name) => CANDIDATE_MIGRATIONS.has(name));
-const names = allNames.filter((name) => !CANDIDATE_MIGRATIONS.has(name));
-if (candidateNames.length !== CANDIDATE_MIGRATIONS.size) {
-  throw new Error(
-    `Expected ${CANDIDATE_MIGRATIONS.size} candidate migrations; found ${candidateNames.length}`,
-  );
-}
 
-if (names.length !== EXPECTED_MIGRATIONS) {
-  throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
-  );
-}
 if (new Set(names).size !== names.length) {
   throw new Error("Duplicate migration filenames detected");
 }
@@ -96,24 +81,40 @@ for (const line of manifest.split(String.fromCharCode(10))) {
   }
   manifestRows.set(`${version}_${migrationName}.sql`, { bytes, sha256 });
 }
-if (manifestRows.size !== EXPECTED_MIGRATIONS) {
+if (manifestRows.size !== EXPECTED_PRODUCTION_MIGRATIONS) {
   throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} manifest rows; found ${manifestRows.size}`,
+    `Expected ${EXPECTED_PRODUCTION_MIGRATIONS} reconciled Production manifest rows; found ${manifestRows.size}`,
   );
 }
 
-for (const name of names) {
+// The manifest is a snapshot of the reconciled Production migration ledger.
+// Feature branches may add new migrations that are not in that historical
+// manifest. Verify every manifest entry byte-for-byte, then replay both the
+// reconciled ledger and all additional branch migrations in timestamp order.
+const productionNames = names.filter((name) => manifestRows.has(name));
+const branchNames = names.filter((name) => !manifestRows.has(name));
+if (productionNames.length !== EXPECTED_PRODUCTION_MIGRATIONS) {
+  const missing = [...manifestRows.keys()].filter((name) => !names.includes(name));
+  throw new Error(
+    `Expected ${EXPECTED_PRODUCTION_MIGRATIONS} reconciled Production migrations in the active directory; found ${productionNames.length}. Missing: ${missing.join(", ")}`,
+  );
+}
+
+for (const name of productionNames) {
   const contents = await readFile(join(MIGRATIONS_DIR, name));
   const expected = manifestRows.get(name);
-  if (!expected) throw new Error(`Migration missing from manifest: ${name}`);
+  if (!expected) throw new Error(`Production migration missing from manifest: ${name}`);
   const actualBytes = contents.byteLength;
   const actualSha256 = createHash("sha256").update(contents).digest("hex");
   if (actualBytes !== expected.bytes || actualSha256 !== expected.sha256) {
     throw new Error(
-      `Source integrity mismatch for ${name}: ${actualBytes} bytes / ${actualSha256}`,
+      `Production source integrity mismatch for ${name}: ${actualBytes} bytes / ${actualSha256}`,
     );
   }
 }
+console.log(
+  `[migration-replay] verified ${productionNames.length} reconciled Production sources; replaying ${branchNames.length} additional branch migrations separately from the historical manifest`,
+);
 
 const pool = new Pool({
   connectionString: DATABASE_URL,
@@ -457,93 +458,6 @@ try {
     console.log(`[migration-replay] applied ${name}`);
   }
 
-  // Production has a verified creator-document vault table that predates the
-  // recovered 71-row migration ledger. Recreate its empty schema and deny-client
-  // baseline only in this disposable local replay database; never copy document rows.
-  const creatorDocumentsBaseline = await client.query(`
-    select to_regclass('public.bridge_creator_documents') is not null as exists
-  `);
-  if (!creatorDocumentsBaseline.rows[0].exists) {
-    await client.query(`
-      create table public.bridge_creator_documents (
-        id text primary key,
-        owner_user_id text not null
-          references public.bridge_profiles(user_id) on delete restrict,
-        owner_account_type text not null
-          check (owner_account_type in ('independent_creator','studio')),
-        owner_organization_id text,
-        document_type text not null
-          check (document_type in (
-            'FINISHED_FILM_AGREEMENT','STORY_CONCEPT_AGREEMENT','DISTRIBUTION_AGREEMENT',
-            'OWNERSHIP_CHAIN_OF_TITLE','AUTHOR_ASSIGNMENT','MUSIC_RIGHTS','OTHER'
-          )),
-        file_name text not null,
-        content_type text not null,
-        byte_size bigint,
-        storage_key text not null unique,
-        status text not null default 'PENDING_UPLOAD'
-          check (status in ('PENDING_UPLOAD','VERIFIED','REVOKED')),
-        created_by text not null
-          references public.bridge_profiles(user_id) on delete restrict,
-        verified_at timestamptz,
-        revoked_at timestamptz,
-        created_at timestamptz not null default now(),
-        updated_at timestamptz not null default now(),
-        constraint bridge_creator_documents_owner_scope_check
-          check (
-            (owner_account_type='independent_creator' and owner_organization_id is null)
-            or owner_account_type='studio'
-          )
-      );
-      alter table public.bridge_creator_documents enable row level security;
-      revoke all on table public.bridge_creator_documents from public,anon,authenticated;
-      grant all on table public.bridge_creator_documents to postgres,service_role;
-    `);
-    console.log("[migration-replay] restored verified empty creator-document vault baseline locally; no Production rows copied");
-  }
-
-  // Production already contains the verified title-document evidence link table,
-  // but this object predates the recovered migration ledger. Restore its empty,
-  // verified schema only in the disposable replay DB; never copy Production rows.
-  const titleDocumentLinksBaseline = await client.query(
-    "select to_regclass('public.bridge_title_document_links') is not null as exists",
-  );
-  if (!titleDocumentLinksBaseline.rows[0].exists) {
-    await client.query(`
-      create table public.bridge_title_document_links (
-        id uuid primary key default gen_random_uuid(),
-        title_id text not null references public.bridge_titles(id) on delete cascade,
-        document_id text not null references public.bridge_creator_documents(id) on delete restrict,
-        evidence_type text not null,
-        linked_by text not null references public.bridge_profiles(user_id) on delete restrict,
-        created_at timestamptz not null default now(),
-        unique (title_id, document_id, evidence_type)
-      );
-      create index bridge_title_document_links_title_idx
-        on public.bridge_title_document_links(title_id, created_at desc);
-      alter table public.bridge_title_document_links enable row level security;
-      revoke all on table public.bridge_title_document_links from public, anon, authenticated;
-      grant all on table public.bridge_title_document_links to postgres, service_role;
-    `);
-    console.log("[migration-replay] restored verified empty title-document link baseline locally; no Production rows copied");
-  }
-
-  // Replay the PR's additive candidate migration only after the immutable
-  // Production-ledger migrations have passed manifest verification. This runs
-  // exclusively against the disposable local Supabase database above.
-  for (const name of candidateNames) {
-    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
-    await client.query("BEGIN");
-    try {
-      await client.query(sql);
-      await client.query("COMMIT");
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw new Error(`Candidate migration failed: ${name}: ${error?.message || error}`);
-    }
-    console.log(`[migration-replay] applied candidate ${name} to local replay DB only`);
-  }
-
   // Production's current Bridge Data API security baseline is not fully
   // represented by the 69-row migration ledger. Recreate it locally after
   // replay from read-only Production catalog evidence only.
@@ -829,7 +743,7 @@ try {
   }
 
   console.log(
-    `[migration-replay] PASS: all ${names.length} Production-ledger migrations replayed in a fresh local Supabase stack.`,
+    `[migration-replay] PASS: ${productionNames.length} reconciled Production-ledger migrations and ${branchNames.length} additional branch migrations replayed in a fresh local Supabase stack.`,
   );
 } finally {
   client.release();
