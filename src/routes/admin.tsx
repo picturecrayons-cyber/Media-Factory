@@ -54,8 +54,14 @@ function AdminBody({ actor }: { actor: any }) {
           </div>
         </header>
 
+        {String(import.meta.env.VITE_SUPABASE_URL || "").includes("jbymleftneggcgutlcqu") ? (
+          <p role="note" className="rounded-xl border border-line bg-surface px-4 py-3 text-xs text-muted">
+            Preview is connected to the Testing DB. Production title statuses, legal evidence and OCI asset records are not mirrored into this database.
+          </p>
+        ) : null}
+
         <section aria-label="Production status" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <Metric label="Production titles" value={metricValue(titlesQ.isPending, titlesQ.isError, titles.length)} />
+          <Metric label="Canonical titles" value={metricValue(titlesQ.isPending, titlesQ.isError, titles.length)} />
           <Metric label="Loop published" value={metricValue(publicationsQ.isPending, publicationsQ.isError, liveCount)} />
           <Metric label="QC pending" value={metricValue(titlesQ.isPending, titlesQ.isError, qcCount)} />
           <Metric label="Rights review" value={metricValue(titlesQ.isPending, titlesQ.isError, rightsCount)} />
