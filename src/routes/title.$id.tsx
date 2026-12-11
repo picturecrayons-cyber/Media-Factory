@@ -4,7 +4,8 @@ import { OwnerTitleLicenseDesk } from "@/components/bridge/title-license-desk";
 import { TitleEvidencePanel } from "@/components/bridge/title-evidence-panel";
 import { FinishedFilmSubmissionCard } from "@/components/bridge/finished-film-submission-card";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
-import { publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { isTitleCommercialTermsValid, publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { deriveTitleReadiness } from "@/lib/bridge/title-readiness";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -142,24 +143,65 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     return <p role="alert">Title workspace unavailable: {titleQ.error.message}</p>;
   if (!title) return <p className="text-sm text-muted">Title not found.</p>;
 
+  const now = Date.now();
+  const publicationTerritories = pub?.territories ?? [];
+  const coversPublicationTerritory = (grantTerritories: string[] | null | undefined, target: string) =>
+    Boolean(grantTerritories?.some((territory) => territory === "WORLDWIDE" || territory === target));
+  const matchingGrant = reviewQ.data?.grants.find((grant) =>
+    grant.status === "VALID" &&
+    grant.languages?.includes(title.language) &&
+    Boolean(grant.territories?.length) &&
+    Boolean(grant.window_start && grant.window_end &&
+      new Date(grant.window_start).getTime() <= now &&
+      new Date(grant.window_end).getTime() > now) &&
+    (!publicationTerritories.length || publicationTerritories.every((territory) =>
+      coversPublicationTerritory(grant.territories, territory)
+    ))
+  );
   const qcReady =
     reviewQ.data?.qc?.status === "PASSED" &&
-    reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey;
-  const legalReady = [
-    "LICENSING_READY",
-    "LIVE_FOR_BUYERS",
-    "IN_NEGOTIATION",
-    "LICENSED",
-    "DELIVERED",
-  ].includes(title.status);
-  const rightsReady =
-    reviewQ.data?.legal?.status === "APPROVED" &&
-    reviewQ.data.grants.some((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
-  const packageReady = Boolean(qcReady && legalReady);
-  const distributionReady = Boolean(
-    pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
-  );
-
+    reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey &&
+    reviewQ.data.qc.reviewer_findings[0]?.posterKey === title.posterKey;
+  const grantTerms = matchingGrant?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
+  const verifiedGrantIds = reviewQ.data?.legal?.verifiedGrantIds ?? [];
+  const exactOwnerAcceptedLicense = reviewQ.data?.licenses.some((license) =>
+    license.rights_grant_id === matchingGrant?.id &&
+    ["OWNER_ACCEPTED", "APPROVED"].includes(license.status) &&
+    Boolean(license.owner_accepted_at) &&
+    license.owner_accepted_by === title.ownerUserId
+  ) ?? false;
+  const activeReviewerIds = new Set(reviewQ.data?.legal?.independentReviewerUserIds ?? []);
+  const verifiedDocument = (expectedEvidenceType: string) =>
+    Boolean(reviewQ.data?.documents?.some((document) =>
+      document.evidence_type === expectedEvidenceType &&
+      document.status.toUpperCase() === "VERIFIED" &&
+      Boolean(document.verified_at) &&
+      !document.revoked_at &&
+      /^[a-f0-9]{64}$/i.test(document.checksum_sha256 ?? "") &&
+      document.legal_review_decision === "ACCEPTED_AS_EVIDENCE" &&
+      ["LEGAL", "RIGHTS"].includes(document.legal_reviewer_role ?? "") &&
+      Boolean(document.legal_reviewer_user_id && activeReviewerIds.has(document.legal_reviewer_user_id))
+    ));
+  const certifications = reviewQ.data?.gateCertification;
+  const statusIs = (value: string | null | undefined, expected: string) =>
+    value?.toUpperCase() === expected;
+  const readiness = deriveTitleReadiness({
+    qcMatchesCurrentAssets: qcReady,
+    activeGrantMatchesTitleLanguage: Boolean(matchingGrant),
+    territoryScopeVerified: Boolean(matchingGrant && matchingGrant.territories?.length),
+    legalApprovalMatchesGrant: Boolean(matchingGrant && verifiedGrantIds.includes(matchingGrant.id)),
+    independentReviewerAssigned: Boolean(reviewQ.data?.legal?.hasActiveIndependentLegalReviewer),
+    ownershipDocumentVerified: verifiedDocument("OWNERSHIP_CHAIN_OF_TITLE"),
+    executedAgreementVerified: verifiedDocument("EXECUTED_DISTRIBUTION_AGREEMENT"),
+    ownerAcceptedExactLicense: exactOwnerAcceptedLicense,
+    commercialTermsVerified: isTitleCommercialTermsValid(title.id, grantTerms),
+    ottPreparationReady: statusIs(certifications?.ott_preparation_status, "READY"),
+    packagingComplete: statusIs(certifications?.packaging_status, "COMPLETE"),
+    curationApproved: statusIs(certifications?.curation_status, "APPROVED"),
+    deliveryReady: statusIs(certifications?.delivery_status, "READY"),
+    destinationAuthorized: Boolean(pub && ["AUTHORIZED", "LIVE"].includes(pub.authorizationStatus.toUpperCase())),
+    publicationWindowActive: Boolean(pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd)),
+  });
   return (
     <div className="space-y-5">
       <WorkflowDesk title={title} actor={actor} />
@@ -271,10 +313,18 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
               {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
-                <Metric label="Rights" value={rightsReady ? "READY" : "PENDING"} />
-                <Metric label="Licensing" value={legalReady ? "READY" : "PENDING"} />
-                <Metric label="Publish" value={distributionReady ? "LIVE" : packageReady ? "READY" : "PENDING"} />
+                <Metric label="QC" value={readiness.qc} />
+                <Metric label="Rights" value={readiness.rights} />
+                <Metric label="Licensing" value={readiness.licensing} />
+                <Metric label="Publish" value={readiness.publish} />
+                {readiness.blockers.length ? (
+                  <div className="sm:col-span-2 lg:col-span-4 rounded-xl border border-line p-4">
+                    <p className="text-sm font-semibold">Release blockers · evidence not yet verified</p>
+                    <ul className="mt-2 grid gap-1 text-xs text-muted sm:grid-cols-2">
+                      {readiness.blockers.map((blocker) => <li key={blocker}>• {blocker}</li>)}
+                    </ul>
+                  </div>
+                ) : null}
               </div>
             </>
           ) : null}

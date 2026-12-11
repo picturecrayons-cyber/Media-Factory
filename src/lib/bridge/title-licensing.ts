@@ -16,6 +16,13 @@ const DEFAULT_DIGITAL_LICENSE = {
   agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
 } as const;
 
+// Keep the shared 80:20 TVOD draft template limited to the three approved production masters.
+const APPROVED_LOOP_TVOD_TITLE_IDS = new Set([
+  "cb8c141dc72d727a53a4f35d8851e100", // Jananam 1947 Pranayam Thudarunnu
+  "f15e0a5385aaf8365f6ad730de747da0", // Pranayam 1947
+  "858f0ec5a11bc9acd2e9c20266541a3a", // Malayalakkara Residency
+]);
+
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
     values (${user},${action},'bridge_title',${title},${JSON.stringify(metadata)})`;
@@ -65,10 +72,10 @@ export async function saveLoopLicense(
     throw new Error("License window must be in the future and end after its start");
   if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
     throw new Error("The fast digital licence template is non-exclusive only");
-  if (data.titleId !== "cb8c141dc72d727a53a4f35d8851e100")
-    throw new Error("The approved 80:20 TVOD template is currently scoped to Jananam only");
+  if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(data.titleId))
+    throw new Error("The approved 80:20 TVOD template is limited to the three production films");
   if (data.rightsOwnerSharePct !== 80 || data.distributorSharePct !== 20)
-    throw new Error("Jananam's approved split is 80% rights holder / 20% Crayons Loop");
+    throw new Error("The approved non-exclusive TVOD licence requires 80% rights holder / 20% Crayons Loop.");
   const start = new Date(data.windowStart);
   const end = new Date(data.windowEnd);
   const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
@@ -264,10 +271,10 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
-  if (lic.title_id !== "cb8c141dc72d727a53a4f35d8851e100")
-    throw new Error("This approved 80:20 TVOD licence flow is scoped to Jananam");
+  if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(lic.title_id))
+    throw new Error("This approved 80:20 TVOD licence flow is limited to the three production films");
   if (lic.title_status !== "RIGHTS_REVIEW")
-    throw new Error("Jananam must remain in RIGHTS_REVIEW until this independent legal approval");
+    throw new Error("The title must remain in RIGHTS_REVIEW until this independent legal approval");
   const [submission] = await tx<{ submission_status: string; receipt_reference: string | null }>`
     select submission_status, receipt_reference
     from bridge_title_submission_intake where title_id = ${lic.title_id} for update

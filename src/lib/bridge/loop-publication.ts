@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
+import { bridgeEnv } from "@/lib/bridge/env";
 import { loopStageType } from "@/lib/bridge/loop-lanes";
 import { assertPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
@@ -95,6 +96,7 @@ export async function verifyDistributionPreflight(
 ) {
   const titles = await sql<{
     id: string;
+    owner_user_id: string | null;
     slug: string;
     name: string;
     status: string;
@@ -106,7 +108,7 @@ export async function verifyDistributionPreflight(
     runtime_minutes: number | null;
     content_type: string | null;
   }>`
-    select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type
+    select id, owner_user_id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type
     from bridge_titles
     where id = ${titleId}
     limit 1
@@ -123,10 +125,64 @@ export async function verifyDistributionPreflight(
     reasons.push("Loop requires WORLDWIDE TVOD with explicit start and end dates.");
 
 
-  // 1. QC & Master verification
-  if (!title.master_key) {
-    reasons.push("Technical QC master video asset is missing.");
-  }
+  // 1. QC, current asset mapping and exact OCI Primary delivery provenance.
+  if (!title.master_key) reasons.push('Technical QC master video asset is missing.');
+  if (!title.poster_key) reasons.push('Consumer catalog poster asset is missing.');
+  const expectedBucket = bridgeEnv.ociBucket() ?? '';
+  if (!expectedBucket) reasons.push('Bridge OCI Primary bucket is not configured for this environment.');
+  const assetChecks = await sql<{
+    poster_asset_found: boolean;
+    poster_oci_verified: boolean;
+    master_asset_found: boolean;
+    master_oci_verified: boolean;
+  }>`
+    select
+      exists(select 1 from bridge_assets a
+        where a.title_id = ${titleId}
+          and a.kind in ('poster','poster_vertical')
+          and (a.s3_key = ${title.poster_key} or a.verified_object_key = ${title.poster_key})
+      ) as poster_asset_found,
+      exists(select 1 from bridge_assets a
+        where a.title_id = ${titleId}
+          and a.kind in ('poster','poster_vertical')
+          and (a.s3_key = ${title.poster_key} or a.verified_object_key = ${title.poster_key})
+          and a.storage_provider = 'OCI'
+          and a.storage_bucket = ${expectedBucket}
+          and a.storage_verified_at is not null
+          and a.checksum_sha256 ~ '^[a-f0-9]{64}$'
+          and a.byte_size > 0
+          and upper(coalesce(a.storage_business_state,'')) = 'ACTIVE'
+          and upper(coalesce(a.restore_state,'')) = 'READY'
+          and coalesce(a.legal_hold,false) = false
+          and coalesce(a.commercial_hold,false) = false
+          and a.verified_object_key is not null
+          and lower(coalesce(a.content_type,'')) like 'image/%'
+      ) as poster_oci_verified,
+      exists(select 1 from bridge_assets a
+        where a.title_id = ${titleId} and a.kind = 'master'
+          and (a.s3_key = ${title.master_key} or a.verified_object_key = ${title.master_key})
+      ) as master_asset_found,
+      exists(select 1 from bridge_assets a
+        where a.title_id = ${titleId} and a.kind = 'master'
+          and (a.s3_key = ${title.master_key} or a.verified_object_key = ${title.master_key})
+          and a.storage_provider = 'OCI'
+          and a.storage_bucket = ${expectedBucket}
+          and a.storage_verified_at is not null
+          and a.checksum_sha256 ~ '^[a-f0-9]{64}$'
+          and a.byte_size > 0
+          and upper(coalesce(a.storage_business_state,'')) = 'ACTIVE'
+          and upper(coalesce(a.restore_state,'')) = 'READY'
+          and coalesce(a.legal_hold,false) = false
+          and coalesce(a.commercial_hold,false) = false
+          and a.verified_object_key is not null
+          and (lower(coalesce(a.content_type,'')) like 'video/%' or lower(coalesce(a.content_type,'')) in ('application/vnd.apple.mpegurl','application/x-mpegurl'))
+      ) as master_oci_verified
+  `;
+  const assets = assetChecks[0];
+  if (title.poster_key && !assets?.poster_asset_found) reasons.push('Current poster key is not linked to a matching Bridge poster asset record.');
+  else if (title.poster_key && !assets?.poster_oci_verified) reasons.push('Poster does not satisfy the OCI Primary bucket, checksum, restore, hold and content-type delivery contract.');
+  if (title.master_key && !assets?.master_asset_found) reasons.push('Current master key is not linked to a matching Bridge master asset record.');
+  else if (title.master_key && !assets?.master_oci_verified) reasons.push('Master does not satisfy the OCI Primary bucket, checksum, restore, hold and playable content-type delivery contract.');
 
   // 2. Rights readiness verification
   const validRightsStatuses = [
@@ -173,6 +229,66 @@ export async function verifyDistributionPreflight(
   if (!reviews[0]?.qc_ok) reasons.push("Recorded QC approval for the current assets is required.");
   if (!reviews[0]?.legal_ok) reasons.push("Recorded legal approval for this license is required.");
 
+  const independentReviews = await sql<{ approved_count: number }>`
+    select count(*)::int as approved_count
+    from bridge_legal_evidence_reviews r
+    where r.title_id = ${titleId}
+      and upper(r.decision) in ('APPROVED','ACCEPTED')
+      and lower(coalesce(r.reviewer_role,'')) = 'legal_reviewer'
+      and r.reviewer_user_id <> ${title.owner_user_id}
+  `;
+  if (Number(independentReviews[0]?.approved_count ?? 0) === 0) {
+    reasons.push("Independent Legal Reviewer evidence approval has not been recorded.");
+  }
+
+  const licenseRows = await sql<{
+    id: string;
+    rights_grant_id: string;
+    status: string;
+    owner_accepted_at: string | Date | null;
+    owner_accepted_by: string | null;
+    agreement_document_id: string | null;
+    approved_at: string | Date | null;
+    approved_by: string | null;
+  }>`
+    select id, rights_grant_id, status, owner_accepted_at, owner_accepted_by, agreement_document_id, approved_at, approved_by
+    from bridge_title_licenses
+    where title_id = ${titleId} and revoked_at is null
+    order by created_at desc
+    limit 1
+  `;
+  const license = licenseRows[0];
+  if (!license) {
+    reasons.push("No title-specific license record exists for this production title.");
+  } else {
+    if (rightsGrantId && license.rights_grant_id !== rightsGrantId) reasons.push("Title-specific license is not linked to the currently covering Bridge rights grant.");
+    if (!['OWNER_ACCEPTED','APPROVED','AUTHORIZED'].includes(license.status) || !license.owner_accepted_at || !license.owner_accepted_by) {
+      reasons.push("Rights-owner acceptance of the title-specific license is missing.");
+    }
+    if (!license.agreement_document_id) reasons.push("Executed OTT/distribution agreement is not linked to the title-specific license.");
+    if (!license.approved_at || !license.approved_by || !['APPROVED','AUTHORIZED'].includes(license.status)) {
+      reasons.push("Independent Bridge license approval is not recorded.");
+    }
+    const destinationRows = await sql<{ status: string }>`
+      select status from bridge_title_license_destinations
+      where title_id = ${titleId} and license_id = ${license.id}
+        and destination = 'CRAYONS_LOOP' and revoked_at is null
+      order by created_at desc
+      limit 1
+    `;
+    if (destinationRows[0]?.status !== 'AUTHORIZED') reasons.push('Explicit Crayons Loop destination authorization is missing or inactive.');
+  }
+
+  const packageRows = await sql<{ readiness_state: string }>`
+    select readiness_state from bridge_destination_packages
+    where title_id = ${titleId} and destination = 'CRAYONS_LOOP'
+    order by created_at desc
+    limit 1
+  `;
+  if (!['READY','AUTHORIZED','DELIVERED'].includes(packageRows[0]?.readiness_state ?? '')) {
+    reasons.push("Crayons Loop destination package is not READY.");
+  }
+
   // Publication is blocked until every explicit consumer-release certification is recorded.
   const gateRows = await sql<{
     ott_preparation_status: string | null;
@@ -215,17 +331,9 @@ export async function verifyDistributionPreflight(
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  const isJananam = title.id === "cb8c141dc72d727a53a4f35d8851e100";
   const commercialTermsValid = isTitleCommercialTermsValid(title.id, commercialTerms);
   if (!commercialTermsValid) {
-    reasons.push(isJananam
-      ? "Jananam's approved TVOD agreement requires 80% rights holder / 20% Crayons Loop."
-      : "Approved title-specific commercial terms must be complete, total 100%, and match the TVOD agreement.");
-  }
-
-  // 3. Required presentation assets
-  if (!title.poster_key) {
-    reasons.push("Consumer catalog poster asset is required for destination display.");
+    reasons.push("Approved title-specific commercial terms must be complete, total 100%, and match the TVOD agreement.");
   }
 
   return {
@@ -285,9 +393,14 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
     }
 
     if (!request) {
+      const result = await verifyDistributionPreflight(sql, data.bridgeTitleId, undefined);
       return {
+        ...result,
         eligible: false,
-        reasons: ["No current VALID Bridge grant covers WORLDWIDE TVOD in the title's original language with an explicit active window."],
+        reasons: [
+          "No current VALID Bridge grant covers WORLDWIDE TVOD in the original title language with an explicit active window.",
+          ...result.reasons,
+        ].filter((reason, index, all) => all.indexOf(reason) === index),
         title,
         request: null,
       };
@@ -382,7 +495,6 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const isJananam = r.id === "cb8c141dc72d727a53a4f35d8851e100";
         const commercialTermsValid = isTitleCommercialTermsValid(r.id, commercialTerms);
         const gatesReady =
           r.ott_preparation_status === "READY" &&
@@ -425,9 +537,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push(isJananam
-          ? "Jananam requires its approved 80% rights holder / 20% Loop TVOD agreement"
-          : "Approved title-specific commercial terms must match the TVOD agreement and total 100%");
+        if (!commercialTermsValid) blockers.push("Approved title-specific commercial terms must match the TVOD agreement and total 100%");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
