@@ -200,13 +200,16 @@ export const getTitleEvidenceChecklist = createServerFn({ method: "GET" })
     // document identifiers, filenames, checksums and upload provenance remain
     // visible solely to the assigned reviewer for that evidence discipline.
     if (adminView) {
-      return sql<TitleEvidenceChecklistRow>`
+      const requirements = await sql<TitleEvidenceChecklistRow>`
         select id, evidence_key as "evidenceKey", label, reviewer_role as "reviewerRole",
           status, updated_at as "updatedAt"
         from bridge_title_evidence_requirements
         where title_id = ${title.id}
         order by reviewer_role, evidence_key
       `;
+      // Admin dashboards receive only checklist state. They do not receive
+      // signed-document metadata or private evidence identifiers.
+      return requirements;
     }
     const roles = actor.internalRole === "legal_reviewer" ? ["LEGAL", "RIGHTS"] : actor.internalRole === "qc_reviewer" ? ["QC"] : [];
     if (!roles.length) throw new Error("No evidence reviewer access for this internal role");
@@ -495,7 +498,9 @@ export const decideTitleEvidence = createServerFn({ method: "POST" })
         uploadedBy: row.uploaded_by,
         ownerOrganizationId: row.owner_organization_id,
         reviewerOrganizationId: row.reviewer_organization_id,
-        organizationConflictChecked: row.reviewer_organization_id !== undefined,
+        organizationConflictChecked:
+          row.reviewer_organization_id !== undefined &&
+          (row.owner_organization_id === null || row.reviewer_organization_id !== null),
       })) {
 
         throw new Error("Reviewer is not independently authorized for this title and evidence discipline");
