@@ -6,6 +6,7 @@ import { FinishedFilmSubmissionCard } from "@/components/bridge/finished-film-su
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
 import { deriveTitleReadiness } from "@/lib/bridge/title-readiness";
+import { isTitleCommercialTermsValid } from "@/lib/bridge/workflow-policy";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -171,17 +172,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     ownershipDocumentVerified: false,
     executedAgreementVerified: false,
     ownerAcceptedExactLicense: exactOwnerAcceptedLicense,
-    commercialTermsVerified: Boolean(
-      grantTerms &&
-      typeof grantTerms.rightsOwnerSharePct === "number" &&
-      typeof grantTerms.distributorSharePct === "number" &&
-      grantTerms.rightsOwnerSharePct + grantTerms.distributorSharePct === 100 &&
-      grantTerms.exploitationModel === "TVOD" &&
-      Boolean(grantTerms.agreementVersion) &&
-      (title.id !== "cb8c141dc72d727a53a4f35d8851e100" ||
-        (grantTerms.rightsOwnerSharePct === 80 && grantTerms.distributorSharePct === 20 &&
-          grantTerms.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1"))
-    ),
+    commercialTermsVerified: isTitleCommercialTermsValid(title.id, grantTerms),
     ottPreparationReady: false,
     packagingComplete: false,
     curationApproved: false,
@@ -189,11 +180,6 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     destinationAuthorized: Boolean(pub && ["AUTHORIZED", "LIVE"].includes(pub.authorizationStatus.toUpperCase())),
     publicationWindowActive: Boolean(pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd)),
   });
-  const rightsReady = readiness.rights === "READY";
-  const legalReady = readiness.licensing === "READY";
-  const packageReady = readiness.publish === "READY";
-  const distributionReady = packageReady;
-
   return (
     <div className="space-y-5">
       <WorkflowDesk title={title} actor={actor} />
