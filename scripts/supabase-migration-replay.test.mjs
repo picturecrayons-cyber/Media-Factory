@@ -11,7 +11,7 @@ const replaySource = readFileSync(replayScript, "utf8");
 
 test("Super Admin RLS migration is replayed only as an explicit local candidate", () => {
   assert.match(replaySource, /const EXPECTED_MIGRATIONS = 71/);
-  assert.match(replaySource, /20261205042300_bridge_super_admin_rls_authorization\\.sql/);
+  assert.ok(replaySource.includes("20261205042300_bridge_super_admin_rls_authorization.sql"));
   assert.match(replaySource, /applied candidate \\$\\{name\\} to local replay DB only/);
 });
 
