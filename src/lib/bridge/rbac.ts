@@ -234,6 +234,23 @@ export function canMutateTitle(
   );
 }
 
+/** Block reviewer actions whenever the actor owns the title or belongs to its owning Studio. */
+export function hasTitleConflictOfInterest(
+  actor: Actor,
+  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
+): boolean {
+  // Unknown ownership is not evidence of independence: block reviewer actions
+  // until the title's owner identity has been reconciled.
+  if (!title.ownerUserId) return true;
+  if (title.ownerUserId === actor.userId) return true;
+  // Missing or unexpected ownership type is not proof of independence.
+  if (!title.ownerAccountType || !["independent_creator", "studio", "buyer", "investor"].includes(title.ownerAccountType)) return true;
+  if (actor.accountType !== "studio" || title.ownerAccountType !== "studio") return false;
+  // If either Studio organization is missing, independence cannot be established.
+  if (!actor.organizationId || !title.ownerOrganizationId) return true;
+  return actor.organizationId === title.ownerOrganizationId;
+}
+
 export function canOperateOnTitle(
   actor: Actor,
   title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },

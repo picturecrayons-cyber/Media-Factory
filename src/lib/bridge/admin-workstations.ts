@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
-import { assertPermission, canAccessAdminWorkstations } from "./rbac";
+import { assertPermission, canAccessAdminWorkstations, hasTitleConflictOfInterest } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
@@ -45,9 +45,12 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
     const actor = await actorFor(context.userId);
     if (!actor.internalRole) throw new Error("Forbidden");
     const sql = await getSql();
-    const rows = await sql<{ id: string; status: string }>`select id, status from bridge_titles where id = ${data.titleId} limit 1`;
+    const rows = await sql<{ id: string; status: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null }>`select id, status, owner_user_id, owner_account_type, owner_organization_id from bridge_titles where id = ${data.titleId} limit 1`;
     const title = rows[0];
     if (!title) throw new Error("Title not found");
+    if (hasTitleConflictOfInterest(actor, { ownerUserId: title.owner_user_id, ownerAccountType: title.owner_account_type as "independent_creator" | "studio" | "buyer" | "investor", ownerOrganizationId: title.owner_organization_id })) {
+      throw new Error("Conflict of interest: you cannot review or approve a title you own or are affiliated with.");
+    }
     let next: string | null = null;
     let action = "admin.review";
     if (data.decision === "ACCEPT") {
@@ -98,8 +101,11 @@ export const setBuyerPublicationGate = createServerFn({ method: "POST" })
     if (!actor.internalRole) throw new Error("Forbidden");
     assertPermission(actor, "title.approve");
     const sql = await getSql();
-    const rows = await sql<{ id: string }>`select id from bridge_titles where id = ${data.titleId} limit 1`;
+    const rows = await sql<{ id: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null }>`select id, owner_user_id, owner_account_type, owner_organization_id from bridge_titles where id = ${data.titleId} limit 1`;
     if (!rows[0]) throw new Error("Title not found");
+    if (hasTitleConflictOfInterest(actor, { ownerUserId: rows[0].owner_user_id, ownerAccountType: rows[0].owner_account_type as "independent_creator" | "studio" | "buyer" | "investor", ownerOrganizationId: rows[0].owner_organization_id })) {
+      throw new Error("Conflict of interest: you cannot certify publication gates for a title you own or are affiliated with.");
+    }
 
     const value = data.decision === "PASS"
       ? ({OTT:"READY",PACKAGING:"COMPLETE",CURATION:"APPROVED",DELIVERY:"READY"} as const)[data.gate]

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
+import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, hasTitleConflictOfInterest, type Actor } from "./rbac";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
 import { loopLicenseInput } from "./workflow-policy";
@@ -260,10 +260,15 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
     status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string;
-  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status
+    title_owner_user_id: string; title_owner_account_type: string; title_owner_organization_id: string | null;
+  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status,
+      t.owner_user_id as title_owner_user_id,t.owner_account_type as title_owner_account_type,t.owner_organization_id as title_owner_organization_id
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
+  if (hasTitleConflictOfInterest(actor, { ownerUserId: lic.title_owner_user_id, ownerAccountType: lic.title_owner_account_type as "independent_creator" | "studio" | "buyer" | "investor", ownerOrganizationId: lic.title_owner_organization_id })) {
+    throw new Error("Conflict of interest: you cannot approve a licence for a title you own or are affiliated with.");
+  }
   if (lic.title_id !== "cb8c141dc72d727a53a4f35d8851e100")
     throw new Error("This approved 80:20 TVOD licence flow is scoped to Jananam");
   if (lic.title_status !== "RIGHTS_REVIEW")
@@ -366,11 +371,22 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
   data = reviewInput.parse(data);
   assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
   const [title] = await tx<{
+    owner_user_id: string | null;
+    owner_account_type: string | null;
+    owner_organization_id: string | null;
     status: string;
     master_key: string | null;
     poster_key: string | null;
-  }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
+  }>`select owner_user_id,owner_account_type,owner_organization_id,status,master_key,poster_key
+    from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
+  if (hasTitleConflictOfInterest(actor, {
+    ownerUserId: title.owner_user_id ?? "",
+    ownerAccountType: title.owner_account_type as "independent_creator" | "studio" | "buyer" | "investor" | undefined,
+    ownerOrganizationId: title.owner_organization_id,
+  })) {
+    throw new Error("Conflict of interest: you cannot review a title you own or are affiliated with.");
+  }
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
   if (data.stage === "QC") {

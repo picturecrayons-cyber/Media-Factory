@@ -3,7 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
-import { assertPermission } from "./rbac";
+import { assertPermission, hasTitleConflictOfInterest } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
@@ -17,6 +17,8 @@ export type MergeTitle = {
   language: string | null;
   status: string;
   owner_user_id: string | null;
+  owner_account_type?: "independent_creator" | "studio" | "buyer" | "investor";
+  owner_organization_id?: string | null;
   year: number | null;
   runtime_minutes: number | null;
   original_language?: string | null;
@@ -186,7 +188,7 @@ async function loadMergeState(sql: any, titleId: string) {
     deliveries,
     publications,
   ] = await Promise.all([
-    sql<MergeTitle>`select id,name,slug,language,status,owner_user_id,year,runtime_minutes,original_language from public.bridge_titles where id=${titleId} limit 1`,
+    sql<MergeTitle>`select id,name,slug,language,status,owner_user_id,owner_account_type,owner_organization_id,year,runtime_minutes,original_language from public.bridge_titles where id=${titleId} limit 1`,
     sql<MergeRights>`select id,territories,languages,window_start,window_end,exclusivity,status from public.bridge_rights_grants where title_id=${titleId} order by created_at`,
     sql`select * from public.bridge_buyer_title_access where title_id=${titleId} order by buyer_user_id`,
     sql`select id,asset_group,asset_type,version,language,codec,s3_key,checksum_sha256,processing_state from public.bridge_asset_versions where title_id=${titleId} order by asset_group,asset_type,version,language`,
@@ -258,6 +260,13 @@ export const mergeDuplicateTitle = createServerFn({ method: "POST" })
       const canonical = await loadMergeState(tx, data.canonicalTitleId);
       const retiring = await loadMergeState(tx, data.retiringTitleId);
       if (!canonical.title || !retiring.title) throw new Error("Both title records must exist.");
+      for (const title of [canonical.title, retiring.title]) {
+        if (hasTitleConflictOfInterest(actor, {
+          ownerUserId: title.owner_user_id ?? "",
+          ownerAccountType: title.owner_account_type,
+          ownerOrganizationId: title.owner_organization_id,
+        })) throw new Error("Conflict of interest: you cannot merge a title you own or are affiliated with.");
+      }
 
       const decision = evaluateDuplicateTitleMerge({
         identityCertain: true,
@@ -371,6 +380,16 @@ export const rollbackDuplicateTitleMerge = createServerFn({ method: "POST" })
       );
       const audit = rows[0];
       if (!audit || audit.decision !== "MERGED") throw new Error("MERGE_ROLLBACK_UNAVAILABLE");
+      const canonicalState = await loadMergeState(tx, audit.canonical_title_id);
+      const retiringStateForConflict = await loadMergeState(tx, audit.retiring_title_id);
+      if (!canonicalState.title || !retiringStateForConflict.title) throw new Error("MERGE_ROLLBACK_TITLE_STATE_UNAVAILABLE");
+      for (const title of [canonicalState.title, retiringStateForConflict.title]) {
+        if (hasTitleConflictOfInterest(actor, {
+          ownerUserId: title.owner_user_id ?? "",
+          ownerAccountType: title.owner_account_type,
+          ownerOrganizationId: title.owner_organization_id,
+        })) throw new Error("Conflict of interest: you cannot roll back a merge involving a title you own or are affiliated with.");
+      }
 
       const retiring = audit.pre_merge_state?.retiring;
       if (!retiring?.title?.id) throw new Error("MERGE_ROLLBACK_SNAPSHOT_INVALID");

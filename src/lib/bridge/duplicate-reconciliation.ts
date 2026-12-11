@@ -3,7 +3,7 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
-import { assertPermission } from "./rbac";
+import { assertPermission, hasTitleConflictOfInterest } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
@@ -232,6 +232,22 @@ export const decideDuplicateReview = createServerFn({ method: "POST" })
     `;
     const review = rows[0];
     if (!review) throw new Error("Duplicate review not found.");
+    if (!review.candidate_title_id || !review.canonical_title_id) {
+      throw new Error("Duplicate review title records are incomplete.");
+    }
+    const titleIds = [review.candidate_title_id, review.canonical_title_id];
+    const titles = await sql<{ id: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null }>`
+      select id, owner_user_id, owner_account_type, owner_organization_id
+      from bridge_titles where id = any(${titleIds}::uuid[])
+    `;
+    if (titles.length !== 2) throw new Error("Duplicate review title records are incomplete.");
+    if (titles.some((title) => hasTitleConflictOfInterest(actor, {
+      ownerUserId: title.owner_user_id,
+      ownerAccountType: title.owner_account_type as "independent_creator" | "studio" | "buyer" | "investor",
+      ownerOrganizationId: title.owner_organization_id,
+    }))) {
+      throw new Error("Conflict of interest: you cannot decide a duplicate review involving a title you own or are affiliated with.");
+    }
 
     if (data.decision === "APPROVE") {
       const blocking = [

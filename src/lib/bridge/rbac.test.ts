@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { readFileSync } from "node:fs";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome, hasTitleConflictOfInterest } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -308,4 +309,113 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
   });
+});
+
+
+describe("title review conflict-of-interest protection", () => {
+  it("blocks direct owners from internal review and approval", () => {
+    const owner = { ...studio(), internalRole: "super_admin" as const, founderIdentityBound: true };
+    assert.equal(hasTitleConflictOfInterest(owner, {
+      ownerUserId: owner.userId, ownerAccountType: "studio", ownerOrganizationId: "org-a",
+    }), true);
+  });
+
+  it("fails closed when owner account type is missing or unknown", () => {
+    const reviewer = {
+      ...actor("founder", "studio", "super_admin"),
+      organizationId: "org-a",
+      founderIdentityBound: true,
+    };
+    assert.equal(hasTitleConflictOfInterest(reviewer, {
+      ownerUserId: "another-owner", ownerAccountType: undefined, ownerOrganizationId: "org-b",
+    }), true);
+    assert.equal(hasTitleConflictOfInterest(reviewer, {
+      ownerUserId: "another-owner", ownerAccountType: "unexpected" as never, ownerOrganizationId: "org-b",
+    }), true);
+  });
+
+  it("fails closed when Studio owner organization metadata is missing", () => {
+    const reviewer = {
+      ...actor("founder", "studio", "super_admin"),
+      organizationId: "org-a",
+      founderIdentityBound: true,
+    };
+    assert.equal(hasTitleConflictOfInterest(reviewer, {
+      ownerUserId: "another-owner", ownerAccountType: "studio", ownerOrganizationId: null,
+    }), true);
+  });
+
+  it("blocks a Studio Super Admin from reviewing titles belonging to the same Studio", () => {
+    const reviewer = {
+      ...actor("founder", "studio", "super_admin"),
+      organizationId: "org-a",
+      founderIdentityBound: true,
+    };
+    assert.equal(hasTitleConflictOfInterest(reviewer, {
+      ownerUserId: "another-studio-member", ownerAccountType: "studio", ownerOrganizationId: "org-a",
+    }), true);
+  });
+
+  it("allows conflict-free internal review across unrelated owners and organizations", () => {
+    const reviewer = {
+      ...actor("founder", "studio", "super_admin"),
+      organizationId: "org-a",
+      founderIdentityBound: true,
+    };
+    assert.equal(hasTitleConflictOfInterest(reviewer, {
+      ownerUserId: "unrelated-owner", ownerAccountType: "studio", ownerOrganizationId: "org-b",
+    }), false);
+    assert.equal(hasTitleConflictOfInterest(superAdmin(), {
+      ownerUserId: "unrelated-owner", ownerAccountType: "independent_creator", ownerOrganizationId: null,
+    }), false);
+  });
+
+  it("fails closed when title ownership or Studio organization metadata is incomplete", () => {
+    const studioReviewer = {
+      ...actor("reviewer", "studio", "super_admin"),
+      organizationId: "org-a",
+    };
+    assert.equal(hasTitleConflictOfInterest(superAdmin(), {
+      ownerUserId: "", ownerAccountType: "independent_creator", ownerOrganizationId: null,
+    }), true);
+    assert.equal(hasTitleConflictOfInterest(studioReviewer, {
+      ownerUserId: "unknown-owner", ownerAccountType: "studio", ownerOrganizationId: null,
+    }), true);
+    assert.equal(hasTitleConflictOfInterest({
+      ...studioReviewer, organizationId: null,
+    }, {
+      ownerUserId: "unknown-owner", ownerAccountType: "studio", ownerOrganizationId: "org-b",
+    }), true);
+  });
+});
+
+
+it("keeps server-side conflict-of-interest checks in every privileged title review path", () => {
+  const guardedPaths = [
+    "./admin-workstations.ts",
+    "./workflow.ts",
+    "./multilingual-rights.ts",
+    "./title-licensing.ts",
+    "./duplicate-reconciliation.ts",
+    "./duplicate-title-merge.ts",
+  ];
+  for (const path of guardedPaths) {
+    const source = readFileSync(new URL(path, import.meta.url), "utf8");
+    assert.match(source, /hasTitleConflictOfInterest\(actor/, `${path} must enforce title conflict-of-interest checks`);
+  }
+});
+
+
+it("guards the shared QC/Legal reviewWorkflow handler itself against title conflicts", () => {
+  const source = readFileSync(new URL("./title-licensing.ts", import.meta.url), "utf8");
+  const start = source.indexOf("export async function reviewWorkflow(");
+  const end = source.indexOf("\nexport const reviewTitleWorkflow", start);
+  assert.ok(start >= 0 && end > start, "reviewWorkflow handler must exist");
+  const handler = source.slice(start, end);
+  assert.match(handler, /owner_user_id,owner_account_type,owner_organization_id/,
+    "reviewWorkflow must load canonical title ownership from the locked title row");
+  assert.match(handler, /hasTitleConflictOfInterest\(actor/,
+    "reviewWorkflow must reject owner and same-Studio reviewer conflicts");
+  assert.ok(handler.indexOf("hasTitleConflictOfInterest(actor") < handler.indexOf('const expected ='),
+    "conflict check must run before QC or Legal decision branches");
 });
