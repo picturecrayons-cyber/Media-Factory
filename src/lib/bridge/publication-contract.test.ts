@@ -31,6 +31,7 @@ function harness(
     name: "Film",
     status: "LICENSED",
     language: "Malayalam",
+    owner_user_id: "owner-1",
     master_key: "sealed/master",
     poster_key: "sealed/poster",
   };
@@ -42,6 +43,7 @@ function harness(
     effective_at: data.windowStart,
     expires_at: data.windowEnd,
     owner_accepted_at: "2026-01-01T00:00:00.000Z",
+    owner_accepted_by: "owner-1",
     approved_at: "2026-01-01T00:00:00.000Z",
     approved_by: "legal-reviewer",
     exclusivity: "NON_EXCLUSIVE",
@@ -70,6 +72,10 @@ function harness(
     const query = strings.join("?");
     if (query.includes("from bridge_title_licenses"))
       return licenseAvailable ? [license] : [];
+    if (query.includes("as poster_asset_found")) return [{ poster_asset_found: true, poster_oci_verified: true, master_asset_found: true, master_oci_verified: true }];
+    if (query.includes("from bridge_legal_evidence_reviews")) return [{ approved_count: 1 }];
+    if (query.includes("from bridge_title_license_destinations")) return [{ status: "AUTHORIZED" }];
+    if (query.includes("from bridge_destination_packages")) return [{ readiness_state: "READY" }];
     if (query.includes("select id from bridge_qc_cases")) return [{ id: "qc-1" }];
     if (query.includes("select id from bridge_legal_cases")) return [{ id: "legal-1" }];
     if (query.includes("from bridge_assets")) return verifiedAssets;
