@@ -143,39 +143,62 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     return <p role="alert">Title workspace unavailable: {titleQ.error.message}</p>;
   if (!title) return <p className="text-sm text-muted">Title not found.</p>;
 
+  const now = Date.now();
+  const publicationTerritories = pub?.territories ?? [];
+  const coversPublicationTerritory = (grantTerritories: string[] | null | undefined, target: string) =>
+    Boolean(grantTerritories?.some((territory) => territory === "WORLDWIDE" || territory === target));
+  const matchingGrant = reviewQ.data?.grants.find((grant) =>
+    grant.status === "VALID" &&
+    grant.languages?.includes(title.language) &&
+    Boolean(grant.territories?.length) &&
+    Boolean(grant.window_start && grant.window_end &&
+      new Date(grant.window_start).getTime() <= now &&
+      new Date(grant.window_end).getTime() > now) &&
+    (!publicationTerritories.length || publicationTerritories.every((territory) =>
+      coversPublicationTerritory(grant.territories, territory)
+    ))
+  );
   const qcReady =
     reviewQ.data?.qc?.status === "PASSED" &&
     reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey &&
     reviewQ.data.qc.reviewer_findings[0]?.posterKey === title.posterKey;
-  const now = Date.now();
-  const matchingGrant = reviewQ.data?.grants.find((grant) =>
-    grant.status === "VALID" &&
-    grant.languages?.includes(title.language) &&
-    grant.territories?.includes("WORLDWIDE") &&
-    Boolean(grant.window_start && grant.window_end &&
-      new Date(grant.window_start).getTime() <= now &&
-      new Date(grant.window_end).getTime() > now)
-  );
   const grantTerms = matchingGrant?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
+  const verifiedGrantIds = reviewQ.data?.legal?.verifiedGrantIds ?? [];
   const exactOwnerAcceptedLicense = reviewQ.data?.licenses.some((license) =>
-    license.rights_grant_id === matchingGrant?.id && license.status === "OWNER_ACCEPTED"
+    license.rights_grant_id === matchingGrant?.id &&
+    ["OWNER_ACCEPTED", "APPROVED"].includes(license.status) &&
+    Boolean(license.owner_accepted_at) &&
+    license.owner_accepted_by === title.ownerUserId
   ) ?? false;
-  // The current workflow DTO does not prove reviewer assignment or verified source documents.
-  // Keep downstream gates closed until those evidence sources are explicitly returned and checked.
+  const activeReviewerIds = new Set(reviewQ.data?.legal?.independentReviewerUserIds ?? []);
+  const verifiedDocument = (expectedEvidenceType: string) =>
+    Boolean(reviewQ.data?.documents?.some((document) =>
+      document.evidence_type === expectedEvidenceType &&
+      document.status.toUpperCase() === "VERIFIED" &&
+      Boolean(document.verified_at) &&
+      !document.revoked_at &&
+      /^[a-f0-9]{64}$/i.test(document.checksum_sha256 ?? "") &&
+      document.legal_review_decision === "ACCEPTED_AS_EVIDENCE" &&
+      ["LEGAL", "RIGHTS"].includes(document.legal_reviewer_role ?? "") &&
+      Boolean(document.legal_reviewer_user_id && activeReviewerIds.has(document.legal_reviewer_user_id))
+    ));
+  const certifications = reviewQ.data?.gateCertification;
+  const statusIs = (value: string | null | undefined, expected: string) =>
+    value?.toUpperCase() === expected;
   const readiness = deriveTitleReadiness({
     qcMatchesCurrentAssets: qcReady,
     activeGrantMatchesTitleLanguage: Boolean(matchingGrant),
-    territoryScopeVerified: Boolean(matchingGrant && matchingGrant.territories?.length > 0),
-    legalApprovalMatchesGrant: false,
-    independentReviewerAssigned: false,
-    ownershipDocumentVerified: false,
-    executedAgreementVerified: false,
+    territoryScopeVerified: Boolean(matchingGrant && matchingGrant.territories?.length),
+    legalApprovalMatchesGrant: Boolean(matchingGrant && verifiedGrantIds.includes(matchingGrant.id)),
+    independentReviewerAssigned: Boolean(reviewQ.data?.legal?.hasActiveIndependentLegalReviewer),
+    ownershipDocumentVerified: verifiedDocument("OWNERSHIP_CHAIN_OF_TITLE"),
+    executedAgreementVerified: verifiedDocument("EXECUTED_DISTRIBUTION_AGREEMENT"),
     ownerAcceptedExactLicense: exactOwnerAcceptedLicense,
     commercialTermsVerified: isTitleCommercialTermsValid(title.id, grantTerms),
-    ottPreparationReady: false,
-    packagingComplete: false,
-    curationApproved: false,
-    deliveryReady: false,
+    ottPreparationReady: statusIs(certifications?.ott_preparation_status, "READY"),
+    packagingComplete: statusIs(certifications?.packaging_status, "COMPLETE"),
+    curationApproved: statusIs(certifications?.curation_status, "APPROVED"),
+    deliveryReady: statusIs(certifications?.delivery_status, "READY"),
     destinationAuthorized: Boolean(pub && ["AUTHORIZED", "LIVE"].includes(pub.authorizationStatus.toUpperCase())),
     publicationWindowActive: Boolean(pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd)),
   });
