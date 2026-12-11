@@ -6,7 +6,7 @@ import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
 import * as evidencePolicy from "./title-evidence-policy.ts";
-import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
+import { isTitleCommercialTermsValid, loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
 // No database or AWS requests are made by this harness.
@@ -271,4 +271,30 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
     await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
     assert.equal(h.writes.length, 0);
   }
+});
+
+
+test("commercial terms are title-scoped and Jananam's 80:20 rule does not leak", () => {
+  const jananamId = "cb8c141dc72d727a53a4f35d8851e100";
+  const otherTitleId = "f15e0a5385aaf8365f6ad730de747da0";
+  assert.equal(isTitleCommercialTermsValid(jananamId, {
+    rightsOwnerSharePct: 80, distributorSharePct: 20,
+    exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
+  }), true);
+  assert.equal(isTitleCommercialTermsValid(jananamId, {
+    rightsOwnerSharePct: 65, distributorSharePct: 35,
+    exploitationModel: "TVOD", agreementVersion: "other-agreement-v1",
+  }), false);
+  assert.equal(isTitleCommercialTermsValid(otherTitleId, {
+    rightsOwnerSharePct: 65, distributorSharePct: 35,
+    exploitationModel: "TVOD", agreementVersion: "other-agreement-v1",
+  }), true);
+  assert.equal(isTitleCommercialTermsValid(otherTitleId, {
+    rightsOwnerSharePct: 80, distributorSharePct: 15,
+    exploitationModel: "TVOD", agreementVersion: "incomplete-split-v1",
+  }), false);
+  assert.equal(isTitleCommercialTermsValid(otherTitleId, {
+    rightsOwnerSharePct: 80, distributorSharePct: 20,
+    exploitationModel: "FREE", agreementVersion: "wrong-model-v1",
+  }), false);
 });
