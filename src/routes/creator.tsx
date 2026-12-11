@@ -15,12 +15,12 @@ const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVI
 const SECTIONS = [
   ["Overview", "#overview"],
   ["My Titles", "#my-titles"],
-  ["Add New Title", "#add-title"],
+  ["Add Title", "#add-title"],
   ["Metadata & Credits", "#metadata"],
   ["Rights & Ownership", "#rights"],
-  ["My Assets", "#assets"],
+  ["Assets & Review", "#assets"],
   ["Review & Corrections", "#review"],
-  ["Delivery Status", "#delivery"],
+  ["Activity", "#activity"],
   ["Statements", "#statements"],
 ] as const;
 
@@ -228,7 +228,7 @@ function CreatorDashboard({
         />
       </section>
 
-      <section id="updates" className="scroll-mt-20 space-y-3">
+      <section id="activity" className="scroll-mt-20 space-y-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-accent">Activity</p>
           <h2 className="mt-1 font-display text-2xl font-semibold">Recent Title Updates</h2>
