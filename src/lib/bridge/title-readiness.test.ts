@@ -44,3 +44,21 @@ test("licensing status cannot replace packaging and destination gates", () => {
   assert.equal(result.licensing, "READY");
   assert.equal(result.publish, "PENDING");
 });
+
+test("a grant without direct grant-scoped Legal approval stays blocked", () => {
+  const result = deriveTitleReadiness({ ...complete, legalApprovalMatchesGrant: false });
+  assert.equal(result.rights, "PENDING");
+  assert.equal(result.publish, "PENDING");
+});
+
+test("a recorded territory can be non-worldwide when it is title-specific", () => {
+  const result = deriveTitleReadiness({ ...complete, territoryScopeVerified: true });
+  assert.equal(result.rights, "READY");
+});
+
+test("missing verified ownership or executed agreement keeps rights pending", () => {
+  const ownership = deriveTitleReadiness({ ...complete, ownershipDocumentVerified: false });
+  const agreement = deriveTitleReadiness({ ...complete, executedAgreementVerified: false });
+  assert.equal(ownership.rights, "PENDING");
+  assert.equal(agreement.rights, "PENDING");
+});
