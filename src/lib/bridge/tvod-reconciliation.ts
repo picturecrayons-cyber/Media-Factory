@@ -131,7 +131,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
           const amountOk = Number.isSafeInteger(payment.amount) && Number(payment.amount) >= 0;
           const refundAmountOk = Number.isSafeInteger(payment.amount_refunded) && Number(payment.amount_refunded) >= 0;
           const verified = identityOk && amountOk && refundAmountOk && payment.currency === "INR" && ["captured", "refunded"].includes(payment.status ?? "");
-          const feesVerified = verified && Number.isSafeInteger(payment.fee) && Number(payment.fee) >= 0 && Number.isSafeInteger(payment.tax) && Number(payment.tax) >= 0;
+          const feesVerified = verified && Number.isSafeInteger(payment.fee) && Number(payment.fee) >= 0 && Number.isSafeInteger(payment.tax) && Number(payment.tax) >= 0 && Number(payment.fee) >= Number(payment.tax);
           return {
             paymentId, orderId: payment.order_id ?? expectedOrderId, status: payment.status ?? null, currency: payment.currency ?? null,
             amountPaise: verified ? Number(payment.amount) : null,
@@ -202,7 +202,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
 
     const amount = (type: string) => ledger.filter((row) => row.entry_type === type).reduce((sum, row) => sum + Number(row.amount_paise), 0);
     const verifiedProvider = providerEvidence.filter((row) => row.verified);
-    const providerFeesFromPayments = verifiedProvider.reduce((sum, row) => sum + Number(row.feePaise ?? 0), 0);
+    const providerFeesFromPayments = verifiedProvider.reduce((sum, row) => sum + Math.max(0, Number(row.feePaise ?? 0) - Number(row.feeTaxPaise ?? 0)), 0);
     const providerFeeTaxFromPayments = verifiedProvider.reduce((sum, row) => sum + Number(row.feeTaxPaise ?? 0), 0);
     const refundedFromPayments = verifiedProvider.reduce((sum, row) => sum + Number(row.refundedAmountPaise ?? 0), 0);
     const chargebacksFromPayments = payments.reduce((sum, row) => sum + Number(row.chargeback_amount_paise ?? 0), 0);
