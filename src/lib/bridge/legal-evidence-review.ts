@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission } from "./rbac";
+import { canRecordLegalEvidenceReview } from "./rbac";
 
 const reviewEvidenceInput = z.object({
   titleId: z.string().trim().min(8).max(160),
@@ -31,10 +31,7 @@ export const reviewLegalEvidence = createServerFn({ method: "POST" })
   .validator(reviewEvidenceInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    assertPermission(actor, "title.rights_review");
-    // Private evidence review is restricted to the appointed Legal Reviewer role.
-    // Super Admin can manage workflow gates but cannot substitute for independent counsel.
-    if (actor.internalRole !== "legal_reviewer") throw new Error("Forbidden: Legal Reviewer role required");
+    if (!canRecordLegalEvidenceReview(actor)) throw new Error("Forbidden: Legal Reviewer role required");
 
     const sql = await getSql();
     return sql.transaction(async (tx) => {
