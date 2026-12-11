@@ -209,20 +209,28 @@ export async function verifyDistributionPreflight(
   }
 
   const licenses = rightsGrantId
-    ? await sql<{ evidence: Array<{ commercialTerms?: CommercialTermsSummary }> }>`
+    ? await sql<{ evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null }>`
     select evidence from bridge_rights_grants where id=${rightsGrantId}
   `
     : [];
-  const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  if (
-    !commercialTerms ||
-    commercialTerms.rightsOwnerSharePct !== 80 ||
-    commercialTerms.distributorSharePct !== 20 ||
-    commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
-  )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
-
+  const evidenceEntries = Array.isArray(licenses[0]?.evidence) ? licenses[0].evidence : [];
+  const commercialTerms = evidenceEntries
+    .map((entry) => entry?.commercialTerms)
+    .find((terms): terms is CommercialTermsSummary => Boolean(terms));
+  const commercialTermsValid = Boolean(
+    commercialTerms &&
+    Number.isFinite(commercialTerms.rightsOwnerSharePct) &&
+    Number.isFinite(commercialTerms.distributorSharePct) &&
+    commercialTerms.rightsOwnerSharePct! >= 0 &&
+    commercialTerms.distributorSharePct! >= 0 &&
+    commercialTerms.rightsOwnerSharePct! + commercialTerms.distributorSharePct! === 100 &&
+    commercialTerms.exploitationModel &&
+    rightsRequest?.exploitationModels.includes(commercialTerms.exploitationModel) &&
+    commercialTerms.agreementVersion?.trim()
+  );
+  if (!commercialTermsValid) {
+    reasons.push("The active grant must contain verified title-specific commercial terms, an agreement version, and a matching exploitation model.");
+  }
   // 3. Required presentation assets
   if (!title.poster_key) {
     reasons.push("Consumer catalog poster asset is required for destination display.");
@@ -382,10 +390,17 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
-          commercialTerms?.distributorSharePct === 20 &&
-          commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+        const commercialTermsValid = Boolean(
+          commercialTerms &&
+          Number.isFinite(commercialTerms.rightsOwnerSharePct) &&
+          Number.isFinite(commercialTerms.distributorSharePct) &&
+          commercialTerms.rightsOwnerSharePct! >= 0 &&
+          commercialTerms.distributorSharePct! >= 0 &&
+          commercialTerms.rightsOwnerSharePct! + commercialTerms.distributorSharePct! === 100 &&
+          commercialTerms.exploitationModel &&
+          (r.exploitation_models || []).includes(commercialTerms.exploitationModel) &&
+          commercialTerms.agreementVersion?.trim()
+        );
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -427,7 +442,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (!commercialTermsValid) blockers.push("Title-specific agreement commercial terms are missing, incomplete, or do not match the authorized exploitation model");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
