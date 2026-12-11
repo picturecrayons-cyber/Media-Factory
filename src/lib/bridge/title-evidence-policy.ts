@@ -22,10 +22,10 @@ export function canInspectTitleEvidence(input: {
   reviewerRole: TitleEvidenceReviewRole;
   assigned: boolean;
 }): boolean {
-  return Boolean(
-    input.assigned &&
-    input.actor.internalRole === requiredProfileRole(input.reviewerRole)
-  );
+  if (input.reviewerRole === "LEGAL" || input.reviewerRole === "RIGHTS" || input.reviewerRole === "QC") {
+    return Boolean(input.assigned && input.actor.internalRole === requiredProfileRole(input.reviewerRole));
+  }
+  return Boolean(input.assigned && input.actor.internalRole === "admin");
 }
 
 /**
