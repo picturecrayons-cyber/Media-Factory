@@ -556,16 +556,6 @@ export const updateTitle = createServerFn({ method: "POST" })
       });
       throw new Error("Operational assignment cannot change commercial, master-language or Loop-lane fields");
     }
-    if (operationalEditor && data.licensingFeePaise !== undefined) {
-      await writeAudit({
-        actorUserId: actor.userId,
-        action: "title.operational_assignment.action_denied",
-        entityType: "bridge_title",
-        entityId: title.id,
-        metadata: { attemptedAction: "title.update_licensing_fee", assignmentRole: operationalRole },
-      });
-      throw new Error("Operational assignment cannot change commercial terms");
-    }
     if (
       (owns || operationalEditor) &&
       title.status !== "DRAFT" &&
