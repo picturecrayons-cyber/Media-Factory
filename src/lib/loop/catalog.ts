@@ -84,8 +84,9 @@ export const getLoopCatalog = createServerFn({ method: "GET" })
         l.access_tier, l.tvod_rental_price, l.tvod_purchase_price, l.featured,
         l.published,
         p.authorization_status, p.window_start, p.window_end
-      from loop_titles l
-      join bridge_loop_publications p on p.loop_title_id = l.id
+      from public.public_loop_catalog() eligible
+      join loop_titles l on l.id = eligible.id and l.bridge_title_id = eligible.bridge_title_id
+      join bridge_loop_publications p on p.loop_title_id = l.id and p.bridge_title_id = l.bridge_title_id
       where p.authorization_status = 'authorized'
         and l.published = true
         and l.listed = true
@@ -179,9 +180,11 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
         l.access_tier, l.tvod_rental_price, l.tvod_purchase_price, l.featured,
         l.published,
         p.authorization_status, p.window_start, p.window_end
-      from loop_titles l
-      join bridge_loop_publications p on p.loop_title_id = l.id
+      from public.public_loop_catalog() eligible
+      join loop_titles l on l.id = eligible.id and l.bridge_title_id = eligible.bridge_title_id
+      join bridge_loop_publications p on p.loop_title_id = l.id and p.bridge_title_id = l.bridge_title_id
       where (l.id = ${data.slugOrId} or l.slug = ${data.slugOrId})
+        and exists (select 1 from public.public_loop_catalog() authorized where authorized.id = l.id)
         and p.authorization_status = 'authorized'
         and l.published = true
         and l.status = 'approved'
@@ -204,9 +207,11 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
         l.access_tier, l.tvod_rental_price, l.tvod_purchase_price, l.featured,
         l.published,
         p.authorization_status, p.window_start, p.window_end
-      from loop_titles l
-      join bridge_loop_publications p on p.loop_title_id = l.id
+      from public.public_loop_catalog() eligible
+      join loop_titles l on l.id = eligible.id and l.bridge_title_id = eligible.bridge_title_id
+      join bridge_loop_publications p on p.loop_title_id = l.id and p.bridge_title_id = l.bridge_title_id
       where l.id != ${title.id}
+        and exists (select 1 from public.public_loop_catalog() authorized where authorized.id = l.id)
         and p.authorization_status = 'authorized'
         and l.published = true
       limit 6
@@ -227,6 +232,14 @@ export const checkPlaybackEntitlement = createServerFn({ method: "GET" })
   .validator(z.object({ loopTitleId: z.string().min(1) }))
   .handler(async ({ context, data }): Promise<ConsumerEntitlement> => {
     const sql = await getSql();
+
+    // Publication eligibility is checked before any entitlement, including FREE access.
+    const eligible = await sql<{ id: string }>`
+      select id from public.public_loop_catalog() where id = ${data.loopTitleId} limit 1
+    `;
+    if (!eligible.length) {
+      return { loopTitleId: data.loopTitleId, accessType: "FREE", expiresAt: null, canPlay: false };
+    }
 
     // Check title access tier
     const titles = await sql<{ id: string; access_tier: string }>`
