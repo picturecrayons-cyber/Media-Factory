@@ -28,7 +28,8 @@
     "test:cra101": "node --test scripts/cra-101-auth-flow.test.mjs",
     "test:workflow": "node --experimental-strip-types --test src/lib/bridge/workflow.test.ts",
     "test:workflow-read": "node --experimental-strip-types --test src/lib/bridge/workflow-read-authorization.test.ts",
-    "test:staging-rbac": "node --experimental-strip-types scripts/staging-rbac-smoke.mjs"
+    "test:staging-rbac": "node --experimental-strip-types scripts/staging-rbac-smoke.mjs",
+    "check:staging-role-identities": "node scripts/staging-authenticated-role-readiness.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.864.0",
