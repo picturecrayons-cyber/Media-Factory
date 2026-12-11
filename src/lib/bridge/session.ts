@@ -188,6 +188,14 @@ export const getBridgeSession = createServerFn({ method: "GET" })
       throw new Error(`${code}: Workspace session unavailable.`);
     }
   });
+
+export const getDashboardSession = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (!canAccessDashboard(actor)) throw new Error("Super admin access required");
+    return { profile: actor };
   });
 
 export const getBridgePublicStatus = createServerFn({ method: "GET" }).handler(async () => {
