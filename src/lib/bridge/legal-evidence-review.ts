@@ -32,6 +32,9 @@ export const reviewLegalEvidence = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "title.rights_review");
+    // Private evidence review is restricted to the appointed Legal Reviewer role.
+    // Super Admin can manage workflow gates but cannot substitute for independent counsel.
+    if (actor.internalRole !== "legal_reviewer") throw new Error("Forbidden: Legal Reviewer role required");
 
     const sql = await getSql();
     return sql.transaction(async (tx) => {
