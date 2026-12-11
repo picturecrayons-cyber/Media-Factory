@@ -11,6 +11,7 @@ import { loadTitle, recordTransition } from "./titles";
 import { writeAudit } from "./audit";
 import { assertBuyerPublishable } from "./buyer-visibility";
 import { assertNotDevUser } from "./guards";
+import { ingestServiceRazorpayWebhook } from "./service-revenue";
 
 
 function requireRazorpayKeys() {
@@ -452,7 +453,12 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
   if (!ok) throw new Error("Invalid webhook signature");
   const payload = JSON.parse(rawBody) as {
     event?: string;
-    payload?: { payment?: { entity?: RzPayment & { notes?: Record<string, string> } } };
+    payload?: {
+      payment?: { entity?: RzPayment & { notes?: Record<string, string> } };
+      order?: { entity?: { id?: string } };
+      refund?: { entity?: { payment_id?: string } };
+      dispute?: { entity?: { payment_id?: string } };
+    };
   };
   const eventName = payload.event ?? "unknown";
   const payment = payload.payload?.payment?.entity;
@@ -460,6 +466,23 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
     payment?.id && eventName ? `${eventName}:${payment.id}` : createHash("sha256").update(rawBody).digest("hex");
   const payloadHash = createHash("sha256").update(rawBody).digest("hex");
   const sql = await getSql();
+  const providerOrderId = payment?.order_id ?? payload.payload?.order?.entity?.id ?? null;
+  const providerPaymentId =
+    payment?.id ??
+    payload.payload?.refund?.entity?.payment_id ??
+    payload.payload?.dispute?.entity?.payment_id ??
+    null;
+  const servicePayment = await sql<{ id: string }>`
+    select id from bridge_payments
+    where purpose = 'service_order'
+      and (
+        (${providerOrderId}::text is not null and provider_order_id = ${providerOrderId})
+        or (${providerPaymentId}::text is not null and provider_payment_id = ${providerPaymentId})
+      )
+    limit 1
+  `;
+  if (servicePayment[0]) return ingestServiceRazorpayWebhook(rawBody, signature);
+
   await sql`
     insert into bridge_webhook_events (event_id, event_name, payload_hash, status)
     values (${eventId}, ${eventName}, ${payloadHash}, ${"received"})

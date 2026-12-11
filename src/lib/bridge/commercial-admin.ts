@@ -198,3 +198,75 @@ export const configureSettlementRule = createServerFn({ method: "POST" })
 
     return { ruleId: rows[0].id, active: data.activate, version };
   });
+
+export const getCommercialAdminSnapshot = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "finance.read");
+
+    const sql = await getSql();
+    const services = await sql.query<{
+      code: string;
+      category: string;
+      name: string;
+      description: string;
+      pricing_method: string;
+      unit_label: string;
+      active: boolean;
+      customer_visible: boolean;
+      rate_id: string | null;
+      rate_version: number | null;
+      base_price_paise: number | null;
+      minimum_price_paise: number | null;
+      cost_basis_paise: number | null;
+      target_margin_percent: number | null;
+    }>(
+      `select c.code,c.category,c.name,c.description,c.pricing_method,c.unit_label,c.active,c.customer_visible,
+        r.id as rate_id,r.version as rate_version,r.base_price_paise,r.minimum_price_paise,
+        r.cost_basis_paise,r.target_margin_percent
+       from public.bridge_service_catalog c
+       left join lateral (
+         select id,version,base_price_paise,minimum_price_paise,cost_basis_paise,target_margin_percent
+         from public.bridge_service_rates
+         where service_code=c.code and active=true and currency='INR'
+           and effective_from<=now() and (effective_to is null or effective_to>now())
+         order by effective_from desc,version desc limit 1
+       ) r on true
+       order by c.category,c.name`,
+      [],
+    );
+    const taxRows = await sql.query<{ id: string; rate_percent: number }>(
+      "select id,rate_percent from public.bridge_tax_rates where active=true and currency='INR' and effective_from<=now() and (effective_to is null or effective_to>now()) order by effective_from desc limit 1",
+      [],
+    );
+    const counts = await sql.query<{
+      quotes: number;
+      accepted_quotes: number;
+      orders: number;
+      paid_orders: number;
+      invoices: number;
+      ledger_entries: number;
+      active_rates: number;
+    }>(
+      `select
+        (select count(*) from public.bridge_service_quotes)::int as quotes,
+        (select count(*) from public.bridge_service_quotes where status='ACCEPTED')::int as accepted_quotes,
+        (select count(*) from public.bridge_service_orders)::int as orders,
+        (select count(*) from public.bridge_service_orders where status in ('PAID','IN_PROGRESS','COMPLETED'))::int as paid_orders,
+        (select count(*) from public.bridge_service_invoices)::int as invoices,
+        (select count(*) from public.bridge_financial_ledger where service_order_id is not null)::int as ledger_entries,
+        (select count(*) from public.bridge_service_rates where active=true and currency='INR' and effective_from<=now() and (effective_to is null or effective_to>now()))::int as active_rates`,
+      [],
+    );
+
+    return {
+      services,
+      taxRate: taxRows[0] ?? null,
+      counts: counts[0] ?? {
+        quotes: 0, accepted_quotes: 0, orders: 0, paid_orders: 0,
+        invoices: 0, ledger_entries: 0, active_rates: 0,
+      },
+    };
+  });
