@@ -464,7 +464,7 @@ export const decideTitleEvidence = createServerFn({ method: "POST" })
         latest_document_id: string | null; owner_user_id: string; uploaded_by: string | null;
         owner_organization_id: string | null; reviewer_organization_id: string | null;
         grant_author_id: string | null;
-      }` 
+      }>`
         select r.id, r.reviewer_role, r.status, r.latest_document_id,
           t.owner_user_id, t.owner_organization_id, d.created_by as uploaded_by,
           reviewer.organization_id as reviewer_organization_id,
