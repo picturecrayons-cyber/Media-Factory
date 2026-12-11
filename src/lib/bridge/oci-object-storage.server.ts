@@ -460,3 +460,41 @@ export async function fetchObjectResponse(key: string, bucket?: string, range?: 
     headers: range ? { range } : undefined,
   });
 }
+
+
+/**
+ * Read-only HEAD check using a dedicated Testing identity. This deliberately
+ * does not fall back to the shared/Production OCI configuration.
+ */
+export async function verifyTestingObject(key: string) {
+  const env = typeof process === "undefined" ? {} : process.env;
+  const tenancy = env.BRIDGE_TESTING_OCI_TENANCY_OCID?.trim();
+  const user = env.BRIDGE_TESTING_OCI_USER_OCID?.trim();
+  const fingerprint = env.BRIDGE_TESTING_OCI_FINGERPRINT?.trim();
+  const privateKeyValue = env.BRIDGE_TESTING_OCI_PRIVATE_KEY?.trim();
+  const region = env.BRIDGE_TESTING_OCI_REGION?.trim();
+  const bucket = env.BRIDGE_TESTING_OCI_BUCKET_NAME?.trim();
+  const namespace = env.BRIDGE_TESTING_OCI_NAMESPACE?.trim();
+  if (!tenancy || !user || !fingerprint || !privateKeyValue || !region || !bucket) {
+    throw new Error("Dedicated Testing OCI identity is not configured");
+  }
+  const cfg: OciConfig = {
+    tenancy, user, fingerprint, privateKey: normalizePrivateKey(privateKeyValue), region, bucket, namespace,
+  };
+  const resolvedNamespace = await resolveNamespace(cfg);
+  const path = `/n/${encodeURIComponent(resolvedNamespace)}/b/${encodeURIComponent(bucket)}/o/${encodedObjectName(key)}`;
+  const res = await signedFetch({ cfg, method: "HEAD", path });
+  if (res.status === 404) return { exists: false as const, byteSize: null, contentType: null, etag: null };
+  if (!res.ok) throw new Error(`OCI Testing object HEAD failed (${res.status})`);
+  const rawLength = res.headers.get("content-length");
+  const byteSize = rawLength === null ? null : Number(rawLength);
+  if (byteSize !== null && (!Number.isSafeInteger(byteSize) || byteSize < 0)) {
+    throw new Error("OCI returned invalid object content-length metadata");
+  }
+  return {
+    exists: true as const,
+    byteSize,
+    contentType: res.headers.get("content-type"),
+    etag: res.headers.get("etag")?.replaceAll('"', "") ?? null,
+  };
+}

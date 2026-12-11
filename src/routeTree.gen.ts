@@ -22,6 +22,7 @@ import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as DeliveriesRouteImport } from './routes/deliveries'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as InternalRouteImport } from './routes/internal'
+import { Route as InternalTestRecordsRouteImport } from './routes/internal-test-records'
 import { Route as InvestorRouteImport } from './routes/investor'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as LoopCmsRouteImport } from './routes/loop-cms'
@@ -106,6 +107,11 @@ const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
 const InternalRoute = InternalRouteImport.update({
   id: '/internal',
   path: '/internal',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InternalTestRecordsRoute = InternalTestRecordsRouteImport.update({
+  id: '/internal-test-records',
+  path: '/internal-test-records',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InvestorRoute = InvestorRouteImport.update({
@@ -223,6 +229,7 @@ export interface FileRoutesByFullPath {
   '/deliveries': typeof DeliveriesRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/internal': typeof InternalRoute
+  '/internal-test-records': typeof InternalTestRecordsRoute
   '/investor': typeof InvestorRoute
   '/login': typeof LoginRoute
   '/loop-cms': typeof LoopCmsRoute
@@ -258,6 +265,7 @@ export interface FileRoutesByTo {
   '/deliveries': typeof DeliveriesRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/internal': typeof InternalRoute
+  '/internal-test-records': typeof InternalTestRecordsRoute
   '/investor': typeof InvestorRoute
   '/login': typeof LoginRoute
   '/loop-cms': typeof LoopCmsRoute
@@ -294,6 +302,7 @@ export interface FileRoutesById {
   '/deliveries': typeof DeliveriesRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/internal': typeof InternalRoute
+  '/internal-test-records': typeof InternalTestRecordsRoute
   '/investor': typeof InvestorRoute
   '/login': typeof LoginRoute
   '/loop-cms': typeof LoopCmsRoute
@@ -331,6 +340,7 @@ export interface FileRouteTypes {
     | '/deliveries'
     | '/forgot-password'
     | '/internal'
+    | '/internal-test-records'
     | '/investor'
     | '/login'
     | '/loop-cms'
@@ -366,6 +376,7 @@ export interface FileRouteTypes {
     | '/deliveries'
     | '/forgot-password'
     | '/internal'
+    | '/internal-test-records'
     | '/investor'
     | '/login'
     | '/loop-cms'
@@ -401,6 +412,7 @@ export interface FileRouteTypes {
     | '/deliveries'
     | '/forgot-password'
     | '/internal'
+    | '/internal-test-records'
     | '/investor'
     | '/login'
     | '/loop-cms'
@@ -437,6 +449,7 @@ export interface RootRouteChildren {
   DeliveriesRoute: typeof DeliveriesRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   InternalRoute: typeof InternalRoute
+  InternalTestRecordsRoute: typeof InternalTestRecordsRoute
   InvestorRoute: typeof InvestorRoute
   LoginRoute: typeof LoginRoute
   LoopCmsRoute: typeof LoopCmsRoute
@@ -549,6 +562,13 @@ declare module '@tanstack/react-router' {
       path: '/internal'
       fullPath: '/internal'
       preLoaderRoute: typeof InternalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/internal-test-records': {
+      id: '/internal-test-records'
+      path: '/internal-test-records'
+      fullPath: '/internal-test-records'
+      preLoaderRoute: typeof InternalTestRecordsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/investor': {
@@ -718,6 +738,7 @@ const rootRouteChildren: RootRouteChildren = {
   DeliveriesRoute: DeliveriesRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   InternalRoute: InternalRoute,
+  InternalTestRecordsRoute: InternalTestRecordsRoute,
   InvestorRoute: InvestorRoute,
   LoginRoute: LoginRoute,
   LoopCmsRoute: LoopCmsRoute,

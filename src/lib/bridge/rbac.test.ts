@@ -309,3 +309,38 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
   });
 });
+
+
+describe("internal test record isolation", () => {
+  it("grants the dedicated test-record permission only to administrators", () => {
+    assert.equal(hasPermission(admin(), "title.internal_test.manage"), true);
+    assert.equal(hasPermission(superAdmin(), "title.internal_test.manage"), true);
+    for (const staff of [viewer(), qc, legal, finance]) {
+      assert.equal(hasPermission(staff, "title.internal_test.manage"), false);
+    }
+    for (const account of [creator(), studio(), buyer(), investor()]) {
+      assert.equal(hasPermission(account, "title.internal_test.manage"), false);
+    }
+  });
+
+  it("blocks generic title reads for internal-test and archived records", () => {
+    const testTitle = {
+      ownerUserId: "creator-a",
+      ownerAccountType: "independent_creator" as const,
+      status: "DRAFT" as const,
+      isInternalTest: true,
+    };
+    const archivedTitle = {
+      ownerUserId: "creator-a",
+      ownerAccountType: "independent_creator" as const,
+      status: "DRAFT" as const,
+      archivedAt: "2026-12-09T00:00:00.000Z",
+    };
+    assert.equal(canReadTitle(creator(), testTitle), false);
+    assert.equal(canReadTitle(studio(), testTitle), false);
+    assert.equal(canReadTitle(admin(), testTitle), true);
+    assert.equal(canReadTitle(viewer(), testTitle), false);
+    assert.equal(canReadTitle(creator(), archivedTitle), false);
+    assert.equal(canReadTitle(superAdmin(), archivedTitle), true);
+  });
+});

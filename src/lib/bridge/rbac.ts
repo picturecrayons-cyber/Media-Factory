@@ -18,6 +18,7 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
   ],
   admin: [
     "title.read_catalog",
+    "title.internal_test.manage",
     "service.quote_create",
     "service.order_create",
     "service.fulfill",
@@ -208,9 +209,10 @@ export function assertPermission(actor: Actor, permission: Permission): void {
 
 export function canReadTitle(
   actor: Actor,
-  title: { ownerUserId: string; status: TitleStatus; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
+  title: { ownerUserId: string; status: TitleStatus; ownerAccountType?: AccountType; ownerOrganizationId?: string | null; isInternalTest?: boolean; archivedAt?: string | null },
 ): boolean {
   if (!actor.emailVerified) return false;
+  if (title.isInternalTest || title.archivedAt) return hasPermission(actor, "title.internal_test.manage");
   if (
     (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
     !actor.internalRole
@@ -222,11 +224,11 @@ export function canReadTitle(
 
 export function canMutateTitle(
   actor: Actor,
-  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
+  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null; isInternalTest?: boolean; archivedAt?: string | null },
   ownerPermission: Permission,
   staffPermission: Permission,
 ): boolean {
-  if (!actor.emailVerified) return false;
+  if (!actor.emailVerified || title.isInternalTest || title.archivedAt) return false;
   if (actor.internalRole) return hasPermission(actor, staffPermission);
   return (
     (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
@@ -236,11 +238,11 @@ export function canMutateTitle(
 
 export function canOperateOnTitle(
   actor: Actor,
-  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
+  title: { ownerUserId: string; ownerAccountType?: AccountType; ownerOrganizationId?: string | null; isInternalTest?: boolean; archivedAt?: string | null },
   ownerPermission: Permission,
   staffPermission: Permission | null = null,
 ): boolean {
-  if (!actor.emailVerified) return false;
+  if (!actor.emailVerified || title.isInternalTest || title.archivedAt) return false;
   if (actor.internalRole) return staffPermission ? hasPermission(actor, staffPermission) : false;
   return (
     (title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title)) &&
