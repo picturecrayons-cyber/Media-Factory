@@ -82,8 +82,8 @@ function harness(
       ];
     if (query.includes("from bridge_rights_grants")) return grants;
     if (query.includes("as qc_ok")) return [{ qc_ok: true, legal_ok: true }];
-    if (query.includes("from bridge_title_evidence_requirements")) return [evidenceCounts];
     if (query.includes("from bridge_title_gate_certifications")) return [gates];
+    if (query.includes("from bridge_title_evidence_requirements")) return [evidenceCounts];
     if (query.includes("select id from bridge_titles")) return [title];
     if (query.includes("select id from loop_titles"))
       return existing ? [{ id: "loop-existing" }] : [];
@@ -110,8 +110,8 @@ function harness(
     "./session": { requireVerifiedActor: async () => ({ userId: "operator", emailVerified: true }) },
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
-    "./title-evidence-policy": evidencePolicy,
     "./rights-coverage": rights,
+    "./title-evidence-policy": evidencePolicy,
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
@@ -142,8 +142,8 @@ const grant = {
   window_end: null,
   exclusivity: "NON_EXCLUSIVE",
 };
+const data = {
   bridgeTitleId: "cb8c141dc72d727a53a4f35d8851e100",
-  bridgeTitleId: "title-1",
   destination: "CRAYONS_LOOP",
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
@@ -223,6 +223,8 @@ test("publication requires all four release certifications", async () => {
     assert.equal(h.writes.length, 0);
   }
 });
+
+
 test("Loop publication requires every title evidence requirement to be VERIFIED", async () => {
   for (const evidenceCounts of [
     { total: 0, verified: 0 },
@@ -236,8 +238,6 @@ test("Loop publication requires every title evidence requirement to be VERIFIED"
     assert.equal(h.writes.length, 0);
   }
 });
-
-
 
 test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () => {
   const valid = {
