@@ -8,6 +8,7 @@ import { assertNotDevUser } from "./guards";
 import { canAccessDashboard } from "./rbac";
 import { writeAudit } from "./audit";
 import { bridgeEnv } from "./env";
+import { splitProviderFeeAndTax } from "./tvod-reconciliation-policy";
 
 const periodInput = z.object({
   titleId: z.string().min(8),
@@ -342,15 +343,6 @@ export const listTvodSettlementDocuments = createServerFn({ method: "GET" })
     `;
     return { documents };
   });
-
-export function splitProviderFeeAndTax(feePaise: number, taxPaise: number) {
-  if (
-    !Number.isSafeInteger(feePaise) || feePaise < 0 ||
-    !Number.isSafeInteger(taxPaise) || taxPaise < 0 ||
-    feePaise < taxPaise
-  ) return null;
-  return { feeExcludingTaxPaise: feePaise - taxPaise, taxPaise };
-}
 
 const settlementEvidenceInput = z.object({
   snapshotId: z.string().uuid(),
