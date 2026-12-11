@@ -41,12 +41,14 @@ grant all privileges on table public.bridge_title_operational_assignments to pos
 
 -- A narrowly scoped read helper. It grants no ownership, mutation, evidence,
 -- review, licensing, finance, publication, asset, or playback capability.
-create or replace function bridge_private.has_title_operational_access(p_title_id text)
+-- Use auth.uid() and the identity-link table directly so this helper is
+-- portable across the canonical replay schema and the Testing schema.
+create or replace function private.bridge_has_title_operational_access(p_title_id text)
 returns boolean
 language sql
 stable
 security definer
-set search_path to 'pg_catalog', 'public', 'bridge_private'
+set search_path to ''
 set row_security = off
 as $function$
   select exists (
@@ -54,26 +56,28 @@ as $function$
     from public.bridge_title_operational_assignments a
     join public.bridge_profiles p on p.user_id = a.assignee_user_id
     where a.title_id = p_title_id
-      and a.assignee_user_id = bridge_private.current_user_id()
       and a.status = 'ACTIVE'
       and p.email_verified = true
       and p.internal_role is null
       and p.account_type in ('independent_creator', 'studio')
+      and (
+        a.assignee_user_id = (select auth.uid())::text
+        or exists (
+          select 1
+          from public.bridge_loop_identity_links l
+          where l.bridge_user_id = a.assignee_user_id
+            and l.auth_user_id = (select auth.uid())
+        )
+      )
   );
 $function$;
 
-revoke all on function bridge_private.has_title_operational_access(text) from public, anon;
-grant execute on function bridge_private.has_title_operational_access(text) to authenticated, service_role;
+revoke all on function private.bridge_has_title_operational_access(text) from public, anon;
+grant execute on function private.bridge_has_title_operational_access(text) to authenticated, service_role;
 
--- Add the operational grant to title-row SELECT only. Do not broaden
--- bridge_private.can_manage_title() or any asset/evidence policies.
-drop policy if exists bridge_titles_authorized_select on public.bridge_titles;
-create policy bridge_titles_authorized_select
+drop policy if exists bridge_titles_operational_assignment_select on public.bridge_titles;
+create policy bridge_titles_operational_assignment_select
   on public.bridge_titles
   for select
   to authenticated
-  using (
-    bridge_private.can_read_title(id)
-    or private.bridge_has_verified_title_claim(id)
-    or bridge_private.has_title_operational_access(id)
-  );
+  using (private.bridge_has_title_operational_access(id));
