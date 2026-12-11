@@ -41,7 +41,7 @@ type Workflow = {
     legal_review_decision: string | null;
     legal_reviewed_at: string | null;
   }>;
-  legal?: { status: string; reviewed_at: string } | null;
+  legal?: { status: string; reviewed_at: string | null; grantIds?: string[] } | null;
   qc?: {
     status: string;
     reviewed_at?: string;
