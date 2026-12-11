@@ -165,7 +165,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const readiness = deriveTitleReadiness({
     qcMatchesCurrentAssets: qcReady,
     activeGrantMatchesTitleLanguage: Boolean(matchingGrant),
-    worldwideScopeVerified: Boolean(matchingGrant?.territories?.includes("WORLDWIDE")),
+    territoryScopeVerified: Boolean(matchingGrant && matchingGrant.territories?.length > 0),
     legalApprovalMatchesGrant: false,
     independentReviewerAssigned: false,
     ownershipDocumentVerified: false,
