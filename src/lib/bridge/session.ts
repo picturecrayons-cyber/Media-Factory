@@ -3,7 +3,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import type { AccountType, InternalRole, Permission } from "./types";
 import type { Actor } from "./rbac";
-import { assertPermission, canAccessDashboard, isValidInternalRoleAssignment, workspaceHome } from "./rbac";
+import { assertPermission, canAccessDashboard, isValidInternalRoleAssignment, shouldResolveStudioOrganizationScope, workspaceHome } from "./rbac";
 import { PRODUCT_NAME, LEGAL_OWNER, PRODUCTION_DOMAIN } from "./canonical";
 import { integrationStatus } from "./env";
 import { assertNotDevUser } from "./guards";
@@ -35,10 +35,9 @@ function mapRow(r: BridgeProfileRow): BridgeActor {
     internalRole,
   );
   if (!isValidInternalRoleAssignment(r.account_type as AccountType, internalRole)) {
-    // Preserve the valid account workspace, but never inherit a conflicting
-    // Super Admin grant. This is an in-memory fail-closed resolution only;
-    // the stored profile is not changed by session loading.
-    console.warn("[bridge-session] invalid Super Admin/account-type combination; applying account-only permissions", {
+    // Unknown internal-role values fail closed. Valid global roles are
+    // independent of account_type and remain authoritative in RBAC.
+    console.warn("[bridge-session] invalid internal role assignment; applying account-only permissions", {
       userId: r.user_id,
       accountType: r.account_type,
     });
@@ -49,7 +48,7 @@ function mapRow(r: BridgeProfileRow): BridgeActor {
     email: r.email,
     displayName: r.display_name,
     accountType: r.account_type as AccountType,
-    organizationName: r.organization_name,
+    organizationName: r.internal_role ? null : r.organization_name,
     organizationId: r.organization_id,
     internalRole,
     internalRoleAssignmentInvalid,
@@ -61,7 +60,7 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   const sql = await getSql();
 
   // Profile resolution must not depend on optional Studio organization schema.
-  // In particular, the production super-admin profile is an independent_creator.
+  // Global internal roles are independent of business account type.
   const rows = await sql<BridgeProfileRow>`
     select bp.user_id, bp.email, bp.display_name, bp.account_type, bp.organization_name,
       null::text as organization_id, bp.internal_role, bp.email_verified
@@ -70,7 +69,7 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   if (!rows[0]) return null;
 
   const actor = mapRow(rows[0]);
-  if (actor.accountType !== "studio" || !actor.emailVerified) return actor;
+  if (rows[0].internal_role !== null || !shouldResolveStudioOrganizationScope(actor)) return actor;
 
   // Organization scope is an optional, server-resolved capability. If its
   // schema is absent, keep the profile available but do not grant organization
