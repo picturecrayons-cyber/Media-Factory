@@ -202,7 +202,7 @@ export const createTvodReconciliationSnapshot = createServerFn({ method: "POST" 
 
     const amount = (type: string) => ledger.filter((row) => row.entry_type === type).reduce((sum, row) => sum + Number(row.amount_paise), 0);
     const verifiedProvider = providerEvidence.filter((row) => row.verified);
-    const providerFeesFromPayments = verifiedProvider.reduce((sum, row) => sum + Math.max(0, Number(row.feePaise ?? 0) - Number(row.feeTaxPaise ?? 0)), 0);
+    const providerFeesFromPayments = verifiedProvider.reduce((sum, row) => sum + (splitProviderFeeAndTax(Number(row.feePaise), Number(row.feeTaxPaise))?.feeExcludingTaxPaise ?? 0), 0);
     const providerFeeTaxFromPayments = verifiedProvider.reduce((sum, row) => sum + Number(row.feeTaxPaise ?? 0), 0);
     const refundedFromPayments = verifiedProvider.reduce((sum, row) => sum + Number(row.refundedAmountPaise ?? 0), 0);
     const chargebacksFromPayments = payments.reduce((sum, row) => sum + Number(row.chargeback_amount_paise ?? 0), 0);
@@ -342,6 +342,15 @@ export const listTvodSettlementDocuments = createServerFn({ method: "GET" })
     `;
     return { documents };
   });
+
+export function splitProviderFeeAndTax(feePaise: number, taxPaise: number) {
+  if (
+    !Number.isSafeInteger(feePaise) || feePaise < 0 ||
+    !Number.isSafeInteger(taxPaise) || taxPaise < 0 ||
+    feePaise < taxPaise
+  ) return null;
+  return { feeExcludingTaxPaise: feePaise - taxPaise, taxPaise };
+}
 
 const settlementEvidenceInput = z.object({
   snapshotId: z.string().uuid(),
