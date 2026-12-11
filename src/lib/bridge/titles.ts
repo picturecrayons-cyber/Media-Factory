@@ -357,6 +357,7 @@ export const listTitles = createServerFn({ method: "GET" })
     const sql = await getSql();
     let rows: TitleRow[] = [];
     const assignmentRoles = new Map<string, "TITLE_READER" | "TITLE_METADATA_EDITOR">();
+    const ownedTitleIds = new Set<string>();
     if (actor.internalRole && hasPermission(actor, "title.read_catalog")) {
       rows = await listCatalog(sql);
     } else if (actor.accountType === "buyer") {
@@ -394,7 +395,7 @@ export const listTitles = createServerFn({ method: "GET" })
         limit 200
       `;
       for (const row of assignedRows) assignmentRoles.set(row.id, row.assignment_role);
-      const ownedIds = new Set(ownedRows.map((row) => row.id));
+      for (const row of ownedRows) ownedTitleIds.add(row.id);
       const byId = new Map<string, TitleRow>();
       for (const row of assignedRows) byId.set(row.id, row);
       for (const row of ownedRows) byId.set(row.id, row);
@@ -403,7 +404,7 @@ export const listTitles = createServerFn({ method: "GET" })
     return { titles: rows.flatMap((row) => {
       try {
         const mapped = mapTitle(row);
-        const assignmentRole = ownedIds.has(row.id) ? null : assignmentRoles.get(row.id);
+        const assignmentRole = ownedTitleIds.has(row.id) ? null : assignmentRoles.get(row.id);
         return [assignmentRole ? operationalTitleView(mapped, assignmentRole) : mapped];
       } catch (error) {
         console.error("[bridge] skipped unreadable title", row?.id, error);
