@@ -44,12 +44,10 @@ export function NewSubmissionPanel() {
         </button>
       </div>
 
-      {(
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm font-medium">{path === "finished_film" ? "Finished Film" : "Story / Concept"}</p>
-          <button type="button" onClick={() => setPath("none")} className="text-xs text-muted underline">Change submission type</button>
-        </div>
-      ) : null}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm font-medium">{path === "finished_film" ? "Finished Film" : "Story / Concept"}</p>
+        <button type="button" onClick={() => setPath("none")} className="text-xs text-muted underline">Change submission type</button>
+      </div>
 
       {path === "finished_film" && (
         <div className="mt-6 border-t border-line pt-6">
