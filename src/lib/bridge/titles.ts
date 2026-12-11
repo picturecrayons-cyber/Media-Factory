@@ -45,17 +45,16 @@ function asIso(v: string | Date | null | undefined): string {
   return v instanceof Date ? v.toISOString() : String(v);
 }
 
-function operationalTitleView(title: BridgeTitle) {
-  const {
-    ownerUserId: _ownerUserId,
-    ownerAccountType: _ownerAccountType,
-    ownerOrganizationId: _ownerOrganizationId,
-    posterKey: _posterKey,
-    masterKey: _masterKey,
-    licensingFeePaise: _licensingFeePaise,
-    ...visible
-  } = title;
-  return visible;
+function operationalTitleView(title: BridgeTitle): BridgeTitle {
+  // Preserve the public DTO shape while redacting canonical owner identifiers
+  // and every private asset key from the assigned operational account.
+  return {
+    ...title,
+    ownerUserId: "",
+    ownerOrganizationId: null,
+    posterKey: null,
+    masterKey: null,
+  };
 }
 
 export function mapTitle(r: TitleRow): BridgeTitle {
