@@ -10,14 +10,14 @@ import { listTitles } from "@/lib/bridge/titles";
 
 export type CreatorSection = "overview" | "titles" | "add-title" | "assets" | "activity" | "statements";
 
-const NAV: { label: string; to: string; section: CreatorSection }[] = [
+const NAV = [
   { label: "Overview", to: "/creator", section: "overview" },
   { label: "My Titles", to: "/creator/titles", section: "titles" },
   { label: "Add Title", to: "/creator/add-title", section: "add-title" },
   { label: "Assets & Review", to: "/creator/assets", section: "assets" },
   { label: "Activity", to: "/creator/activity", section: "activity" },
   { label: "Statements", to: "/creator/statements", section: "statements" },
-];
+] as const;
 
 const LIVE = new Set(["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"]);
 const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"]);
@@ -27,16 +27,16 @@ export function CreatorWorkspacePage({ section }: { section: CreatorSection }) {
     <RequireBridge allow="creator">
       {(actor) => (
         <BridgeShell actor={actor} title="Creator workspace">
-          <CreatorWorkspaceContent section={section} actorName={actor.displayName} />
+          <CreatorWorkspaceContent section={section} actorName={actor.displayName} userId={actor.userId} organizationId={actor.organizationId} />
         </BridgeShell>
       )}
     </RequireBridge>
   );
 }
 
-function CreatorWorkspaceContent({ section, actorName }: { section: CreatorSection; actorName: string }) {
+function CreatorWorkspaceContent({ section, actorName, userId, organizationId }: { section: CreatorSection; actorName: string; userId: string; organizationId?: string | null }) {
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles", "creator-workspace"],
+    queryKey: ["bridge-titles", userId, organizationId ?? null],
     queryFn: () => listTitles(),
     staleTime: 30_000,
     gcTime: 5 * 60_000,
