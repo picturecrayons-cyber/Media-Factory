@@ -260,3 +260,8 @@ export function workspaceHome(actor: Actor): string {
   if (actor.accountType === "investor") return "/investor";
   return "/";
 }
+
+/** Only the appointed Legal Reviewer may inspect and decide private legal evidence. */
+export function canRecordLegalEvidenceReview(actor: Actor): boolean {
+  return actor.emailVerified && actor.internalRole === "legal_reviewer" && hasPermission(actor, "title.rights_review");
+}

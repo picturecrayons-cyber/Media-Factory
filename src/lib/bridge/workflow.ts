@@ -165,6 +165,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
 
     const sql = await getSql();
     const canReadLegal = canReadLegalReviewData(actor);
+    const canReadPrivateEvidence = actor.internalRole === "legal_reviewer";
     const canReadQc = canReadQcReviewData(actor);
     const ownerProfile = canReadLegal ? await sql<{
       display_name: string;
@@ -213,7 +214,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       }>;
     }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
 
-    const documents = canReadLegal ? await sql<{
+    const documents = canReadPrivateEvidence ? await sql<{
       document_id: string;
       evidence_type: string;
       document_type: string;
@@ -237,6 +238,27 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       where dl.title_id=${data.titleId}
       order by dl.created_at desc` : [];
 
+    const productionAssets = canReadPrivateEvidence ? await sql<{
+      document_id: string;
+      category: string;
+      file_name: string;
+      file_size: number;
+      content_type: string | null;
+      has_recorded_uploader: boolean;
+      created_at: string | Date;
+      legal_review_decision: string | null;
+      legal_reviewed_at: string | Date | null;
+    }>`select a.id::text as document_id,a.category,a.file_name,a.file_size,a.content_type,
+        (a.uploaded_by is not null) as has_recorded_uploader,a.created_at,
+        latest.decision as legal_review_decision,latest.reviewed_at as legal_reviewed_at
+      from bridge_production_assets a
+      left join lateral (
+        select decision,reviewed_at from bridge_legal_evidence_reviews
+        where title_id=a.title_id and source_kind='production_asset' and document_id=a.id::text
+        order by reviewed_at desc limit 1
+      ) latest on true
+      where a.title_id=${data.titleId}
+      order by a.created_at desc` : [];
     const qcFindings = canReadQc ? await sql<{
       status: string;
       reviewed_at: string | Date;
@@ -274,6 +296,12 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         verified_at: document.verified_at ? safeIsoDate(document.verified_at) : null,
         revoked_at: document.revoked_at ? safeIsoDate(document.revoked_at) : null,
         legal_reviewed_at: document.legal_reviewed_at ? safeIsoDate(document.legal_reviewed_at) : null,
+      })),
+      productionAssets: productionAssets.map((asset) => ({
+        ...asset,
+        file_size: Number(asset.file_size),
+        created_at: safeIsoDate(asset.created_at),
+        legal_reviewed_at: asset.legal_reviewed_at ? safeIsoDate(asset.legal_reviewed_at) : null,
       })),
       qc: canReadQc && qcFindings[0]
         ? { ...qcFindings[0], reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString() }
