@@ -10,6 +10,7 @@ import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
 import { isTitleEvidenceChecklistReady } from "./title-evidence-policy";
+import { isTitleCommercialTermsValid } from "./workflow-policy";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -215,22 +216,7 @@ export async function verifyDistributionPreflight(
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
   const isJananam = title.id === "cb8c141dc72d727a53a4f35d8851e100";
-  const sharesAreComplete =
-    Number.isFinite(commercialTerms?.rightsOwnerSharePct) &&
-    Number.isFinite(commercialTerms?.distributorSharePct) &&
-    Number(commercialTerms?.rightsOwnerSharePct) >= 0 &&
-    Number(commercialTerms?.distributorSharePct) >= 0 &&
-    Number(commercialTerms?.rightsOwnerSharePct) + Number(commercialTerms?.distributorSharePct) === 100;
-  const jananamTermsMatch =
-    commercialTerms?.rightsOwnerSharePct === 80 &&
-    commercialTerms?.distributorSharePct === 20 &&
-    commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
-  const commercialTermsValid =
-    Boolean(commercialTerms) &&
-    sharesAreComplete &&
-    commercialTerms?.exploitationModel === "TVOD" &&
-    Boolean(commercialTerms?.agreementVersion) &&
-    (!isJananam || jananamTermsMatch);
+  const commercialTermsValid = isTitleCommercialTermsValid(title.id, commercialTerms);
   if (!commercialTermsValid) {
     reasons.push(isJananam
       ? "Jananam's approved TVOD agreement requires 80% rights holder / 20% Crayons Loop."
@@ -397,22 +383,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
         const isJananam = r.id === "cb8c141dc72d727a53a4f35d8851e100";
-        const sharesAreComplete =
-          Number.isFinite(commercialTerms?.rightsOwnerSharePct) &&
-          Number.isFinite(commercialTerms?.distributorSharePct) &&
-          Number(commercialTerms?.rightsOwnerSharePct) >= 0 &&
-          Number(commercialTerms?.distributorSharePct) >= 0 &&
-          Number(commercialTerms?.rightsOwnerSharePct) + Number(commercialTerms?.distributorSharePct) === 100;
-        const commercialTermsValid =
-          Boolean(commercialTerms) &&
-          sharesAreComplete &&
-          commercialTerms?.exploitationModel === "TVOD" &&
-          Boolean(commercialTerms?.agreementVersion) &&
-          (!isJananam || (
-            commercialTerms?.rightsOwnerSharePct === 80 &&
-            commercialTerms?.distributorSharePct === 20 &&
-            commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1"
-          ));
+        const commercialTermsValid = isTitleCommercialTermsValid(r.id, commercialTerms);
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
