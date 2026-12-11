@@ -340,10 +340,13 @@ describe("title-scoped operational assignments", () => {
     for (const permission of [
       "title.approve", "title.rights_review", "title.qc_review", "title.license",
       "title.negotiate", "title.deliver", "finance.read", "finance.record_settlement",
-      "asset.sign_upload", "asset.sign_download", "loop.publish", "loop.revoke",
-      "loop.certify_playback",
+      "loop.publish", "loop.revoke", "loop.certify_playback",
     ] as const) {
       assert.equal(hasPermission(assigned, permission), false, permission);
     }
+    const foreignTitle = { ownerUserId: "canonical-owner", status: "DRAFT" as const };
+    assert.equal(canOperateOnTitle(assigned, foreignTitle, "asset.sign_upload"), false);
+    assert.equal(canOperateOnTitle(assigned, foreignTitle, "asset.sign_download"), false);
+    assert.equal(canMutateTitle(assigned, foreignTitle, "title.update_own", "title.license"), false);
   });
 });
