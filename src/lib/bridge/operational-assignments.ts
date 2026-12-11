@@ -28,8 +28,21 @@ export async function getOperationalAssignmentRole(
   return rows[0]?.assignment_role ?? null;
 }
 
-function requireSuperAdmin(actor: Awaited<ReturnType<typeof requireVerifiedActor>>) {
-  if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
+async function requireSuperAdmin(
+  actor: Awaited<ReturnType<typeof requireVerifiedActor>>,
+  action: "grant" | "revoke",
+  entityId?: string,
+) {
+  if (actor.internalRole !== "super_admin") {
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: `title.operational_assignment.${action}_denied`,
+      entityType: "bridge_title_operational_assignment",
+      entityId: entityId ?? null,
+      metadata: { reason: "super_admin_required" },
+    });
+    throw new Error("Super Admin access required");
+  }
 }
 
 export const grantTitleOperationalAssignment = createServerFn({ method: "POST" })
@@ -43,13 +56,22 @@ export const grantTitleOperationalAssignment = createServerFn({ method: "POST" }
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    requireSuperAdmin(actor);
+    await requireSuperAdmin(actor, "grant", data.titleId);
     const sql = await getSql();
 
     const [title] = await sql<{ id: string }>`
       select id from bridge_titles where id = ${data.titleId} limit 1
     `;
-    if (!title) throw new Error("Title not found");
+    if (!title) {
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "title.operational_assignment.grant_denied",
+        entityType: "bridge_title",
+        entityId: data.titleId,
+        metadata: { reason: "title_not_found" },
+      });
+      throw new Error("Title not found");
+    }
 
     const [assignee] = await sql<{
       user_id: string;
@@ -66,6 +88,16 @@ export const grantTitleOperationalAssignment = createServerFn({ method: "POST" }
       assignee.internal_role !== null ||
       !["independent_creator", "studio"].includes(assignee.account_type)
     ) {
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "title.operational_assignment.grant_denied",
+        entityType: "bridge_title",
+        entityId: data.titleId,
+        metadata: {
+          assigneeUserId: data.assigneeUserId,
+          reason: "assignee_not_eligible",
+        },
+      });
       throw new Error("Assignee must be a verified Creator or Studio account with no internal role");
     }
 
@@ -73,8 +105,9 @@ export const grantTitleOperationalAssignment = createServerFn({ method: "POST" }
       const [existing] = await tx<{
         id: string;
         assignment_role: OperationalAssignmentRole;
+        reason: string;
       }>`
-        select id, assignment_role
+        select id, assignment_role, reason
         from bridge_title_operational_assignments
         where title_id = ${data.titleId}
           and assignee_user_id = ${data.assigneeUserId}
@@ -115,6 +148,8 @@ export const grantTitleOperationalAssignment = createServerFn({ method: "POST" }
           titleId: data.titleId,
           assigneeUserId: data.assigneeUserId,
           assignmentRole: data.assignmentRole,
+          previousAssignmentRole: existing?.assignment_role ?? null,
+          previousReason: existing?.reason ?? null,
           reason: data.reason,
         },
       }, tx);
@@ -131,7 +166,7 @@ export const revokeTitleOperationalAssignment = createServerFn({ method: "POST" 
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    requireSuperAdmin(actor);
+    await requireSuperAdmin(actor, "revoke", data.assignmentId);
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const [assignment] = await tx<{
@@ -146,8 +181,26 @@ export const revokeTitleOperationalAssignment = createServerFn({ method: "POST" 
         where id = ${data.assignmentId}
         for update
       `;
-      if (!assignment) throw new Error("Assignment not found");
-      if (assignment.status !== "ACTIVE") throw new Error("Assignment is already revoked");
+      if (!assignment) {
+        await writeAudit({
+          actorUserId: actor.userId,
+          action: "title.operational_assignment.revoke_denied",
+          entityType: "bridge_title_operational_assignment",
+          entityId: data.assignmentId,
+          metadata: { reason: "assignment_not_found" },
+        }, tx);
+        throw new Error("Assignment not found");
+      }
+      if (assignment.status !== "ACTIVE") {
+        await writeAudit({
+          actorUserId: actor.userId,
+          action: "title.operational_assignment.revoke_denied",
+          entityType: "bridge_title_operational_assignment",
+          entityId: assignment.id,
+          metadata: { titleId: assignment.title_id, assigneeUserId: assignment.assignee_user_id, reason: "already_revoked" },
+        }, tx);
+        throw new Error("Assignment is already revoked");
+      }
 
       await tx`
         update bridge_title_operational_assignments
