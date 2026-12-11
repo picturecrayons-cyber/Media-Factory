@@ -450,7 +450,7 @@ export const updateTitle = createServerFn({ method: "POST" })
       throw new Error("Forbidden");
     // Owners may correct descriptive metadata at any lifecycle stage, but cannot
     // use this exception to change commercial terms or other title-control fields.
-    const metadataKeys = new Set(["id", "nameMl", "synopsis", "language", "year", "runtimeMinutes", "contentType", "countryOfOrigin", "releaseDate", "director", "producer", "cast"]);
+    const metadataKeys = new Set(["id", "nameMl", "synopsis", "language", "masterLanguage", "year", "runtimeMinutes", "contentType", "countryOfOrigin", "releaseDate", "director", "producer", "cast"]);
     if (owns && Object.keys(data).some((key) => !metadataKeys.has(key))) {
       throw new Error("Only descriptive metadata can be edited after title submission.");
     }
