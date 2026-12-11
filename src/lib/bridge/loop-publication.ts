@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
+import { bridgeEnv } from "@/lib/bridge/env";
 import { loopStageType } from "@/lib/bridge/loop-lanes";
 import { assertPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
@@ -124,9 +125,11 @@ export async function verifyDistributionPreflight(
     reasons.push("Loop requires WORLDWIDE TVOD with explicit start and end dates.");
 
 
-  // 1. QC, current asset mapping and OCI provenance verification.
+  // 1. QC, current asset mapping and exact OCI Primary delivery provenance.
   if (!title.master_key) reasons.push('Technical QC master video asset is missing.');
   if (!title.poster_key) reasons.push('Consumer catalog poster asset is missing.');
+  const expectedBucket = bridgeEnv.ociBucket() ?? '';
+  if (!expectedBucket) reasons.push('Bridge OCI Primary bucket is not configured for this environment.');
   const assetChecks = await sql<{
     poster_asset_found: boolean;
     poster_oci_verified: boolean;
@@ -136,19 +139,24 @@ export async function verifyDistributionPreflight(
     select
       exists(select 1 from bridge_assets a
         where a.title_id = ${titleId}
-          and a.kind in ('poster','poster_vertical','poster_horizontal','thumbnail')
+          and a.kind in ('poster','poster_vertical')
           and (a.s3_key = ${title.poster_key} or a.verified_object_key = ${title.poster_key})
       ) as poster_asset_found,
       exists(select 1 from bridge_assets a
         where a.title_id = ${titleId}
-          and a.kind in ('poster','poster_vertical','poster_horizontal','thumbnail')
+          and a.kind in ('poster','poster_vertical')
           and (a.s3_key = ${title.poster_key} or a.verified_object_key = ${title.poster_key})
-          and a.storage_provider ilike '%OCI%'
-          and a.storage_bucket is not null
-          and a.verified_object_key is not null
+          and a.storage_provider = 'OCI'
+          and a.storage_bucket = ${expectedBucket}
           and a.storage_verified_at is not null
-          and coalesce(a.checksum_sha256, a.content_sha256) ~ '^[0-9a-f]{64}$'
-          and upper(coalesce(a.storage_business_state,'')) in ('ACTIVE','AVAILABLE','READY')
+          and a.checksum_sha256 ~ '^[a-f0-9]{64}$'
+          and a.byte_size > 0
+          and upper(coalesce(a.storage_business_state,'')) = 'ACTIVE'
+          and upper(coalesce(a.restore_state,'')) = 'READY'
+          and coalesce(a.legal_hold,false) = false
+          and coalesce(a.commercial_hold,false) = false
+          and a.verified_object_key is not null
+          and lower(coalesce(a.content_type,'')) like 'image/%'
       ) as poster_oci_verified,
       exists(select 1 from bridge_assets a
         where a.title_id = ${titleId} and a.kind = 'master'
@@ -157,19 +165,24 @@ export async function verifyDistributionPreflight(
       exists(select 1 from bridge_assets a
         where a.title_id = ${titleId} and a.kind = 'master'
           and (a.s3_key = ${title.master_key} or a.verified_object_key = ${title.master_key})
-          and a.storage_provider ilike '%OCI%'
-          and a.storage_bucket is not null
-          and a.verified_object_key is not null
+          and a.storage_provider = 'OCI'
+          and a.storage_bucket = ${expectedBucket}
           and a.storage_verified_at is not null
-          and coalesce(a.checksum_sha256, a.content_sha256) ~ '^[0-9a-f]{64}$'
-          and upper(coalesce(a.storage_business_state,'')) in ('ACTIVE','AVAILABLE','READY')
+          and a.checksum_sha256 ~ '^[a-f0-9]{64}$'
+          and a.byte_size > 0
+          and upper(coalesce(a.storage_business_state,'')) = 'ACTIVE'
+          and upper(coalesce(a.restore_state,'')) = 'READY'
+          and coalesce(a.legal_hold,false) = false
+          and coalesce(a.commercial_hold,false) = false
+          and a.verified_object_key is not null
+          and (lower(coalesce(a.content_type,'')) like 'video/%' or lower(coalesce(a.content_type,'')) in ('application/vnd.apple.mpegurl','application/x-mpegurl'))
       ) as master_oci_verified
   `;
   const assets = assetChecks[0];
   if (title.poster_key && !assets?.poster_asset_found) reasons.push('Current poster key is not linked to a matching Bridge poster asset record.');
-  else if (title.poster_key && !assets?.poster_oci_verified) reasons.push('Poster asset lacks verified OCI provider, bucket, object key, active state and SHA-256 checksum provenance.');
+  else if (title.poster_key && !assets?.poster_oci_verified) reasons.push('Poster does not satisfy the OCI Primary bucket, checksum, restore, hold and content-type delivery contract.');
   if (title.master_key && !assets?.master_asset_found) reasons.push('Current master key is not linked to a matching Bridge master asset record.');
-  else if (title.master_key && !assets?.master_oci_verified) reasons.push('Master asset lacks verified OCI provider, bucket, object key, active state and SHA-256 checksum provenance.');
+  else if (title.master_key && !assets?.master_oci_verified) reasons.push('Master does not satisfy the OCI Primary bucket, checksum, restore, hold and playable content-type delivery contract.');
 
   // 2. Rights readiness verification
   const validRightsStatuses = [
