@@ -157,9 +157,6 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     // Therefore the UI must not promote an accepted note into independent clearance.
     independentLegalReviewerVerified: false,
   });
-  const galleryEligibleCount = assets.filter((asset) =>
-    asset.verified && ["master", "screener", "poster", "poster_vertical", "poster_horizontal", "thumbnail"].includes(asset.kind),
-  ).length;
 
   return (
     <div className="space-y-5">
