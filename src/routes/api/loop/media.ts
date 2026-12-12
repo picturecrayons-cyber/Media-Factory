@@ -269,6 +269,16 @@ export const Route = createFileRoute("/api/loop/media")({
             manifest_sha256: string | null;
             manifest_byte_size: number | string | null;
             manifest_title_id: string | null;
+            primary_manifest_verified: boolean;
+            recovery_bucket: string | null;
+            recovery_object_key: string | null;
+            recovery_object_status: string | null;
+            recovery_copy_type: string | null;
+            recovery_object_verified_at: string | Date | null;
+            recovery_object_etag: string | null;
+            recovery_object_sha256: string | null;
+            recovery_object_byte_size: number | string | null;
+            recovery_manifest_verified: boolean;
           };
           let assetRows: AssetRow[];
           if (input.role === "MASTER" && publication.master_key) {
@@ -278,11 +288,31 @@ export const Route = createFileRoute("/api/loop/media")({
                      a.legal_hold, a.commercial_hold, o.status as storage_object_status, o.copy_type as storage_copy_type,
                      o.verified_at as storage_object_verified_at, o.etag as storage_object_etag,
                      o.sha256 as storage_object_sha256, o.byte_size as storage_object_byte_size,
-                     f.sha256 as manifest_sha256, f.byte_size as manifest_byte_size, s.title_id as manifest_title_id
+                     f.sha256 as manifest_sha256, f.byte_size as manifest_byte_size, s.title_id as manifest_title_id,
+                     exists (
+                       select 1 from bridge_dit_copy_verifications cv
+                       join bridge_dit_ingest_sessions cs on cs.id = cv.session_id
+                       where cv.session_id = o.session_id and cv.copy_type = 'PRIMARY' and cv.verified is true
+                         and cv.manifest_sha256 = cs.source_manifest_sha256
+                         and cv.file_count = cs.source_file_count and cv.total_bytes = cs.source_total_bytes
+                     ) as primary_manifest_verified,
+                     ro.bucket_name as recovery_bucket, ro.object_key as recovery_object_key,
+                     ro.status as recovery_object_status, ro.copy_type as recovery_copy_type,
+                     ro.verified_at as recovery_object_verified_at, ro.etag as recovery_object_etag,
+                     ro.sha256 as recovery_object_sha256, ro.byte_size as recovery_object_byte_size,
+                     exists (
+                       select 1 from bridge_dit_copy_verifications cv
+                       join bridge_dit_ingest_sessions cs on cs.id = cv.session_id
+                       where cv.session_id = o.session_id and cv.copy_type = 'RECOVERY' and cv.verified is true
+                         and cv.manifest_sha256 = cs.source_manifest_sha256
+                         and cv.file_count = cs.source_file_count and cv.total_bytes = cs.source_total_bytes
+                     ) as recovery_manifest_verified
               from bridge_assets a
               join bridge_dit_storage_objects o on o.id = a.storage_object_id
               join bridge_dit_ingest_sessions s on s.id = o.session_id and s.title_id = a.title_id
               join bridge_dit_ingest_files f on f.session_id = o.session_id and f.relative_path = o.relative_path
+              left join bridge_dit_storage_objects ro
+                on ro.session_id = o.session_id and ro.relative_path = o.relative_path and ro.copy_type = 'RECOVERY'
               where a.title_id = ${input.bridgeTitleId} and a.kind = 'master'
                 and o.copy_type = 'PRIMARY' and o.status = 'VERIFIED' and o.verified_at is not null and o.etag is not null
                 and lower(o.sha256) = lower(f.sha256) and o.byte_size = f.byte_size
@@ -296,11 +326,31 @@ export const Route = createFileRoute("/api/loop/media")({
                      a.legal_hold, a.commercial_hold, o.status as storage_object_status, o.copy_type as storage_copy_type,
                      o.verified_at as storage_object_verified_at, o.etag as storage_object_etag,
                      o.sha256 as storage_object_sha256, o.byte_size as storage_object_byte_size,
-                     f.sha256 as manifest_sha256, f.byte_size as manifest_byte_size, s.title_id as manifest_title_id
+                     f.sha256 as manifest_sha256, f.byte_size as manifest_byte_size, s.title_id as manifest_title_id,
+                     exists (
+                       select 1 from bridge_dit_copy_verifications cv
+                       join bridge_dit_ingest_sessions cs on cs.id = cv.session_id
+                       where cv.session_id = o.session_id and cv.copy_type = 'PRIMARY' and cv.verified is true
+                         and cv.manifest_sha256 = cs.source_manifest_sha256
+                         and cv.file_count = cs.source_file_count and cv.total_bytes = cs.source_total_bytes
+                     ) as primary_manifest_verified,
+                     ro.bucket_name as recovery_bucket, ro.object_key as recovery_object_key,
+                     ro.status as recovery_object_status, ro.copy_type as recovery_copy_type,
+                     ro.verified_at as recovery_object_verified_at, ro.etag as recovery_object_etag,
+                     ro.sha256 as recovery_object_sha256, ro.byte_size as recovery_object_byte_size,
+                     exists (
+                       select 1 from bridge_dit_copy_verifications cv
+                       join bridge_dit_ingest_sessions cs on cs.id = cv.session_id
+                       where cv.session_id = o.session_id and cv.copy_type = 'RECOVERY' and cv.verified is true
+                         and cv.manifest_sha256 = cs.source_manifest_sha256
+                         and cv.file_count = cs.source_file_count and cv.total_bytes = cs.source_total_bytes
+                     ) as recovery_manifest_verified
               from bridge_assets a
               join bridge_dit_storage_objects o on o.id = a.storage_object_id
               join bridge_dit_ingest_sessions s on s.id = o.session_id and s.title_id = a.title_id
               join bridge_dit_ingest_files f on f.session_id = o.session_id and f.relative_path = o.relative_path
+              left join bridge_dit_storage_objects ro
+                on ro.session_id = o.session_id and ro.relative_path = o.relative_path and ro.copy_type = 'RECOVERY'
               where a.title_id = ${input.bridgeTitleId}
                 and o.copy_type = 'PRIMARY' and o.status = 'VERIFIED' and o.verified_at is not null and o.etag is not null
                 and lower(o.sha256) = lower(f.sha256) and o.byte_size = f.byte_size
@@ -315,11 +365,31 @@ export const Route = createFileRoute("/api/loop/media")({
                      a.legal_hold, a.commercial_hold, o.status as storage_object_status, o.copy_type as storage_copy_type,
                      o.verified_at as storage_object_verified_at, o.etag as storage_object_etag,
                      o.sha256 as storage_object_sha256, o.byte_size as storage_object_byte_size,
-                     f.sha256 as manifest_sha256, f.byte_size as manifest_byte_size, s.title_id as manifest_title_id
+                     f.sha256 as manifest_sha256, f.byte_size as manifest_byte_size, s.title_id as manifest_title_id,
+                     exists (
+                       select 1 from bridge_dit_copy_verifications cv
+                       join bridge_dit_ingest_sessions cs on cs.id = cv.session_id
+                       where cv.session_id = o.session_id and cv.copy_type = 'PRIMARY' and cv.verified is true
+                         and cv.manifest_sha256 = cs.source_manifest_sha256
+                         and cv.file_count = cs.source_file_count and cv.total_bytes = cs.source_total_bytes
+                     ) as primary_manifest_verified,
+                     ro.bucket_name as recovery_bucket, ro.object_key as recovery_object_key,
+                     ro.status as recovery_object_status, ro.copy_type as recovery_copy_type,
+                     ro.verified_at as recovery_object_verified_at, ro.etag as recovery_object_etag,
+                     ro.sha256 as recovery_object_sha256, ro.byte_size as recovery_object_byte_size,
+                     exists (
+                       select 1 from bridge_dit_copy_verifications cv
+                       join bridge_dit_ingest_sessions cs on cs.id = cv.session_id
+                       where cv.session_id = o.session_id and cv.copy_type = 'RECOVERY' and cv.verified is true
+                         and cv.manifest_sha256 = cs.source_manifest_sha256
+                         and cv.file_count = cs.source_file_count and cv.total_bytes = cs.source_total_bytes
+                     ) as recovery_manifest_verified
               from bridge_assets a
               join bridge_dit_storage_objects o on o.id = a.storage_object_id
               join bridge_dit_ingest_sessions s on s.id = o.session_id and s.title_id = a.title_id
               join bridge_dit_ingest_files f on f.session_id = o.session_id and f.relative_path = o.relative_path
+              left join bridge_dit_storage_objects ro
+                on ro.session_id = o.session_id and ro.relative_path = o.relative_path and ro.copy_type = 'RECOVERY'
               where a.title_id = ${input.bridgeTitleId} and a.kind = 'trailer'
                 and o.copy_type = 'PRIMARY' and o.status = 'VERIFIED' and o.verified_at is not null and o.etag is not null
                 and lower(o.sha256) = lower(f.sha256) and o.byte_size = f.byte_size
@@ -352,7 +422,18 @@ export const Route = createFileRoute("/api/loop/media")({
             liveObject.byteSize !== Number(asset.byte_size) ||
             !liveObject.etag ||
             liveObject.etag !== asset.storage_object_etag
-          ) return Response.json({ error: "OCI object no longer matches verified read-back evidence" }, { status: 404 });
+          ) return Response.json({ error: "OCI Primary object no longer matches verified read-back evidence" }, { status: 404 });
+
+          const liveRecoveryObject = await verifyObject(
+            asset.recovery_object_key!,
+            asset.content_type,
+            asset.recovery_bucket!,
+          );
+          if (
+            liveRecoveryObject.byteSize !== Number(asset.byte_size) ||
+            !liveRecoveryObject.etag ||
+            liveRecoveryObject.etag !== asset.recovery_object_etag
+          ) return Response.json({ error: "OCI Recovery object no longer matches verified read-back evidence" }, { status: 404 });
 
           const upstream = await fetchObjectResponse(objectKey, bucket, range || undefined);
           if (!upstream.ok || !upstream.body) {
