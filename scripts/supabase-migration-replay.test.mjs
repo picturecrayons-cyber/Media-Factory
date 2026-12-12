@@ -61,13 +61,25 @@ for (const [label, databaseUrl] of rejectedTargets) {
   });
 }
 
-test("Super Admin account-type integrity is replayed as an isolated candidate migration", () => {
+test("Global Super Admin is Studio-only and unique; Independent Creator cannot hold it", () => {
   const migrationName = "20261212070622_bridge_profile_super_admin_account_type_integrity_20261212.sql";
   const migrationSource = readFileSync(
     new URL(`../supabase/migrations/${migrationName}`, import.meta.url),
     "utf8",
   );
+
   assert.ok(replaySource.includes(migrationName));
-  assert.match(migrationSource, /internal_role = 'super_admin'[\s\S]*?account_type <> 'independent_creator'/);
-  assert.match(migrationSource, /bridge_profiles_super_admin_account_type_chk/);
+  assert.match(
+    migrationSource,
+    /where internal_role = 'super_admin'[\s\S]*?and account_type <> 'studio'/,
+  );
+  assert.match(
+    migrationSource,
+    /internal_role is distinct from 'super_admin'[\s\S]*?account_type = 'studio'/,
+  );
+  assert.match(
+    migrationSource,
+    /create unique index if not exists bridge_profiles_single_global_super_admin_uidx[\s\S]*?where internal_role = 'super_admin'/,
+  );
+  assert.doesNotMatch(migrationSource, /account_type = 'independent_creator'/);
 });
