@@ -715,6 +715,25 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       if (preflight.rightsGrantId !== activeLicense.rights_grant_id) {
         throw new Error("Publication rights grant does not match the approved title licence.");
       }
+      const [destinationApproval] = await sql<{
+        status: string;
+        authorized_by: string | null;
+        approver_role: string | null;
+      }>`
+        select d.status,d.authorized_by,p.internal_role as approver_role
+        from bridge_title_license_destinations d
+        left join bridge_profiles p on p.user_id=d.authorized_by
+        where d.license_id=${activeLicense.id} and d.title_id=${data.bridgeTitleId}
+          and d.destination='CRAYONS_LOOP' limit 1
+        for update of d
+      `;
+      if (
+        destinationApproval?.status !== "AUTHORIZED" ||
+        destinationApproval.approver_role !== "super_admin" ||
+        !destinationApproval.authorized_by
+      ) {
+        throw new Error("Separate Super Admin destination authorization is required before Loop publication.");
+      }
       if (
         !data.windowStart || !data.windowEnd ||
         new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
@@ -828,14 +847,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           revoked_at=null,metadata=excluded.metadata,rights_grant_id=excluded.rights_grant_id,
           title_license_id=excluded.title_license_id,updated_at=now()
       `;
-      await sql`insert into bridge_title_license_destinations(
-        license_id,title_id,destination,status,authorized_by,authorized_at,metadata
-      ) values (
-        ${activeLicense.id},${title.id},'CRAYONS_LOOP','AUTHORIZED',${actor.userId},now(),
-        ${JSON.stringify({loopTitleId,rightsGrantId:preflight.rightsGrantId,authorizationVersion:1})}::jsonb
-      ) on conflict (license_id,destination) do update set
-        status='AUTHORIZED',authorization_version=bridge_title_license_destinations.authorization_version+1,
-        authorized_by=excluded.authorized_by,authorized_at=now(),revoked_at=null,metadata=excluded.metadata,updated_at=now()`;
+      // Destination authorization is recorded separately before this publication action.
       // Create a title-scoped package only after Bridge has authorized the destination.
       // The database trigger rechecks licence, grant, QC, Legal and evidence gates.
       const [packageVersion] = await sql<{ next_version: number }>`select coalesce(max(package_version),0)+1 as next_version
