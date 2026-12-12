@@ -156,8 +156,12 @@ export async function verifyDistributionPreflight(
     select exists(select 1 from bridge_qc_cases q where q.title_id=${titleId} and q.status='PASSED'
       and q.reviewer_findings->0->>'masterKey'=${title.master_key}
       and q.reviewer_findings->0->>'posterKey'=${title.poster_key}) as qc_ok,
-    exists(select 1 from bridge_legal_cases l where l.title_id=${titleId} and l.status='APPROVED'
-      and l.evidence->0->>'grantId'=${rightsGrantId}) as legal_ok
+    exists(select 1 from bridge_legal_cases l
+      join bridge_profiles reviewer on reviewer.user_id=l.reviewed_by
+      where l.title_id=${titleId} and l.status='APPROVED'
+        and l.evidence->0->>'grantId'=${rightsGrantId}
+        and reviewer.internal_role='legal_reviewer'
+        and reviewer.organization_id is distinct from (select owner_organization_id from bridge_titles where id=${titleId})) as legal_ok
   `;
   if (!reviews[0]?.qc_ok) reasons.push("QC approval for the current master and artwork is not verified.");
   if (!reviews[0]?.legal_ok) reasons.push("Grant-specific Legal approval is not verified.");
@@ -172,6 +176,7 @@ export async function verifyDistributionPreflight(
       exists (
         select 1
         from bridge_title_licenses l
+        join bridge_rights_grants g on g.id=l.rights_grant_id and g.title_id=l.title_id and g.status='VALID'
         join bridge_creator_documents d on d.id=l.agreement_document_id
         join bridge_title_document_links dl on dl.title_id=l.title_id and dl.document_id=d.id
         join bridge_legal_evidence_reviews r on r.title_id=l.title_id
@@ -180,6 +185,12 @@ export async function verifyDistributionPreflight(
         where l.title_id=${titleId} and l.rights_grant_id=${rightsGrantId}
           and l.status in ('APPROVED','AUTHORIZED')
           and l.owner_accepted_at is not null
+          and l.exclusivity='NON_EXCLUSIVE'
+          and l.rights_owner_share_percent=80 and l.distributor_share_percent=20
+          and l.approved_rights_model='DIGITAL_NON_EXCLUSIVE'
+          and l.approved_term_type='FIXED_TERM'
+          and l.approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED'
+          and l.effective_at=g.window_start and l.expires_at=g.window_end
           and d.status='VERIFIED' and d.revoked_at is null
           and r.decision='ACCEPTED_AS_EVIDENCE'
           and r.reviewed_at=(select max(latest.reviewed_at)
@@ -510,6 +521,9 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") {
+      throw new Error("Only the verified Super Admin may give final Loop publication authorization.");
+    }
     assertPermission(actor, "loop.publish");
 
     if (!data.windowStart || !data.windowEnd) {
