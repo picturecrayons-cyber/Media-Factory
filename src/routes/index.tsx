@@ -31,8 +31,8 @@ function FeaturedFilmsCarousel() {
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">Selected titles from our film catalogue. Licensing enquiries are subject to title-specific rights and availability review.</p>
           </div>
           <div className="hidden shrink-0 gap-2 sm:flex">
-            <Button type="button" variant="outline" size="icon" aria-label="Scroll featured films left" onClick={() => scroll(-1)} className="h-10 w-10 rounded-full border-line">‹</Button>
-            <Button type="button" variant="outline" size="icon" aria-label="Scroll featured films right" onClick={() => scroll(1)} className="h-10 w-10 rounded-full border-line">›</Button>
+            <Button type="button" variant="outline" size="sm" aria-label="Scroll featured films left" onClick={() => scroll(-1)} className="h-10 w-10 rounded-full border-line p-0">‹</Button>
+            <Button type="button" variant="outline" size="sm" aria-label="Scroll featured films right" onClick={() => scroll(1)} className="h-10 w-10 rounded-full border-line p-0">›</Button>
           </div>
         </div>
         <div ref={scroller} className="mt-7 flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-smooth pb-4">
