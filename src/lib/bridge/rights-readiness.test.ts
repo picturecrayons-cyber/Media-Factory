@@ -8,7 +8,7 @@ const grant = (overrides: Record<string, unknown> = {}) => ({
   window_start: "2026-01-01T00:00:00.000Z", window_end: "2030-01-01T00:00:00.000Z",
   exclusivity: "NON_EXCLUSIVE",
   evidence: [
-    { documentId: "agreement-1", agreementReference: "agreement-1", type: "EXECUTED_DISTRIBUTION_AGREEMENT" },
+    { documentId: "agreement-1", agreementReference: "agreement-1", type: "EXECUTED_DISTRIBUTION_AGREEMENT", verificationStatus: "DOCUMENT_VERIFIED_LEGAL_REVIEW_PENDING" },
     { documentId: "ownership-1", ownershipReference: "ownership-1", type: "OWNERSHIP_CHAIN_OF_TITLE" },
     { commercialTerms: {
     rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "v1",
