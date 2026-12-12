@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, canReadLoopPublicationReadiness, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -307,5 +307,24 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
+  });
+});
+
+
+describe("internal Loop publication-readiness desk isolation", () => {
+  it("allows only verified internal staff with catalogue-read permission", () => {
+    for (const account of [creator(), studio(), buyer(), investor()]) {
+      assert.equal(canReadLoopPublicationReadiness(account), false);
+    }
+    for (const staff of [viewer(), qc, legal, finance, admin(), superAdmin()]) {
+      assert.equal(canReadLoopPublicationReadiness(staff), true);
+    }
+    for (const role of ["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin", "super_admin"] as const) {
+      assert.equal(
+        canReadLoopPublicationReadiness(actor(`unverified-${role}`, "independent_creator", role, false)),
+        false,
+        `${role} must remain blocked until email verification`,
+      );
+    }
   });
 });
