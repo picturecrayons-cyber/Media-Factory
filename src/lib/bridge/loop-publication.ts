@@ -161,6 +161,7 @@ export async function verifyDistributionPreflight(
       where l.title_id=${titleId} and l.status='APPROVED'
         and l.evidence->0->>'grantId'=${rightsGrantId}
         and reviewer.internal_role='legal_reviewer'
+        and reviewer.user_id <> (select owner_user_id from bridge_titles where id=${titleId})
         and reviewer.organization_id is distinct from (select owner_organization_id from bridge_titles where id=${titleId})) as legal_ok
   `;
   if (!reviews[0]?.qc_ok) reasons.push("QC approval for the current master and artwork is not verified.");
@@ -183,6 +184,7 @@ export async function verifyDistributionPreflight(
           and r.source_kind='creator_document' and r.document_id=d.id
         join bridge_profiles reviewer on reviewer.user_id=r.reviewer_user_id
         where l.title_id=${titleId} and l.rights_grant_id=${rightsGrantId}
+          and upper(dl.evidence_type) in ('FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT')
           and l.status in ('APPROVED','AUTHORIZED')
           and l.owner_accepted_at is not null
           and l.exclusivity='NON_EXCLUSIVE'
@@ -198,6 +200,7 @@ export async function verifyDistributionPreflight(
             where latest.title_id=r.title_id and latest.source_kind=r.source_kind
               and latest.document_id=r.document_id)
           and reviewer.internal_role='legal_reviewer'
+          and reviewer.user_id <> ${title.owner_user_id}
           and reviewer.organization_id is distinct from ${title.owner_organization_id}
       ) as agreement_ok,
       exists (
