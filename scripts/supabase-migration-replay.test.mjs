@@ -60,3 +60,9 @@ for (const [label, databaseUrl] of rejectedTargets) {
     assert.doesNotMatch(result.stderr, /ECONNREFUSED|ENOTFOUND|ETIMEDOUT/);
   });
 }
+
+test("Super Admin account-type integrity is replayed as an isolated candidate migration", () => {
+  assert.match(replaySource, /20261212090001_bridge_profile_super_admin_account_type_integrity_20261212\.sql/);
+  assert.match(replaySource, /internal_role = 'super_admin'[\s\S]*?account_type <> 'independent_creator'/);
+  assert.match(replaySource, /bridge_profiles_super_admin_account_type_chk/);
+});
