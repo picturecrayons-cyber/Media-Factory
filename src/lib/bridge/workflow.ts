@@ -8,6 +8,7 @@ import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+import type { RightsAssessmentDocument, RightsAssessmentGrant, RightsAssessmentLicense } from "./rights-readiness";
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
@@ -181,8 +182,14 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
           id: string; rights_grant_id: string; status: string; scope: string; exclusivity: string;
           revenue_share_percent: number; term_years: number; effective_at: string | Date;
           expires_at: string | Date; owner_accepted_at: string | Date | null; agreement_version: string;
+          agreement_document_id: string | null; approved_at: string | Date | null; approved_by: string | null;
+          rights_owner_share_percent: number | string | null; distributor_share_percent: number | string | null;
+          approved_rights_model: string | null; approved_term_type: string | null;
+          approved_third_party_distribution_policy: string | null;
         }>`select id,rights_grant_id,status,scope,exclusivity,revenue_share_percent,term_years,
-          effective_at,expires_at,owner_accepted_at,agreement_version
+          effective_at,expires_at,owner_accepted_at,agreement_version,agreement_document_id,approved_at,approved_by,
+          rights_owner_share_percent,distributor_share_percent,approved_rights_model,approved_term_type,
+          approved_third_party_distribution_policy
           from bridge_title_licenses
           where title_id=${data.titleId} and (
             owner_user_id=${actor.userId} or ${canReadLegal}
@@ -254,7 +261,8 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     const legal = canReadLegal ? await sql<{
       status: string;
       reviewed_at: string | Date;
-    }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
+      evidence: Array<Record<string, unknown>>;
+    }>`select status,reviewed_at,evidence from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
 
     return {
       owner: ownerProfile[0] ?? null,
