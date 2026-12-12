@@ -195,7 +195,7 @@ export async function verifyDistributionPreflight(
       reasons.push("Shared Bridge rights evidence assessment is blocked.");
       reasons.push(...rightsAssessment.reasons);
     }
-    const requestedLanguageMatches = rightsRequest.languages.some(
+    const requestedLanguageMatches = rightsRequest.languages.length === 1 && rightsRequest.languages.some(
       (language) => language.trim().toUpperCase() === title.language.trim().toUpperCase(),
     );
     if (!requestedLanguageMatches)
