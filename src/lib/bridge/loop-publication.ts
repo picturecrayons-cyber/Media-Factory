@@ -193,7 +193,7 @@ export async function verifyDistributionPreflight(
         approved_third_party_distribution_policy,effective_at,expires_at
       from bridge_title_licenses where title_id=${titleId} order by created_at desc
     `;
-    const legalRows = await sql<Array<{ status: string; evidence: Array<Record<string, unknown>> }>[number]> `
+    const legalRows = await sql<Array<{ status: string; evidence: Array<{ grantId?: string; note?: string }> | null }>[number]> `
       select status,evidence from bridge_legal_cases where title_id=${titleId} order by created_at desc limit 1
     `;
     const rightsAssessment = assessRightsReadiness({
@@ -455,7 +455,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         `
       : [];
     const legalRows = canReadRightsEvidence
-      ? await sql<{ title_id: string; status: string; evidence: Array<Record<string, unknown>> }>`
+      ? await sql<{ title_id: string; status: string; evidence: Array<{ grantId?: string; note?: string }> | null }>`
           select distinct on (title_id) title_id,status,evidence
           from bridge_legal_cases where title_id = any(${readinessTitleIds}::text[])
           order by title_id,created_at desc
