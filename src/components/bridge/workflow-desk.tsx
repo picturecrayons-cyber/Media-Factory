@@ -367,7 +367,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       ))}
                     </div>
                   ) : null}
-                  <p className="text-xs text-muted">“Recorded” means a value exists in the source record; it does not certify the underlying document. Owner declarations are not substitutes for executed agreements or chain-of-title documents. Owner acceptance, independent legal approval and Loop publication remain separate gates.</p>
+                  <p className="text-xs text-muted">{title.id === "f15e0a5385aaf8365f6ad730de747da0" ? "Recorded means a value exists in the source record; it does not certify the underlying document. The Founder two-gate acknowledgement records the Founder’s own decision; it does not verify missing documents, activate a licence or publish to Loop." : "“Recorded” means a value exists in the source record; it does not certify the underlying document. Owner declarations are not substitutes for executed agreements or chain-of-title documents. Owner acceptance, independent legal approval and Loop publication remain separate gates."}</p>
                 </section>
               ) : null}
 
@@ -472,7 +472,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
 
                         {selectedGrant.status === "DRAFT" && title.status === "RIGHTS_REVIEW" ? (
                           <p className="border-t border-line pt-3 text-xs text-muted">
-                            Direct draft approval is disabled. Legal approval requires the exact owner-accepted licence and independently verified ownership and executed-agreement evidence.
+                            {title.id === "f15e0a5385aaf8365f6ad730de747da0" ? "Founder Gate 1 and Gate 2 record separate internal acknowledgements only. They do not change this DRAFT grant or activate a licence." : "Direct draft approval is disabled. Legal approval requires the exact owner-accepted licence and independently verified ownership and executed-agreement evidence."}
                           </p>
                         ) : null}
                         {selectedGrant.status === "DRAFT" && canAttachDraftEvidence ? (
