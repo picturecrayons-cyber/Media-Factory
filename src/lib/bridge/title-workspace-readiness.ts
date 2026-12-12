@@ -16,6 +16,7 @@ type GrantRecord = {
     commercialTerms?: {
       rightsOwnerSharePct?: number;
       distributorSharePct?: number;
+      exploitationModel?: string;
     };
   }>;
 };
@@ -39,6 +40,7 @@ export function assessTitleWorkspaceReadiness(input: {
   titleLanguage: string;
   masterKey: string | null;
   qc?: QcRecord;
+  qcReviewerVerified?: boolean;
   grants?: GrantRecord[];
   documents?: EvidenceDocument[];
   legalStatus?: string | null;
@@ -46,6 +48,7 @@ export function assessTitleWorkspaceReadiness(input: {
   publicationActive?: boolean;
   now?: number;
   independentLegalReviewerVerified?: boolean;
+  verifiedSuperAdminApproval?: boolean;
 }) {
   if (input.loading || input.error) {
     return {
@@ -57,12 +60,15 @@ export function assessTitleWorkspaceReadiness(input: {
     };
   }
 
-  const qc = input.qc?.status === "PASSED" &&
+  const qcRecordMatchesMaster = input.qc?.status === "PASSED" &&
     Boolean(input.masterKey) &&
-    input.qc.reviewer_findings?.some((finding) => finding.masterKey === input.masterKey)
-    ? "PASS" as WorkspaceGateStatus
-    : input.qc?.status === "ACTION_REQUIRED" || input.qc?.status === "REJECTED"
+    input.qc.reviewer_findings?.some((finding) => finding.masterKey === input.masterKey);
+  const qc = !qcRecordMatchesMaster
+    ? input.qc?.status === "ACTION_REQUIRED" || input.qc?.status === "REJECTED"
       ? "BLOCKED" as WorkspaceGateStatus
+      : "NOT VERIFIED" as WorkspaceGateStatus
+    : input.qcReviewerVerified
+      ? "PASS" as WorkspaceGateStatus
       : "NOT VERIFIED" as WorkspaceGateStatus;
 
   const grants = input.grants ?? [];
@@ -93,24 +99,31 @@ export function assessTitleWorkspaceReadiness(input: {
     }
     if (!grant.territories.length) rightsReasons.push("Grant territory is missing.");
     const terms = grant.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
-    if (terms?.rightsOwnerSharePct !== 80 || terms?.distributorSharePct !== 20) {
-      rightsReasons.push("Executed-agreement commercial terms are not independently evidenced as 80:20.");
+    if (terms?.rightsOwnerSharePct !== 80 || terms?.distributorSharePct !== 20 || terms?.exploitationModel !== "TVOD") {
+      rightsReasons.push("Executed-agreement commercial terms are not independently evidenced as 80:20 TVOD.");
     }
   }
   if (!agreement) rightsReasons.push("A linked, verified, independently accepted agreement is missing.");
   if (!ownership) rightsReasons.push("A linked, verified, independently accepted ownership-chain document is missing.");
   if (input.legalStatus !== "APPROVED") rightsReasons.push("Recorded Legal case is not APPROVED.");
-  if (!rightsReasons.length && !input.independentLegalReviewerVerified) {
-    rightsReasons.push("Independent Legal Reviewer identity is not exposed to this workspace assessment.");
-  }
 
+  const identityReasons: string[] = [];
+  if (!input.independentLegalReviewerVerified) {
+    identityReasons.push("Independent Legal Reviewer identity and approval are NOT VERIFIED.");
+  }
+  if (!input.verifiedSuperAdminApproval) {
+    identityReasons.push("Separate final approval by the verified Global Super Admin is NOT VERIFIED.");
+  }
+  const allRightsReasons = [...rightsReasons, ...identityReasons];
   const rights = rightsReasons.length
-    ? (rightsReasons.some((reason) => reason.includes("not exposed")) ? "NOT VERIFIED" : "BLOCKED") as WorkspaceGateStatus
-    : "PASS" as WorkspaceGateStatus;
+    ? "BLOCKED" as WorkspaceGateStatus
+    : identityReasons.length
+      ? "NOT VERIFIED" as WorkspaceGateStatus
+      : "PASS" as WorkspaceGateStatus;
 
   const licenses = input.licenses ?? [];
   const licensing = rights !== "PASS"
-    ? rights === "NOT VERIFIED" ? "NOT VERIFIED" as WorkspaceGateStatus : "BLOCKED" as WorkspaceGateStatus
+    ? rights
     : licenses.length === 1 && ["APPROVED", "AUTHORIZED"].includes(licenses[0].status) &&
       Boolean(licenses[0].owner_accepted_at) && licenses[0].rights_grant_id === activeGrants[0]?.id
       ? "PASS" as WorkspaceGateStatus
@@ -120,5 +133,5 @@ export function assessTitleWorkspaceReadiness(input: {
     ? licensing
     : input.publicationActive ? "PASS" as WorkspaceGateStatus : "BLOCKED" as WorkspaceGateStatus;
 
-  return { qc, rights, licensing, publish, reasons: rightsReasons };
+  return { qc, rights, licensing, publish, reasons: [...allRightsReasons, ...(qc === "NOT VERIFIED" ? ["QC reviewer identity is NOT VERIFIED."] : [])] };
 }
