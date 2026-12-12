@@ -81,10 +81,8 @@ function ProductionWorkspace({ actor }: { actor: BridgeActor }) {
     onError: (e) => setError(e instanceof Error ? e.message : "Crew assignment failed"),
   });
 
-  const payQuote = async (quoteId: string) => {
-    setError("");
-    const accepted = await acceptServiceQuote({ data: { quoteId } });
-    const paymentOrder = await createServicePaymentOrderFn({ data: { orderId: accepted.orderId, idempotencyKey: crypto.randomUUID() } });
+  const openTestCheckout = async (serviceOrderId: string) => {
+    const paymentOrder = await createServicePaymentOrderFn({ data: { orderId: serviceOrderId, idempotencyKey: "studio-service:" + serviceOrderId } });
     if (!paymentOrder.keyId.startsWith("rzp_test_")) throw new Error("Razorpay Test Mode key required. Live checkout is blocked.");
     await loadRazorpay();
     const RazorpayCheckout = (window as Window & { Razorpay?: new (options: Record<string, unknown>) => { open: () => void } }).Razorpay;
@@ -94,7 +92,7 @@ function ProductionWorkspace({ actor }: { actor: BridgeActor }) {
       amount: paymentOrder.amountPaise,
       currency: paymentOrder.currency,
       name: "Crayons Bridge",
-      description: "Studio production service order",
+      description: "Studio service order · Test Mode",
       order_id: paymentOrder.orderId,
       handler: async (response: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
         try {
@@ -105,9 +103,13 @@ function ProductionWorkspace({ actor }: { actor: BridgeActor }) {
         }
       },
       modal: { ondismiss: () => { void refresh(); } },
-      theme: { color: "#1d4ed8" },
     });
     checkout.open();
+  };
+  const payQuote = async (quoteId: string) => {
+    setError("");
+    const accepted = await acceptServiceQuote({ data: { quoteId } });
+    await openTestCheckout(accepted.orderId);
   };
 
   if (workspace.isPending || titlesQuery.isPending) return <p className="p-6 text-sm text-muted">Loading Studio production workspace…</p>;
@@ -200,7 +202,7 @@ function ProductionWorkspace({ actor }: { actor: BridgeActor }) {
         <h3 className="text-xl font-semibold">Finance & Service Payments</h3><p className="mt-1 text-sm text-muted">Your own approved service quotes and orders. Checkout is restricted to Razorpay Test Mode. Payment completion does not alter QC, rights, legal or publication status.</p>
         <div className="mt-4 space-y-3">
           {(data?.quotes ?? []).map((quote: any) => <div key={quote.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line p-3"><div><p className="text-sm font-semibold">{quote.quote_number}</p><p className="text-xs text-muted">Title {quote.title_id} · {quote.status} · ₹{(Number(quote.total_paise)/100).toFixed(2)}</p></div>{quote.status === "QUOTED" ? <button onClick={() => void payQuote(quote.id).catch((e) => setError(e instanceof Error ? e.message : "Test payment could not start"))} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold">Accept & pay (Test)</button> : null}</div>)}
-          {(data?.orders ?? []).map((order: any) => <div key={order.id} className="rounded-lg border border-line p-3"><p className="text-sm font-semibold">Service order · {order.status}</p><p className="text-xs text-muted">₹{(Number(order.amount_paise)/100).toFixed(2)} · {order.currency} · Refunded ₹{(Number(order.refunded_amount_paise)/100).toFixed(2)}</p></div>)}
+          {(data?.orders ?? []).map((order: any) => <div key={order.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line p-3"><div><p className="text-sm font-semibold">Service order · {order.status}</p><p className="text-xs text-muted">₹{(Number(order.amount_paise)/100).toFixed(2)} · {order.currency} · Refunded ₹{(Number(order.refunded_amount_paise)/100).toFixed(2)}</p></div>{order.status === "PAYMENT_PENDING" ? <button onClick={() => void openTestCheckout(order.id).catch((e) => setError(e instanceof Error ? e.message : "Test checkout could not start"))} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold">Resume Test checkout</button> : null}</div>)}
           {!data?.quotes?.length && !data?.orders?.length ? <p className="text-sm text-muted">No service quotes or orders are associated with this account yet.</p> : null}
         </div>
       </section>
