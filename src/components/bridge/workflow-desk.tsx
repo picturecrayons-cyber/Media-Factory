@@ -486,7 +486,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                       <span aria-label={passed ? "Passed" : "Pending"} className={passed ? "text-emerald-600" : "text-amber-600"}>
                                         {passed ? "✓" : "○"}
                                       </span>
-                                      <span>{label} · {passed ? "Recorded" : "Pending / not recorded"}</span>
+                                      <span>{label} · {passed ? "Verified" : "Pending / blocked"}</span>
                                     </li>
                                   ))}
                                 </ul>
