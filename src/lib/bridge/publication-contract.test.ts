@@ -22,6 +22,7 @@ function harness(
   licenseAvailable = true,
   commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
   evidence = { agreement_ok: true, ownership_ok: true },
+  destinationAuthorized = true,
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
@@ -71,6 +72,8 @@ function harness(
     const query = strings.join("?");
     if (query.includes("agreement_ok") && query.includes("ownership_ok"))
       return [evidence];
+    if (query.includes("from bridge_title_license_destinations"))
+      return destinationAuthorized ? [{ status: "AUTHORIZED", authorized_by: "super-admin", approver_role: "super_admin" }] : [];
     if (query.includes("from bridge_title_licenses"))
       return licenseAvailable ? [license] : [];
     if (query.includes("select id from bridge_qc_cases")) return [{ id: "qc-1" }];
@@ -109,7 +112,7 @@ function harness(
     "@/lib/auth/middleware": { authMiddleware: {} },
     "@/lib/db": { getSql: async () => sql },
     "./rbac": { assertPermission: () => { if (!allowed) throw new Error("Forbidden"); } },
-    "./session": { requireVerifiedActor: async () => ({ userId: "operator", emailVerified: true }) },
+    "./session": { requireVerifiedActor: async () => ({ userId: "operator", emailVerified: true, internalRole: "super_admin" }) },
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
@@ -130,7 +133,7 @@ function harness(
       return modules[name];
     },
   });
-  return { authorize: exports.authorizeLoopPublication, writes };
+  return { authorize: exports.authorizeLoopPublication, approve: exports.approveLoopPublication, writes };
 }
 
 const grant = {
@@ -186,6 +189,24 @@ test("new and existing publications emit the status accepted by the Loop catalog
   }
 });
 
+
+test("Super Admin destination approval is recorded separately and does not publish", async () => {
+  const h = harness([grant]);
+  const result = await h.approve({ context, data: { bridgeTitleId: "title-1" } });
+  assert.equal((result as { status: string }).status, "AUTHORIZED_FOR_PUBLICATION");
+  assert.ok(h.writes.some((write) => write.query.includes("insert into bridge_title_license_destinations")));
+  assert.equal(h.writes.some((write) => write.query.includes("insert into loop_titles")), false);
+  assert.equal(h.writes.some((write) => write.query.includes("insert into bridge_loop_publications")), false);
+});
+
+test("Loop publication is blocked until a separate Super Admin destination approval exists", async () => {
+  const h = harness([grant], true, false, undefined, true, undefined, undefined, false);
+  await assert.rejects(
+    h.authorize({ context, data }),
+    /Separate Super Admin destination authorization is required/,
+  );
+  assert.equal(h.writes.length, 0);
+});
 
 test("publication fails closed without an owner-consented Bridge licence", async () => {
   const h = harness([grant], true, false, undefined, false);
