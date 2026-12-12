@@ -168,7 +168,14 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   // A VALID lifecycle label is not sufficient for Loop publication. The current
   // workflow DTO does not expose independently verified reviewer identities or
   // a separate Global Super Admin final-approval record, so fail closed here.
-  const valid: (typeof grants)[number] | undefined = undefined;
+  type PublicationCandidate = {
+    territories: string[];
+    languages: string[];
+    window_start: string;
+    window_end: string;
+    evidence: GrantEvidenceRecord[];
+  };
+  const valid: PublicationCandidate | undefined = undefined;
   const pub = publication.data?.publication;
   const button = (label: string, run: () => Promise<unknown>, disabled = false) => (
     <button
