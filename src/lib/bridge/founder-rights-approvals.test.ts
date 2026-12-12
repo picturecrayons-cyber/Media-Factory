@@ -35,7 +35,12 @@ function loadPolicy() {
   return exports;
 }
 
-const { evaluateFounderLegalScope } = loadPolicy();
+const evaluateFounderLegalScope = loadPolicy().evaluateFounderLegalScope as (
+  title: object,
+  grant: object,
+  grants: object[],
+  now?: number,
+) => string[];
 const title = {
   id: "pranayam-1947",
   name: "Pranayam 1947",

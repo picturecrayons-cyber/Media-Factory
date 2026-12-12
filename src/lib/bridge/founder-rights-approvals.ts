@@ -8,6 +8,8 @@ import { loadTitle } from "./titles";
 
 export type FounderApprovalGate = "OWNERSHIP" | "LEGAL_SCOPE";
 
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+type JsonObject = { [key: string]: JsonValue };
 type EvidenceEntry = Record<string, unknown>;
 type RightsGrant = {
   id: string;
@@ -33,7 +35,7 @@ type ApprovalRow = {
   id: string;
   grant_id: string;
   approval_gate: FounderApprovalGate;
-  scope_snapshot: Record<string, unknown>;
+  scope_snapshot: JsonObject;
   note: string;
   approved_by: string;
   approved_at: string | Date;
@@ -315,7 +317,7 @@ export const recordFounderRightsApproval = createServerFn({ method: "POST" })
       if (!grant) throw new Error("Rights grant not found for this title.");
       if (grant.status !== "DRAFT") throw new Error("Founder approval is only available for a DRAFT rights grant.");
 
-      let scopeSnapshot: Record<string, unknown>;
+      let scopeSnapshot: JsonObject;
       if (data.gate === "OWNERSHIP") {
         if (!declarationEvidence(grant)) {
           throw new Error("The existing Founder ownership declaration must be present in this grant's evidence before Gate 1.");
