@@ -337,7 +337,7 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
       select id, language, name from bridge_titles where id = ${data.bridgeTitleId} limit 1
     `;
     const title = titleRows[0];
-    if (!title) return { eligible: false, reasons: ["Bridge title record does not exist."], request: null };
+    if (!title) return { eligible: false, reasons: ["Bridge title record does not exist."], request: null, destinationAuthorization: { authorized: false } };
 
     const grants = await sql<BridgeRightsGrant>`
       select id, status, territories, languages, media, window_start, window_end, exclusivity
@@ -377,6 +377,7 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
         reasons: ["No current VALID Bridge grant covers WORLDWIDE TVOD in the title's original language with an explicit active window."],
         title,
         request: null,
+        destinationAuthorization: { authorized: false },
       };
     }
 
