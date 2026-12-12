@@ -545,6 +545,66 @@ try {
     console.log(`[migration-replay] applied candidate ${name} to local replay DB only`);
   }
 
+  // Assert the candidate Global Super Admin migration's actual database
+  // postconditions. Source-regex tests alone are not sufficient: inspect the
+  // constraints/index created by PostgreSQL and check the resulting rows.
+  const superAdminPolicy = await client.query(`
+    select
+      exists (
+        select 1
+        from pg_constraint c
+        join pg_class t on t.oid = c.conrelid
+        join pg_namespace n on n.oid = t.relnamespace
+        where n.nspname = 'public'
+          and t.relname = 'bridge_profiles'
+          and c.conname = 'bridge_profiles_super_admin_account_type_chk'
+          and c.contype = 'c'
+          and c.convalidated
+          and position('super_admin' in pg_get_constraintdef(c.oid)) > 0
+          and position('studio' in pg_get_constraintdef(c.oid)) > 0
+      ) as studio_only_check_valid,
+      exists (
+        select 1
+        from pg_index i
+        join pg_class idx on idx.oid = i.indexrelid
+        join pg_class tbl on tbl.oid = i.indrelid
+        join pg_namespace n on n.oid = tbl.relnamespace
+        where n.nspname = 'public'
+          and tbl.relname = 'bridge_profiles'
+          and idx.relname = 'bridge_profiles_single_global_super_admin_uidx'
+          and i.indisunique
+          and i.indisvalid
+          and i.indisready
+          and pg_get_expr(i.indpred, i.indrelid) ilike '%super_admin%'
+      ) as single_super_admin_unique_index_valid,
+      (
+        select count(*)::int
+        from public.bridge_profiles
+        where internal_role = 'super_admin'
+          and account_type <> 'studio'
+      ) as non_studio_super_admin_count,
+      (
+        select count(*)::int
+        from public.bridge_profiles
+        where internal_role = 'super_admin'
+      ) as global_super_admin_count
+  `);
+  const policyState = superAdminPolicy.rows[0];
+  if (
+    !policyState?.studio_only_check_valid ||
+    !policyState?.single_super_admin_unique_index_valid ||
+    policyState.non_studio_super_admin_count !== 0 ||
+    policyState.global_super_admin_count > 1
+  ) {
+    throw new Error(
+      "Global Super Admin database postcondition verification failed: " +
+        JSON.stringify(policyState),
+    );
+  }
+  console.log(
+    "[migration-replay] verified Studio-only CHECK, valid unique partial index, zero non-Studio Super Admins, and at most one Global Super Admin",
+  );
+
   // Production's current Bridge Data API security baseline is not fully
   // represented by the 69-row migration ledger. Recreate it locally after
   // replay from read-only Production catalog evidence only.
