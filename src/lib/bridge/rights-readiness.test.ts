@@ -59,6 +59,14 @@ test("owner consent does not substitute for independent licence approval", () =>
   assert.equal(result.evidenceVerified, true);
   assert.equal(result.ready, false);
 });
+test("non-TVOD exploitation cannot satisfy the Loop rights gate", () => {
+  const nonTvod = grant({ evidence: [{
+    commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "SVOD", agreementVersion: "v1" },
+  }]});
+  const result = assess({ grants: [nonTvod] });
+  assert.equal(result.ready, false);
+  assert.match(result.reasons.join(" "), /must be TVOD/i);
+});
 test("conflicting commercial terms block readiness", () => {
   const conflicted = grant({ evidence: [
     { commercialTerms: { rightsOwnerSharePct: 79, distributorSharePct: 21, exploitationModel: "TVOD", agreementVersion: "v1" } },
