@@ -153,7 +153,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       })
     : null;
   const rightsReady = Boolean(rightsAssessment?.ready);
-  const readinessLabel = reviewQ.isError ? "READINESS UNAVAILABLE" :
+  const readinessLabel = reviewQ.isPending ? "CHECKING READINESS" : reviewQ.isError ? "READINESS UNAVAILABLE" :
     title.status === "LICENSING_READY" && !rightsReady ? "EVIDENCE PENDING" : title.status.replaceAll("_", " ");
   const distributionReady = Boolean(
     pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
