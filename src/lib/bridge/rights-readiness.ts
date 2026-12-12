@@ -44,7 +44,9 @@ export function assessRightsReadiness(input: {
 
   const validGrants = input.grants.filter((grant) => upper(grant.status) === "VALID");
   const grantResults = validGrants.map((grant) => {
-    const evidence = Array.isArray(grant.evidence)\n      ? grant.evidence.filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")\n      : [];
+    const evidence = Array.isArray(grant.evidence)
+      ? grant.evidence.filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")
+      : [];
     const grantReasons: string[] = [];
     const languages = Array.isArray(grant.languages) ? grant.languages.map(upper) : [];
     const territories = Array.isArray(grant.territories) ? grant.territories.map(upper) : [];
@@ -70,7 +72,8 @@ export function assessRightsReadiness(input: {
           ["OWNERSHIP_CHAIN_OF_TITLE", "CHAIN_OF_TITLE"].includes(upper(document.document_type));
       return input.documents.find((document) =>
         typeMatch(document) && upper(document.status) === "VERIFIED" && Boolean(document.verified_at) && !document.revoked_at &&
-        upper(document.legal_review_decision) === "ACCEPTED_AS_EVIDENCE" &&\n        upper(document.legal_review_source_kind) === "CREATOR_DOCUMENT");
+        upper(document.legal_review_decision) === "ACCEPTED_AS_EVIDENCE" &&
+        upper(document.legal_review_source_kind) === "CREATOR_DOCUMENT");
     };
     const agreement = acceptedDocument("agreement");
     const ownership = acceptedDocument("ownership");
