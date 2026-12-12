@@ -111,6 +111,13 @@ export function isValidInternalRoleAssignment(accountType: AccountType, internal
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
+/** Internal Bridge publication-readiness desk; never available to consumer accounts. */
+export function canReadLoopPublicationReadiness(actor: Actor): boolean {
+  return actor.emailVerified &&
+    Boolean(actor.internalRole) &&
+    hasPermission(actor, "title.read_catalog");
+}
+
 export function canReadLegalReviewData(actor: Actor): boolean {
   // Admin/Super Admin may inspect the internal workstation; only Legal Reviewer
   // and Super Admin receive the dedicated rights-review permission/action.
