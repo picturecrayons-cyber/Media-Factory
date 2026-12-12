@@ -53,6 +53,12 @@ test("verified evidence does not substitute for recorded owner consent", () => {
   assert.equal(result.ownerAccepted, false);
   assert.equal(result.ready, false);
 });
+test("owner consent does not substitute for independent licence approval", () => {
+  const result = assess({ licenses: [{ ...licenses[0], status: "OWNER_ACCEPTED", approved_at: null, approved_by: null }] });
+  assert.equal(result.ownerAccepted, true);
+  assert.equal(result.evidenceVerified, true);
+  assert.equal(result.ready, false);
+});
 test("conflicting commercial terms block readiness", () => {
   const conflicted = grant({ evidence: [
     { commercialTerms: { rightsOwnerSharePct: 79, distributorSharePct: 21, exploitationModel: "TVOD", agreementVersion: "v1" } },
