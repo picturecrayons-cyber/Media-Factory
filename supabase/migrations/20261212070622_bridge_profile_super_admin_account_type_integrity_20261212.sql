@@ -9,7 +9,7 @@ update public.bridge_profiles
 set internal_role = null,
     updated_at = now()
 where internal_role = 'super_admin'
-  and account_type <> 'studio';
+  and account_type is distinct from 'studio';
 
 -- Replace any earlier constraint with the exact intended invariant. This is
 -- idempotent and avoids comparing pg_get_constraintdef() formatting.
@@ -20,7 +20,7 @@ alter table public.bridge_profiles
   add constraint bridge_profiles_super_admin_account_type_chk
   check (
     internal_role is distinct from 'super_admin'
-    or account_type = 'studio'
+    or account_type is not distinct from 'studio'
   );
 
 -- A Global Super Admin is unique across the entire Bridge profile table.
