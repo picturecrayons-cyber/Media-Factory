@@ -51,7 +51,6 @@ function harness(
     approved_third_party_distribution_policy: "BRIDGE_APPROVAL_REQUIRED",
     agreement_document_id: "agreement-1",
     agreement_version: "jananam-digital-nonexclusive-tvod-80-20-v1",
-    agreement_version: "jananam-digital-nonexclusive-tvod-80-20-v1",
   };
   const verifiedAssets = [
     {
