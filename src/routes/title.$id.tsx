@@ -1,4 +1,4 @@
-import { canOperateOnTitle } from "@/lib/bridge/rbac";
+import { canOperateOnTitle, hasPermission } from "@/lib/bridge/rbac";
 import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import { OwnerTitleLicenseDesk } from "@/components/bridge/title-license-desk";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
@@ -20,7 +20,7 @@ import {
   requestAssetDownload,
   requestAssetUpload,
 } from "@/lib/bridge/assets";
-import { getLoopPublication } from "@/lib/bridge/loop-publication";
+import { getLoopPublication, runLoopPublicationPreflight } from "@/lib/bridge/loop-publication";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { MASTER_LANGUAGES, type MasterLanguage } from "@/lib/bridge/types";
 import {
@@ -119,6 +119,12 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: id } }),
     enabled: !buyerView,
   });
+  const publicationPreflightQ = useQuery({
+    queryKey: ["loop-publication-preflight", id],
+    queryFn: () => runLoopPublicationPreflight({ data: { bridgeTitleId: id } }),
+    enabled: !buyerView && hasPermission(actor, "loop.publish"),
+    retry: false,
+  });
 
   const reviewQ = useQuery({
     queryKey: ["title-workflow", id, actor.userId, actor.internalRole ?? actor.accountType],
@@ -142,17 +148,11 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const qcReady =
     reviewQ.data?.qc?.status === "PASSED" &&
     reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey;
-  const legalReady = [
-    "LICENSING_READY",
-    "LIVE_FOR_BUYERS",
-    "IN_NEGOTIATION",
-    "LICENSED",
-    "DELIVERED",
-  ].includes(title.status);
-  const rightsReady =
-    reviewQ.data?.legal?.status === "APPROVED" &&
-    reviewQ.data.grants.some((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
-  const packageReady = Boolean(qcReady && legalReady);
+  // Lifecycle labels and a recorded Legal status are not publication certification.
+  const preflightEligible = publicationPreflightQ.data?.eligible === true;
+  const legalReady = preflightEligible;
+  const rightsReady = preflightEligible;
+  const packageReady = preflightEligible;
   const distributionReady = Boolean(
     pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
   );
@@ -264,10 +264,10 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
               {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
-                <Metric label="Rights" value={rightsReady ? "READY" : "PENDING"} />
-                <Metric label="Licensing" value={legalReady ? "READY" : "PENDING"} />
-                <Metric label="Publish" value={distributionReady ? "LIVE" : packageReady ? "READY" : "PENDING"} />
+                <Metric label="QC" value={qcReady ? "READY" : "NOT VERIFIED"} />
+                <Metric label="Rights" value={publicationPreflightQ.isError ? "NOT VERIFIED" : rightsReady ? "VERIFIED" : publicationPreflightQ.data ? "BLOCKED" : "NOT VERIFIED"} />
+                <Metric label="Licensing" value={publicationPreflightQ.isError ? "NOT VERIFIED" : legalReady ? "VERIFIED" : publicationPreflightQ.data ? "BLOCKED" : "NOT VERIFIED"} />
+                <Metric label="Publish" value={distributionReady ? "LIVE" : packageReady ? "ELIGIBLE FOR SUPER ADMIN APPROVAL" : "BLOCKED / NOT VERIFIED"} />
               </div>
             </>
           ) : null}
