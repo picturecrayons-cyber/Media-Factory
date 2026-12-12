@@ -81,9 +81,9 @@ function harness(
     if (query.includes("select coalesce(max(package_version),0)+1 as next_version")) return [{ next_version: 1 }];
     if (query.includes("insert into bridge_destination_packages")) { writes.push({ query, values }); return [{ id: "destination-package-1" }]; }
     if (query.includes("from bridge_titles")) return [title];
-    if (query.includes("select evidence from bridge_rights_grants"))
+    if (query.includes("from bridge_rights_grants g"))
       return [
-        { evidence: [{ commercialTerms }] },
+        { evidence: [{ commercialTerms }], agreement_version: license.agreement_version },
       ];
     if (query.includes("from bridge_rights_grants")) return grants;
     if (query.includes("as qc_ok")) return [{ qc_ok: true, legal_ok: true }];
