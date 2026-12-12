@@ -62,6 +62,7 @@ const CANDIDATE_MIGRATIONS = new Set([
   "20261210180000_bridge_licensing_manager_role.sql",
   "20261210190000_bridge_studio_production_operations.sql",
   "20261212120000_bridge_evidence_reviewer_discipline_enforcement.sql",
+  "20261212130000_bridge_founder_two_gate_rights_approvals.sql",
 ]);
 const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))

@@ -7,6 +7,7 @@ import {
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
 import { approveBridgeDigitalLicense, attachDraftEvidence } from "@/lib/bridge/title-licensing";
+import { getFounderRightsApprovals, recordFounderRightsApproval } from "@/lib/bridge/founder-rights-approvals";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
@@ -107,6 +108,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     queryFn: () => getTitleWorkflow({ data: { titleId: title.id } }),
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
   });
+  const founderApprovals = useQuery({
+    queryKey: ["founder-rights-approvals", title.id],
+    queryFn: () => getFounderRightsApprovals({ data: { titleId: title.id } }),
+    enabled: actor.internalRole === "super_admin" && title.id === "f15e0a5385aaf8365f6ad730de747da0",
+  });
   const publication = useQuery({
     queryKey: ["loop-pub", title.id],
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
@@ -124,6 +130,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
       setError("");
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["title-workflow", title.id] }),
+        qc.invalidateQueries({ queryKey: ["founder-rights-approvals", title.id] }),
         qc.invalidateQueries({ queryKey: ["bridge-title", title.id] }),
         qc.invalidateQueries({ queryKey: ["loop-pub", title.id] }),
         qc.invalidateQueries({ queryKey: ["bridge-titles"] }),
@@ -364,7 +371,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 </section>
               ) : null}
 
-              {input("Legal review note", note, setNote)}
+              {input(title.id === "f15e0a5385aaf8365f6ad730de747da0" ? "Founder approval note" : "Legal review note", note, setNote)}
               <p className="text-xs text-muted" aria-live="polite">
                 {note.trim().length < 8
                   ? `Enter at least 8 characters (${note.trim().length}/8).`
@@ -373,6 +380,10 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               {Object.entries(grantsByAgreement).map(([reference, agreementGrants]) => {
                 const selectedId = selectedGrantByAgreement[reference] ?? agreementGrants[0]?.id ?? "";
                 const selectedGrant = agreementGrants.find((grant) => grant.id === selectedId) ?? agreementGrants[0];
+                const founderGrantApprovals = founderApprovals.data?.approvals.filter((row) => row.grant_id === selectedGrant?.id) ?? [];
+                const founderOwnershipApproval = founderGrantApprovals.find((row) => row.approval_gate === "OWNERSHIP");
+                const founderLegalScopeApproval = founderGrantApprovals.find((row) => row.approval_gate === "LEGAL_SCOPE");
+                const founderReadiness = founderApprovals.data?.readinessByGrant?.[selectedGrant?.id ?? ""];
                 return (
                   <section key={reference} className="space-y-3 rounded-xl border border-line p-3">
                     <div>
@@ -412,6 +423,53 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           {safeDateLabel(selectedGrant.window_start)} → {safeDateLabel(selectedGrant.window_end)}
                         </p>
                         <p className="break-all text-xs text-muted">Grant record: {selectedGrant.id}</p>
+                        {title.id === "f15e0a5385aaf8365f6ad730de747da0" && actor.internalRole === "super_admin" ? (
+                          <section className="space-y-3 rounded-lg border border-line bg-surface p-3" aria-labelledby="founder-rights-approvals">
+                            <div>
+                              <h4 id="founder-rights-approvals" className="text-sm font-semibold">Founder-controlled rights approvals</h4>
+                              <p className="text-xs text-muted">Both gates are completed separately by the same authenticated Founder account. These acknowledgements do not change the grant status, activate a licence or publish to Loop.</p>
+                            </div>
+                            {founderApprovals.isPending ? <p className="text-xs text-muted">Loading Founder approval history…</p> : null}
+                            {founderApprovals.isError ? <p role="alert" className="text-xs text-red-500">Founder approval history unavailable: {founderApprovals.error.message}</p> : null}
+                            <div className="space-y-3">
+                              <div className="rounded-lg border border-line p-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <strong className="text-sm">Gate 1 — Founder Ownership Approval</strong>
+                                  <span className="text-xs">{founderReadiness?.ownershipCurrent ? "Recorded" : "Pending"}</span>
+                                </div>
+                                <p className="mt-1 text-xs text-muted">Confirms the Founder’s ownership assertion and the existing ownership declaration recorded for this title.</p>
+                                {founderOwnershipApproval ? <p className="mt-1 text-xs text-muted">Latest record: {founderOwnershipApproval.approved_by} · {safeDateLabel(founderOwnershipApproval.approved_at)}</p> : null}
+                                {!founderReadiness?.ownershipDeclarationFound ? <p className="mt-1 text-xs text-amber-600">Blocked: the existing Founder ownership declaration was not found in this grant’s evidence.</p> : null}
+                                {button(
+                                  founderReadiness?.ownershipCurrent ? "Gate 1 recorded" : "Record Gate 1 — Founder Ownership Approval",
+                                  () => recordFounderRightsApproval({ data: { titleId: title.id, grantId: selectedGrant.id, gate: "OWNERSHIP", note } }),
+                                  !founderReadiness?.ownershipDeclarationFound || founderReadiness?.ownershipCurrent || note.trim().length < 8 || founderApprovals.isPending,
+                                )}
+                              </div>
+                              <div className="rounded-lg border border-line p-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <strong className="text-sm">Gate 2 — Founder Legal-Scope Approval</strong>
+                                  <span className="text-xs">{founderReadiness?.legalScopeCurrent ? "Recorded" : "Pending"}</span>
+                                </div>
+                                <p className="mt-1 text-xs text-muted">The same Founder confirms the exact language, territory, Loop platform, exclusivity, revenue split, exploitation model and validity period, accepting responsibility for that internal decision.</p>
+                                {founderLegalScopeApproval ? <p className="mt-1 text-xs text-muted">Latest record: {founderLegalScopeApproval.approved_by} · {safeDateLabel(founderLegalScopeApproval.approved_at)}</p> : null}
+                                {!founderReadiness?.ownershipCurrent ? <p className="mt-1 text-xs text-amber-600">Blocked until Gate 1 is recorded for this exact ownership declaration.</p> : null}
+                                {founderReadiness?.legalScopeBlockers?.length ? (
+                                  <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-amber-600">
+                                    {founderReadiness.legalScopeBlockers.map((blocker) => <li key={blocker}>{blocker}</li>)}
+                                  </ul>
+                                ) : null}
+                                {button(
+                                  founderReadiness?.legalScopeCurrent ? "Gate 2 recorded" : "Record Gate 2 — Founder Legal-Scope Approval",
+                                  () => recordFounderRightsApproval({ data: { titleId: title.id, grantId: selectedGrant.id, gate: "LEGAL_SCOPE", note } }),
+                                  !founderReadiness?.ownershipCurrent || Boolean(founderReadiness?.legalScopeBlockers?.length) || founderReadiness?.legalScopeCurrent || note.trim().length < 8 || founderApprovals.isPending,
+                                )}
+                              </div>
+                            </div>
+                            <p className="text-xs text-muted">A scope change makes the earlier approval stale and requires a new confirmation. No independent Legal Reviewer approval is part of these two Founder gates. Licence activation and Loop publication remain separate, manual release decisions.</p>
+                          </section>
+                        ) : null}
+
                         {selectedGrant.status === "DRAFT" && title.status === "RIGHTS_REVIEW" ? (
                           <p className="border-t border-line pt-3 text-xs text-muted">
                             Direct draft approval is disabled. Legal approval requires the exact owner-accepted licence and independently verified ownership and executed-agreement evidence.
@@ -465,7 +523,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
                               ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
+                              ["Rights grant remains a draft until separately authorized", selectedGrant.status === "DRAFT"],
                             ] as const;
                             return (
                               <>
@@ -487,8 +545,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                 </div>
                                 <p className="text-xs font-medium" role="status">
                                   {checks.every(([, passed]) => passed)
-                                    ? "All required fields are recorded. Documentary verification and Legal approval remain separate gates."
-                                    : "PENDING — do not mark READY until every required item is verified and the verified Super Admin approves."}
+                                    ? "Recorded fields are present. Founder acknowledgements do not activate the licence or authorize Loop publication."
+                                    : "PENDING — resolve missing scope details and conflicting grant records before Founder Gate 2 can be recorded."}
                                 </p>
                               </>
                             );
@@ -505,7 +563,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           if (titleLicense?.status === "PENDING_OWNER_ACCEPTANCE") {
                             return <p className="text-xs text-muted">Waiting for the registered title owner to accept this exact title licence.</p>;
                           }
-                          return titleLicense?.status === "OWNER_ACCEPTED" &&
+                          return title.id !== "f15e0a5385aaf8365f6ad730de747da0" && titleLicense?.status === "OWNER_ACCEPTED" &&
                             hasEvidence &&
                             hasPermission(actor, "title.rights_review") ? (
                               <div className="flex flex-wrap gap-2 border-t border-line pt-3">
