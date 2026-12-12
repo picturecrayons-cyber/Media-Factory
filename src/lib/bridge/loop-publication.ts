@@ -566,6 +566,34 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           hasPoster: Boolean(r.poster_key),
           ready: isReady,
           blockers,
+          qcApproved: Boolean(r.qc_approved),
+          gateStatuses: {
+            ottPreparation: r.ott_preparation_status,
+            packaging: r.packaging_status,
+            curation: r.curation_status,
+            delivery: r.delivery_status,
+          },
+          rightsAssessment: canReadRightsEvidence
+            ? {
+                status: rightsAssessment.status,
+                ready: rightsAssessment.ready,
+                evidenceVerified: rightsAssessment.evidenceVerified,
+                ownerAccepted: rightsAssessment.ownerAccepted,
+                reviewerApproved: rightsAssessment.reviewerApproved,
+                reasons: rightsAssessment.reasons,
+              }
+            : null,
+          rightsGrant: canReadRightsEvidence && titleGrants[0]
+            ? {
+                status: titleGrants[0].status,
+                territories: Array.isArray(titleGrants[0].territories) ? titleGrants[0].territories : [],
+                languages: Array.isArray(titleGrants[0].languages) ? titleGrants[0].languages : [],
+                exclusivity: titleGrants[0].exclusivity,
+                windowStart: iso(titleGrants[0].window_start),
+                windowEnd: iso(titleGrants[0].window_end),
+                commercialTerms: titleGrants[0].evidence?.find((entry) => isRecord(entry.commercialTerms))?.commercialTerms ?? null,
+              }
+            : null,
           publication: r.loop_title_id
             ? {
                 destination: "CRAYONS_LOOP" as const,
