@@ -583,15 +583,15 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                 reasons: rightsAssessment.reasons,
               }
             : null,
-          rightsGrant: canReadRightsEvidence && titleGrants[0]
+          rightsGrant: canReadRightsEvidence && assessedGrant
             ? {
-                status: titleGrants[0].status,
-                territories: Array.isArray(titleGrants[0].territories) ? titleGrants[0].territories : [],
-                languages: Array.isArray(titleGrants[0].languages) ? titleGrants[0].languages : [],
-                exclusivity: titleGrants[0].exclusivity,
-                windowStart: iso(titleGrants[0].window_start),
-                windowEnd: iso(titleGrants[0].window_end),
-                commercialTerms: titleGrants[0].evidence?.find((entry) => isRecord(entry.commercialTerms))?.commercialTerms ?? null,
+                status: assessedGrant.status,
+                territories: Array.isArray(assessedGrant.territories) ? assessedGrant.territories : [],
+                languages: Array.isArray(assessedGrant.languages) ? assessedGrant.languages : [],
+                exclusivity: assessedGrant.exclusivity,
+                windowStart: iso(assessedGrant.window_start),
+                windowEnd: iso(assessedGrant.window_end),
+                commercialTerms: assessedGrant.evidence?.find((entry) => isRecord(entry.commercialTerms))?.commercialTerms ?? null,
               }
             : null,
           publication: r.loop_title_id
