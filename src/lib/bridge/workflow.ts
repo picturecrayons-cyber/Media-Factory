@@ -229,7 +229,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       verified_at: string | Date | null;
       revoked_at: string | Date | null;
       checksum_sha256: string | null;
-      legal_review_decision: string | null;
+      legal_review_decision: string | null;\n      legal_review_source_kind: string | null;
       legal_reviewed_at: string | Date | null;
     }>`select dl.document_id,dl.evidence_type,d.document_type,d.file_name,d.status,
         d.verified_at,d.revoked_at,null::text as checksum_sha256,
