@@ -58,10 +58,21 @@ test("OCI integrity requires a real verified primary read-back whose ETag still 
     storage_copy_type: "PRIMARY", storage_object_verified_at: "2026-12-12T00:00:00.000Z",
     storage_object_etag: "etag", storage_object_sha256: "a".repeat(64), storage_object_byte_size: 100,
     manifest_sha256: "a".repeat(64), manifest_byte_size: 100, manifest_title_id: "title-1",
+    primary_manifest_verified: true,
+    recovery_bucket: "recovery", recovery_object_key: "recovery-key",
+    recovery_object_status: "VERIFIED", recovery_copy_type: "RECOVERY",
+    recovery_object_verified_at: "2026-12-12T00:00:00.000Z", recovery_object_etag: "recovery-etag",
+    recovery_object_sha256: "a".repeat(64), recovery_object_byte_size: 100,
+    recovery_manifest_verified: true,
   };
   assert.equal(hasVerifiedOciReadback(evidence, "title-1"), true);
   assert.equal(hasVerifiedOciReadback({ ...evidence, storage_object_status: "UPLOAD_PENDING" }, "title-1"), false);
   assert.equal(hasVerifiedOciReadback({ ...evidence, storage_object_sha256: "b".repeat(64) }, "title-1"), false);
   assert.equal(hasVerifiedOciReadback({ ...evidence, manifest_title_id: "other-title" }, "title-1"), false);
+  assert.equal(hasVerifiedOciReadback({ ...evidence, recovery_object_status: "UPLOAD_PENDING" }, "title-1"), false);
+  assert.equal(hasVerifiedOciReadback({ ...evidence, recovery_bucket: "primary" }, "title-1"), false);
+  assert.equal(hasVerifiedOciReadback({ ...evidence, recovery_object_sha256: "b".repeat(64) }, "title-1"), false);
+  assert.equal(hasVerifiedOciReadback({ ...evidence, recovery_manifest_verified: false }, "title-1"), false);
   assert.match(route, /verifyObject\(objectKey, asset\.content_type, bucket\)/);
+  assert.match(route, /verifyObject\(asset\.recovery_object_key, asset\.content_type, asset\.recovery_bucket\)/);
 });
