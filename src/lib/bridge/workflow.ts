@@ -233,11 +233,11 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       legal_reviewed_at: string | Date | null;
     }>`select dl.document_id,dl.evidence_type,d.document_type,d.file_name,d.status,
         d.verified_at,d.revoked_at,null::text as checksum_sha256,
-        latest.decision as legal_review_decision,latest.reviewed_at as legal_reviewed_at
+        latest.decision as legal_review_decision,latest.source_kind as legal_review_source_kind,latest.reviewed_at as legal_reviewed_at
       from bridge_title_document_links dl
       join bridge_creator_documents d on d.id=dl.document_id
       left join lateral (
-        select decision,reviewed_at from bridge_legal_evidence_reviews
+        select decision,source_kind,reviewed_at from bridge_legal_evidence_reviews
         where title_id=dl.title_id and document_id=dl.document_id
         order by reviewed_at desc limit 1
       ) latest on true
