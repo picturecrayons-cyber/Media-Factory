@@ -53,6 +53,8 @@ export async function saveLoopLicense(
           commercialTerms: {
             rightsOwnerSharePct: data.rightsOwnerSharePct,
             distributorSharePct: data.distributorSharePct,
+            exploitationModel: "TVOD",
+            agreementVersion: data.agreementVersion ?? data.agreementReference,
           },
         },
       ])}::jsonb,'DRAFT',${actor.userId}) returning id`;

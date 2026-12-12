@@ -9,6 +9,7 @@ import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
+import { commercialTermsAreValidForTitle, commercialTermsBlockerForTitle } from "./workflow-policy";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -195,18 +196,15 @@ export async function verifyDistributionPreflight(
 
   const licenses = rightsGrantId
     ? await sql<{ evidence: Array<{ commercialTerms?: CommercialTermsSummary }> }>`
-    select evidence from bridge_rights_grants where id=${rightsGrantId}
+    select evidence from bridge_rights_grants where id=${rightsGrantId} and title_id=${titleId}
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  if (
-    !commercialTerms ||
-    commercialTerms.rightsOwnerSharePct !== 80 ||
-    commercialTerms.distributorSharePct !== 20 ||
-    commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
-  )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+  const commercialTermsBlocker = commercialTermsBlockerForTitle(
+    title.id,
+    commercialTermsAreValidForTitle(title.id, commercialTerms, rightsRequest?.exploitationModels ?? []),
+  );
+  if (commercialTermsBlocker) reasons.push(commercialTermsBlocker);
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -366,11 +364,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           : null;
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
-        const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
-          commercialTerms?.distributorSharePct === 20 &&
-          commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+        const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id && grant.title_id === r.id)?.evidence?.[0]?.commercialTerms;
+        const commercialTermsValid = commercialTermsAreValidForTitle(r.id, commercialTerms, r.exploitation_models || []);
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -412,7 +407,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        const commercialTermsBlocker = commercialTermsBlockerForTitle(r.id, commercialTermsValid);
+        if (commercialTermsBlocker) blockers.push(commercialTermsBlocker);
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");

@@ -5,7 +5,8 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
-import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
+import * as workflowPolicy from "./workflow-policy.ts";
+import { commercialTermsAreValidForTitle, commercialTermsBlockerForTitle, JANANAM_TITLE_ID, JANANAM_TVOD_AGREEMENT_VERSION, loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
 // No database or AWS requests are made by this harness.
@@ -20,7 +21,7 @@ function harness(
     delivery_status: "READY",
   },
   licenseAvailable = true,
-  commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+  commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "generic-tvod-agreement-v1" },
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
@@ -108,6 +109,7 @@ function harness(
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
+    "./workflow-policy": workflowPolicy,
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
@@ -231,6 +233,7 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
     exclusivity: "NON_EXCLUSIVE",
     agreementReference: "executed-agreement-reference",
     ownershipReference: "verified-ownership-evidence",
+    agreementVersion: JANANAM_TVOD_AGREEMENT_VERSION,
     rightsOwnerSharePct: 80,
     distributorSharePct: 20,
   };
@@ -243,14 +246,58 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
 
 test("Loop publication rejects a wrong revenue split, exploitation model or agreement version", async () => {
   const invalidSnapshots = [
-    { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "FREE", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "wrong-version" },
+    { rightsOwnerSharePct: -1, distributorSharePct: 101, exploitationModel: "TVOD", agreementVersion: "generic-v1" },
+    { rightsOwnerSharePct: 50, distributorSharePct: 49, exploitationModel: "TVOD", agreementVersion: "generic-v1" },
+    { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "FREE", agreementVersion: "generic-v1" },
+    { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: "" },
   ];
   for (const commercialTerms of invalidSnapshots) {
     const h = harness([grant], true, false, undefined, true, commercialTerms);
     await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
     assert.equal(h.writes.length, 0);
   }
+});
+
+
+test("commercial terms are title-scoped and never impose Jananam 80:20 on other films", () => {
+  const jananam = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: JANANAM_TVOD_AGREEMENT_VERSION };
+  assert.equal(commercialTermsAreValidForTitle(JANANAM_TITLE_ID, jananam, ["TVOD"]), true);
+  for (const titleId of ["f15e0a5385aaf8365f6ad730de747da0", "858f0ec5a11bc9acd2e9c20266541a3a", "legacy-film-7"]) {
+    assert.equal(commercialTermsAreValidForTitle(titleId, jananam, ["TVOD"]), false,
+      "Jananam's exact agreement snapshot must not validate against another title");
+    assert.equal(loopLicenseInput.safeParse({
+      titleId, territories: ["WORLDWIDE"], languages: ["Malayalam"],
+      windowStart: "2026-12-08T00:00:00.000Z", windowEnd: "2027-12-08T00:00:00.000Z",
+      exclusivity: "NON_EXCLUSIVE", agreementReference: "other-title-agreement",
+      ownershipReference: "other-title-ownership", rightsOwnerSharePct: 80, distributorSharePct: 20,
+      agreementVersion: JANANAM_TVOD_AGREEMENT_VERSION,
+    }).success, false, "Jananam agreement version cannot be drafted for another title");
+    assert.equal(commercialTermsAreValidForTitle(titleId, { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: "title-specific-agreement-v2" }, ["TVOD"]), true);
+    assert.equal(commercialTermsAreValidForTitle(titleId, { ...jananam, agreementVersion: "" }, ["TVOD"]), false);
+  }
+  assert.equal(commercialTermsAreValidForTitle(JANANAM_TITLE_ID, { ...jananam, rightsOwnerSharePct: 50, distributorSharePct: 50 }, ["TVOD"]), false);
+  assert.equal(commercialTermsAreValidForTitle(JANANAM_TITLE_ID, { ...jananam, agreementVersion: "other-version" }, ["TVOD"]), false);
+  assert.match(commercialTermsBlockerForTitle(JANANAM_TITLE_ID, false) ?? "", /80:20/);
+  for (const titleId of ["f15e0a5385aaf8365f6ad730de747da0", "858f0ec5a11bc9acd2e9c20266541a3a", "legacy-film-7"]) {
+    const blocker = commercialTermsBlockerForTitle(titleId, false) ?? "";
+    assert.doesNotMatch(blocker, /Jananam|80:20|jananam-digital/i,
+      "non-Jananam distribution cards must not display Jananam-specific commercial requirements");
+  }
+  assert.equal(commercialTermsBlockerForTitle("legacy-film-7", true), null);
+  assert.equal(commercialTermsAreValidForTitle("f15e0a5385aaf8365f6ad730de747da0", jananam, ["SVOD"]), false);
+});
+
+test("generic license drafting accepts title-specific splits but enforces a 100 percent total", () => {
+  const base = {
+    titleId: "f15e0a5385aaf8365f6ad730de747da0",
+    territories: ["WORLDWIDE"], languages: ["Telugu"],
+    windowStart: "2026-12-08T00:00:00.000Z", windowEnd: "2027-12-08T00:00:00.000Z",
+    exclusivity: "NON_EXCLUSIVE", agreementReference: "signed-title-specific-agreement",
+    ownershipReference: "verified-title-ownership-reference",
+    rightsOwnerSharePct: 50, distributorSharePct: 50,
+  };
+  assert.equal(loopLicenseInput.safeParse(base).success, true);
+  assert.equal(loopLicenseInput.safeParse({ ...base, rightsOwnerSharePct: 80, distributorSharePct: 20 }).success, true);
+  assert.equal(loopLicenseInput.safeParse({ ...base, rightsOwnerSharePct: 50, distributorSharePct: 49 }).success, false);
+  assert.equal(loopLicenseInput.safeParse({ ...base, titleId: JANANAM_TITLE_ID, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
 });
