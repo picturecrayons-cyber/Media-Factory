@@ -395,11 +395,12 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       limit 200
     `;
 
+    const readinessTitleIds = rows.map((row) => row.id);
     const canReadRightsEvidence = canReadLegalReviewData(actor);
     const grants = canReadRightsEvidence
       ? await sql<BridgeRightsGrant & { title_id: string; evidence: Array<Record<string, unknown>> | null }>` 
           select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
-          from bridge_rights_grants where status = 'VALID'
+          from bridge_rights_grants where status = 'VALID' and title_id = any(${readinessTitleIds}::text[])
         `
       : [];
     const linkedDocuments = canReadRightsEvidence
@@ -415,6 +416,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
             where title_id=dl.title_id and document_id=dl.document_id
             order by reviewed_at desc limit 1
           ) latest on true
+          where dl.title_id = any(${readinessTitleIds}::text[])
         `
       : [];
     const licenses = canReadRightsEvidence
@@ -428,13 +430,14 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           select title_id,id,rights_grant_id,status,agreement_document_id,owner_accepted_at,approved_at,approved_by,
             agreement_version,rights_owner_share_percent,distributor_share_percent,approved_rights_model,
             approved_term_type,approved_third_party_distribution_policy,effective_at,expires_at
-          from bridge_title_licenses
+          from bridge_title_licenses where title_id = any(${readinessTitleIds}::text[])
         `
       : [];
     const legalRows = canReadRightsEvidence
       ? await sql<{ title_id: string; status: string; evidence: Array<Record<string, unknown>> }>`
           select distinct on (title_id) title_id,status,evidence
-          from bridge_legal_cases order by title_id,created_at desc
+          from bridge_legal_cases where title_id = any(${readinessTitleIds}::text[])
+          order by title_id,created_at desc
         `
       : [];
 
