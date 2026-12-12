@@ -9,6 +9,7 @@ import {
 import { approveBridgeDigitalLicense, attachDraftEvidence } from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
+  approveLoopPublication,
   authorizeLoopPublication,
   runLoopPublicationPreflight,
   getLoopPublication,
@@ -126,6 +127,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
         qc.invalidateQueries({ queryKey: ["title-workflow", title.id] }),
         qc.invalidateQueries({ queryKey: ["bridge-title", title.id] }),
         qc.invalidateQueries({ queryKey: ["loop-pub", title.id] }),
+        qc.invalidateQueries({ queryKey: ["loop-publication-preflight", title.id] }),
         qc.invalidateQueries({ queryKey: ["bridge-titles"] }),
         qc.invalidateQueries({ queryKey: ["loop-publication-readiness"] }),
         qc.invalidateQueries({ queryKey: ["bridge-audit"] }),
@@ -583,7 +585,16 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   </ul>
                 </div>
               ) : null}
-              {valid && actor.internalRole === "super_admin" && hasPermission(actor, "loop.publish") && publicationPreflight.data?.eligible
+              {valid && actor.internalRole === "super_admin" && hasPermission(actor, "loop.publish") &&
+                publicationPreflight.data?.eligible &&
+                !publicationPreflight.data.destinationAuthorization?.authorized
+                ? button("Super Admin: authorize Loop publication", () =>
+                    approveLoopPublication({ data: { bridgeTitleId: title.id } }),
+                  )
+                : null}
+              {valid && actor.internalRole === "super_admin" && hasPermission(actor, "loop.publish") &&
+                publicationPreflight.data?.eligible &&
+                publicationPreflight.data.destinationAuthorization?.authorized
                 ? button("Publish approved license to Loop", () =>
                     authorizeLoopPublication({
                       data: {
