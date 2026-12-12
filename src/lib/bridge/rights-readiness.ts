@@ -6,7 +6,8 @@ export type RightsAssessmentGrant = {
 };
 export type RightsAssessmentDocument = {
   document_id: string; evidence_type: string; document_type: string; status: string;
-  verified_at?: string | Date | null; revoked_at: string | Date | null; legal_review_decision: string | null; legal_review_source_kind?: string | null;
+  verified_at?: string | Date | null; revoked_at: string | Date | null;
+  legal_review_decision: string | null; legal_review_source_kind?: string | null;
 };
 export type RightsAssessmentLicense = {
   id: string; rights_grant_id: string; status: string; agreement_document_id: string | null;
@@ -24,6 +25,8 @@ const timestamp = (value: string | Date | null | undefined) => {
   const result = new Date(value).getTime();
   return Number.isFinite(result) ? result : Number.NaN;
 };
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const evidenceText = (entry: Record<string, unknown>) =>
   [entry.type, entry.verificationStatus, entry.note, entry.scope]
     .filter((value): value is string => typeof value === "string")
@@ -37,116 +40,131 @@ export function assessRightsReadiness(input: {
   legal: RightsAssessmentLegal;
   now?: Date;
 }) {
-  const reasons: string[] = [];
   const now = input.now ?? new Date();
   const titleLanguage = upper(input.title.language);
-  if (!titleLanguage) reasons.push("Title language is missing.");
+  const legalEvidence = Array.isArray(input.legal?.evidence)
+    ? input.legal.evidence.filter(isRecord)
+    : [];
+  const legalGrantIds = legalEvidence
+    .map((entry) => typeof entry.grantId === "string" ? entry.grantId : "")
+    .filter(Boolean);
 
   const validGrants = input.grants.filter((grant) => upper(grant.status) === "VALID");
   const grantResults = validGrants.map((grant) => {
-    const evidence = Array.isArray(grant.evidence)
-      ? grant.evidence.filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")
-      : [];
-    const grantReasons: string[] = [];
+    const evidence = Array.isArray(grant.evidence) ? grant.evidence.filter(isRecord) : [];
+    const reasons: string[] = [];
     const languages = Array.isArray(grant.languages) ? grant.languages.map(upper) : [];
     const territories = Array.isArray(grant.territories) ? grant.territories.map(upper) : [];
     const start = timestamp(grant.window_start);
     const end = timestamp(grant.window_end);
-    if (!titleLanguage || !languages.includes(titleLanguage)) grantReasons.push("Grant language does not match the title language.");
-    if (!territories.some((value) => ["WORLDWIDE", "GLOBAL", "ALL", "*"].includes(value))) grantReasons.push("Worldwide territory is not granted.");
-    if (upper(grant.exclusivity) !== "NON_EXCLUSIVE") grantReasons.push("Non-exclusive rights are not confirmed.");
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end <= now.getTime())
-      grantReasons.push("Grant dates are missing, invalid, or expired.");
+    const languageMatches = Boolean(titleLanguage) && languages.includes(titleLanguage);
+    const worldwide = territories.some((value) => ["WORLDWIDE", "GLOBAL", "ALL", "*"].includes(value));
+    const nonExclusive = upper(grant.exclusivity) === "NON_EXCLUSIVE";
+    const validDates = Number.isFinite(start) && Number.isFinite(end) && end > start && end > now.getTime();
 
-    const conflicts = evidence.filter((entry) => {
-      const text = evidenceText(entry);
-      return /conflict|unresolved|contradict|must not be used|pending legal review|not verified/.test(text);
-    });
-    if (conflicts.length) grantReasons.push("Rights evidence contains an unresolved conflict or verification blocker.");
+    if (!titleLanguage) reasons.push("Title language is missing.");
+    if (!languageMatches) reasons.push("Grant language does not match the title language.");
+    if (!worldwide) reasons.push("Worldwide territory is not granted.");
+    if (!nonExclusive) reasons.push("Non-exclusive rights are not confirmed.");
+    if (!validDates) reasons.push("Grant dates are missing, invalid, or expired.");
 
-    const acceptedDocument = (kind: "agreement" | "ownership") => {
-      const typeMatch = (document: RightsAssessmentDocument) => kind === "agreement"
+    const conflicts = evidence.filter((entry) =>
+      /conflict|unresolved|contradict|must not be used|pending legal review|not verified/.test(evidenceText(entry)),
+    );
+    if (conflicts.length) reasons.push("Rights evidence contains an unresolved conflict or verification blocker.");
+
+    const acceptedDocument = (kind: "agreement" | "ownership") => input.documents.find((document) => {
+      const referenced = evidence.some((entry) => kind === "agreement"
+        ? entry.documentId === document.document_id || entry.agreementDocumentId === document.document_id || entry.agreementReference === document.document_id
+        : entry.documentId === document.document_id || entry.ownershipDocumentId === document.document_id || entry.ownershipReference === document.document_id);
+      const typeMatch = kind === "agreement"
         ? ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT", "EXECUTED_DISTRIBUTION_AGREEMENT"].includes(upper(document.evidence_type)) &&
           ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT", "EXECUTED_DISTRIBUTION_AGREEMENT"].includes(upper(document.document_type))
         : ["OWNERSHIP_CHAIN_OF_TITLE", "CHAIN_OF_TITLE"].includes(upper(document.evidence_type)) &&
           ["OWNERSHIP_CHAIN_OF_TITLE", "CHAIN_OF_TITLE"].includes(upper(document.document_type));
-      return input.documents.find((document) => {
-        const referenced = evidence.some((entry) => kind === "agreement"
-          ? entry.documentId === document.document_id || entry.agreementDocumentId === document.document_id || entry.agreementReference === document.document_id
-          : entry.documentId === document.document_id || entry.ownershipDocumentId === document.document_id || entry.ownershipReference === document.document_id);
-        return referenced && typeMatch(document) && upper(document.status) === "VERIFIED" &&
-          Boolean(document.verified_at) && !document.revoked_at &&
-          upper(document.legal_review_decision) === "ACCEPTED_AS_EVIDENCE" &&
-          upper(document.legal_review_source_kind) === "CREATOR_DOCUMENT";
-      });
-    };
+      return referenced && typeMatch && upper(document.status) === "VERIFIED" &&
+        Boolean(document.verified_at) && !document.revoked_at &&
+        upper(document.legal_review_decision) === "ACCEPTED_AS_EVIDENCE" &&
+        upper(document.legal_review_source_kind) === "CREATOR_DOCUMENT";
+    });
     const agreement = acceptedDocument("agreement");
     const ownership = acceptedDocument("ownership");
-    if (!agreement) grantReasons.push("Executed agreement is not linked to this grant, verified and legally accepted as evidence.");
-    if (!ownership) grantReasons.push("Ownership chain is not linked to this grant, verified and legally accepted as evidence.");
+    const documentsVerified = Boolean(agreement && ownership);
+    if (!agreement) reasons.push("Executed agreement is not linked to this grant, verified and legally accepted as evidence.");
+    if (!ownership) reasons.push("Ownership chain is not linked to this grant, verified and legally accepted as evidence.");
 
     const termsEntries = evidence
-      .map((entry) => entry.commercialTerms as Record<string, unknown> | undefined)
-      .filter((terms): terms is Record<string, unknown> => Boolean(terms));
+      .map((entry) => entry.commercialTerms)
+      .filter(isRecord);
     const canonicalTerms = termsEntries[0];
     const termsKey = (terms: Record<string, unknown>) => [
       Number(terms.rightsOwnerSharePct), Number(terms.distributorSharePct),
       upper(terms.exploitationModel), String(terms.agreementVersion ?? "").trim(),
     ].join("|");
-    if (!canonicalTerms || !termsEntries.length) grantReasons.push("Commercial terms are not recorded against the grant.");
-    if (canonicalTerms && (!upper(canonicalTerms.exploitationModel) || !String(canonicalTerms.agreementVersion ?? "").trim()))
-      grantReasons.push("Exploitation model or agreement version is missing from commercial terms.");
-    else if (new Set(termsEntries.map(termsKey)).size !== 1) grantReasons.push("Commercial terms conflict across recorded evidence.");
+    const termsConsistent = termsEntries.length > 0 && new Set(termsEntries.map(termsKey)).size === 1;
     const ownerShare = canonicalTerms ? Number(canonicalTerms.rightsOwnerSharePct) : Number.NaN;
     const distributorShare = canonicalTerms ? Number(canonicalTerms.distributorSharePct) : Number.NaN;
-    if (!Number.isFinite(ownerShare) || !Number.isFinite(distributorShare) ||
-        ownerShare < 0 || distributorShare < 0 || ownerShare + distributorShare !== 100)
-      grantReasons.push("Commercial shares are incomplete or do not total 100%.");
+    const termsComplete = Boolean(canonicalTerms && upper(canonicalTerms.exploitationModel) &&
+      String(canonicalTerms.agreementVersion ?? "").trim());
+    const sharesValid = Number.isFinite(ownerShare) && Number.isFinite(distributorShare) &&
+      ownerShare >= 0 && distributorShare >= 0 && ownerShare + distributorShare === 100;
+    const commercialTermsVerified = termsConsistent && termsComplete && sharesValid;
+    if (!termsEntries.length) reasons.push("Commercial terms are not recorded against the grant.");
+    else if (!termsConsistent) reasons.push("Commercial terms conflict across recorded evidence.");
+    if (!termsComplete) reasons.push("Exploitation model or agreement version is missing from commercial terms.");
+    if (!sharesValid) reasons.push("Commercial shares are incomplete or do not total 100%.");
 
     const matchingLicense = input.licenses.find((license) =>
       license.rights_grant_id === grant.id && Boolean(license.owner_accepted_at) &&
       Boolean(license.agreement_document_id) && license.agreement_document_id === agreement?.document_id &&
       ["APPROVED", "AUTHORIZED"].includes(upper(license.status)));
-    if (!matchingLicense) grantReasons.push("No owner-accepted title licence is linked to this grant and executed agreement.");
+    const ownerAccepted = Boolean(matchingLicense?.owner_accepted_at);
+    const licenseApproved = Boolean(matchingLicense?.approved_at && matchingLicense?.approved_by);
+    if (!matchingLicense) reasons.push("No owner-accepted title licence is linked to this grant and executed agreement.");
     else {
-      if (!matchingLicense.approved_at || !matchingLicense.approved_by) grantReasons.push("Independent legal approval of the owner-accepted licence is incomplete.");
-      if (!matchingLicense.effective_at || timestamp(matchingLicense.effective_at) !== start) grantReasons.push("Licence start date does not match the grant.");
-      if (!matchingLicense.expires_at || timestamp(matchingLicense.expires_at) !== end) grantReasons.push("Licence end date does not match the grant.");
+      if (!licenseApproved) reasons.push("Independent legal approval of the owner-accepted licence is incomplete.");
+      if (!matchingLicense.effective_at || timestamp(matchingLicense.effective_at) !== start)
+        reasons.push("Licence start date does not match the grant.");
+      if (!matchingLicense.expires_at || timestamp(matchingLicense.expires_at) !== end)
+        reasons.push("Licence end date does not match the grant.");
       if (Number(matchingLicense.rights_owner_share_percent) !== ownerShare ||
           Number(matchingLicense.distributor_share_percent) !== distributorShare)
-        grantReasons.push("Approved licence commercial terms do not match the grant evidence.");
+        reasons.push("Approved licence commercial terms do not match the grant evidence.");
       if (!canonicalTerms?.agreementVersion || matchingLicense.agreement_version !== canonicalTerms.agreementVersion)
-        grantReasons.push("Agreement version does not match the grant evidence.");
+        reasons.push("Agreement version does not match the grant evidence.");
       if (upper(matchingLicense.approved_rights_model) !== "DIGITAL_NON_EXCLUSIVE" ||
           upper(matchingLicense.approved_term_type) !== "FIXED_TERM" ||
           upper(matchingLicense.approved_third_party_distribution_policy) !== "BRIDGE_APPROVAL_REQUIRED")
-        grantReasons.push("Approved licence scope or third-party distribution policy is incomplete.");
+        reasons.push("Approved licence scope or third-party distribution policy is incomplete.");
     }
 
-    const legalEvidence = Array.isArray(input.legal?.evidence) ? input.legal.evidence : [];
-    const legalGrantIds = legalEvidence
-      .filter((entry) => Boolean(entry) && typeof entry === "object")
-      .map((entry) => typeof entry.grantId === "string" ? entry.grantId : "")
-      .filter(Boolean);
-    if (upper(input.legal?.status) !== "APPROVED" || !legalGrantIds.includes(grant.id))
-      grantReasons.push("Independent legal reviewer approval is not recorded for this exact grant.");
+    const reviewerApproved = upper(input.legal?.status) === "APPROVED" && legalGrantIds.includes(grant.id);
+    if (!reviewerApproved) reasons.push("Independent legal reviewer approval is not recorded for this exact grant.");
 
-    return { grantId: grant.id, ready: grantReasons.length === 0, reasons: grantReasons };
+    const evidenceVerified = languageMatches && worldwide && nonExclusive && validDates &&
+      documentsVerified && commercialTermsVerified && conflicts.length === 0;
+    return {
+      grantId: grant.id,
+      ready: reasons.length === 0 && evidenceVerified && ownerAccepted && licenseApproved && reviewerApproved,
+      evidenceVerified,
+      ownerAccepted,
+      reviewerApproved,
+      reasons,
+    };
   });
 
   const selected = grantResults.find((result) => result.ready);
-  if (!validGrants.length) reasons.push("No VALID rights grant exists.");
-  else if (!selected) {
-    const first = grantResults[0];
-    if (first) reasons.push(...first.reasons);
-  }
+  const blockers = validGrants.length
+    ? grantResults.flatMap((result) => result.reasons)
+    : ["No VALID rights grant exists."];
   return {
     ready: Boolean(selected),
     status: selected ? "READY" as const : "PENDING" as const,
     grantId: selected?.grantId ?? null,
-    reasons: selected ? [] : [...new Set(reasons)],
-    reviewerApproved: upper(input.legal?.status) === "APPROVED",
-    evidenceVerified: Boolean(selected),
+    reasons: selected ? [] : [...new Set(blockers)],
+    reviewerApproved: grantResults.some((result) => result.reviewerApproved),
+    evidenceVerified: grantResults.some((result) => result.evidenceVerified),
+    ownerAccepted: grantResults.some((result) => result.ownerAccepted),
     grants: grantResults,
   };
 }
