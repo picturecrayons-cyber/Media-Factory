@@ -122,7 +122,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const publicationPreflightQ = useQuery({
     queryKey: ["loop-publication-preflight", id],
     queryFn: () => runLoopPublicationPreflight({ data: { bridgeTitleId: id } }),
-    enabled: !buyerView && hasPermission(actor, "loop.publish"),
+    enabled: !buyerView && actor.internalRole === "super_admin" && hasPermission(actor, "loop.publish"),
     retry: false,
   });
 
