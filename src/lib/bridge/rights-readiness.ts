@@ -43,7 +43,7 @@ export function assessRightsReadiness(input: {
   const now = input.now ?? new Date();
   const titleLanguage = upper(input.title.language);
   const legalEvidence = Array.isArray(input.legal?.evidence)
-    ? input.legal.evidence.filter(isRecord)
+    ? input.legal.evidence.filter((entry) => Boolean(entry) && typeof entry === "object")
     : [];
   const legalGrantIds = legalEvidence
     .map((entry) => typeof entry.grantId === "string" ? entry.grantId : "")
