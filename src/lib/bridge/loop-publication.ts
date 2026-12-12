@@ -9,6 +9,7 @@ import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
+import { assessRightsReadiness } from "./rights-readiness";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -144,19 +145,68 @@ export async function verifyDistributionPreflight(
   if (!rightsRequest)
     reasons.push("Publication rights dimensions are required for distribution preflight.");
   if (rightsRequest) {
-    const grants = await sql<BridgeRightsGrant>`
-      select id, status, territories, languages, media, window_start, window_end, exclusivity
+    const grants = await sql<(BridgeRightsGrant & { evidence: Array<Record<string, unknown>> })>`
+      select id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
       from bridge_rights_grants
       where title_id = ${titleId}
         and status = 'VALID'
       order by created_at desc
     `;
 
-    const coveringGrant = findCoveringRightsGrant(grants, rightsRequest);
-    rightsGrantId = coveringGrant?.id ?? null;
-    if (!coveringGrant) {
+    const documents = await sql<Array<{
+      document_id: string; evidence_type: string; document_type: string; status: string;
+      revoked_at: string | Date | null; legal_review_decision: string | null;
+    }>[number]> `
+      select dl.document_id,dl.evidence_type,d.document_type,d.status,d.revoked_at,
+        latest.decision as legal_review_decision
+      from bridge_title_document_links dl
+      join bridge_creator_documents d on d.id=dl.document_id
+      left join lateral (
+        select decision from bridge_legal_evidence_reviews
+        where title_id=dl.title_id and document_id=dl.document_id
+        order by reviewed_at desc limit 1
+      ) latest on true
+      where dl.title_id=${titleId}
+    `;
+    const licenses = await sql<Array<{
+      id: string; rights_grant_id: string; status: string; agreement_document_id: string | null;
+      owner_accepted_at: string | Date | null; approved_at: string | Date | null; approved_by: string | null;
+      agreement_version: string | null; rights_owner_share_percent: number | string | null;
+      distributor_share_percent: number | string | null; effective_at: string | Date | null; expires_at: string | Date | null;
+    }>[number]> `
+      select id,rights_grant_id,status,agreement_document_id,owner_accepted_at,approved_at,approved_by,
+        agreement_version,rights_owner_share_percent,distributor_share_percent,effective_at,expires_at
+      from bridge_title_licenses where title_id=${titleId} order by created_at desc
+    `;
+    const legalRows = await sql<Array<{ status: string; evidence: Array<Record<string, unknown>> }>[number]> `
+      select status,evidence from bridge_legal_cases where title_id=${titleId} order by created_at desc limit 1
+    `;
+    const rightsAssessment = assessRightsReadiness({
+      title: { id: title.id, language: title.language, status: title.status },
+      grants,
+      documents,
+      licenses,
+      legal: legalRows[0] ?? null,
+    });
+    if (!rightsAssessment.ready) {
+      reasons.push("Shared Bridge rights evidence assessment is blocked.");
+      reasons.push(...rightsAssessment.reasons);
+    }
+    const requestedLanguageMatches = rightsRequest.languages.some(
+      (language) => language.trim().toUpperCase() === title.language.trim().toUpperCase(),
+    );
+    if (!requestedLanguageMatches)
+      reasons.push("Requested Loop language must match the canonical title language.");
+    const coveringGrant = rightsAssessment.grantId
+      ? grants.find((grant) => grant.id === rightsAssessment.grantId)
+      : undefined;
+    const requestCoverage = coveringGrant
+      ? findCoveringRightsGrant([coveringGrant], rightsRequest)
+      : null;
+    rightsGrantId = requestCoverage?.id ?? null;
+    if (!requestCoverage) {
       reasons.push(
-        "No active Bridge rights grant covers the requested Loop destination, territory, language, exploitation model, and window.",
+        "No evidence-ready Bridge rights grant covers the requested Loop destination, territory, language, exploitation model, and window.",
       );
     }
   }
