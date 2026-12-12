@@ -3,6 +3,7 @@ import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import { OwnerTitleLicenseDesk } from "@/components/bridge/title-license-desk";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { assessRightsReadiness } from "@/lib/bridge/rights-readiness";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -142,17 +143,18 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const qcReady =
     reviewQ.data?.qc?.status === "PASSED" &&
     reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey;
-  const legalReady = [
-    "LICENSING_READY",
-    "LIVE_FOR_BUYERS",
-    "IN_NEGOTIATION",
-    "LICENSED",
-    "DELIVERED",
-  ].includes(title.status);
-  const rightsReady =
-    reviewQ.data?.legal?.status === "APPROVED" &&
-    reviewQ.data.grants.some((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
-  const packageReady = Boolean(qcReady && legalReady);
+  const rightsAssessment = reviewQ.data
+    ? assessRightsReadiness({
+        title: { id: title.id, language: title.language, status: title.status },
+        grants: reviewQ.data.grants,
+        documents: reviewQ.data.documents,
+        licenses: reviewQ.data.licenses,
+        legal: reviewQ.data.legal,
+      })
+    : null;
+  const rightsReady = Boolean(rightsAssessment?.ready);
+  const legalReady = rightsReady;
+  const packageReady = Boolean(qcReady && rightsReady);
   const distributionReady = Boolean(
     pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
   );
@@ -265,9 +267,9 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
-                <Metric label="Rights" value={rightsReady ? "READY" : "PENDING"} />
-                <Metric label="Licensing" value={legalReady ? "READY" : "PENDING"} />
-                <Metric label="Publish" value={distributionReady ? "LIVE" : packageReady ? "READY" : "PENDING"} />
+                <Metric label="Rights evidence" value={reviewQ.isError ? "UNAVAILABLE" : rightsReady ? "VERIFIED" : "PENDING"} />
+                <Metric label="Licensing" value={reviewQ.isError ? "UNAVAILABLE" : legalReady ? "READY" : "PENDING"} />
+                <Metric label="Publish" value={distributionReady ? "LIVE" : "NOT AUTHORIZED"} />
               </div>
             </>
           ) : null}
