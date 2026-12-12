@@ -6,7 +6,7 @@ export type RightsAssessmentGrant = {
 };
 export type RightsAssessmentDocument = {
   document_id: string; evidence_type: string; document_type: string; status: string;
-  revoked_at: string | Date | null; legal_review_decision: string | null;
+  verified_at?: string | Date | null; revoked_at: string | Date | null; legal_review_decision: string | null; legal_review_source_kind?: string | null;
 };
 export type RightsAssessmentLicense = {
   id: string; rights_grant_id: string; status: string; agreement_document_id: string | null;
@@ -69,8 +69,8 @@ export function assessRightsReadiness(input: {
         : ["OWNERSHIP_CHAIN_OF_TITLE", "CHAIN_OF_TITLE"].includes(upper(document.evidence_type)) &&
           ["OWNERSHIP_CHAIN_OF_TITLE", "CHAIN_OF_TITLE"].includes(upper(document.document_type));
       return input.documents.find((document) =>
-        typeMatch(document) && upper(document.status) === "VERIFIED" && !document.revoked_at &&
-        upper(document.legal_review_decision) === "ACCEPTED_AS_EVIDENCE");
+        typeMatch(document) && upper(document.status) === "VERIFIED" && Boolean(document.verified_at) && !document.revoked_at &&
+        upper(document.legal_review_decision) === "ACCEPTED_AS_EVIDENCE" &&\n        upper(document.legal_review_source_kind) === "CREATOR_DOCUMENT");
     };
     const agreement = acceptedDocument("agreement");
     const ownership = acceptedDocument("ownership");
