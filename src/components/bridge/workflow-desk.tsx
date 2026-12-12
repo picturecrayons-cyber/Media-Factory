@@ -16,6 +16,7 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { assessRightsReadiness } from "@/lib/bridge/rights-readiness";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -165,7 +166,23 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     (groups[reference] ??= []).push(grant);
     return groups;
   }, {});
-  const valid = grants.find((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
+  const rightsAssessment = workflow.data
+    ? assessRightsReadiness({
+        title: { id: title.id, language: title.language, status: title.status },
+        grants,
+        documents: linkedDocuments,
+        licenses: workflow.data.licenses,
+        legal: workflow.data.legal,
+      })
+    : null;
+  const assessedGrant = rightsAssessment?.grantId
+    ? grants.find((grant) => grant.id === rightsAssessment.grantId)
+    : undefined;
+  const assessedTerms = assessedGrant ? summarizeGrantEvidence(assessedGrant.evidence).commercialTerms : undefined;
+  const valid = assessedGrant && assessedTerms?.rightsOwnerSharePct === 80 &&
+    assessedTerms.distributorSharePct === 20 && assessedTerms.exploitationModel === "TVOD"
+    ? assessedGrant
+    : undefined;
   const pub = publication.data?.publication;
   const button = (label: string, run: () => Promise<unknown>, disabled = false) => (
     <button
@@ -447,21 +464,17 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             const terms = evidence.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
+                            const selectedAssessment = rightsAssessment?.grants.find((item) => item.grantId === selectedGrant.id);
+                            const blockers = selectedAssessment?.reasons ?? ["Shared evidence assessment unavailable."];
+                            const clear = (phrase: string) => !blockers.some((reason) => reason.toLowerCase().includes(phrase));
                             const validSplit = ownerShare === 80 && distributorShare === 20 && terms?.exploitationModel === "TVOD";
-                            const validWindow =
-                              Boolean(selectedGrant.window_start) &&
-                              Boolean(selectedGrant.window_end) &&
-                              Number.isFinite(new Date(selectedGrant.window_start).getTime()) &&
-                              Number.isFinite(new Date(selectedGrant.window_end).getTime()) &&
-                              new Date(selectedGrant.window_end) > new Date(selectedGrant.window_start) &&
-                              new Date(selectedGrant.window_end) > new Date();
                             const checks = [
-                              ["Ownership evidence reference recorded", Boolean(evidence.ownershipReference)],
-                              ["Agreement reference recorded", Boolean(evidence.agreementReference)],
-                              ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
-                              ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
+                              ["Ownership chain verified and legally accepted", clear("ownership chain")],
+                              ["Executed agreement verified and legally accepted", clear("executed agreement")],
+                              ["Title language and territory match", clear("grant language") && clear("worldwide territory")],
+                              ["NON-EXCLUSIVE rights and valid dates", selectedGrant.exclusivity === "NON_EXCLUSIVE" && clear("grant dates")],
+                              ["Consistent rights-holder 80% / Loop 20% · TVOD", validSplit && clear("commercial terms")],
+                              ["Owner consent and independent legal approval", clear("owner-accepted") && clear("independent legal reviewer")],
                             ] as const;
                             return (
                               <>
@@ -483,8 +496,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                 </div>
                                 <p className="text-xs font-medium" role="status">
                                   {checks.every(([, passed]) => passed)
-                                    ? "All required fields are recorded. Documentary verification and Legal approval remain separate gates."
-                                    : "PENDING — do not mark READY until every required item is verified and the verified Super Admin approves."}
+                                    ? "VERIFIED — shared rights evidence assessment passed for this grant."
+                                    : "PENDING — reviewer status and recorded references do not replace verified evidence, owner consent or consistent terms."}
                                 </p>
                               </>
                             );
