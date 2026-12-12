@@ -51,6 +51,12 @@ begin
 end;
 $function$;
 
+drop trigger if exists bridge_legal_evidence_review_independence on public.bridge_legal_evidence_reviews;
+create trigger bridge_legal_evidence_review_independence
+before insert or update
+on public.bridge_legal_evidence_reviews
+for each row execute function public.bridge_enforce_legal_evidence_review_independence();
+
 create or replace function public.bridge_enforce_separate_super_admin_license_approval()
 returns trigger
 language plpgsql
@@ -82,6 +88,7 @@ begin
       and r.document_id = new.agreement_document_id
       and r.decision = 'ACCEPTED_AS_EVIDENCE'
       and reviewer.internal_role = 'legal_reviewer'
+      and reviewer.email_verified is true
       and r.reviewer_user_id <> new.approved_by::text
   ) then
     raise exception 'Executed agreement must be accepted by an independent Legal Reviewer before Super Admin approval';
