@@ -71,7 +71,7 @@ test("Global Super Admin is Studio-only and unique; Independent Creator cannot h
   assert.ok(replaySource.includes(migrationName));
   assert.match(
     migrationSource,
-    /where internal_role = 'super_admin'[\s\S]*?and account_type <> 'studio'/,
+    /where internal_role = 'super_admin'[\s\S]*?and account_type is distinct from 'studio'/,
   );
   assert.match(
     migrationSource,
@@ -79,7 +79,7 @@ test("Global Super Admin is Studio-only and unique; Independent Creator cannot h
   );
   assert.match(
     migrationSource,
-    /internal_role is distinct from 'super_admin'[\s\S]*?account_type = 'studio'/,
+    /internal_role is distinct from 'super_admin'[\s\S]*?account_type is not distinct from 'studio'/,
   );
   assert.match(
     migrationSource,
