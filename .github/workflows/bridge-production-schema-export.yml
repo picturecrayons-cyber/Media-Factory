@@ -55,10 +55,10 @@ jobs:
         with:
           version: 3.0.0
 
-      - name: Install age encryption utility
+      - name: Install PostgreSQL client and age encryption utility
         run: |
           sudo apt-get update
-          sudo apt-get install --yes age
+          sudo apt-get install --yes age postgresql-client
 
       - name: Export schema only (no table data and no custom role dump)
         shell: bash
