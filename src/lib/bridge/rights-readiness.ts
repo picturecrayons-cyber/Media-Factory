@@ -56,7 +56,7 @@ export function assessRightsReadiness(input: {
     if (!territories.some((value) => ["WORLDWIDE", "GLOBAL", "ALL", "*"].includes(value))) grantReasons.push("Worldwide territory is not granted.");
     if (upper(grant.exclusivity) !== "NON_EXCLUSIVE") grantReasons.push("Non-exclusive rights are not confirmed.");
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end <= now.getTime())
-      grantReasons.push("Grant dates are missing, invalid, not yet active, or expired.");
+      grantReasons.push("Grant dates are missing, invalid, or expired.");
 
     const conflicts = evidence.filter((entry) => {
       const text = evidenceText(entry);
@@ -70,21 +70,20 @@ export function assessRightsReadiness(input: {
           ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT", "EXECUTED_DISTRIBUTION_AGREEMENT"].includes(upper(document.document_type))
         : ["OWNERSHIP_CHAIN_OF_TITLE", "CHAIN_OF_TITLE"].includes(upper(document.evidence_type)) &&
           ["OWNERSHIP_CHAIN_OF_TITLE", "CHAIN_OF_TITLE"].includes(upper(document.document_type));
-      return input.documents.find((document) =>
-        typeMatch(document) && upper(document.status) === "VERIFIED" && Boolean(document.verified_at) && !document.revoked_at &&
-        upper(document.legal_review_decision) === "ACCEPTED_AS_EVIDENCE" &&
-        upper(document.legal_review_source_kind) === "CREATOR_DOCUMENT");
+      return input.documents.find((document) => {
+        const referenced = evidence.some((entry) => kind === "agreement"
+          ? entry.documentId === document.document_id || entry.agreementDocumentId === document.document_id || entry.agreementReference === document.document_id
+          : entry.documentId === document.document_id || entry.ownershipDocumentId === document.document_id || entry.ownershipReference === document.document_id);
+        return referenced && typeMatch(document) && upper(document.status) === "VERIFIED" &&
+          Boolean(document.verified_at) && !document.revoked_at &&
+          upper(document.legal_review_decision) === "ACCEPTED_AS_EVIDENCE" &&
+          upper(document.legal_review_source_kind) === "CREATOR_DOCUMENT";
+      });
     };
     const agreement = acceptedDocument("agreement");
     const ownership = acceptedDocument("ownership");
-    const agreementReferenced = Boolean(agreement && evidence.some((entry) =>
-      entry.documentId === agreement.document_id || entry.agreementDocumentId === agreement.document_id ||
-      entry.agreementReference === agreement.document_id));
-    const ownershipReferenced = Boolean(ownership && evidence.some((entry) =>
-      entry.documentId === ownership.document_id || entry.ownershipDocumentId === ownership.document_id ||
-      entry.ownershipReference === ownership.document_id));
-    if (!agreement || !agreementReferenced) grantReasons.push("Executed agreement is not linked to this grant, verified and legally accepted as evidence.");
-    if (!ownership || !ownershipReferenced) grantReasons.push("Ownership chain is not linked to this grant, verified and legally accepted as evidence.");
+    if (!agreement) grantReasons.push("Executed agreement is not linked to this grant, verified and legally accepted as evidence.");
+    if (!ownership) grantReasons.push("Ownership chain is not linked to this grant, verified and legally accepted as evidence.");
 
     const termsEntries = evidence
       .map((entry) => entry.commercialTerms as Record<string, unknown> | undefined)
@@ -124,7 +123,9 @@ export function assessRightsReadiness(input: {
         grantReasons.push("Approved licence scope or third-party distribution policy is incomplete.");
     }
 
-    const legalGrantIds = (input.legal?.evidence ?? [])
+    const legalEvidence = Array.isArray(input.legal?.evidence) ? input.legal.evidence : [];
+    const legalGrantIds = legalEvidence
+      .filter((entry) => Boolean(entry) && typeof entry === "object")
       .map((entry) => typeof entry.grantId === "string" ? entry.grantId : "")
       .filter(Boolean);
     if (upper(input.legal?.status) !== "APPROVED" || !legalGrantIds.includes(grant.id))
