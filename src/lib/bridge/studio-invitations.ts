@@ -62,7 +62,7 @@ async function assertInviteeIdentity(tx: Awaited<ReturnType<typeof getSql>>, inv
   }
   const authRows = await tx<{ email: string }>`select email from auth.users
     where id = ${authUserId}::uuid and email_confirmed_at is not null limit 1`;
-  if (!authRows[0]?.email || authRows[0].email.toLowerCase() !== inviteeEmail.toLowerCase()) {
+  if (!authRows[0]?.email || authRows[0].email.trim().toLowerCase() !== inviteeEmail.trim().toLowerCase()) {
     throw new Error("The verified sign-in identity does not match this invitation");
   }
 }
@@ -216,7 +216,7 @@ export const acceptStudioMemberInvitation = createServerFn({ method: "POST" })
       }>`select email, account_type, internal_role, email_verified, organization_id::text
         from bridge_profiles where user_id = ${invite.invitee_user_id} for update`;
       const profile = profiles[0];
-      if (!profile || !profile.email_verified || profile.email.toLowerCase() !== invite.invitee_email.toLowerCase() ||
+      if (!profile || !profile.email_verified || profile.email.trim().toLowerCase() !== invite.invitee_email.trim().toLowerCase() ||
           profile.internal_role !== null || !["independent_creator", "studio"].includes(profile.account_type) ||
           profile.organization_id) {
         throw new Error("The invited account no longer meets Studio membership requirements");
