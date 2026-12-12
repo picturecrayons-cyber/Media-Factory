@@ -249,7 +249,25 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
 
     // Ordinary title readers may see the QC state, never reviewer findings,
     // reviewer identity or internal review timestamps.
-    const qcStatus = canReadQc ? [] : await sql<{ status: string }>`select status from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
+    const qcStatus = canReadQc ? [] : await sql<{
+      status: string;
+      current_assets_approved: boolean;
+    }>`select status,
+        coalesce(
+          status = 'PASSED'
+          and reviewer_findings->0->>'masterKey' = ${title.masterKey}
+          and reviewer_findings->0->>'posterKey' = ${title.posterKey},
+          false
+        ) as current_assets_approved
+      from bridge_qc_cases
+      where title_id=${data.titleId}
+      order by created_at desc
+      limit 1`;
+    const qcCurrentAssetsApproved = Boolean(
+      qcFindings[0]?.status === "PASSED" &&
+      qcFindings[0]?.reviewer_findings?.[0]?.masterKey === title.masterKey &&
+      qcFindings[0]?.reviewer_findings?.[0]?.posterKey === title.posterKey
+    );
 
     const legal = canReadLegal ? await sql<{
       status: string;
@@ -276,8 +294,18 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         legal_reviewed_at: document.legal_reviewed_at ? safeIsoDate(document.legal_reviewed_at) : null,
       })),
       qc: canReadQc && qcFindings[0]
-        ? { ...qcFindings[0], reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString() }
-        : qcStatus[0] ? { status: qcStatus[0].status, reviewer_findings: [] } : null,
+        ? {
+            ...qcFindings[0],
+            currentAssetsApproved: qcCurrentAssetsApproved,
+            reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString(),
+          }
+        : qcStatus[0]
+          ? {
+              status: qcStatus[0].status,
+              currentAssetsApproved: qcStatus[0].current_assets_approved,
+              reviewer_findings: [],
+            }
+          : null,
       legal: canReadLegal && legal[0]
         ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
         : null,

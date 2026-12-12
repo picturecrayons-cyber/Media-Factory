@@ -108,6 +108,7 @@ function harness(
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
+    "./loop-publication-readiness": { evaluateLoopPublicationReadiness: () => ({ ready: true, blockers: [], grantId: "grant-1" }) },
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
