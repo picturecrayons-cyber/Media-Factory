@@ -30,17 +30,17 @@ export function TitleList({ empty, query = "", records }: { empty: string; query
   return <TitlePosterGallery titles={titles} />;
 }
 
-export function TitlePosterGallery({ titles }: { titles: BridgeTitle[] }) {
+export function TitlePosterGallery({ titles, statusLabels }: { titles: BridgeTitle[]; statusLabels?: Record<string, string> }) {
   if (!titles.length) return null;
-  return <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">{titles.map((title) => <TitleGalleryCard key={title.id} title={title} />)}</div>;
+  return <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">{titles.map((title) => <TitleGalleryCard key={title.id} title={title} statusLabel={statusLabels?.[title.id]} />)}</div>;
 }
 
-function TitleGalleryCard({ title }: { title: BridgeTitle }) {
+function TitleGalleryCard({ title, statusLabel }: { title: BridgeTitle; statusLabel?: string }) {
   const assetsQ = useQuery({ queryKey: ["bridge-title-gallery-assets", title.id], queryFn: () => listTitleAssets({ data: { titleId: title.id } }), staleTime: 60_000, retry: 1 });
   return (
     <Link to="/title/$id" params={{ id: title.id }} className="group min-w-0 overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-accent" aria-label={`Open ${title.name}`}>
       {assetsQ.isPending ? <div className="grid aspect-[2/3] place-items-center bg-elevated text-xs text-muted">Loading poster…</div> : assetsQ.isError ? <div className="grid aspect-[2/3] place-items-center bg-elevated px-3 text-center text-xs text-muted">Poster unavailable</div> : <AssetPosterSlot assets={assetsQ.data?.assets ?? []} />}
-      <div className="space-y-1 p-3"><p className="line-clamp-2 min-h-10 text-sm font-semibold group-hover:text-accent">{title.name}</p><p className="truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</p><p className="text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</p></div>
+      <div className="space-y-1 p-3"><p className="line-clamp-2 min-h-10 text-sm font-semibold group-hover:text-accent">{title.name}</p><p className="truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</p><p className="text-[10px] font-semibold uppercase tracking-wider text-accent">{statusLabel ?? title.status.replaceAll("_", " ")}</p></div>
     </Link>
   );
 }

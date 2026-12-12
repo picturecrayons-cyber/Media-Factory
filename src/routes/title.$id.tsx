@@ -3,6 +3,7 @@ import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import { OwnerTitleLicenseDesk } from "@/components/bridge/title-license-desk";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { assessRightsReadiness } from "@/lib/bridge/rights-readiness";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -142,17 +143,18 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const qcReady =
     reviewQ.data?.qc?.status === "PASSED" &&
     reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey;
-  const legalReady = [
-    "LICENSING_READY",
-    "LIVE_FOR_BUYERS",
-    "IN_NEGOTIATION",
-    "LICENSED",
-    "DELIVERED",
-  ].includes(title.status);
-  const rightsReady =
-    reviewQ.data?.legal?.status === "APPROVED" &&
-    reviewQ.data.grants.some((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
-  const packageReady = Boolean(qcReady && legalReady);
+  const rightsAssessment = reviewQ.data
+    ? assessRightsReadiness({
+        title: { id: title.id, language: title.language, status: title.status },
+        grants: reviewQ.data.grants,
+        documents: reviewQ.data.documents,
+        licenses: reviewQ.data.licenses,
+        legal: reviewQ.data.legal,
+      })
+    : null;
+  const rightsReady = Boolean(rightsAssessment?.ready);
+  const readinessLabel = reviewQ.isPending ? "CHECKING READINESS" : reviewQ.isError ? "READINESS UNAVAILABLE" :
+    title.status === "LICENSING_READY" && !rightsReady ? "EVIDENCE PENDING" : title.status.replaceAll("_", " ");
   const distributionReady = Boolean(
     pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
   );
@@ -181,7 +183,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 </p>
               </div>
               <span className="rounded-full border border-line bg-elevated px-3 py-1.5 text-xs font-semibold">
-                {title.status}
+                {readinessLabel}
               </span>
             </div>
             {title.synopsis ? (
@@ -246,7 +248,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Metadata</p>
               <h2 className="mt-1 font-display text-xl font-semibold">OTT title details</h2>
             </div>
-            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{title.status}</span>
+            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{readinessLabel}</span>
           </div>
           <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Metric label="Original title" value={title.nameMl || "—"} />
@@ -264,10 +266,12 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
               {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Metric label="Recorded lifecycle" value={title.status.replaceAll("_", " ")} />
                 <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
-                <Metric label="Rights" value={rightsReady ? "READY" : "PENDING"} />
-                <Metric label="Licensing" value={legalReady ? "READY" : "PENDING"} />
-                <Metric label="Publish" value={distributionReady ? "LIVE" : packageReady ? "READY" : "PENDING"} />
+                <Metric label="Rights evidence" value={reviewQ.isError ? "UNAVAILABLE" : rightsAssessment?.evidenceVerified ? "VERIFIED" : "PENDING"} />
+                <Metric label="Legal review" value={reviewQ.isError ? "UNAVAILABLE" : rightsAssessment?.reviewerApproved ? "APPROVED" : "PENDING"} />
+                <Metric label="Licensing" value={reviewQ.isError ? "UNAVAILABLE" : rightsReady ? "READY" : "PENDING"} />
+                <Metric label="Publish" value={distributionReady ? "LIVE" : "NOT AUTHORIZED"} />
               </div>
             </>
           ) : null}

@@ -181,8 +181,14 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
           id: string; rights_grant_id: string; status: string; scope: string; exclusivity: string;
           revenue_share_percent: number; term_years: number; effective_at: string | Date;
           expires_at: string | Date; owner_accepted_at: string | Date | null; agreement_version: string;
+          agreement_document_id: string | null; approved_at: string | Date | null; approved_by: string | null;
+          rights_owner_share_percent: number | string | null; distributor_share_percent: number | string | null;
+          approved_rights_model: string | null; approved_term_type: string | null;
+          approved_third_party_distribution_policy: string | null;
         }>`select id,rights_grant_id,status,scope,exclusivity,revenue_share_percent,term_years,
-          effective_at,expires_at,owner_accepted_at,agreement_version
+          effective_at,expires_at,owner_accepted_at,agreement_version,agreement_document_id,approved_at,approved_by,
+          rights_owner_share_percent,distributor_share_percent,approved_rights_model,approved_term_type,
+          approved_third_party_distribution_policy
           from bridge_title_licenses
           where title_id=${data.titleId} and (
             owner_user_id=${actor.userId} or ${canReadLegal}
@@ -223,14 +229,15 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       revoked_at: string | Date | null;
       checksum_sha256: string | null;
       legal_review_decision: string | null;
+      legal_review_source_kind: string | null;
       legal_reviewed_at: string | Date | null;
     }>`select dl.document_id,dl.evidence_type,d.document_type,d.file_name,d.status,
         d.verified_at,d.revoked_at,null::text as checksum_sha256,
-        latest.decision as legal_review_decision,latest.reviewed_at as legal_reviewed_at
+        latest.decision as legal_review_decision,latest.source_kind as legal_review_source_kind,latest.reviewed_at as legal_reviewed_at
       from bridge_title_document_links dl
       join bridge_creator_documents d on d.id=dl.document_id
       left join lateral (
-        select decision,reviewed_at from bridge_legal_evidence_reviews
+        select decision,source_kind,reviewed_at from bridge_legal_evidence_reviews
         where title_id=dl.title_id and document_id=dl.document_id
         order by reviewed_at desc limit 1
       ) latest on true
@@ -254,7 +261,8 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     const legal = canReadLegal ? await sql<{
       status: string;
       reviewed_at: string | Date;
-    }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
+      evidence: Array<{ grantId?: string; note?: string }> | null;
+    }>`select status,reviewed_at,evidence from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
 
     return {
       owner: ownerProfile[0] ?? null,
@@ -263,6 +271,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         effective_at: safeIsoDate(row.effective_at),
         expires_at: safeIsoDate(row.expires_at),
         owner_accepted_at: row.owner_accepted_at ? safeIsoDate(row.owner_accepted_at) : null,
+        approved_at: row.approved_at ? safeIsoDate(row.approved_at) : null,
       })),
       grants: grants.map((g) => ({
         ...g,
