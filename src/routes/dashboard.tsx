@@ -73,6 +73,7 @@ function DashboardBody() {
   if (dashboardQ.isError) return <p role="alert" className="text-sm text-accent">Super Admin access required.</p>;
 
   const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
+  const rightsUnavailable = rightsQ.isPending || rightsQ.isError;
   const actionItems = titles.filter((title) => title.status in ACTION_GUIDANCE);
   const evidenceReadyIds = new Set((rightsQ.data ?? []).filter((item) => item.assessment.ready).map((item) => item.titleId));
   const liveOrCommercial = titles.filter((title) =>
@@ -96,7 +97,6 @@ function DashboardBody() {
     0,
   );
   const unavailable = titlesQ.isPending || titlesQ.isError;
-  const rightsUnavailable = rightsQ.isPending || rightsQ.isError;
   const metric = (value: number) => unavailable || rightsUnavailable ? "—" : String(value);
   const money = unavailable || rightsUnavailable ? "—" : `₹${(licensedValuePaise / 100).toLocaleString("en-IN")}`;
 
