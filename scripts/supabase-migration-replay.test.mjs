@@ -60,3 +60,23 @@ for (const [label, databaseUrl] of rejectedTargets) {
     assert.doesNotMatch(result.stderr, /ECONNREFUSED|ENOTFOUND|ETIMEDOUT/);
   });
 }
+
+test("Loop licence approval requires independent Legal evidence acceptance before distinct Super Admin approval", () => {
+  const migrationName = "20261213090000_bridge_independent_legal_super_admin_approval.sql";
+  const migrationSource = readFileSync(
+    new URL(`../supabase/migrations/${migrationName}`, import.meta.url),
+    "utf8",
+  );
+  assert.ok(replaySource.includes(migrationName), "independent approval migration must be replayed in the isolated database");
+  assert.match(replaySource, /bridge_enforce_separate_super_admin_license_approval/);
+  assert.match(replaySource, /final_approval_trigger_enabled/);
+  assert.match(replaySource, /public_catalog_enforces_independent_approval/);
+  assert.match(migrationSource, /reviewer_role is distinct from 'legal_reviewer'/);
+  assert.match(migrationSource, /approver_role is distinct from 'super_admin'/);
+  assert.match(migrationSource, /reviewer_email_verified is distinct from true/);
+  assert.match(migrationSource, /approver_email_verified is distinct from true/);
+  assert.match(migrationSource, /r\.reviewer_user_id <> new\.approved_by::text/);
+  assert.match(migrationSource, /bridge_title_license_separate_super_admin_approval/);
+  assert.match(migrationSource, /ACCEPTED_AS_EVIDENCE/);
+  assert.match(migrationSource, /OWNERSHIP_CHAIN_OF_TITLE/);
+});
