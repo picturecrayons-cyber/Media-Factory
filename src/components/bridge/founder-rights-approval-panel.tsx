@@ -65,12 +65,11 @@ export function FounderRightsApprovalPanel({ title, actor }: { title: BridgeTitl
           <p>Grant status: <strong>{selected.status}</strong></p>
           <p>Language: {selected.languages?.join(", ") || "Not recorded"}</p>
           <p>Territory: {selected.territories?.join(", ") || "Not recorded"}</p>
-          <p>Platforms: {selected.media?.join(", ") || "Not recorded"}</p>
           <div className="border-t border-line pt-2">
             <p>Gate 1 — Founder ownership acknowledgement: <strong>{readiness?.ownershipCurrent ? "RECORDED" : "PENDING"}</strong></p>
-            {ownership ? <p className="text-xs text-muted">Recorded {new Date(ownership.approved_at).toLocaleString()}</p> : null}
+            {ownership?.approved_at ? <p className="text-xs text-muted">Recorded {new Date(ownership.approved_at).toLocaleString()}</p> : null}
             <p className="mt-2">Gate 2 — Founder legal-scope acknowledgement: <strong>{readiness?.legalScopeCurrent ? "RECORDED" : "PENDING / BLOCKED"}</strong></p>
-            {legalScope ? <p className="text-xs text-muted">Recorded {new Date(legalScope.approved_at).toLocaleString()}</p> : null}
+            {legalScope?.approved_at ? <p className="text-xs text-muted">Recorded {new Date(legalScope.approved_at).toLocaleString()}</p> : null}
           </div>
           {blockers.length ? (
             <ul className="list-disc space-y-1 pl-5 text-xs text-muted">{blockers.map((item) => <li key={item}>{item}</li>)}</ul>
