@@ -77,8 +77,14 @@ export function assessRightsReadiness(input: {
     };
     const agreement = acceptedDocument("agreement");
     const ownership = acceptedDocument("ownership");
-    if (!agreement) grantReasons.push("Executed agreement is not linked, verified and legally accepted as evidence.");
-    if (!ownership) grantReasons.push("Ownership chain is not linked, verified and legally accepted as evidence.");
+    const agreementReferenced = Boolean(agreement && evidence.some((entry) =>
+      entry.documentId === agreement.document_id || entry.agreementDocumentId === agreement.document_id ||
+      entry.agreementReference === agreement.document_id));
+    const ownershipReferenced = Boolean(ownership && evidence.some((entry) =>
+      entry.documentId === ownership.document_id || entry.ownershipDocumentId === ownership.document_id ||
+      entry.ownershipReference === ownership.document_id));
+    if (!agreement || !agreementReferenced) grantReasons.push("Executed agreement is not linked to this grant, verified and legally accepted as evidence.");
+    if (!ownership || !ownershipReferenced) grantReasons.push("Ownership chain is not linked to this grant, verified and legally accepted as evidence.");
 
     const termsEntries = evidence
       .map((entry) => entry.commercialTerms as Record<string, unknown> | undefined)
@@ -89,6 +95,8 @@ export function assessRightsReadiness(input: {
       upper(terms.exploitationModel), String(terms.agreementVersion ?? "").trim(),
     ].join("|");
     if (!canonicalTerms || !termsEntries.length) grantReasons.push("Commercial terms are not recorded against the grant.");
+    if (canonicalTerms && (!upper(canonicalTerms.exploitationModel) || !String(canonicalTerms.agreementVersion ?? "").trim()))
+      grantReasons.push("Exploitation model or agreement version is missing from commercial terms.");
     else if (new Set(termsEntries.map(termsKey)).size !== 1) grantReasons.push("Commercial terms conflict across recorded evidence.");
     const ownerShare = canonicalTerms ? Number(canonicalTerms.rightsOwnerSharePct) : Number.NaN;
     const distributorShare = canonicalTerms ? Number(canonicalTerms.distributorSharePct) : Number.NaN;
@@ -99,18 +107,21 @@ export function assessRightsReadiness(input: {
     const matchingLicense = input.licenses.find((license) =>
       license.rights_grant_id === grant.id && Boolean(license.owner_accepted_at) &&
       Boolean(license.agreement_document_id) && license.agreement_document_id === agreement?.document_id &&
-      ["OWNER_ACCEPTED", "APPROVED", "AUTHORIZED"].includes(upper(license.status)));
+      ["APPROVED", "AUTHORIZED"].includes(upper(license.status)));
     if (!matchingLicense) grantReasons.push("No owner-accepted title licence is linked to this grant and executed agreement.");
     else {
       if (!matchingLicense.approved_at || !matchingLicense.approved_by) grantReasons.push("Independent legal approval of the owner-accepted licence is incomplete.");
-      if (matchingLicense.effective_at && timestamp(matchingLicense.effective_at) !== start) grantReasons.push("Licence start date does not match the grant.");
-      if (matchingLicense.expires_at && timestamp(matchingLicense.expires_at) !== end) grantReasons.push("Licence end date does not match the grant.");
+      if (!matchingLicense.effective_at || timestamp(matchingLicense.effective_at) !== start) grantReasons.push("Licence start date does not match the grant.");
+      if (!matchingLicense.expires_at || timestamp(matchingLicense.expires_at) !== end) grantReasons.push("Licence end date does not match the grant.");
       if (Number(matchingLicense.rights_owner_share_percent) !== ownerShare ||
           Number(matchingLicense.distributor_share_percent) !== distributorShare)
         grantReasons.push("Approved licence commercial terms do not match the grant evidence.");
-      if (matchingLicense.agreement_version && canonicalTerms?.agreementVersion &&
-          matchingLicense.agreement_version !== canonicalTerms.agreementVersion)
+      if (!canonicalTerms?.agreementVersion || matchingLicense.agreement_version !== canonicalTerms.agreementVersion)
         grantReasons.push("Agreement version does not match the grant evidence.");
+      if (upper(matchingLicense.approved_rights_model) !== "DIGITAL_NON_EXCLUSIVE" ||
+          upper(matchingLicense.approved_term_type) !== "FIXED_TERM" ||
+          upper(matchingLicense.approved_third_party_distribution_policy) !== "BRIDGE_APPROVAL_REQUIRED")
+        grantReasons.push("Approved licence scope or third-party distribution policy is incomplete.");
     }
 
     const legalGrantIds = (input.legal?.evidence ?? [])
