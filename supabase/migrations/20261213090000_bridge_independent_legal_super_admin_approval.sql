@@ -109,7 +109,7 @@ $function$;
 
 drop trigger if exists bridge_title_license_separate_super_admin_approval on public.bridge_title_licenses;
 create trigger bridge_title_license_separate_super_admin_approval
-before insert or update of status, approved_by, agreement_document_id
+before insert or update
 on public.bridge_title_licenses
 for each row execute function public.bridge_enforce_separate_super_admin_license_approval();
 

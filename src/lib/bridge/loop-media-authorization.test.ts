@@ -19,7 +19,7 @@ test("legal evidence acceptance is Legal Reviewer-only and final license approva
   assert.match(migration, /reviewer_email_verified is distinct from true/);
   assert.match(migration, /approver_email_verified is distinct from true/);
   assert.match(migration, /r\.reviewer_user_id <> new\.approved_by::text/);
-  assert.match(migration, /before insert or update of status, approved_by, agreement_document_id/i);
+  assert.match(migration, /before insert or update\\s+on public\\.bridge_title_licenses/i);
 });
 
 test("media route requires DIT primary read-back joined to the immutable ingest manifest", () => {
