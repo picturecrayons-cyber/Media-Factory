@@ -147,15 +147,24 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
 
   const qcReady =
     reviewQ.data?.qc?.status === "PASSED" &&
-    reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey;
+    reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey &&
+    reviewQ.data.qc.reviewer_findings[0]?.posterKey === title.posterKey;
   // Lifecycle labels and a recorded Legal status are not publication certification.
   const preflightEligible = publicationPreflightQ.data?.eligible === true;
   const legalReady = preflightEligible;
   const rightsReady = preflightEligible;
   const packageReady = preflightEligible;
+  const destinationAuthorized = publicationPreflightQ.data?.destinationAuthorization?.authorized === true;
   const distributionReady = Boolean(
     pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
   );
+  const publishReadiness = distributionReady
+    ? "LIVE"
+    : !packageReady
+      ? "BLOCKED / NOT VERIFIED"
+      : destinationAuthorized
+        ? "AUTHORIZED · READY TO PUBLISH"
+        : "ELIGIBLE FOR SUPER ADMIN APPROVAL";
 
   return (
     <div className="space-y-5">
@@ -267,7 +276,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 <Metric label="QC" value={qcReady ? "READY" : "NOT VERIFIED"} />
                 <Metric label="Rights" value={publicationPreflightQ.isError ? "NOT VERIFIED" : rightsReady ? "VERIFIED" : publicationPreflightQ.data ? "BLOCKED" : "NOT VERIFIED"} />
                 <Metric label="Licensing" value={publicationPreflightQ.isError ? "NOT VERIFIED" : legalReady ? "VERIFIED" : publicationPreflightQ.data ? "BLOCKED" : "NOT VERIFIED"} />
-                <Metric label="Publish" value={distributionReady ? "LIVE" : packageReady ? "ELIGIBLE FOR SUPER ADMIN APPROVAL" : "BLOCKED / NOT VERIFIED"} />
+                <Metric label="Publish" value={publishReadiness} />
               </div>
             </>
           ) : null}
