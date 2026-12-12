@@ -137,6 +137,11 @@ test("actual Bridge readiness handler queues a fully approved title before publi
   assert.match(titleQuery, /OWNERSHIP_CHAIN_OF_TITLE/);
   assert.equal(titleQuery.split("upper(er.reviewer_role) in ('LEGAL_REVIEWER','SUPER_ADMIN')").length - 1, 2);
   assert.match(titleQuery, /rg.status='VALID'/);
+  assert.match(titleQuery, /rg.window_start=tl.effective_at/);
+  assert.match(titleQuery, /rg.window_end=tl.expires_at/);
+  assert.match(titleQuery, /q.status='PASSED'/);
+  assert.match(titleQuery, /q.reviewer_findings->0->>'masterKey'=b.master_key/);
+  assert.match(titleQuery, /q.reviewer_findings->0->>'posterKey'=b.poster_key/);
   assert.doesNotMatch(titleQuery, /active_license[\s\S]{0,1800}p\.window_start/);
 });
 
