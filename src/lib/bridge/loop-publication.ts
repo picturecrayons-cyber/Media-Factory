@@ -294,8 +294,8 @@ export async function verifyDistributionPreflight(
       break;
     }
     if (
-      rightsRequest && record.window_start && record.window_end &&
-      (new Date(record.window_start).toISOString() !== new Date(rightsRequest.windowStart || "").toISOString() ||
+      rightsRequest?.windowStart && rightsRequest.windowEnd && record.window_start && record.window_end &&
+      (new Date(record.window_start).toISOString() !== new Date(rightsRequest.windowStart).toISOString() ||
        new Date(record.window_end).toISOString() !== new Date(rightsRequest.windowEnd || "").toISOString())
     ) {
       reasons.push("Conflicting rights windows must be reconciled against the executed agreement.");
