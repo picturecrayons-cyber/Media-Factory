@@ -22,7 +22,7 @@ const PRODUCTION_TITLE_IDS = new Set([
 const ACTION_GUIDANCE: Record<string, string> = {
   QC_REVIEW: "QC review pending",
   RIGHTS_REVIEW: "Rights review pending",
-  LICENSING_READY: "Licensing decision pending",
+  LICENSING_READY: "Rights evidence verification pending",
 };
 
 function Dashboard() {
