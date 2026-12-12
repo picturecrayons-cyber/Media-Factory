@@ -367,9 +367,9 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         select tl.id,tl.rights_grant_id,tl.effective_at,tl.expires_at,tl.agreement_version,
                tl.rights_owner_share_percent,tl.distributor_share_percent
         from bridge_title_licenses tl
-        where tl.title_id=b.id
+        where tl.title_id=b.id and tl.owner_user_id=b.owner_user_id
           and tl.status in ('APPROVED','AUTHORIZED') and tl.revoked_at is null
-          and tl.owner_accepted_at is not null and tl.owner_accepted_by is not null
+          and tl.owner_accepted_at is not null and tl.owner_accepted_by=tl.owner_user_id
           and tl.approved_at is not null and tl.approved_by is not null
           and tl.agreement_document_id is not null
           and tl.approved_rights_model = case
@@ -392,6 +392,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
             where er.title_id=tl.title_id and er.source_kind='creator_document'
               and er.document_id=tl.agreement_document_id and er.decision='ACCEPTED_AS_EVIDENCE'
               and er.reviewer_user_id is not null and er.reviewed_at is not null
+              and upper(er.reviewer_role)='LEGAL_REVIEWER'
           )
           and exists (
             select 1 from bridge_title_document_links dl
