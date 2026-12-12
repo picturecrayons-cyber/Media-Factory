@@ -169,11 +169,10 @@ test("new and existing publications emit the status accepted by the Loop catalog
     assert.ok(publication);
     assert.match(publication.query, /'authorized'/);
     assert.match(publication.query, /authorization_status/);
-    const destinationGrant = h.writes.find((write) =>
-      write.query.includes("insert into bridge_title_license_destinations"),
+    assert.equal(
+      h.writes.some((write) => write.query.includes("insert into bridge_title_license_destinations")),
+      false,
     );
-    assert.ok(destinationGrant);
-    assert.match(destinationGrant.query, /'AUTHORIZED'/);
     assert.match(publication.query, /title_license_id/);
     assert.ok(publication.values.includes("license-1"));
     assert.ok(publication.values.includes("grant-1"));
