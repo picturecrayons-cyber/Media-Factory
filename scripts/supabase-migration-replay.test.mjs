@@ -75,6 +75,10 @@ test("Global Super Admin is Studio-only and unique; Independent Creator cannot h
   );
   assert.match(
     migrationSource,
+    /drop constraint if exists bridge_profiles_super_admin_account_type_chk/,
+  );
+  assert.match(
+    migrationSource,
     /internal_role is distinct from 'super_admin'[\s\S]*?account_type = 'studio'/,
   );
   assert.match(
