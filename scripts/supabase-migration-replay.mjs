@@ -581,7 +581,7 @@ try {
         select count(*)::int
         from public.bridge_profiles
         where internal_role = 'super_admin'
-          and account_type <> 'studio'
+          and account_type is distinct from 'studio'
       ) as non_studio_super_admin_count,
       (
         select count(*)::int
