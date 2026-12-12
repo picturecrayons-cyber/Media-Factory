@@ -5,6 +5,8 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { listTitles } from "@/lib/bridge/titles";
 import { getDashboardSession } from "@/lib/bridge/session";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
+import { getTitleWorkflow } from "@/lib/bridge/workflow";
+import { assessRightsReadiness } from "@/lib/bridge/rights-readiness";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -47,6 +49,24 @@ function DashboardBody() {
     enabled: dashboardQ.isSuccess,
     retry: 1,
   });
+  const rightsQ = useQuery({
+    queryKey: ["bridge-production-rights-assessments"],
+    queryFn: async () => {
+      const production = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
+      return Promise.all(production.map(async (title) => {
+        const workflow = await getTitleWorkflow({ data: { titleId: title.id } });
+        return assessRightsReadiness({
+          title: { id: title.id, language: title.language, status: title.status },
+          grants: workflow.grants,
+          documents: workflow.documents,
+          licenses: workflow.licenses,
+          legal: workflow.legal,
+        });
+      }));
+    },
+    enabled: dashboardQ.isSuccess && titlesQ.isSuccess,
+    retry: false,
+  });
 
   if (dashboardQ.isPending) return <p className="text-sm text-muted">Checking access…</p>;
   if (dashboardQ.isError) return <p role="alert" className="text-sm text-accent">Super Admin access required.</p>;
@@ -56,7 +76,7 @@ function DashboardBody() {
   const liveOrCommercial = titles.filter((title) =>
     ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status),
   );
-  const readyToList = titles.filter((title) => title.status === "LICENSING_READY").length;
+  const readyToList = rightsQ.data?.filter((assessment) => assessment.ready).length ?? 0;
   const activeDeals = titles.filter((title) =>
     title.status === "LICENSED" || title.status === "IN_NEGOTIATION",
   ).length;
@@ -68,6 +88,7 @@ function DashboardBody() {
     0,
   );
   const unavailable = titlesQ.isPending || titlesQ.isError;
+  const rightsUnavailable = rightsQ.isPending || rightsQ.isError;
   const metric = (value: number) => unavailable ? "—" : String(value);
   const money = unavailable ? "—" : `₹${(licensedValuePaise / 100).toLocaleString("en-IN")}`;
 
@@ -111,7 +132,7 @@ function DashboardBody() {
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Stat label="Recorded licensed value*" value={money} />
           <Stat label="Live / commercial titles" value={metric(liveOrCommercial.length)} />
-          <Stat label="Licensing decisions" value={metric(readyToList)} />
+          <Stat label="Evidence-ready titles" value={unavailable || rightsUnavailable ? "—" : String(readyToList)} />
           <Stat label="Licensed / negotiating" value={metric(activeDeals)} />
         </div>
         <p className="text-xs text-muted">*Recorded title fees only; not cash received, settlements or accounting.</p>
