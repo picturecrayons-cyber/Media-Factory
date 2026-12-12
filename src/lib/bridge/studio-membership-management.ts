@@ -135,6 +135,14 @@ export const updateStudioMemberStatus = createServerFn({ method: "POST" })
         where organization_id = ${actor.organizationId}::uuid and user_id = ${data.targetUserId}
           and membership_role <> 'owner'
       `;
+      if (data.status === "removed") {
+        await tx`
+          update bridge_profiles
+          set organization_id = null, organization_name = null, updated_at = now()
+          where user_id = ${data.targetUserId}
+            and organization_id = ${actor.organizationId}::uuid
+        `;
+      }
       await writeAudit({
         actorUserId: actor.userId,
         action: data.status === "removed" ? "studio.membership.removed" : data.status === "suspended" ? "studio.membership.suspended" : "studio.membership.reactivated",
