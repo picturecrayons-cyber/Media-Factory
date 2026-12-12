@@ -153,16 +153,27 @@ export async function verifyDistributionPreflight(
   }
 
   const reviews = await sql<{ qc_ok: boolean; legal_ok: boolean }>`
-    select exists(select 1 from bridge_qc_cases q where q.title_id=${titleId} and q.status='PASSED'
-      and q.reviewer_findings->0->>'masterKey'=${title.master_key}
-      and q.reviewer_findings->0->>'posterKey'=${title.poster_key}) as qc_ok,
-    exists(select 1 from bridge_legal_cases l
+    select exists(
+      select 1 from bridge_qc_cases q
+      where q.id=(select latest.id from bridge_qc_cases latest
+        where latest.title_id=${titleId} order by latest.reviewed_at desc limit 1)
+        and q.status='PASSED'
+        and q.reviewer_findings->0->>'masterKey'=${title.master_key}
+        and q.reviewer_findings->0->>'posterKey'=${title.poster_key}
+    ) as qc_ok,
+    exists(
+      select 1 from bridge_legal_cases l
       join bridge_profiles reviewer on reviewer.user_id=l.reviewed_by
-      where l.title_id=${titleId} and l.status='APPROVED'
+      where l.id=(select latest.id from bridge_legal_cases latest
+        where latest.title_id=${titleId}
+          and latest.evidence->0->>'grantId'=${rightsGrantId}
+        order by latest.reviewed_at desc limit 1)
+        and l.status='APPROVED'
         and l.evidence->0->>'grantId'=${rightsGrantId}
         and reviewer.internal_role='legal_reviewer'
         and reviewer.user_id <> (select owner_user_id from bridge_titles where id=${titleId})
-        and reviewer.organization_id is distinct from (select owner_organization_id from bridge_titles where id=${titleId})) as legal_ok
+        and reviewer.organization_id is distinct from (select owner_organization_id from bridge_titles where id=${titleId})
+    ) as legal_ok
   `;
   if (!reviews[0]?.qc_ok) reasons.push("QC approval for the current master and artwork is not verified.");
   if (!reviews[0]?.legal_ok) reasons.push("Grant-specific Legal approval is not verified.");
@@ -256,6 +267,41 @@ export async function verifyDistributionPreflight(
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
+  const recordedRights = await sql<{
+    status: string;
+    languages: string[];
+    window_start: string | Date | null;
+    window_end: string | Date | null;
+    evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null;
+  }>`
+    select status,languages,window_start,window_end,evidence
+    from bridge_rights_grants
+    where title_id=${titleId} and status not in ('REVOKED','EXPIRED')
+    order by created_at desc
+  `;
+  for (const record of recordedRights) {
+    if (!Array.isArray(record.languages) || !record.languages.includes(title.language)) {
+      reasons.push(`Conflicting rights-language record: this title is ${title.language}, but a non-revoked grant does not cover that language.`);
+      break;
+    }
+    const recordedTerms = (record.evidence ?? []).map((entry) => entry.commercialTerms).filter(Boolean);
+    if (recordedTerms.some((terms) =>
+      terms?.rightsOwnerSharePct !== 80 ||
+      terms?.distributorSharePct !== 20 ||
+      terms?.exploitationModel !== "TVOD"
+    )) {
+      reasons.push("Conflicting recorded commercial terms must be reconciled against the executed agreement.");
+      break;
+    }
+    if (
+      rightsRequest && record.window_start && record.window_end &&
+      (new Date(record.window_start).toISOString() !== new Date(rightsRequest.windowStart || "").toISOString() ||
+       new Date(record.window_end).toISOString() !== new Date(rightsRequest.windowEnd || "").toISOString())
+    ) {
+      reasons.push("Conflicting rights windows must be reconciled against the executed agreement.");
+      break;
+    }
+  }
   if (
     !commercialTerms ||
     commercialTerms.rightsOwnerSharePct !== 80 ||
