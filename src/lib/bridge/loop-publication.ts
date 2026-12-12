@@ -363,6 +363,9 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    // Publication readiness and rights status are Bridge-internal operational data.
+    // Do not expose this endpoint to Buyer or creator accounts that can read the public catalogue.
+    if (!actor.internalRole) throw new Error("Forbidden");
     assertPermission(actor, "title.read_catalog");
     const sql = await getSql();
 
