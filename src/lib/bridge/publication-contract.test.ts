@@ -164,6 +164,8 @@ test("new and existing publications emit the status accepted by the Loop catalog
     const h = harness([grant], true, existing);
     const result = await h.authorize({ context, data });
     assert.equal((result as { status: string }).status, "AUTHORIZED");
+    assert.equal(h.integrityCalls.length, 2, "master and poster OCI bytes must be verified before authorization");
+    assert.deepEqual(h.integrityCalls.map((call) => call.key).sort(), ["sealed/master", "sealed/poster"]);
     const publication = h.writes.find((write) =>
       write.query.includes("insert into bridge_loop_publications"),
     );
@@ -275,4 +277,15 @@ test("final Loop publication requires a separate verified Legal Reviewer and Stu
   assert.match(source, /r\.reviewer_user_id <> bridge_title_licenses\.approved_by/);
   assert.match(source, /r\.reviewer_user_id <> \$\{actor\.userId\}/);
   assert.match(source, /r\.reviewer_role='LEGAL'/);
+});
+
+
+test("Loop publication fails closed when actual OCI bytes do not match the manifest", async () => {
+  const h = harness([grant], true, false, undefined, true, undefined, false);
+  await assert.rejects(
+    h.authorize({ context, data }),
+    /OCI object SHA-256 mismatch/,
+  );
+  assert.equal(h.integrityCalls.length, 1);
+  assert.equal(h.writes.length, 0, "no Loop authorization write may occur after an OCI integrity mismatch");
 });
