@@ -4,7 +4,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { loopStageType } from "@/lib/bridge/loop-lanes";
-import { assertPermission } from "./rbac";
+import { assertPermission, canReadLegalReviewData } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
@@ -366,7 +366,6 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       published: boolean | null;
       playback_path: string | null;
       qc_approved: boolean;
-      legal_grant_ids: string[] | null;
       ott_preparation_status: string | null;
       packaging_status: string | null;
       curation_status: string | null;
@@ -397,16 +396,65 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       limit 200
     `;
 
-    const grants = await sql<BridgeRightsGrant & { title_id: string; evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null }>`
-      select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
-      from bridge_rights_grants where status = 'VALID'
-    `;
+    const canReadRightsEvidence = canReadLegalReviewData(actor);
+    const grants = canReadRightsEvidence
+      ? await sql<BridgeRightsGrant & { title_id: string; evidence: Array<Record<string, unknown>> | null }>\` 
+          select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
+          from bridge_rights_grants where status = 'VALID'
+        \`
+      : [];
+    const linkedDocuments = canReadRightsEvidence
+      ? await sql<{ title_id: string; document_id: string; evidence_type: string; document_type: string;
+          status: string; verified_at: string | Date | null; revoked_at: string | Date | null;
+          legal_review_decision: string | null; legal_review_source_kind: string | null }>\`
+          select dl.title_id,dl.document_id,dl.evidence_type,d.document_type,d.status,d.verified_at,d.revoked_at,
+            latest.decision as legal_review_decision,latest.source_kind as legal_review_source_kind
+          from bridge_title_document_links dl
+          join bridge_creator_documents d on d.id=dl.document_id
+          left join lateral (
+            select decision,source_kind from bridge_legal_evidence_reviews
+            where title_id=dl.title_id and document_id=dl.document_id
+            order by reviewed_at desc limit 1
+          ) latest on true
+        \`
+      : [];
+    const licenses = canReadRightsEvidence
+      ? await sql<{ title_id: string; id: string; rights_grant_id: string; status: string;
+          agreement_document_id: string | null; owner_accepted_at: string | Date | null;
+          approved_at: string | Date | null; approved_by: string | null; agreement_version: string | null;
+          rights_owner_share_percent: number | string | null; distributor_share_percent: number | string | null;
+          approved_rights_model: string | null; approved_term_type: string | null;
+          approved_third_party_distribution_policy: string | null; effective_at: string | Date | null;
+          expires_at: string | Date | null }>\`
+          select title_id,id,rights_grant_id,status,agreement_document_id,owner_accepted_at,approved_at,approved_by,
+            agreement_version,rights_owner_share_percent,distributor_share_percent,approved_rights_model,
+            approved_term_type,approved_third_party_distribution_policy,effective_at,expires_at
+          from bridge_title_licenses
+        \`
+      : [];
+    const legalRows = canReadRightsEvidence
+      ? await sql<{ title_id: string; status: string; evidence: Array<Record<string, unknown>> }>\`
+          select distinct on (title_id) title_id,status,evidence
+          from bridge_legal_cases order by title_id,created_at desc
+        \`
+      : [];
 
     return {
       titles: rows.map((r) => {
-        const coveringGrant = r.loop_title_id
+        const titleGrants = grants.filter((grant) => grant.title_id === r.id);
+        const rightsAssessment = assessRightsReadiness({
+          title: { id: r.id, language: r.language, status: r.status },
+          grants: titleGrants,
+          documents: linkedDocuments.filter((document) => document.title_id === r.id),
+          licenses: licenses.filter((license) => license.title_id === r.id),
+          legal: legalRows.find((legal) => legal.title_id === r.id) ?? null,
+        });
+        const assessedGrant = rightsAssessment.grantId
+          ? titleGrants.find((grant) => grant.id === rightsAssessment.grantId)
+          : undefined;
+        const coveringGrant = r.loop_title_id && assessedGrant
           ? findCoveringRightsGrant(
-              grants.filter((grant) => grant.title_id === r.id),
+              [assessedGrant],
               {
                 destination: "CRAYONS_LOOP",
                 territories: r.territories || [],
@@ -417,9 +465,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
               },
             )
           : null;
-        const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
-        const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
-        const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
+        const legalApproved = rightsAssessment.reviewerApproved;
+        const commercialTerms = assessedGrant?.evidence?.find((entry) => isRecord(entry.commercialTerms))?.commercialTerms as CommercialTermsSummary | undefined;
         const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
           commercialTerms?.distributorSharePct === 20 &&
           commercialTerms?.exploitationModel === "TVOD" &&
@@ -442,6 +489,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
             ? "EXPIRED"
             : (r.authorization_status?.toUpperCase() || "PENDING");
         const isReady =
+          rightsAssessment.ready &&
           Boolean(coveringGrant) &&
           publicationWindowOpen &&
           legalApproved &&
@@ -459,8 +507,9 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           Boolean(r.poster_key);
 
         const blockers: string[] = [];
+        if (!rightsAssessment.ready) blockers.push(...rightsAssessment.reasons);
         if (!coveringGrant)
-          blockers.push("A matching rights grant and explicit publication dimensions are required");
+          blockers.push("A matching evidence-ready rights grant and explicit publication dimensions are required");
         if (!publicationWindowOpen)
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
