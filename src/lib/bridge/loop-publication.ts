@@ -8,7 +8,8 @@ import { assertPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
-import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
+import { assertPublicationCanExtend, type BridgeRightsGrant } from "./rights-coverage";
+import { evaluateLoopPublicationReadiness } from "./loop-publication-readiness";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -301,15 +302,16 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       synopsis: string;
       year: number | null;
       runtime_minutes: number | null;
+      content_type: string | null;
       loop_title_id: string | null;
-      loop_bridge_title_id: string | null;
-      loop_title_name: string | null;
       authorization_status: string | null;
       window_start: string | Date | null;
       window_end: string | Date | null;
       territories: string[] | null;
       languages: string[] | null;
       exploitation_models: string[] | null;
+      loop_bridge_title_id: string | null;
+      loop_title_name: string | null;
       loop_status: string | null;
       listed: boolean | null;
       published: boolean | null;
@@ -320,34 +322,96 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       packaging_status: string | null;
       curation_status: string | null;
       delivery_status: string | null;
+      active_title_license_id: string | null;
+      license_rights_grant_id: string | null;
+      license_effective_at: string | Date | null;
+      license_expires_at: string | Date | null;
+      license_agreement_version: string | null;
+      license_rights_owner_share_percent: number | string | null;
+      license_distributor_share_percent: number | string | null;
     }>`
       select b.id, b.slug, b.name, b.status, b.language, b.master_key, b.poster_key,
-             b.synopsis, b.year, b.runtime_minutes,
+             b.synopsis, b.year, b.runtime_minutes, b.content_type,
              p.loop_title_id, p.authorization_status, p.window_start, p.window_end,
              p.territories, p.languages, p.exploitation_models,
              l.bridge_title_id as loop_bridge_title_id, l.title as loop_title_name,
              l.status as loop_status, l.listed, l.published, l.playback_path,
+             coalesce((
+               select jsonb_agg(distinct evidence_item->>'grantId')
+               from bridge_legal_cases lc
+               cross join lateral jsonb_array_elements(
+                 case when jsonb_typeof(lc.evidence)='array' then lc.evidence else '[]'::jsonb end
+               ) evidence_item
+               where lc.title_id=b.id and lc.status='APPROVED'
+                 and evidence_item->>'grantId' is not null
+             ), '[]'::jsonb) as legal_grant_ids,
              exists(
                select 1 from bridge_qc_cases q
                where q.title_id=b.id and q.status='PASSED'
                  and q.reviewer_findings->0->>'masterKey'=b.master_key
                  and q.reviewer_findings->0->>'posterKey'=b.poster_key
              ) as qc_approved,
-             coalesce((
-               select jsonb_agg(lc.evidence->0->>'grantId')
-               from bridge_legal_cases lc
-               where lc.title_id=b.id and lc.status='APPROVED'
-             ), '[]'::jsonb) as legal_grant_ids,
-             g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status
+             g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status,
+             active_license.id as active_title_license_id,
+             active_license.rights_grant_id as license_rights_grant_id,
+             active_license.effective_at as license_effective_at,
+             active_license.expires_at as license_expires_at,
+             active_license.agreement_version as license_agreement_version,
+             active_license.rights_owner_share_percent as license_rights_owner_share_percent,
+             active_license.distributor_share_percent as license_distributor_share_percent
       from bridge_titles b
       left join bridge_loop_publications p on p.bridge_title_id = b.id
       left join loop_titles l on l.id = p.loop_title_id
       left join bridge_title_gate_certifications g on g.title_id = b.id
+      left join lateral (
+        select tl.id,tl.rights_grant_id,tl.effective_at,tl.expires_at,tl.agreement_version,
+               tl.rights_owner_share_percent,tl.distributor_share_percent
+        from bridge_title_licenses tl
+        where tl.title_id=b.id
+          and tl.status in ('APPROVED','AUTHORIZED')
+          and tl.owner_accepted_at is not null and tl.owner_accepted_by is not null
+          and tl.approved_at is not null and tl.approved_by is not null
+          and tl.agreement_document_id is not null
+          and tl.approved_rights_model = case
+            when tl.exclusivity='NON_EXCLUSIVE' then 'DIGITAL_NON_EXCLUSIVE'
+            when tl.exclusivity='EXCLUSIVE' then 'DIGITAL_EXCLUSIVE'
+            else null
+          end
+          and tl.approved_term_type='FIXED_TERM'
+          and tl.approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED'
+          and tl.exclusivity in ('EXCLUSIVE','NON_EXCLUSIVE')
+          and tl.effective_at <= now() and tl.expires_at > now()
+          and exists (
+            select 1 from bridge_rights_grants rg
+            where rg.id=tl.rights_grant_id and rg.title_id=tl.title_id and rg.status='VALID'
+              and rg.exclusivity=tl.exclusivity
+              and rg.window_start=tl.effective_at and rg.window_end=tl.expires_at
+          )
+          and exists (
+            select 1 from bridge_legal_evidence_reviews er
+            where er.title_id=tl.title_id and er.source_kind='creator_document'
+              and er.document_id=tl.agreement_document_id and er.decision='ACCEPTED_AS_EVIDENCE'
+              and er.reviewer_user_id is not null and er.reviewed_at is not null
+          )
+          and exists (
+            select 1 from bridge_title_document_links dl
+            join bridge_legal_evidence_reviews er
+              on er.title_id=dl.title_id and er.document_id=dl.document_id
+            where dl.title_id=tl.title_id
+              and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+              and er.source_kind='creator_document' and er.decision='ACCEPTED_AS_EVIDENCE'
+              and er.reviewer_user_id is not null and er.reviewed_at is not null
+          )
+        order by tl.approved_at desc limit 1
+      ) active_license on true
       order by b.updated_at desc
       limit 200
     `;
 
-    const grants = await sql<BridgeRightsGrant & { title_id: string; evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null }>`
+    const grants = await sql<BridgeRightsGrant & {
+      title_id: string;
+      evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null;
+    }>`
       select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
       from bridge_rights_grants where status = 'VALID'
     `;
@@ -390,91 +454,57 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         ],
       })),
       titles: rows.map((r) => {
-        const coveringGrant = r.loop_title_id
-          ? findCoveringRightsGrant(
-              grants.filter((grant) => grant.title_id === r.id),
-              {
-                destination: "CRAYONS_LOOP",
-                territories: r.territories || [],
-                languages: r.languages || [],
-                exploitationModels: r.exploitation_models || [],
-                windowStart: iso(r.window_start),
-                windowEnd: iso(r.window_end),
-              },
-            )
-          : null;
-        const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
-        const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
-        const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
-          commercialTerms?.distributorSharePct === 20 &&
-          commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
-        const gatesReady =
-          r.ott_preparation_status === "READY" &&
-          r.packaging_status === "COMPLETE" &&
-          r.curation_status === "APPROVED" &&
-          r.delivery_status === "READY";
+        const mappingIntegrityOk = !r.loop_title_id || (
+          r.loop_bridge_title_id === r.id &&
+          String(r.loop_title_name || "").trim().toLocaleLowerCase() === r.name.trim().toLocaleLowerCase()
+        );
+        const readiness = evaluateLoopPublicationReadiness({
+          id: r.id,
+          status: r.status,
+          language: r.language,
+          synopsis: r.synopsis,
+          content_type: r.content_type,
+          year: r.year,
+          runtime_minutes: r.runtime_minutes,
+          master_key: r.master_key,
+          poster_key: r.poster_key,
+          qc_approved: Boolean(r.qc_approved),
+          legal_grant_ids: Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [],
+          active_license: r.active_title_license_id && r.license_rights_grant_id && r.license_effective_at && r.license_expires_at
+            ? {
+                id: r.active_title_license_id,
+                rights_grant_id: r.license_rights_grant_id,
+                effective_at: r.license_effective_at,
+                expires_at: r.license_expires_at,
+                agreement_version: r.license_agreement_version || "",
+                rights_owner_share_percent: r.license_rights_owner_share_percent ?? 0,
+                distributor_share_percent: r.license_distributor_share_percent ?? 0,
+              }
+            : null,
+          publication: r.loop_title_id
+            ? {
+                loop_title_id: r.loop_title_id,
+                territories: r.territories,
+                languages: r.languages,
+                exploitation_models: r.exploitation_models,
+                window_start: r.window_start,
+                window_end: r.window_end,
+                mapping_integrity_ok: mappingIntegrityOk,
+              }
+            : null,
+          ott_preparation_status: r.ott_preparation_status,
+          packaging_status: r.packaging_status,
+          curation_status: r.curation_status,
+          delivery_status: r.delivery_status,
+        }, grants);
+
         const publicationWindowEnded = Boolean(
           r.window_end && new Date(r.window_end).getTime() <= Date.now(),
-        );
-        const publicationWindowOpen = Boolean(
-          r.window_start && r.window_end &&
-          new Date(r.window_start).getTime() <= Date.now() &&
-          new Date(r.window_end).getTime() > Date.now(),
         );
         const effectiveAuthorizationStatus =
           publicationWindowEnded && ["AUTHORIZED", "LIVE"].includes((r.authorization_status || "").toUpperCase())
             ? "EXPIRED"
             : (r.authorization_status?.toUpperCase() || "PENDING");
-        const mappingIntegrityOk = !r.loop_title_id || (
-          r.loop_bridge_title_id === r.id &&
-          String(r.loop_title_name || "").trim().toLocaleLowerCase() === r.name.trim().toLocaleLowerCase()
-        );
-        const isReady =
-          mappingIntegrityOk &&
-          Boolean(coveringGrant) &&
-          publicationWindowOpen &&
-          legalApproved &&
-          commercialTermsValid &&
-          Boolean(r.qc_approved) &&
-          gatesReady &&
-          [
-            "LICENSING_READY",
-            "LIVE_FOR_BUYERS",
-            "IN_NEGOTIATION",
-            "LICENSED",
-            "DELIVERED",
-          ].includes(r.status) &&
-          Boolean(r.master_key) &&
-          Boolean(r.poster_key);
-
-        const blockers: string[] = [];
-        if (!mappingIntegrityOk) blockers.push("Loop projection does not match the authoritative Bridge title ID and title name; manual mapping reconciliation is required.");
-        if (!coveringGrant)
-          blockers.push("A matching rights grant and explicit publication dimensions are required");
-        if (!publicationWindowOpen)
-          blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
-        if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
-        if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
-        if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
-        if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
-        if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
-        if (r.delivery_status !== "READY") blockers.push("Final delivery is not certified READY");
-        if (
-          ![
-            "LICENSING_READY",
-            "LIVE_FOR_BUYERS",
-            "IN_NEGOTIATION",
-            "LICENSED",
-            "DELIVERED",
-          ].includes(r.status)
-        ) {
-          blockers.push(`Rights status (${r.status}) is not cleared for distribution`);
-        }
-        if (!r.master_key) blockers.push("QC master video is missing");
-        if (!r.poster_key) blockers.push("Artwork/poster is missing");
 
         return {
           id: r.id,
@@ -484,17 +514,17 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           language: r.language,
           hasMaster: Boolean(r.master_key),
           hasPoster: Boolean(r.poster_key),
-          ready: isReady,
-          blockers,
+          ready: readiness.ready,
+          blockers: readiness.blockers,
           publication: r.loop_title_id
             ? {
                 destination: "CRAYONS_LOOP" as const,
                 loopTitleId: r.loop_title_id,
                 mappingIntegrity: mappingIntegrityOk ? "MATCHED" as const : "MISMATCH" as const,
                 authorizationStatus: effectiveAuthorizationStatus as DistributionAuthorizationStatus,
-                territories: r.territories || ["IN"],
-                languages: r.languages || [r.language],
-                exploitationModels: r.exploitation_models || ["SVOD"],
+                territories: r.territories || [],
+                languages: r.languages || [],
+                exploitationModels: r.exploitation_models || [],
                 windowStart: iso(r.window_start),
                 windowEnd: iso(r.window_end),
                 loopStatus: publicationWindowEnded && r.published ? "expired" : r.loop_status,
