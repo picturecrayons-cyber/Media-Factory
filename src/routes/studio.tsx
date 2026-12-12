@@ -10,7 +10,7 @@ export const Route = createFileRoute("/studio")({ component: Studio });
 
 const products = [
   { title: "Studio Library", description: "Finished films, concepts, masters and artwork.", href: "#titles", tag: "Titles" },
-  { title: "Production OS", description: "Projects, milestones, schedules, call sheets and crew.", href: "#production", tag: "Production" },
+  { title: "Production OS", description: "Projects, milestones, schedules, call sheets and crew.", href: "/studio/production", tag: "Production" },
   { title: "DIT & Camera-to-Cloud", description: "Camera-card manifests, checksum evidence and dual-vault verification.", href: "#dit", tag: "Media operations" },
   { title: "Distribution & Delivery", description: "Track authorised deliveries and handovers.", href: "/deliveries", tag: "Distribution" },
 ];
