@@ -23,6 +23,7 @@ type ApprovedTitleLicense = {
 
 type ReadinessTitle = {
   id: string;
+  name: string;
   status: string;
   language: string;
   synopsis: string | null;
@@ -94,7 +95,7 @@ export function evaluateLoopPublicationReadiness(
     : stringArray(grant?.territories);
   const languages = publication
     ? stringArray(publication.languages)
-    : stringArray(grant?.languages);
+    : (title.language?.trim() ? [title.language.trim()] : []);
   const windowStart = publication?.window_start ?? license?.effective_at ?? null;
   const windowEnd = publication?.window_end ?? license?.expires_at ?? null;
 
@@ -148,7 +149,7 @@ export function evaluateLoopPublicationReadiness(
   )) blockers.push("The existing publication window must match the approved title licence window.");
 
   const metadataComplete = Boolean(
-    title.id && title.language?.trim() && title.synopsis?.trim() &&
+    title.id && title.name?.trim() && title.language?.trim() && title.synopsis?.trim() &&
     title.content_type?.trim() && title.year && title.runtime_minutes && title.runtime_minutes > 0,
   );
   if (!metadataComplete) blockers.push("Complete title metadata (name, synopsis, language, type, year and runtime) is required.");
