@@ -13,7 +13,7 @@ const grant = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 const documents = [
-  { document_id: "agreement-1", evidence_type: "EXECUTED_DISTRIBUTION_AGREEMENT", document_type: "EXECUTED_DISTRIBUTION_AGREEMENT", status: "VERIFIED", revoked_at: null, legal_review_decision: "ACCEPTED_AS_EVIDENCE" },
+  { document_id: "agreement-1", evidence_type: "EXECUTED_DISTRIBUTION_AGREEMENT", document_type: "EXECUTED_DISTRIBUTION_AGREEMENT", status: "VERIFIED", verified_at: "2026-01-01T00:00:00.000Z", revoked_at: null, legal_review_decision: "ACCEPTED_AS_EVIDENCE", legal_review_source_kind: "creator_document" },
   { document_id: "ownership-1", evidence_type: "OWNERSHIP_CHAIN_OF_TITLE", document_type: "OWNERSHIP_CHAIN_OF_TITLE", status: "VERIFIED", revoked_at: null, legal_review_decision: "ACCEPTED_AS_EVIDENCE" },
 ];
 const licenses = [{
