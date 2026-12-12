@@ -476,7 +476,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               ["Title language and territory match", clear("grant language") && clear("worldwide territory")],
                               ["NON-EXCLUSIVE rights and valid dates", selectedGrant.exclusivity === "NON_EXCLUSIVE" && clear("grant dates")],
                               ["Consistent rights-holder 80% / Loop 20% · TVOD", validSplit && clear("commercial terms")],
-                              ["Owner consent and independent legal approval", clear("owner-accepted") && clear("independent legal reviewer")],
+                              ["Owner consent recorded", Boolean(selectedAssessment?.ownerAccepted)],\n                              ["Independent legal reviewer approval", Boolean(selectedAssessment?.reviewerApproved)],
                             ] as const;
                             return (
                               <>
