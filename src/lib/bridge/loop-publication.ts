@@ -4,7 +4,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { loopStageType } from "@/lib/bridge/loop-lanes";
-import { assertPermission, canReadLegalReviewData } from "./rbac";
+import { assertPermission, canReadLegalReviewData, canReadLoopPublicationReadiness } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
@@ -363,7 +363,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    assertPermission(actor, "title.read_catalog");
+    // Publication readiness and rights status are restricted to verified Bridge staff.
+    if (!canReadLoopPublicationReadiness(actor)) throw new Error("Forbidden");
     const sql = await getSql();
 
     const rows = await sql<{
@@ -566,6 +567,34 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           hasPoster: Boolean(r.poster_key),
           ready: isReady,
           blockers,
+          qcApproved: Boolean(r.qc_approved),
+          gateStatuses: {
+            ottPreparation: r.ott_preparation_status,
+            packaging: r.packaging_status,
+            curation: r.curation_status,
+            delivery: r.delivery_status,
+          },
+          rightsAssessment: canReadRightsEvidence
+            ? {
+                status: rightsAssessment.status,
+                ready: rightsAssessment.ready,
+                evidenceVerified: rightsAssessment.evidenceVerified,
+                ownerAccepted: rightsAssessment.ownerAccepted,
+                reviewerApproved: rightsAssessment.reviewerApproved,
+                reasons: rightsAssessment.reasons,
+              }
+            : null,
+          rightsGrant: canReadRightsEvidence && assessedGrant
+            ? {
+                status: assessedGrant.status,
+                territories: Array.isArray(assessedGrant.territories) ? assessedGrant.territories : [],
+                languages: Array.isArray(assessedGrant.languages) ? assessedGrant.languages : [],
+                exclusivity: assessedGrant.exclusivity,
+                windowStart: iso(assessedGrant.window_start),
+                windowEnd: iso(assessedGrant.window_end),
+                commercialTerms: assessedGrant.evidence?.find((entry) => isRecord(entry.commercialTerms))?.commercialTerms ?? null,
+              }
+            : null,
           publication: r.loop_title_id
             ? {
                 destination: "CRAYONS_LOOP" as const,

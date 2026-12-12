@@ -33,6 +33,11 @@ function Internal() {
             canInvite={hasPermission(actor, "users.invite_internal")}
             canPublish={hasPermission(actor, "loop.publish")}
             canRevoke={hasPermission(actor, "loop.revoke")}
+            canViewRights={
+              actor.internalRole === "admin" ||
+              actor.internalRole === "super_admin" ||
+              hasPermission(actor, "title.rights_review")
+            }
           />
         </BridgeShell>
       )}
@@ -44,10 +49,12 @@ function InternalBody({
   canInvite,
   canPublish,
   canRevoke,
+  canViewRights,
 }: {
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
+  canViewRights: boolean;
 }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
@@ -59,6 +66,9 @@ function InternalBody({
     <div className="grid gap-12">
       {/* 1. Master Distribution Desk */}
       <DistributionDesk canPublish={canPublish} canRevoke={canRevoke} />
+
+      {/* Rights and publication evidence is visible only to authorized internal reviewers. */}
+      {canViewRights ? <FilmRightsPublicationStatusDesk /> : null}
 
       {/* 2. Team Invitation Module */}
       {canInvite ? <InviteForm /> : null}
@@ -655,6 +665,107 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
         ) : null}
       </div>
     </section>
+  );
+}
+
+function FilmRightsPublicationStatusDesk() {
+  const q = useQuery({
+    queryKey: ["loop-publication-readiness", "internal-rights-status"],
+    queryFn: () => listLoopPublicationReadiness(),
+  });
+
+  return (
+    <section className="space-y-4">
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Internal · Restricted</p>
+        <h2 className="mt-1 font-display text-2xl font-semibold text-fg">Film Rights &amp; Publication Status</h2>
+        <p className="mt-1 text-xs text-muted">
+          Bridge evidence assessment and Loop publication state. Read-only; this panel does not approve rights or authorize publication.
+        </p>
+      </div>
+
+      {q.isPending ? <p className="text-sm text-muted">Loading rights and publication status…</p> : null}
+      {q.isError ? <p role="alert" className="text-sm text-accent">Rights and publication status unavailable. No cleared status is assumed.</p> : null}
+      {!q.isPending && !q.isError && !(q.data?.titles?.length) ? (
+        <p className="rounded-xl border border-line bg-surface p-4 text-sm text-muted">No title records returned. No status is inferred.</p>
+      ) : null}
+
+      <div className="space-y-3">
+        {(q.data?.titles ?? []).map((title) => {
+          const assessment = title.rightsAssessment;
+          const grant = title.rightsGrant;
+          const publication = title.publication;
+          const terms = grant?.commercialTerms as Record<string, unknown> | null | undefined;
+          const rightsLabel = assessment?.ready ? "READY" : "PENDING";
+          const publicationLabel = publication?.authorizationStatus ?? "NOT AUTHORIZED";
+          return (
+            <article key={title.id} className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="font-semibold text-fg">{title.name}</h3>
+                  <p className="text-xs text-muted">{title.language} · Bridge lifecycle: {title.bridgeStatus}</p>
+                </div>
+                <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
+                  <span className="rounded-full border border-line px-2.5 py-1">RIGHTS {rightsLabel}</span>
+                  <span className="rounded-full border border-line px-2.5 py-1">LOOP {publicationLabel}</span>
+                </div>
+              </div>
+
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+                <StatusCell label="Ownership & agreement evidence" value={assessment?.evidenceVerified ? "VERIFIED" : "PENDING"} />
+                <StatusCell label="Owner consent" value={assessment?.ownerAccepted ? "RECORDED" : "PENDING"} />
+                <StatusCell label="Independent legal approval" value={assessment?.reviewerApproved ? "APPROVED" : "PENDING"} />
+                <StatusCell label="QC for current master/artwork" value={title.qcApproved ? "PASSED" : "PENDING"} />
+                <StatusCell label="OTT preparation" value={title.gateStatuses?.ottPreparation ?? "PENDING"} />
+                <StatusCell label="Packaging" value={title.gateStatuses?.packaging ?? "PENDING"} />
+                <StatusCell label="Editorial curation" value={title.gateStatuses?.curation ?? "PENDING"} />
+                <StatusCell label="Final delivery" value={title.gateStatuses?.delivery ?? "PENDING"} />
+              </div>
+
+              {grant ? (
+                <div className="rounded-xl border border-line/70 bg-elevated/40 p-3 text-xs text-muted space-y-1">
+                  <p><strong className="text-fg">Recorded grant:</strong> {grant.status} · {grant.exclusivity ?? "Exclusivity not recorded"}</p>
+                  <p><strong className="text-fg">Territory:</strong> {(grant.territories ?? []).join(", ") || "Not recorded"} · <strong className="text-fg">Language:</strong> {(grant.languages ?? []).join(", ") || "Not recorded"}</p>
+                  <p><strong className="text-fg">Validity:</strong> {grant.windowStart ? new Date(grant.windowStart).toLocaleDateString() : "Start pending"} – {grant.windowEnd ? new Date(grant.windowEnd).toLocaleDateString() : "End pending"}</p>
+                  <p><strong className="text-fg">Commercial terms:</strong> {terms ? `${String(terms.rightsOwnerSharePct ?? "—")}% rights owner / ${String(terms.distributorSharePct ?? "—")}% distributor · ${String(terms.exploitationModel ?? "Model pending")}` : "Pending"}</p>
+                </div>
+              ) : (
+                <p className="text-xs text-muted">No valid rights grant is available for display.</p>
+              )}
+
+              {assessment?.reasons?.length ? (
+                <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3">
+                  <p className="text-xs font-semibold text-amber-500">Rights blockers</p>
+                  <ul className="mt-1 list-disc space-y-1 pl-5 text-xs text-muted">
+                    {assessment.reasons.map((reason: string) => <li key={reason}>{reason}</li>)}
+                  </ul>
+                </div>
+              ) : null}
+              {title.blockers?.length ? (
+                <details className="text-xs text-muted">
+                  <summary className="cursor-pointer font-semibold">Publication and release blockers ({title.blockers.length})</summary>
+                  <ul className="mt-2 list-disc space-y-1 pl-5">
+                    {title.blockers.map((reason: string) => <li key={reason}>{reason}</li>)}
+                  </ul>
+                </details>
+              ) : null}
+              <div className="flex justify-end">
+                <Link to="/title/$id" params={{ id: title.id }} className="text-xs font-semibold text-accent hover:underline">Open Title Workspace →</Link>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function StatusCell({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-line/70 bg-elevated/30 px-3 py-2">
+      <p className="text-muted">{label}</p>
+      <p className="mt-1 font-semibold text-fg">{value}</p>
+    </div>
   );
 }
 
