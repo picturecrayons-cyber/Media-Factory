@@ -52,6 +52,7 @@ if (
 
 const CANDIDATE_MIGRATIONS = new Set([
   "20261209123000_bridge_authoritative_rights_oci_provenance.sql",
+  "20261213090000_bridge_independent_legal_super_admin_approval.sql",
 ]);
 const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
@@ -543,6 +544,52 @@ try {
     }
     console.log(`[migration-replay] applied candidate ${name} to local replay DB only`);
   }
+
+  const legalApprovalGate = await client.query(`
+    select
+      exists (
+        select 1 from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public'
+          and p.proname = 'bridge_enforce_legal_evidence_review_independence'
+          and position('legal_reviewer' in pg_get_functiondef(p.oid)) > 0
+          and position('super_admin' in pg_get_functiondef(p.oid)) = 0
+      ) as legal_reviewer_only,
+      exists (
+        select 1 from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public'
+          and p.proname = 'bridge_enforce_separate_super_admin_license_approval'
+          and position('super_admin' in pg_get_functiondef(p.oid)) > 0
+          and position('legal_reviewer' in pg_get_functiondef(p.oid)) > 0
+          and position('approved_by' in pg_get_functiondef(p.oid)) > 0
+      ) as separate_super_admin_approval,
+      (
+        position('approver.internal_role' in pg_get_functiondef('public.public_loop_catalog()'::regprocedure)) > 0
+        and position('reviewer.internal_role' in pg_get_functiondef('public.public_loop_catalog()'::regprocedure)) > 0
+        and position('reviewer_user_id' in pg_get_functiondef('public.public_loop_catalog()'::regprocedure)) > 0
+      ) as public_catalog_enforces_independent_approval,
+      exists (
+        select 1 from pg_trigger t
+        join pg_class c on c.oid = t.tgrelid
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public'
+          and c.relname = 'bridge_title_licenses'
+          and t.tgname = 'bridge_title_license_separate_super_admin_approval'
+          and not t.tgisinternal
+          and t.tgenabled = 'O'
+      ) as final_approval_trigger_enabled
+  `);
+  const legalGate = legalApprovalGate.rows[0];
+  if (!legalGate?.legal_reviewer_only || !legalGate?.separate_super_admin_approval ||
+      !legalGate?.public_catalog_enforces_independent_approval ||
+      !legalGate?.final_approval_trigger_enabled) {
+    throw new Error(
+      "Independent Legal / separate Super Admin approval migration postcondition failed: " +
+      JSON.stringify(legalGate),
+    );
+  }
+  console.log("[migration-replay] verified Legal Reviewer-only evidence acceptance, distinct Super Admin final approval, and public catalogue enforcement");
 
   // Production's current Bridge Data API security baseline is not fully
   // represented by the 69-row migration ledger. Recreate it locally after
