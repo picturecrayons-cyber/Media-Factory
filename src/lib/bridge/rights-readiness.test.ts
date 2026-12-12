@@ -40,6 +40,12 @@ test("Telugu title cannot inherit Malayalam grant language", () => {
 test("missing accepted ownership or agreement evidence remains pending", () => {
   assert.equal(assess({ documents: documents.map((doc) => ({ ...doc, legal_review_decision: "PENDING" })) }).status, "PENDING");
 });
+test("evidence verification remains separate from legal reviewer approval", () => {
+  const result = assess({ legal: null });
+  assert.equal(result.evidenceVerified, true);
+  assert.equal(result.reviewerApproved, false);
+  assert.equal(result.ready, false);
+});
 test("conflicting commercial terms block readiness", () => {
   const conflicted = grant({ evidence: [
     { commercialTerms: { rightsOwnerSharePct: 79, distributorSharePct: 21, exploitationModel: "TVOD", agreementVersion: "v1" } },
