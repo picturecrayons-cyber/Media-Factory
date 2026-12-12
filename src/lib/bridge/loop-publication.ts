@@ -8,7 +8,7 @@ import { assertPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
-import { assertPublicationCanExtend, type BridgeRightsGrant } from "./rights-coverage";
+import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
 import { evaluateLoopPublicationReadiness } from "./loop-publication-readiness";
 
 export type DistributionAuthorizationStatus =
