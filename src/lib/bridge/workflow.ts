@@ -271,6 +271,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         effective_at: safeIsoDate(row.effective_at),
         expires_at: safeIsoDate(row.expires_at),
         owner_accepted_at: row.owner_accepted_at ? safeIsoDate(row.owner_accepted_at) : null,
+        approved_at: row.approved_at ? safeIsoDate(row.approved_at) : null,
       })),
       grants: grants.map((g) => ({
         ...g,
