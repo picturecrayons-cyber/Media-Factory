@@ -10,15 +10,16 @@ set search_path = public, pg_temp
 as $function$
 declare
   reviewer_role text;
+  reviewer_email_verified boolean;
   document_owner text;
   document_creator text;
   document_uploader text;
 begin
-  select internal_role into reviewer_role
+  select internal_role, email_verified into reviewer_role, reviewer_email_verified
   from public.bridge_profiles
   where user_id = new.reviewer_user_id;
 
-  if reviewer_role is distinct from 'legal_reviewer' then
+  if reviewer_role is distinct from 'legal_reviewer' or reviewer_email_verified is distinct from true then
     raise exception 'Only an independent Legal Reviewer may accept or reject legal evidence';
   end if;
 
@@ -58,16 +59,17 @@ set search_path = public, pg_temp
 as $function$
 declare
   approver_role text;
+  approver_email_verified boolean;
 begin
   if new.status not in ('APPROVED','AUTHORIZED') then
     return new;
   end if;
 
-  select internal_role into approver_role
+  select internal_role, email_verified into approver_role, approver_email_verified
   from public.bridge_profiles
   where user_id = new.approved_by::text;
 
-  if approver_role is distinct from 'super_admin' then
+  if approver_role is distinct from 'super_admin' or approver_email_verified is distinct from true then
     raise exception 'Final title licence approval requires a verified Super Admin';
   end if;
 

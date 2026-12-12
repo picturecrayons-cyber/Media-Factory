@@ -16,6 +16,8 @@ test("Bridge media route applies the same authorization gate before selecting an
 test("legal evidence acceptance is Legal Reviewer-only and final license approval is Super Admin-only", () => {
   assert.match(migration, /reviewer_role is distinct from 'legal_reviewer'/);
   assert.match(migration, /approver_role is distinct from 'super_admin'/);
+  assert.match(migration, /reviewer_email_verified is distinct from true/);
+  assert.match(migration, /approver_email_verified is distinct from true/);
   assert.match(migration, /r\.reviewer_user_id <> new\.approved_by::text/);
   assert.match(migration, /before insert or update of status, approved_by, agreement_document_id/i);
 });

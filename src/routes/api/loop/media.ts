@@ -129,12 +129,14 @@ export const Route = createFileRoute("/api/loop/media")({
             select exists (
               select 1 from bridge_title_licenses l
               join bridge_title_license_destinations d on d.license_id = l.id
+              join bridge_profiles approver on approver.user_id = l.approved_by::text
               where l.id = ${publication.title_license_id}
                 and l.title_id = ${input.bridgeTitleId}
                 and l.rights_grant_id = ${grant.id}
                 and l.status in ('APPROVED','AUTHORIZED')
                 and l.owner_accepted_at is not null
                 and l.approved_at is not null and l.approved_by is not null
+                and approver.internal_role = 'super_admin' and approver.email_verified is true
                 and l.agreement_document_id is not null
                 and l.approved_rights_model is not null
                 and l.approved_term_type is not null
@@ -183,7 +185,7 @@ export const Route = createFileRoute("/api/loop/media")({
                   and r.source_kind = 'creator_document'
                   and r.document_id = l.agreement_document_id
                   and r.decision = 'ACCEPTED_AS_EVIDENCE'
-                  and reviewer.internal_role = 'legal_reviewer'
+                  and reviewer.internal_role = 'legal_reviewer' and reviewer.email_verified is true
                   and r.reviewer_user_id <> l.approved_by::text
               ) as agreement_ok,
               exists (
@@ -196,7 +198,7 @@ export const Route = createFileRoute("/api/loop/media")({
                   and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
                   and r.source_kind = 'creator_document'
                   and r.decision = 'ACCEPTED_AS_EVIDENCE'
-                  and reviewer.internal_role = 'legal_reviewer'
+                  and reviewer.internal_role = 'legal_reviewer' and reviewer.email_verified is true
                   and r.reviewer_user_id <> l.approved_by::text
               ) as ownership_ok
           `;

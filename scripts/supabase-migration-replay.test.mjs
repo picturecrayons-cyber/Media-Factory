@@ -69,6 +69,8 @@ test("Loop licence approval requires independent Legal evidence acceptance befor
   );
   assert.match(migrationSource, /reviewer_role is distinct from 'legal_reviewer'/);
   assert.match(migrationSource, /approver_role is distinct from 'super_admin'/);
+  assert.match(migrationSource, /reviewer_email_verified is distinct from true/);
+  assert.match(migrationSource, /approver_email_verified is distinct from true/);
   assert.match(migrationSource, /r\.reviewer_user_id <> new\.approved_by::text/);
   assert.match(migrationSource, /bridge_title_license_separate_super_admin_approval/);
   assert.match(migrationSource, /ACCEPTED_AS_EVIDENCE/);
