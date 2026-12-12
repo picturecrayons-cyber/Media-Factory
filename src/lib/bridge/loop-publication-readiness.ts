@@ -1,5 +1,5 @@
-import { findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage.ts";
-import { validateLoopCommercialTerms, type CommercialTermsSummary } from "./loop-commercial-terms.ts";
+import { findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
+import { validateLoopCommercialTerms, type CommercialTermsSummary } from "./loop-commercial-terms";
 
 type PublicationCandidate = {
   territories: string[] | null;
