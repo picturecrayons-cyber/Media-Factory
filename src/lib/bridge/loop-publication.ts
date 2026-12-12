@@ -332,7 +332,33 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
     }
 
     const result = await verifyDistributionPreflight(sql, data.bridgeTitleId, request);
-    return { ...result, request };
+    const licenseRows = result.rightsGrantId ? await sql<{ id: string }>`
+      select id from bridge_title_licenses
+      where title_id=${data.bridgeTitleId} and rights_grant_id=${result.rightsGrantId}
+        and status in ('APPROVED','AUTHORIZED') and owner_accepted_at is not null
+      order by approved_at desc limit 1
+    ` : [];
+    const authorizationRows = licenseRows[0] ? await sql<{
+      status: string;
+      authorized_by: string | null;
+      approver_role: string | null;
+    }>`
+      select d.status,d.authorized_by,p.internal_role as approver_role
+      from bridge_title_license_destinations d
+      left join bridge_profiles p on p.user_id=d.authorized_by
+      where d.license_id=${licenseRows[0].id} and d.destination='CRAYONS_LOOP'
+      limit 1
+    ` : [];
+    const authorization = authorizationRows[0];
+    return {
+      ...result,
+      request,
+      destinationAuthorization: {
+        authorized: authorization?.status === "AUTHORIZED" &&
+          authorization.approver_role === "super_admin" &&
+          Boolean(authorization.authorized_by),
+      },
+    };
   });
 
 export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
@@ -513,6 +539,102 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         };
       }),
     };
+  });
+
+export const approveLoopPublication = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ bridgeTitleId: z.string().min(1) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") {
+      throw new Error("Only the verified Super Admin may give final Loop publication authorization.");
+    }
+    assertPermission(actor, "loop.publish");
+    return (await getSql()).transaction(async (sql) => {
+      await sql`select id from bridge_titles where id=${data.bridgeTitleId} for update`;
+      const [title] = await sql<{ id: string; language: string }>`
+        select id,language from bridge_titles where id=${data.bridgeTitleId} limit 1
+      `;
+      if (!title) throw new Error("Bridge title record does not exist.");
+      const grants = await sql<BridgeRightsGrant>`
+        select id,status,territories,languages,media,window_start,window_end,exclusivity
+        from bridge_rights_grants
+        where title_id=${data.bridgeTitleId} and status='VALID'
+          and window_start is not null and window_end is not null
+        order by created_at desc
+      `;
+      let request: {
+        destination: "CRAYONS_LOOP";
+        territories: string[];
+        languages: string[];
+        exploitationModels: string[];
+        windowStart: string;
+        windowEnd: string;
+      } | null = null;
+      for (const grant of grants) {
+        const candidate = {
+          destination: "CRAYONS_LOOP" as const,
+          territories: ["WORLDWIDE"],
+          languages: [title.language],
+          exploitationModels: ["TVOD"],
+          windowStart: iso(grant.window_start)!,
+          windowEnd: iso(grant.window_end)!,
+        };
+        if (findCoveringRightsGrant([grant], candidate)) {
+          request = candidate;
+          break;
+        }
+      }
+      if (!request) throw new Error("No current title-language WORLDWIDE TVOD grant with explicit dates.");
+      const preflight = await verifyDistributionPreflight(sql, data.bridgeTitleId, request);
+      if (!preflight.eligible || !preflight.rightsGrantId) {
+        throw new Error(`Loop authorization blocked: ${preflight.reasons.join(" · ")}`);
+      }
+      const [license] = await sql<{
+        id: string;
+        effective_at: string | Date;
+        expires_at: string | Date;
+      }>`
+        select id,effective_at,expires_at from bridge_title_licenses
+        where title_id=${data.bridgeTitleId} and rights_grant_id=${preflight.rightsGrantId}
+          and status in ('APPROVED','AUTHORIZED')
+          and owner_accepted_at is not null and approved_at is not null and approved_by is not null
+          and agreement_document_id is not null
+          and approved_rights_model='DIGITAL_NON_EXCLUSIVE'
+          and approved_term_type='FIXED_TERM'
+          and approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED'
+          and exclusivity='NON_EXCLUSIVE'
+          and rights_owner_share_percent=80 and distributor_share_percent=20
+          and effective_at <= now() and expires_at > now()
+        order by approved_at desc limit 1 for update
+      `;
+      if (!license) throw new Error("No active, owner-accepted 80:20 title licence matches the verified rights grant.");
+      if (
+        new Date(license.effective_at).toISOString() !== new Date(request.windowStart).toISOString() ||
+        new Date(license.expires_at).toISOString() !== new Date(request.windowEnd).toISOString()
+      ) throw new Error("Rights grant and owner-accepted licence dates do not match exactly.");
+      await sql`
+        insert into bridge_title_license_destinations(
+          license_id,title_id,destination,status,authorized_by,authorized_at,metadata
+        ) values (
+          ${license.id},${data.bridgeTitleId},'CRAYONS_LOOP','AUTHORIZED',${actor.userId},now(),
+          ${JSON.stringify({rightsGrantId:preflight.rightsGrantId,authorizationVersion:1,approvalOnly:true})}::jsonb
+        ) on conflict (license_id,destination) do update set
+          status='AUTHORIZED',
+          authorization_version=bridge_title_license_destinations.authorization_version+1,
+          authorized_by=excluded.authorized_by,authorized_at=excluded.authorized_at,
+          revoked_at=null,metadata=excluded.metadata,updated_at=now()
+      `;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "distribution.approve_loop_authorization",
+        entityType: "bridge_title",
+        entityId: data.bridgeTitleId,
+        metadata: { destination: "CRAYONS_LOOP", rightsGrantId: preflight.rightsGrantId, titleLicenseId: license.id },
+      }, sql);
+      return { status: "AUTHORIZED_FOR_PUBLICATION" as const, titleLicenseId: license.id };
+    });
   });
 
 export const authorizeLoopPublication = createServerFn({ method: "POST" })
