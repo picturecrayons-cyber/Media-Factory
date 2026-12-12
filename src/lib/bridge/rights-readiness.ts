@@ -49,7 +49,24 @@ export function assessRightsReadiness(input: {
     .map((entry) => typeof entry.grantId === "string" ? entry.grantId : "")
     .filter(Boolean);
 
-  const validGrants = input.grants.filter((grant) => upper(grant.status) === "VALID");
+  const reconciliationGrants = input.grants.filter((grant) =>
+    ["VALID", "DRAFT"].includes(upper(grant.status)),
+  );
+  const scopeSnapshot = (grant: RightsAssessmentGrant) => {
+    const evidence = Array.isArray(grant.evidence) ? grant.evidence.filter(isRecord) : [];
+    const terms = evidence.map((entry) => entry.commercialTerms).filter(isRecord).map((entry) => [
+      Number(entry.rightsOwnerSharePct), Number(entry.distributorSharePct),
+      upper(entry.exploitationModel), String(entry.agreementVersion ?? "").trim(),
+    ].join("|")).sort();
+    const normalized = (value: unknown) => Array.isArray(value)
+      ? value.map(upper).sort().join(",")
+      : upper(value);
+    return [
+      normalized(grant.territories), normalized(grant.languages), normalized(grant.exclusivity),
+      timestamp(grant.window_start), timestamp(grant.window_end), terms.join(";"),
+    ].join("||");
+  };
+  const validGrants = reconciliationGrants.filter((grant) => upper(grant.status) === "VALID");
   const grantResults = validGrants.map((grant) => {
     const evidence = Array.isArray(grant.evidence) ? grant.evidence.filter(isRecord) : [];
     const reasons: string[] = [];
@@ -71,7 +88,12 @@ export function assessRightsReadiness(input: {
     const conflicts = evidence.filter((entry) =>
       /conflict|unresolved|contradict|must not be used/.test(evidenceText(entry)),
     );
-    if (conflicts.length) reasons.push("Rights evidence contains an unresolved conflict or verification blocker.");
+    const conflictingGrantRecords = reconciliationGrants.filter((other) =>
+      other.id !== grant.id && scopeSnapshot(other) !== scopeSnapshot(grant),
+    );
+    if (conflicts.length || conflictingGrantRecords.length) {
+      reasons.push("Rights evidence contains an unresolved conflict or verification blocker.");
+    }
 
     const acceptedDocument = (kind: "agreement" | "ownership") => input.documents.find((document) => {
       const referenced = evidence.some((entry) => kind === "agreement"
