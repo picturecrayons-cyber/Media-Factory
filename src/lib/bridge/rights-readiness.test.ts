@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assessRightsReadiness } from "./rights-readiness.ts";
+import { assessRightsReadiness, type RightsAssessmentGrant } from "./rights-readiness.ts";
 
 const title = { id: "f15e0a5385aaf8365f6ad730de747da0", language: "Telugu" };
-const grant = (overrides: Record<string, unknown> = {}) => ({
+const grant = (overrides: Partial<RightsAssessmentGrant> = {}): RightsAssessmentGrant => ({
   id: "grant-1", status: "VALID", territories: ["WORLDWIDE"], languages: ["Telugu"],
   window_start: "2026-01-01T00:00:00.000Z", window_end: "2030-01-01T00:00:00.000Z",
   exclusivity: "NON_EXCLUSIVE",
