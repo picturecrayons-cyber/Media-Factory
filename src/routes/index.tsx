@@ -1,4 +1,5 @@
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
+import { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BrandMark } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
@@ -7,6 +8,56 @@ import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { getBridgeSession } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/")({ component: Home });
+
+const FEATURED_FILMS = [
+  { id: "cb8c141dc72d727a53a4f35d8851e100", name: "Jananam 1947 Pranayam Thudarunnu" },
+  { id: "f15e0a5385aaf8365f6ad730de747da0", name: "Pranayam 1947" },
+  { id: "858f0ec5a11bc9acd2e9c20266541a3a", name: "Malayalakkara Residency" },
+] as const;
+
+function FeaturedFilmsCarousel() {
+  const scroller = useRef<HTMLDivElement>(null);
+  const scroll = (direction: -1 | 1) => {
+    scroller.current?.scrollBy({ left: direction * 360, behavior: "smooth" });
+  };
+
+  return (
+    <section id="featured-films" aria-labelledby="featured-films-heading" className="border-b border-line bg-surface py-12 sm:py-16">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6">
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">Crayons Bridge catalogue</p>
+            <h2 id="featured-films-heading" className="mt-2 font-display text-2xl font-semibold tracking-tight text-fg sm:text-3xl">Featured Films from Crayons Bridge</h2>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">Selected titles from our film catalogue. Licensing enquiries are subject to title-specific rights and availability review.</p>
+          </div>
+          <div className="hidden shrink-0 gap-2 sm:flex">
+            <Button type="button" variant="outline" size="icon" aria-label="Scroll featured films left" onClick={() => scroll(-1)} className="h-10 w-10 rounded-full border-line">‹</Button>
+            <Button type="button" variant="outline" size="icon" aria-label="Scroll featured films right" onClick={() => scroll(1)} className="h-10 w-10 rounded-full border-line">›</Button>
+          </div>
+        </div>
+        <div ref={scroller} className="mt-7 flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-smooth pb-4">
+          {FEATURED_FILMS.map((film) => (
+            <article key={film.id} className="w-[min(76vw,260px)] shrink-0 snap-start overflow-hidden rounded-2xl border border-line bg-white shadow-xs sm:w-[280px]">
+              <div className="aspect-[2/3] overflow-hidden bg-surface">
+                <img
+                  src={`/api/public/featured-film-poster?titleId=${film.id}`}
+                  alt={`${film.name} film poster`}
+                  className="h-full w-full object-cover"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </div>
+              <div className="p-4">
+                <h3 className="min-h-12 font-display text-base font-semibold leading-snug text-fg">{film.name}</h3>
+                <Link to="/login" className="mt-3 inline-flex text-xs font-semibold text-accent hover:underline">Sign in for licensing enquiries →</Link>
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
 
 const WORKFLOW_STEPS = [
   { step: "01", title: "Upload", description: "Add masters and supporting assets." },
@@ -40,6 +91,7 @@ function Home() {
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-5 px-5 py-3.5 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-6 lg:gap-8"><BrandMark /></div>
           <nav aria-label="Main navigation" className="hidden items-center gap-5 text-xs font-semibold text-muted md:flex">
+            <a href="#featured-films" className="transition-colors hover:text-fg">Featured films</a>
             <a href="#partners" className="transition-colors hover:text-fg">Partners</a>
             <a href="#how-it-works" className="transition-colors hover:text-fg">Workflow</a>
             <a href="#audiences" className="transition-colors hover:text-fg">Who it’s for</a>
@@ -57,8 +109,7 @@ function Home() {
         <section className="bridge-home-hero border-b border-line bg-white">
           <div className="mx-auto max-w-7xl px-5 py-14 text-center sm:px-6 sm:py-16 lg:py-20">
             <div className="mx-auto max-w-5xl">
-              <div className="mx-auto flex justify-center"><BrandMark className="text-3xl sm:text-4xl lg:text-5xl" /></div>
-              <h1 className="bridge-hero-copy mx-auto mt-8 max-w-4xl font-display text-[2.45rem] font-semibold leading-[1.02] tracking-[-0.04em] text-fg sm:text-5xl lg:text-[3.9rem]">One bridge from content to market.</h1>
+              <h1 className="bridge-hero-copy mx-auto mt-2 max-w-4xl font-display text-[2.45rem] font-semibold leading-[1.02] tracking-[-0.04em] text-fg sm:text-5xl lg:text-[3.9rem]">One bridge from content to market.</h1>
               <p className="bridge-hero-subcopy mx-auto mt-4 max-w-2xl text-base leading-7 text-muted sm:text-lg">Prepare. Protect. License. Deliver.</p>
               <div className="bridge-hero-actions mt-7 flex flex-wrap items-center justify-center gap-3 sm:mt-8">
                 <Link to="/signup"><Button className="h-11 rounded-full px-6 text-sm font-semibold shadow-xs">Create account</Button></Link>
@@ -67,6 +118,8 @@ function Home() {
             </div>
           </div>
         </section>
+
+        <FeaturedFilmsCarousel />
 
         <section id="partners" aria-labelledby="distribution-partners-heading" className="border-b border-line bg-white py-10 sm:py-12">
           <div className="mx-auto max-w-7xl px-4 sm:px-6"><div className="mx-auto max-w-5xl">
