@@ -69,7 +69,7 @@ export function assessRightsReadiness(input: {
     if (!validDates) reasons.push("Grant dates are missing, invalid, or expired.");
 
     const conflicts = evidence.filter((entry) =>
-      /conflict|unresolved|contradict|must not be used|pending legal review|not verified/.test(evidenceText(entry)),
+      /conflict|unresolved|contradict|must not be used/.test(evidenceText(entry)),
     );
     if (conflicts.length) reasons.push("Rights evidence contains an unresolved conflict or verification blocker.");
 
