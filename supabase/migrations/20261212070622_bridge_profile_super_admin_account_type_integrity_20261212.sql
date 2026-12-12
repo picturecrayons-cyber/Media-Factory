@@ -1,6 +1,7 @@
--- Candidate migration: enforce the Bridge internal Super Admin/account-type invariant.
--- Safe to replay locally and apply to Testing. Production promotion requires its own approval.
--- Invalid stored grants are removed; no role is granted by this migration.
+-- Candidate migration: preserve one Global Super Admin on the Studio account only.
+-- Independent Creator profiles must never carry internal Super Admin privileges.
+-- This migration removes invalid assignments; it does not grant any role.
+-- Production promotion requires separate, explicit approval.
 
 begin;
 
@@ -8,7 +9,7 @@ update public.bridge_profiles
 set internal_role = null,
     updated_at = now()
 where internal_role = 'super_admin'
-  and account_type <> 'independent_creator';
+  and account_type <> 'studio';
 
 do $$
 declare
@@ -25,13 +26,19 @@ begin
       add constraint bridge_profiles_super_admin_account_type_chk
       check (
         internal_role is distinct from 'super_admin'
-        or account_type = 'independent_creator'
+        or account_type = 'studio'
       );
-  elsif regexp_replace(v_definition, '\s+', '', 'g')
-    <> 'CHECK(((internal_roleISDISTINCTFROM''super_admin''::text)OR(account_type=''independent_creator''::text)))' then
-    raise exception 'Existing Super Admin/account-type constraint differs from expected definition';
+  elsif regexp_replace(v_definition, '\\s+', '', 'g')
+    <> 'CHECK(((internal_roleISDISTINCTFROM''super_admin''::text)OR(account_type=''studio''::text)))' then
+    raise exception 'Existing Super Admin/account-type constraint differs from expected Studio-only definition';
   end if;
 end
 $$;
+
+-- A Global Super Admin is unique across the entire Bridge profile table.
+-- If more than one Studio profile still has this role, index creation fails closed.
+create unique index if not exists bridge_profiles_single_global_super_admin_uidx
+  on public.bridge_profiles (internal_role)
+  where internal_role = 'super_admin';
 
 commit;
