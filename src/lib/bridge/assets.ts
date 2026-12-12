@@ -12,6 +12,7 @@ import { assertNotDevUser } from "./guards";
 import { persistVerifiedAsset } from "./asset-confirmation";
 import { downloadDecision } from "./delivery-policy";
 import { uploadUrlLifetimeSeconds } from "./upload-url-lifetime";
+import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { validateOttIngestFile, type OttIngestKind } from "./ott-ingest-spec";
 
 const UPLOADABLE: ReadonlySet<string> = new Set(["DRAFT", "UPLOADING", "PREPARING"]);
@@ -66,9 +67,17 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
     });
     const id = randomBytes(16).toString("hex");
     const sql = await getSql();
+    const sessions = await sql<{ id: string }>`
+      select id from bridge_title_ingest_sessions
+      where title_id = ${title.id} and status = 'ACTIVE'
+      order by started_at desc limit 1
+    `;
+    if (!sessions[0] && !actor.internalRole) {
+      throw new Error("Start or resume the title ingest session before uploading files");
+    }
     await sql`
-      insert into bridge_assets (id, title_id, kind, s3_key, content_type, created_by)
-      values (${id}, ${title.id}, ${data.kind}, ${key}, ${data.contentType}, ${actor.userId})
+      insert into bridge_assets (id, title_id, kind, s3_key, content_type, created_by, ingest_session_id)
+      values (${id}, ${title.id}, ${data.kind}, ${key}, ${data.contentType}, ${actor.userId}, ${sessions[0]?.id ?? null})
     `;
     await writeAudit({
       actorUserId: actor.userId,
@@ -325,21 +334,41 @@ export const listTitleAssets = createServerFn({ method: "GET" })
       created_at: string | Date;
     }>`
       select id, kind, s3_key, content_type, byte_size, created_at
-      from bridge_assets where title_id = ${title.id} and byte_size > 0 order by created_at desc
+      from bridge_assets where title_id = ${title.id} order by created_at desc
     `;
+    const visibleRows = rows.filter(
+      (r) => !buyer || !["master", "technical", "censor_certificate"].includes(r.kind),
+    );
+    const verifiedAssets = rows
+      .filter((r) => Number(r.byte_size ?? 0) > 0)
+      .map((r) => ({ id: r.id, kind: r.kind, s3_key: r.s3_key }));
     return {
-      assets: rows
-        .filter((r) => !buyer || !["master", "technical", "censor_certificate"].includes(r.kind))
-        .map((r) => ({
-          id: r.id,
-          kind: r.kind,
-          key: buyer ? null : r.s3_key,
-          contentType: r.content_type,
-          byteSize: r.byte_size,
-          verified: Number(r.byte_size) > 0,
-          createdAt:
-            r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
-        })),
+      assets: visibleRows.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        key: buyer ? null : r.s3_key,
+        contentType: r.content_type,
+        byteSize: r.byte_size,
+        verified: Number(r.byte_size ?? 0) > 0,
+        createdAt:
+          r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+      })),
+      readiness: {
+        mainFilmVerified: verifiedAssets.some(
+          (asset) => asset.kind === "master" && asset.s3_key === title.masterKey,
+        ) || verifiedAssets.some(
+          (asset) =>
+            asset.kind === "master" &&
+            Boolean(title.masterKey) &&
+            title.masterKey!.startsWith(asset.s3_key + ".verified/") &&
+            title.masterKey!.endsWith("/" + asset.id),
+        ),
+        artworkVerified: hasVerifiedMasterAndArtwork(
+          verifiedAssets,
+          title.masterKey,
+          title.posterKey,
+        ),
+      },
     };
   });
 

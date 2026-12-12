@@ -8,6 +8,8 @@ import {
 } from "@/lib/bridge/workflow";
 import { approveBridgeDigitalLicense, attachDraftEvidence } from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
+import { getTitleIngestSession, startOrResumeTitleIngest } from "@/lib/bridge/title-ingest-session";
+import { listTitleAssets } from "@/lib/bridge/assets";
 import {
   authorizeLoopPublication,
   getLoopPublication,
@@ -100,6 +102,17 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     queryFn: () => getTitleWorkflow({ data: { titleId: title.id } }),
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
   });
+  const ingestAssets = useQuery({
+    queryKey: ["title-assets", title.id],
+    queryFn: () => listTitleAssets({ data: { titleId: title.id } }),
+    enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
+  });
+  const ingestSession = useQuery({
+    queryKey: ["title-ingest-session", title.id],
+    queryFn: () => getTitleIngestSession({ data: { titleId: title.id } }),
+    enabled: (Boolean(actor.internalRole) || actor.accountType !== "buyer") &&
+      ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status),
+  });
   const publication = useQuery({
     queryKey: ["loop-pub", title.id],
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
@@ -118,6 +131,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["title-workflow", title.id] }),
         qc.invalidateQueries({ queryKey: ["bridge-title", title.id] }),
+        qc.invalidateQueries({ queryKey: ["title-assets", title.id] }),
+        qc.invalidateQueries({ queryKey: ["title-ingest-session", title.id] }),
         qc.invalidateQueries({ queryKey: ["loop-pub", title.id] }),
         qc.invalidateQueries({ queryKey: ["bridge-titles"] }),
         qc.invalidateQueries({ queryKey: ["loop-publication-readiness"] }),
@@ -229,35 +244,103 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
         <>
           {stage === "Prepare" ? (
             <div className="space-y-3">
-              <p role="status" aria-live="polite">
-                {title.status === "QC_REVIEW" && !hasPermission(actor, "title.qc_review")
-                  ? "Submitted successfully. Your title is now in the Bridge QC queue. No further Studio action is needed unless QC requests changes."
-                  : title.status === "PREPARING" || title.status === "UPLOADING" || title.status === "DRAFT"
-                    ? "Step 1: upload the main film. Step 2: keep the posters. Step 3: submit for QC. QC is not reviewed yet."
-                    : `Lifecycle: ${title.status}. QC: ${workflow.data?.qc?.status ?? "Not reviewed"}.`}
-              </p>
-              {canOperateOnTitle(actor, title, "title.advance_upload", "title.ingest_internal") &&
-              ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
-                ? button(
-                    title.status === "DRAFT"
-                      ? "Start ingest"
+              <div className="space-y-3">
+                {["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? (
+                  <p className="text-xs text-muted" role="status">
+                    {ingestSession.isPending
+                      ? "Checking title ingest session…"
+                      : ingestSession.isError
+                        ? "Title ingest session status is unavailable. Refresh before continuing."
+                        : ingestSession.data
+                          ? `Ingest session active · ${ingestSession.data.sessionId}`
+                          : "No title ingest session has been initialized yet."}
+                  </p>
+                ) : null}
+                <p role="status" aria-live="polite">
+                  {title.status === "QC_REVIEW" && !hasPermission(actor, "title.qc_review")
+                    ? "Submitted successfully. Your title is now in the Bridge QC queue. No further Studio action is needed unless QC requests changes."
+                    : title.status === "DRAFT"
+                      ? "Ingest has not started. Start ingest opens the upload stage; it does not upload or verify the film."
                       : title.status === "UPLOADING"
-                        ? "Prepare package"
-                        : "Submit for QC",
-                    () =>
-                      advanceTitle({
-                        data: {
-                          id: title.id,
-                          to:
-                            title.status === "DRAFT"
-                              ? "UPLOADING"
-                              : title.status === "UPLOADING"
-                                ? "PREPARING"
-                                : "QC_REVIEW",
-                        },
-                      }),
-                  )
-                : null}
+                        ? "Ingest stage is open. Upload the main film and vertical poster in Upload Files. Package preparation unlocks only after both are storage-verified."
+                        : title.status === "PREPARING"
+                          ? "Package preparation is open. Submit for QC is available only when the current main film and vertical poster are storage-verified."
+                          : `Lifecycle: ${title.status}. QC: ${workflow.data?.qc?.status ?? "Not reviewed"}.`}
+                </p>
+                {["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? (
+                  <section className="rounded-xl border border-line p-3" aria-label="Ingest readiness">
+                    <h3 className="text-sm font-semibold">Ingest package readiness</h3>
+                    {ingestAssets.isPending ? (
+                      <p className="mt-2 text-xs text-muted">Checking uploaded files…</p>
+                    ) : ingestAssets.isError ? (
+                      <p className="mt-2 text-xs text-red-500" role="alert">
+                        File readiness unavailable. Refresh before advancing.
+                      </p>
+                    ) : (
+                      <ul className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+                        {([
+                          ["Main film", ["master"], true],
+                          ["Vertical poster", ["poster_vertical", "poster"], true],
+                          ["Horizontal artwork", ["poster_horizontal"], false],
+                          ["Thumbnail", ["thumbnail"], false],
+                          ["Trailer", ["screener"], false],
+                          ["Subtitles", ["subtitle"], false],
+                          ["Censor certificate", ["censor_certificate"], false],
+                        ] as const).map(([label, kinds, required]) => {
+                          const matching = ingestAssets.data?.assets.filter((asset) =>
+                            (kinds as readonly string[]).includes(asset.kind),
+                          ) ?? [];
+                          const ready = matching.some((asset) => asset.verified);
+                          const pending = matching.some((asset) => !asset.verified);
+                          return (
+                            <li key={label} className="flex items-center justify-between gap-2">
+                              <span>{label}{required ? " · Required" : " · Optional"}</span>
+                              <span className={ready ? "text-emerald-600" : "text-amber-600"}>
+                                {ready ? "Storage verified" : pending ? "Verification pending" : "Not uploaded"}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                    <p className="mt-2 text-xs text-muted">
+                      A file is Ready only after server-side storage verification. Upload files from the Upload Files section.
+                    </p>
+                  </section>
+                ) : null}
+                {canOperateOnTitle(actor, title, "title.advance_upload", "title.ingest_internal") &&
+                ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
+                  ? button(
+                      title.status === "DRAFT"
+                        ? "Start ingest"
+                        : title.status === "UPLOADING"
+                          ? "Prepare package"
+                          : "Submit for QC",
+                      async () => {
+                        if (title.status === "DRAFT") {
+                          await startOrResumeTitleIngest({ data: { titleId: title.id } });
+                        }
+                        return advanceTitle({
+                          data: {
+                            id: title.id,
+                            to:
+                              title.status === "DRAFT"
+                                ? "UPLOADING"
+                                : title.status === "UPLOADING"
+                                  ? "PREPARING"
+                                  : "QC_REVIEW",
+                          },
+                        });
+                      },
+                      title.status === "UPLOADING" || title.status === "PREPARING"
+                        ? ingestAssets.isPending ||
+                          ingestAssets.isError ||
+                          !ingestAssets.data?.readiness.mainFilmVerified ||
+                          !ingestAssets.data?.readiness.artworkVerified
+                        : false,
+                    )
+                  : null}
+              </div>
               {title.status === "QC_REVIEW" && hasPermission(actor, "title.qc_review") ? (
                 <>
                   {input(
