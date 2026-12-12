@@ -4,7 +4,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { loopStageType } from "@/lib/bridge/loop-lanes";
-import { assertPermission, canReadLegalReviewData } from "./rbac";
+import { assertPermission, canReadLegalReviewData, canReadLoopPublicationReadiness } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
@@ -363,10 +363,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    // Publication readiness and rights status are Bridge-internal operational data.
-    // Do not expose this endpoint to Buyer or creator accounts that can read the public catalogue.
-    if (!actor.internalRole) throw new Error("Forbidden");
-    assertPermission(actor, "title.read_catalog");
+    // Publication readiness and rights status are restricted to verified Bridge staff.
+    if (!canReadLoopPublicationReadiness(actor)) throw new Error("Forbidden");
     const sql = await getSql();
 
     const rows = await sql<{
