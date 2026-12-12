@@ -460,6 +460,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         );
         const readiness = evaluateLoopPublicationReadiness({
           id: r.id,
+          name: r.name,
           status: r.status,
           language: r.language,
           synopsis: r.synopsis,
