@@ -265,7 +265,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
-                <Metric label="Rights evidence" value={reviewQ.isError ? "UNAVAILABLE" : rightsReady ? "VERIFIED" : "PENDING"} />
+                <Metric label="Rights evidence" value={reviewQ.isError ? "UNAVAILABLE" : rightsAssessment?.evidenceVerified ? "VERIFIED" : "PENDING"} />
+                <Metric label="Legal review" value={reviewQ.isError ? "UNAVAILABLE" : rightsAssessment?.reviewerApproved ? "APPROVED" : "PENDING"} />
                 <Metric label="Licensing" value={reviewQ.isError ? "UNAVAILABLE" : rightsReady ? "READY" : "PENDING"} />
                 <Metric label="Publish" value={distributionReady ? "LIVE" : "NOT AUTHORIZED"} />
               </div>
