@@ -103,8 +103,11 @@ export async function verifyDistributionPreflight(
     year: number | null;
     runtime_minutes: number | null;
     content_type: string | null;
+    owner_user_id: string;
+    owner_organization_id: string | null;
   }>`
-    select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type
+    select id, slug, name, status, language, master_key, poster_key, synopsis, year, runtime_minutes, content_type,
+           owner_user_id, owner_organization_id
     from bridge_titles
     where id = ${titleId}
     limit 1
@@ -126,19 +129,7 @@ export async function verifyDistributionPreflight(
     reasons.push("Technical QC master video asset is missing.");
   }
 
-  // 2. Rights readiness verification
-  const validRightsStatuses = [
-    "LICENSING_READY",
-    "LIVE_FOR_BUYERS",
-    "IN_NEGOTIATION",
-    "LICENSED",
-    "DELIVERED",
-  ];
-  if (!validRightsStatuses.includes(title.status)) {
-    reasons.push(
-      `Underlying rights clearance and lifecycle status (${title.status}) is not distribution-ready. Must reach at least LICENSING_READY.`,
-    );
-  }
+  // Lifecycle labels are descriptive only. They never certify rights or publication.
 
   let rightsGrantId: string | null = null;
   if (!rightsRequest)
@@ -168,8 +159,60 @@ export async function verifyDistributionPreflight(
     exists(select 1 from bridge_legal_cases l where l.title_id=${titleId} and l.status='APPROVED'
       and l.evidence->0->>'grantId'=${rightsGrantId}) as legal_ok
   `;
-  if (!reviews[0]?.qc_ok) reasons.push("Recorded QC approval for the current assets is required.");
-  if (!reviews[0]?.legal_ok) reasons.push("Recorded legal approval for this license is required.");
+  if (!reviews[0]?.qc_ok) reasons.push("QC approval for the current master and artwork is not verified.");
+  if (!reviews[0]?.legal_ok) reasons.push("Grant-specific Legal approval is not verified.");
+
+  // A reference is not evidence. Require currently verified, title-linked documents
+  // and the latest independent Legal evidence decision for both agreement and ownership.
+  const evidenceRows = rightsGrantId ? await sql<{
+    agreement_ok: boolean;
+    ownership_ok: boolean;
+  }>`
+    select
+      exists (
+        select 1
+        from bridge_title_licenses l
+        join bridge_creator_documents d on d.id=l.agreement_document_id
+        join bridge_title_document_links dl on dl.title_id=l.title_id and dl.document_id=d.id
+        join bridge_legal_evidence_reviews r on r.title_id=l.title_id
+          and r.source_kind='creator_document' and r.document_id=d.id
+        join bridge_profiles reviewer on reviewer.user_id=r.reviewer_user_id
+        where l.title_id=${titleId} and l.rights_grant_id=${rightsGrantId}
+          and l.status in ('APPROVED','AUTHORIZED')
+          and l.owner_accepted_at is not null
+          and d.status='VERIFIED' and d.revoked_at is null
+          and r.decision='ACCEPTED_AS_EVIDENCE'
+          and r.reviewed_at=(select max(latest.reviewed_at)
+            from bridge_legal_evidence_reviews latest
+            where latest.title_id=r.title_id and latest.source_kind=r.source_kind
+              and latest.document_id=r.document_id)
+          and reviewer.internal_role='legal_reviewer'
+          and reviewer.organization_id is distinct from ${title.owner_organization_id}
+      ) as agreement_ok,
+      exists (
+        select 1
+        from bridge_title_document_links dl
+        join bridge_creator_documents d on d.id=dl.document_id
+        join bridge_legal_evidence_reviews r on r.title_id=dl.title_id
+          and r.source_kind='creator_document' and r.document_id=d.id
+        join bridge_profiles reviewer on reviewer.user_id=r.reviewer_user_id
+        where dl.title_id=${titleId}
+          and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+          and d.status='VERIFIED' and d.revoked_at is null
+          and d.owner_user_id=${title.owner_user_id}
+          and r.decision='ACCEPTED_AS_EVIDENCE'
+          and r.reviewed_at=(select max(latest.reviewed_at)
+            from bridge_legal_evidence_reviews latest
+            where latest.title_id=r.title_id and latest.source_kind=r.source_kind
+              and latest.document_id=r.document_id)
+          and reviewer.internal_role='legal_reviewer'
+          and reviewer.organization_id is distinct from ${title.owner_organization_id}
+      ) as ownership_ok
+  ` : [];
+  if (!evidenceRows[0]?.agreement_ok)
+    reasons.push("Executed title-specific agreement is missing, unverified, revoked, or lacks independent Legal evidence acceptance.");
+  if (!evidenceRows[0]?.ownership_ok)
+    reasons.push("Verified title-owner chain-of-title evidence with independent Legal acceptance is required.");
 
   // Publication is blocked until every explicit consumer-release certification is recorded.
   const gateRows = await sql<{
@@ -203,10 +246,9 @@ export async function verifyDistributionPreflight(
     !commercialTerms ||
     commercialTerms.rightsOwnerSharePct !== 80 ||
     commercialTerms.distributorSharePct !== 20 ||
-    commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
+    commercialTerms.exploitationModel !== "TVOD"
   )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+    reasons.push("Executed title-specific commercial terms must reconcile to 80% rights holder / 20% Loop and TVOD.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
