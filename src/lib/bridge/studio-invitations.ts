@@ -249,7 +249,7 @@ export const acceptStudioMemberInvitation = createServerFn({ method: "POST" })
         metadata: { organizationId: invite.organization_id, userId: invite.invitee_user_id, membershipRole: invite.invited_role } }, tx);
     });
     if (outcome === "expired") throw new Error("Invitation has expired");
-    return { accepted: true, membershipRole: "member" as const };
+    return { accepted: true, membershipRole: "invited" as const };
   });
 
 export const rejectStudioMemberInvitation = createServerFn({ method: "POST" })
