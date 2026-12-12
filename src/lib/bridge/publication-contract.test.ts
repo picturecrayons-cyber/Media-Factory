@@ -21,6 +21,7 @@ function harness(
   },
   licenseAvailable = true,
   commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+  evidence = { agreement_ok: true, ownership_ok: true },
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
@@ -69,7 +70,7 @@ function harness(
   const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join("?");
     if (query.includes("agreement_ok") && query.includes("ownership_ok"))
-      return [{ agreement_ok: true, ownership_ok: true }];
+      return [evidence];
     if (query.includes("from bridge_title_licenses"))
       return licenseAvailable ? [license] : [];
     if (query.includes("select id from bridge_qc_cases")) return [{ id: "qc-1" }];
@@ -209,6 +210,21 @@ test("status alignment never bypasses operator, rights or commercial coverage", 
   }
 });
 
+
+test("publication fails closed when executed agreement or ownership evidence is not independently verified", async () => {
+  for (const evidence of [
+    { agreement_ok: false, ownership_ok: true },
+    { agreement_ok: true, ownership_ok: false },
+    { agreement_ok: false, ownership_ok: false },
+  ]) {
+    const h = harness([grant], true, false, undefined, true, undefined, evidence);
+    await assert.rejects(
+      h.authorize({ context, data }),
+      /Distribution Authorization Blocked/,
+    );
+    assert.equal(h.writes.length, 0);
+  }
+});
 
 test("publication requires all four release certifications", async () => {
   const incompleteGateSets = [
