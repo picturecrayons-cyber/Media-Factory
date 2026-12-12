@@ -109,7 +109,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   const publicationPreflight = useQuery({
     queryKey: ["loop-publication-preflight", title.id],
     queryFn: () => runLoopPublicationPreflight({ data: { bridgeTitleId: title.id } }),
-    enabled: stage === "Distribution" && hasPermission(actor, "loop.publish"),
+    enabled: stage === "Distribution" && actor.internalRole === "super_admin" && hasPermission(actor, "loop.publish"),
     retry: false,
   });
   const canFinance = canOperateOnTitle(actor, title, "title.read_own", "finance.read");
@@ -583,7 +583,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   </ul>
                 </div>
               ) : null}
-              {valid && hasPermission(actor, "loop.publish") && publicationPreflight.data?.eligible
+              {valid && actor.internalRole === "super_admin" && hasPermission(actor, "loop.publish") && publicationPreflight.data?.eligible
                 ? button("Publish approved license to Loop", () =>
                     authorizeLoopPublication({
                       data: {
