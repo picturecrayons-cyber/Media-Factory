@@ -121,18 +121,30 @@ function Home() {
 
         <FeaturedFilmsCarousel />
 
-        <section id="partners" aria-labelledby="distribution-partners-heading" className="border-b border-line bg-white py-10 sm:py-12">
+        <section id="partners" aria-labelledby="streaming-destinations-heading" className="border-b border-line bg-white py-10 sm:py-12">
           <div className="mx-auto max-w-7xl px-4 sm:px-6"><div className="mx-auto max-w-5xl">
-            <h2 id="distribution-partners-heading" className="text-center text-xs font-semibold uppercase tracking-[0.2em] text-muted">Distribution &amp; Streaming Destinations</h2>
-            <div className="mt-5 grid gap-3 md:grid-cols-2">
-              <article className="flex min-h-32 items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
-                <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" aria-label="Visit Crayons Loop" className="flex h-16 w-28 shrink-0 items-center justify-center"><img src="/brand/crayons-loop-logo.png" alt="Crayons Loop" className="max-h-14 max-w-28 object-contain" loading="lazy" /></a>
-                <div><p className="font-display text-lg font-semibold text-fg">Crayons Loop</p><p className="mt-1 text-xs text-muted">Consumer streaming destination</p><a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">Visit Loop ↗</a></div>
-              </article>
-              <article className="flex min-h-32 items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
-                <a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" aria-label="Visit BookMyShow" className="flex h-16 w-28 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-3"><span className="text-sm font-bold tracking-tight text-fg">BOOKMYSHOW</span></a>
-                <div><p className="font-semibold text-fg">BookMyShow STREAM</p><p className="mt-1 text-xs font-medium text-muted">Distribution destination</p><p className="mt-1 text-[11px] leading-relaxed text-muted">Content review and acceptance are subject to platform requirements and title-specific rights clearance.</p><a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">Visit BookMyShow ↗</a></div>
-              </article>
+            <h2 id="streaming-destinations-heading" className="text-center text-xs font-semibold uppercase tracking-[0.2em] text-muted">Our Streaming Destinations</h2>
+            <div className="mt-8">
+              <div className="mb-4"><h3 className="text-sm font-semibold uppercase tracking-[0.14em] text-fg">Owned streaming destinations</h3><p className="mt-1 text-xs text-muted">Consumer streaming products operated within the Crayons ecosystem.</p></div>
+              <div className="grid gap-3 md:grid-cols-2">
+                <article className="flex min-h-36 items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
+                  <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" aria-label="Visit Crayons Loop" className="flex h-16 w-28 shrink-0 items-center justify-center"><img src="/brand/crayons-loop-logo.png" alt="Crayons Loop" className="max-h-14 max-w-28 object-contain" loading="lazy" /></a>
+                  <div><p className="font-display text-lg font-semibold text-fg">Crayons Loop</p><p className="mt-1 text-xs text-muted">Consumer streaming destination · Films and entertainment</p><a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">Visit Crayons Loop ↗</a></div>
+                </article>
+                <article className="flex min-h-36 items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
+                  <a href="https://crayonsloop.in/kids" target="_blank" rel="noreferrer" aria-label="Visit Crayons Loop Kids" className="flex h-16 w-28 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-3"><span className="text-center font-display text-base font-bold leading-tight text-fg">LOOP<br /><span className="text-accent">KIDS</span></span></a>
+                  <div><p className="font-display text-lg font-semibold text-fg">Crayons Loop Kids</p><p className="mt-1 text-xs text-muted">Dedicated children’s and family streaming destination · U-rated catalogue only</p><p className="mt-1 text-[11px] leading-relaxed text-muted">Kids titles appear only when separately approved and published for the Kids catalogue.</p><a href="https://crayonsloop.in/kids" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">Visit Loop Kids ↗</a></div>
+                </article>
+              </div>
+            </div>
+            <div className="mt-8">
+              <div className="mb-4"><h3 className="text-sm font-semibold uppercase tracking-[0.14em] text-fg">External distribution partners</h3><p className="mt-1 text-xs text-muted">Independent platforms that may review and accept licensed content.</p></div>
+              <div className="grid gap-3 md:grid-cols-2">
+                <article className="flex min-h-32 items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
+                  <a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" aria-label="Visit BookMyShow" className="flex h-16 w-28 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-3"><span className="text-sm font-bold tracking-tight text-fg">BOOKMYSHOW</span></a>
+                  <div><p className="font-semibold text-fg">BookMyShow STREAM</p><p className="mt-1 text-xs font-medium text-muted">External distribution partner</p><p className="mt-1 text-[11px] leading-relaxed text-muted">Content review and acceptance are subject to platform requirements and title-specific rights clearance.</p><a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs font-semibold text-accent underline">Visit BookMyShow ↗</a></div>
+                </article>
+              </div>
             </div>
           </div></div>
         </section>
