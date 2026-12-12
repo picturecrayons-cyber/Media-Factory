@@ -8,6 +8,7 @@ import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { bridgeEnv } from "./env";
 import { bridgeStudioInvitationUrl } from "./origin";
+import { assertCanInviteStudioRole, assertEligibleStudioInvitee, normalizeStudioInviteEmail } from "./studio-invitations-policy";
 
 const inviteRole = z.enum(["admin", "member", "producer", "dit"]);
 const emailSchema = z.string().trim().email().max(320);
@@ -93,22 +94,16 @@ export const createStudioMemberInvitation = createServerFn({ method: "POST" })
 
     const invitation = await sql.transaction(async (tx) => {
       const { organization, role: managerRole } = await lockAndAuthorizeManager(tx, actor);
-      if (data.role === "admin" && managerRole !== "owner") {
-        throw new Error("Only the Studio owner can invite an Admin");
-      }
+      assertCanInviteStudioRole(managerRole, data.role);
       const profiles = await tx<{
         user_id: string; email: string; account_type: string; internal_role: string | null;
         email_verified: boolean; organization_id: string | null;
       }>`select user_id, email, account_type, internal_role, email_verified, organization_id::text
-        from bridge_profiles where lower(trim(email)) = lower(trim(${data.email}))
+        from bridge_profiles where lower(trim(email)) = ${normalizeStudioInviteEmail(data.email)}
         for update`;
       if (profiles.length !== 1) throw new Error("An exact existing Bridge account with this email is required");
       const profile = profiles[0];
-      if (!profile.email_verified || profile.internal_role !== null ||
-          !["independent_creator", "studio"].includes(profile.account_type) || profile.organization_id ||
-          profile.user_id === actor.userId) {
-        throw new Error("This account is not eligible for Studio membership");
-      }
+      assertEligibleStudioInvitee(profile, actor.userId);
       const authIdentity = await tx<{ id: string }>`select au.id::text as id
         from auth.users au left join bridge_loop_identity_links l on l.auth_user_id = au.id
         where au.email_confirmed_at is not null
