@@ -251,7 +251,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Metadata</p>
               <h2 className="mt-1 font-display text-xl font-semibold">OTT title details</h2>
             </div>
-            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{title.status}</span>
+            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">Recorded lifecycle · {title.status}</span>
           </div>
           <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Metric label="Original title" value={title.nameMl || "—"} />
