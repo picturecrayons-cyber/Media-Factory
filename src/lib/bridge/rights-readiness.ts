@@ -17,7 +17,7 @@ export type RightsAssessmentLicense = {
   approved_term_type?: string | null; approved_third_party_distribution_policy?: string | null;
   effective_at?: string | Date | null; expires_at?: string | Date | null;
 };
-export type RightsAssessmentLegal = { status: string; evidence?: Array<Record<string, unknown>> | null } | null;
+export type RightsAssessmentLegal = { status: string; evidence?: Array<{ grantId?: string; note?: string }> | null } | null;
 
 const upper = (value: unknown) => typeof value === "string" ? value.trim().toUpperCase() : "";
 const timestamp = (value: string | Date | null | undefined) => {
