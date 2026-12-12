@@ -384,7 +384,15 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
     const licenseRows = result.rightsGrantId ? await sql<{ id: string }>`
       select id from bridge_title_licenses
       where title_id=${data.bridgeTitleId} and rights_grant_id=${result.rightsGrantId}
-        and status in ('APPROVED','AUTHORIZED') and owner_accepted_at is not null
+        and status in ('APPROVED','AUTHORIZED')
+        and owner_accepted_at is not null and approved_at is not null and approved_by is not null
+        and agreement_document_id is not null
+        and approved_rights_model='DIGITAL_NON_EXCLUSIVE'
+        and approved_term_type='FIXED_TERM'
+        and approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED'
+        and exclusivity='NON_EXCLUSIVE'
+        and rights_owner_share_percent=80 and distributor_share_percent=20
+        and effective_at=${request.windowStart} and expires_at=${request.windowEnd}
       order by approved_at desc limit 1
     ` : [];
     const authorizationRows = licenseRows[0] ? await sql<{
