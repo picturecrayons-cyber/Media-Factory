@@ -44,7 +44,7 @@ export function assessRightsReadiness(input: {
 
   const validGrants = input.grants.filter((grant) => upper(grant.status) === "VALID");
   const grantResults = validGrants.map((grant) => {
-    const evidence = Array.isArray(grant.evidence) ? grant.evidence : [];
+    const evidence = Array.isArray(grant.evidence)\n      ? grant.evidence.filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")\n      : [];
     const grantReasons: string[] = [];
     const languages = Array.isArray(grant.languages) ? grant.languages.map(upper) : [];
     const territories = Array.isArray(grant.territories) ? grant.territories.map(upper) : [];
@@ -53,7 +53,7 @@ export function assessRightsReadiness(input: {
     if (!titleLanguage || !languages.includes(titleLanguage)) grantReasons.push("Grant language does not match the title language.");
     if (!territories.some((value) => ["WORLDWIDE", "GLOBAL", "ALL", "*"].includes(value))) grantReasons.push("Worldwide territory is not granted.");
     if (upper(grant.exclusivity) !== "NON_EXCLUSIVE") grantReasons.push("Non-exclusive rights are not confirmed.");
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end <= now.getTime() || start > now.getTime())
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end <= now.getTime())
       grantReasons.push("Grant dates are missing, invalid, not yet active, or expired.");
 
     const conflicts = evidence.filter((entry) => {
