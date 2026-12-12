@@ -258,9 +258,16 @@ export async function verifyDistributionPreflight(
     reasons.push("Final delivery must be certified READY.");
 
   const licenses = rightsGrantId
-    ? await sql<{ evidence: Array<{ commercialTerms?: CommercialTermsSummary }> }>`
-    select evidence from bridge_rights_grants where id=${rightsGrantId}
-  `
+    ? await sql<{ evidence: Array<{ commercialTerms?: CommercialTermsSummary }>; agreement_version: string | null }>`
+        select g.evidence,l.agreement_version
+        from bridge_rights_grants g
+        join bridge_title_licenses l on l.rights_grant_id=g.id and l.title_id=g.title_id
+        where g.id=${rightsGrantId}
+          and l.status in ('APPROVED','AUTHORIZED')
+          and l.owner_accepted_at is not null
+        order by l.created_at desc
+        limit 1
+      `
     : [];
   const commercialTerms = licenses[0]?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
   if (
@@ -268,9 +275,10 @@ export async function verifyDistributionPreflight(
     commercialTerms.rightsOwnerSharePct !== 80 ||
     commercialTerms.distributorSharePct !== 20 ||
     commercialTerms.exploitationModel !== "TVOD" ||
-    !commercialTerms.agreementVersion?.trim()
+    !commercialTerms.agreementVersion?.trim() ||
+    commercialTerms.agreementVersion !== licenses[0]?.agreement_version
   )
-    reasons.push("The verified title-specific agreement must support 80% rights holder / 20% Loop, TVOD, and a recorded agreement version.");
+    reasons.push("The verified title-specific agreement and approved licence must match 80% rights holder / 20% Loop, TVOD, and the same agreement version.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
