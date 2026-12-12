@@ -226,14 +226,23 @@ export const acceptStudioMemberInvitation = createServerFn({ method: "POST" })
           and status in ('active', 'suspended') limit 1`;
       if (activeMemberships.length) throw new Error("The account already belongs to an active or suspended Studio");
       const prior = await tx<{ status: string }>`select status from bridge_organization_memberships
-        where organization_id = ${invite.organization_id}::uuid and user_id = ${invite.invitee_user_id} limit 1`;
-      if (prior.length) throw new Error("A previous membership record exists; administrator review is required");
+        where organization_id = ${invite.organization_id}::uuid and user_id = ${invite.invitee_user_id} for update`;
+      if (prior.length && prior[0].status !== "removed") {
+        throw new Error("A previous active or suspended membership exists; administrator review is required");
+      }
       await tx`update bridge_profiles set account_type = 'studio',
         organization_id = ${invite.organization_id}::uuid, organization_name = ${org.legal_name}, updated_at = now()
         where user_id = ${invite.invitee_user_id}`;
-      await tx`insert into bridge_organization_memberships
-        (organization_id, user_id, membership_role, status, created_by)
-        values (${invite.organization_id}::uuid, ${invite.invitee_user_id}, ${invite.invited_role}, 'active', ${invite.invited_by})`;
+      if (prior.length) {
+        await tx`update bridge_organization_memberships
+          set membership_role = ${invite.invited_role}, status = 'active',
+            created_by = ${invite.invited_by}, updated_at = now()
+          where organization_id = ${invite.organization_id}::uuid and user_id = ${invite.invitee_user_id}`;
+      } else {
+        await tx`insert into bridge_organization_memberships
+          (organization_id, user_id, membership_role, status, created_by)
+          values (${invite.organization_id}::uuid, ${invite.invitee_user_id}, ${invite.invited_role}, 'active', ${invite.invited_by})`;
+      }
       await tx`update bridge_studio_member_invites set status = 'accepted',
         accepted_at = now(), updated_at = now() where id = ${invite.id} and status = 'pending'`;
       await writeAudit({ actorUserId: actor.userId, action: "studio.member_invitation.accepted",
