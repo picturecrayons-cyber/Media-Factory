@@ -172,10 +172,13 @@ export async function verifyDistributionPreflight(
       id: string; rights_grant_id: string; status: string; agreement_document_id: string | null;
       owner_accepted_at: string | Date | null; approved_at: string | Date | null; approved_by: string | null;
       agreement_version: string | null; rights_owner_share_percent: number | string | null;
-      distributor_share_percent: number | string | null; effective_at: string | Date | null; expires_at: string | Date | null;
+      distributor_share_percent: number | string | null; approved_rights_model: string | null;
+      approved_term_type: string | null; approved_third_party_distribution_policy: string | null;
+      effective_at: string | Date | null; expires_at: string | Date | null;
     }>[number]> `
       select id,rights_grant_id,status,agreement_document_id,owner_accepted_at,approved_at,approved_by,
-        agreement_version,rights_owner_share_percent,distributor_share_percent,effective_at,expires_at
+        agreement_version,rights_owner_share_percent,distributor_share_percent,approved_rights_model,approved_term_type,
+        approved_third_party_distribution_policy,effective_at,expires_at
       from bridge_title_licenses where title_id=${titleId} order by created_at desc
     `;
     const legalRows = await sql<Array<{ status: string; evidence: Array<Record<string, unknown>> }>[number]> `
