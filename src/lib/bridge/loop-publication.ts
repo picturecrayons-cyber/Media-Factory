@@ -402,6 +402,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
               and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
               and er.source_kind='creator_document' and er.decision='ACCEPTED_AS_EVIDENCE'
               and er.reviewer_user_id is not null and er.reviewed_at is not null
+              and upper(er.reviewer_role)='LEGAL_REVIEWER'
           )
         order by tl.approved_at desc limit 1
       ) active_license on true
