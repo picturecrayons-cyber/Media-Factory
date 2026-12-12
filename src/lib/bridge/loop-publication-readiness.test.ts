@@ -33,6 +33,7 @@ const license = {
 };
 const completeTitle = {
   id: "title-1",
+  name: "Film",
   status: "LICENSED",
   language: "Malayalam",
   synopsis: "Complete title synopsis.",
