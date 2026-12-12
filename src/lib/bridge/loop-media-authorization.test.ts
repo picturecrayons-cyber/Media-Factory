@@ -19,6 +19,8 @@ test("legal evidence acceptance is Legal Reviewer-only and final license approva
   assert.match(migration, /reviewer_email_verified is distinct from true/);
   assert.match(migration, /approver_email_verified is distinct from true/);
   assert.match(migration, /r\.reviewer_user_id <> new\.approved_by::text/);
+  assert.match(migration, /before insert or update\s+on public\.bridge_legal_evidence_reviews/i);
+  assert.match(migration, /reviewer\.email_verified is true/);
   assert.match(migration, /before insert or update\s+on public\.bridge_title_licenses/i);
   assert.match(migration, /create or replace function public\.public_loop_catalog\(\)/);
   assert.match(migration, /approver\.internal_role='super_admin' and approver\.email_verified is true/);
