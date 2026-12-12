@@ -280,7 +280,11 @@ export async function verifyDistributionPreflight(
     order by created_at desc
   `;
   for (const record of recordedRights) {
-    if (!Array.isArray(record.languages) || !record.languages.includes(title.language)) {
+    const recordedLanguages = Array.isArray(record.languages)
+      ? record.languages.map((language) => language.toUpperCase())
+      : [];
+    if (!recordedLanguages.includes(title.language.toUpperCase()) &&
+        !recordedLanguages.includes("ALL") && !recordedLanguages.includes("*")) {
       reasons.push(`Conflicting rights-language record: this title is ${title.language}, but a non-revoked grant does not cover that language.`);
       break;
     }
