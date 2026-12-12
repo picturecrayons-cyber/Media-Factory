@@ -29,7 +29,7 @@ type LinkedTitleDocument = {
   verified_at: string | null;
   revoked_at: string | null;
   checksum_sha256: string | null;
-  legal_review_decision: string | null;
+  legal_review_decision: string | null;\n  legal_review_source_kind: string | null;
   legal_reviewed_at: string | null;
 };
 
