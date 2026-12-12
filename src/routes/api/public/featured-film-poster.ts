@@ -54,10 +54,10 @@ export const Route = createFileRoute("/api/public/featured-film-poster")({
             !Number.isSafeInteger(byteSize) ||
             byteSize <= 0 ||
             byteSize > MAX_POSTER_BYTES ||
-            (asset.storage_business_state && asset.storage_business_state !== "ACTIVE") ||
-            (asset.restore_state && asset.restore_state !== "READY") ||
-            asset.legal_hold ||
-            asset.commercial_hold
+            asset.storage_business_state !== "ACTIVE" ||
+            asset.restore_state !== "READY" ||
+            asset.legal_hold !== false ||
+            asset.commercial_hold !== false
           ) {
             return new Response(null, { status: 404 });
           }
