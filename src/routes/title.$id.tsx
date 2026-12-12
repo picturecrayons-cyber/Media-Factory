@@ -153,8 +153,6 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       })
     : null;
   const rightsReady = Boolean(rightsAssessment?.ready);
-  const legalReady = rightsReady;
-  const packageReady = Boolean(qcReady && rightsReady);
   const distributionReady = Boolean(
     pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
   );
@@ -268,7 +266,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
                 <Metric label="Rights evidence" value={reviewQ.isError ? "UNAVAILABLE" : rightsReady ? "VERIFIED" : "PENDING"} />
-                <Metric label="Licensing" value={reviewQ.isError ? "UNAVAILABLE" : legalReady ? "READY" : "PENDING"} />
+                <Metric label="Licensing" value={reviewQ.isError ? "UNAVAILABLE" : rightsReady ? "READY" : "PENDING"} />
                 <Metric label="Publish" value={distributionReady ? "LIVE" : "NOT AUTHORIZED"} />
               </div>
             </>
