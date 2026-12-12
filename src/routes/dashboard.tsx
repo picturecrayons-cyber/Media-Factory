@@ -55,13 +55,14 @@ function DashboardBody() {
       const production = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
       return Promise.all(production.map(async (title) => {
         const workflow = await getTitleWorkflow({ data: { titleId: title.id } });
-        return assessRightsReadiness({
+        const assessment = assessRightsReadiness({
           title: { id: title.id, language: title.language, status: title.status },
           grants: workflow.grants,
           documents: workflow.documents,
           licenses: workflow.licenses,
           legal: workflow.legal,
         });
+        return { titleId: title.id, assessment };
       }));
     },
     enabled: dashboardQ.isSuccess && titlesQ.isSuccess,
@@ -73,24 +74,25 @@ function DashboardBody() {
 
   const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
   const actionItems = titles.filter((title) => title.status in ACTION_GUIDANCE);
+  const evidenceReadyIds = new Set((rightsQ.data ?? []).filter((item) => item.assessment.ready).map((item) => item.titleId));
   const liveOrCommercial = titles.filter((title) =>
-    ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status),
+    evidenceReadyIds.has(title.id) && ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status),
   );
-  const readyToList = rightsQ.data?.filter((assessment) => assessment.ready).length ?? 0;
+  const readyToList = evidenceReadyIds.size;
   const activeDeals = titles.filter((title) =>
-    title.status === "LICENSED" || title.status === "IN_NEGOTIATION",
+    evidenceReadyIds.has(title.id) && (title.status === "LICENSED" || title.status === "IN_NEGOTIATION"),
   ).length;
   const licensedValuePaise = titles.reduce(
     (sum, title) =>
-      title.status === "LICENSED" || title.status === "DELIVERED"
+      evidenceReadyIds.has(title.id) && (title.status === "LICENSED" || title.status === "DELIVERED")
         ? sum + title.licensingFeePaise
         : sum,
     0,
   );
   const unavailable = titlesQ.isPending || titlesQ.isError;
   const rightsUnavailable = rightsQ.isPending || rightsQ.isError;
-  const metric = (value: number) => unavailable ? "—" : String(value);
-  const money = unavailable ? "—" : `₹${(licensedValuePaise / 100).toLocaleString("en-IN")}`;
+  const metric = (value: number) => unavailable || rightsUnavailable ? "—" : String(value);
+  const money = unavailable || rightsUnavailable ? "—" : `₹${(licensedValuePaise / 100).toLocaleString("en-IN")}`;
 
   return (
     <div className="space-y-7">
