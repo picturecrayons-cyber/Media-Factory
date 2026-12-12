@@ -455,12 +455,22 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               Number.isFinite(new Date(selectedGrant.window_end).getTime()) &&
                               new Date(selectedGrant.window_end) > new Date(selectedGrant.window_start) &&
                               new Date(selectedGrant.window_end) > new Date();
+                            const acceptedAgreement = Boolean(
+                              evidence.agreementDocument?.legal_review_decision === "ACCEPTED_AS_EVIDENCE",
+                            );
+                            const acceptedOwnership = Boolean(
+                              evidence.ownershipDocument?.legal_review_decision === "ACCEPTED_AS_EVIDENCE",
+                            );
+                            const titleLicenseForGrant = workflow.data?.licenses?.find(
+                              (item) => item.rights_grant_id === selectedGrant.id,
+                            );
                             const checks = [
-                              ["Ownership evidence reference recorded", Boolean(evidence.ownershipReference)],
-                              ["Agreement reference recorded", Boolean(evidence.agreementReference)],
-                              ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
-                              ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
+                              ["Ownership-chain document verified and legally accepted", acceptedOwnership],
+                              ["Executed agreement verified and legally accepted", acceptedAgreement],
+                              ["NON-EXCLUSIVE term supported by accepted agreement", selectedGrant.exclusivity === "NON_EXCLUSIVE" && acceptedAgreement],
+                              ["Rights-holder 80% / Loop 20% · TVOD supported by accepted agreement", validSplit && acceptedAgreement],
+                              ["Territory, language and validity window supported by accepted agreement", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow && acceptedAgreement],
+                              ["Title owner acceptance recorded for this exact grant", Boolean(titleLicenseForGrant?.status === "OWNER_ACCEPTED" && titleLicenseForGrant.owner_accepted_at)],
                               ["Independent Legal Reviewer approval verified", false],
                               ["Verified Global Super Admin final approval verified", false],
                             ] as const;
