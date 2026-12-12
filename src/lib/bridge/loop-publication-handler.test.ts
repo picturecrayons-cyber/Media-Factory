@@ -128,7 +128,13 @@ test("actual Bridge readiness handler queues a fully approved title before publi
   assert.ok(titleQuery);
   assert.match(titleQuery, /left join lateral/);
   assert.match(titleQuery, /from bridge_title_licenses tl/);
-  assert.doesNotMatch(titleQuery, /active_license[\\s\\S]{0,1800}p\\.window_start/);
+  assert.match(titleQuery, /tl.owner_accepted_at is not null/);
+  assert.match(titleQuery, /tl.approved_by is not null/);
+  assert.match(titleQuery, /tl.revoked_at is null/);
+  assert.match(titleQuery, /er.decision='ACCEPTED_AS_EVIDENCE'/);
+  assert.match(titleQuery, /OWNERSHIP_CHAIN_OF_TITLE/);
+  assert.match(titleQuery, /rg.status='VALID'/);
+  assert.doesNotMatch(titleQuery, /active_license[\s\S]{0,1800}p\.window_start/);
 });
 
 test("actual Bridge readiness handler does not queue when Legal approval lacks the exact grant reference", async () => {
