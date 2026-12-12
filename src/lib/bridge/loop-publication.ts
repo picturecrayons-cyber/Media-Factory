@@ -262,15 +262,15 @@ export async function verifyDistributionPreflight(
     select evidence from bridge_rights_grants where id=${rightsGrantId}
   `
     : [];
-  const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
+  const commercialTerms = licenses[0]?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
   if (
     !commercialTerms ||
     commercialTerms.rightsOwnerSharePct !== 80 ||
     commercialTerms.distributorSharePct !== 20 ||
     commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
+    !commercialTerms.agreementVersion?.trim()
   )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+    reasons.push("The verified title-specific agreement must support 80% rights holder / 20% Loop, TVOD, and a recorded agreement version.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
