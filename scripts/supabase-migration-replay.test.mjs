@@ -62,7 +62,12 @@ for (const [label, databaseUrl] of rejectedTargets) {
 }
 
 test("Super Admin account-type integrity is replayed as an isolated candidate migration", () => {
-  assert.match(replaySource, /20261212070622_bridge_profile_super_admin_account_type_integrity_20261212\.sql/);
-  assert.match(replaySource, /internal_role = 'super_admin'[\s\S]*?account_type <> 'independent_creator'/);
-  assert.match(replaySource, /bridge_profiles_super_admin_account_type_chk/);
+  const migrationName = "20261212070622_bridge_profile_super_admin_account_type_integrity_20261212.sql";
+  const migrationSource = readFileSync(
+    new URL(`../supabase/migrations/${migrationName}`, import.meta.url),
+    "utf8",
+  );
+  assert.match(replaySource, new RegExp(migrationName.replaceAll(".", "\\\\.")));
+  assert.match(migrationSource, /internal_role = 'super_admin'[\s\S]*?account_type <> 'independent_creator'/);
+  assert.match(migrationSource, /bridge_profiles_super_admin_account_type_chk/);
 });
