@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { assessRightsReadiness } from "./rights-readiness.ts";
+
+const title = { id: "f15e0a5385aaf8365f6ad730de747da0", language: "Telugu" };
+const grant = (overrides: Record<string, unknown> = {}) => ({
+  id: "grant-1", status: "VALID", territories: ["WORLDWIDE"], languages: ["Telugu"],
+  window_start: "2026-01-01T00:00:00.000Z", window_end: "2030-01-01T00:00:00.000Z",
+  exclusivity: "NON_EXCLUSIVE",
+  evidence: [{ type: "EXECUTED_DISTRIBUTION_AGREEMENT", commercialTerms: {
+    rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "v1",
+  }}],
+  ...overrides,
+});
+const documents = [
+  { document_id: "agreement-1", evidence_type: "EXECUTED_DISTRIBUTION_AGREEMENT", document_type: "EXECUTED_DISTRIBUTION_AGREEMENT", status: "VERIFIED", revoked_at: null, legal_review_decision: "ACCEPTED_AS_EVIDENCE" },
+  { document_id: "ownership-1", evidence_type: "OWNERSHIP_CHAIN_OF_TITLE", document_type: "OWNERSHIP_CHAIN_OF_TITLE", status: "VERIFIED", revoked_at: null, legal_review_decision: "ACCEPTED_AS_EVIDENCE" },
+];
+const licenses = [{
+  id: "license-1", rights_grant_id: "grant-1", status: "APPROVED", agreement_document_id: "agreement-1",
+  owner_accepted_at: "2026-01-01T00:00:00.000Z", approved_at: "2026-01-02T00:00:00.000Z", approved_by: "legal",
+  agreement_version: "v1", rights_owner_share_percent: 80, distributor_share_percent: 20,
+  effective_at: "2026-01-01T00:00:00.000Z", expires_at: "2030-01-01T00:00:00.000Z",
+}];
+const legal = { status: "APPROVED", evidence: [{ grantId: "grant-1" }] };
+const assess = (overrides: Partial<Parameters<typeof assessRightsReadiness>[0]> = {}) =>
+  assessRightsReadiness({ title, grants: [grant()], documents, licenses, legal, now: new Date("2027-01-01T00:00:00.000Z"), ...overrides });
+
+test("one shared assessment accepts complete, title-matched evidence only", () => {
+  assert.equal(assess().ready, true);
+});
+test("Telugu title cannot inherit Malayalam grant language", () => {
+  assert.equal(assess({ grants: [grant({ languages: ["Malayalam"] })] }).ready, false);
+});
+test("missing accepted ownership or agreement evidence remains pending", () => {
+  assert.equal(assess({ documents: documents.map((doc) => ({ ...doc, legal_review_decision: "PENDING" })) }).status, "PENDING");
+});
+test("conflicting commercial terms block readiness", () => {
+  const conflicted = grant({ evidence: [
+    { commercialTerms: { rightsOwnerSharePct: 79, distributorSharePct: 21, exploitationModel: "TVOD", agreementVersion: "v1" } },
+    { type: "CONFLICT", note: "Unresolved 80:20 vs 79:21 conflict" },
+    { commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "v1" } },
+  ]});
+  assert.equal(assess({ grants: [conflicted] }).ready, false);
+});
+test("Jananam draft grant and Malayalakkara missing grant remain pending", () => {
+  assert.equal(assess({ title: { id: "cb8c141dc72d727a53a4f35d8851e100", language: "Malayalam" }, grants: [grant({ status: "DRAFT" })] }).status, "PENDING");
+  assert.equal(assess({ title: { id: "858f0ec5a11bc9acd2e9c20266541a3a", language: "Malayalam" }, grants: [] }).status, "PENDING");
+});
+test("invalid or expired dates fail closed", () => {
+  assert.equal(assess({ grants: [grant({ window_end: null })] }).ready, false);
+});
