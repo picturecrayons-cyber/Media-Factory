@@ -200,14 +200,16 @@ export function StoryConceptForm() {
       </label>
 
       <div className="rounded-xl border border-line bg-elevated p-4 text-xs leading-relaxed text-muted sm:col-span-2">
-        Submitting places this concept in the admin curation queue. It does not publish to
-        Loop or the public buyer catalog. Payment gate remains locked until the fee is
-        certified.
+        Your concept will enter the private Super Admin curation queue only after a
+        Finance-certified submission fee and tax are configured and Razorpay confirms
+        payment. Payment does not mean acceptance, licensing, buyer introduction or Loop
+        publication. The current checkout is unavailable; your details will not be sent
+        or saved by this form yet.
       </div>
 
       <div className="sm:col-span-2">
-        <Button type="submit" disabled={mut.isPending} className="w-full rounded-full sm:w-auto sm:px-8">
-          {mut.isPending ? "Submitting…" : "Submit to Network"}
+        <Button type="submit" disabled className="w-full rounded-full sm:w-auto sm:px-8">
+          Submission checkout unavailable
         </Button>
       </div>
     </form>
