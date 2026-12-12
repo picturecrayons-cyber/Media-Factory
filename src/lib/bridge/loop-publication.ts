@@ -148,7 +148,15 @@ export async function verifyDistributionPreflight(
   let rightsGrantId: string | null = null;
   if (!rightsRequest)
     reasons.push("Publication rights dimensions are required for distribution preflight.");
-  if (rightsRequest) {
+  const requestedRights = rightsRequest ?? {
+    destination: "CRAYONS_LOOP" as const,
+    territories: ["WORLDWIDE"],
+    languages: [title.language],
+    exploitationModels: ["TVOD"],
+    windowStart: null,
+    windowEnd: null,
+  };
+  {
     const grants = await sql<(BridgeRightsGrant & { evidence: Array<Record<string, unknown>> })>`
       select id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
       from bridge_rights_grants
@@ -199,7 +207,7 @@ export async function verifyDistributionPreflight(
       reasons.push("Shared Bridge rights evidence assessment is blocked.");
       reasons.push(...rightsAssessment.reasons);
     }
-    const requestedLanguageMatches = rightsRequest.languages.length === 1 && rightsRequest.languages.some(
+    const requestedLanguageMatches = requestedRights.languages.length === 1 && requestedRights.languages.some(
       (language) => language.trim().toUpperCase() === title.language.trim().toUpperCase(),
     );
     if (!requestedLanguageMatches)
@@ -208,7 +216,7 @@ export async function verifyDistributionPreflight(
       ? grants.find((grant) => grant.id === rightsAssessment.grantId)
       : undefined;
     const requestCoverage = coveringGrant
-      ? findCoveringRightsGrant([coveringGrant], rightsRequest)
+      ? findCoveringRightsGrant([coveringGrant], requestedRights)
       : null;
     rightsGrantId = requestCoverage?.id ?? null;
     if (!requestCoverage) {
