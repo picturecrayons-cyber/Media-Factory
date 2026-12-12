@@ -49,7 +49,8 @@ function harness(
     approved_rights_model: "DIGITAL_NON_EXCLUSIVE",
     approved_term_type: "FIXED_TERM",
     approved_third_party_distribution_policy: "BRIDGE_APPROVAL_REQUIRED",
-    agreement_document_id: "agreement-1",\n    agreement_version: "jananam-digital-nonexclusive-tvod-80-20-v1",
+    agreement_document_id: "agreement-1",
+    agreement_version: "jananam-digital-nonexclusive-tvod-80-20-v1",
     agreement_version: "jananam-digital-nonexclusive-tvod-80-20-v1",
   };
   const verifiedAssets = [
@@ -145,7 +146,11 @@ const grant = {
   window_start: "2026-01-01T00:00:00.000Z",
   window_end: "2099-01-01T00:00:00.000Z",
   exclusivity: "NON_EXCLUSIVE",
-  evidence: [\n    { documentId: "agreement-1", agreementReference: "agreement-1", type: "EXECUTED_DISTRIBUTION_AGREEMENT" },\n    { documentId: "ownership-1", ownershipReference: "ownership-1", type: "OWNERSHIP_CHAIN_OF_TITLE" },\n    { commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" } },\n  ],
+  evidence: [
+    { documentId: "agreement-1", agreementReference: "agreement-1", type: "EXECUTED_DISTRIBUTION_AGREEMENT" },
+    { documentId: "ownership-1", ownershipReference: "ownership-1", type: "OWNERSHIP_CHAIN_OF_TITLE" },
+    { commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" } },
+  ],
 };
 const data = {
   bridgeTitleId: "title-1",
