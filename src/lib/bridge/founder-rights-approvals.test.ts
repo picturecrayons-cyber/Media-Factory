@@ -84,6 +84,6 @@ test("Founder Gate 2 is blocked when competing draft grants contain different co
 
 test("Founder Gate 2 accepts a complete matching draft scope without activating it", () => {
   const selected = grant();
-  assert.deepEqual(evaluateFounderLegalScope(title, selected, [selected], Date.parse("2026-12-12T00:00:00.000Z")), []);
+  assert.equal(evaluateFounderLegalScope(title, selected, [selected], Date.parse("2026-12-12T00:00:00.000Z")).length, 0);
   assert.equal(selected.status, "DRAFT");
 });
