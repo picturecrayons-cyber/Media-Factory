@@ -261,7 +261,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     const legal = canReadLegal ? await sql<{
       status: string;
       reviewed_at: string | Date;
-      evidence: Array<Record<string, unknown>>;
+      evidence: Array<{ grantId?: string; note?: string }> | null;
     }>`select status,reviewed_at,evidence from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
 
     return {
