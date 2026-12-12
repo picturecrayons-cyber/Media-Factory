@@ -40,7 +40,7 @@ function TitleGalleryCard({ title }: { title: BridgeTitle }) {
   return (
     <Link to="/title/$id" params={{ id: title.id }} className="group min-w-0 overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-accent" aria-label={`Open ${title.name}`}>
       {assetsQ.isPending ? <div className="grid aspect-[2/3] place-items-center bg-elevated text-xs text-muted">Loading poster…</div> : assetsQ.isError ? <div className="grid aspect-[2/3] place-items-center bg-elevated px-3 text-center text-xs text-muted">Poster unavailable</div> : <AssetPosterSlot assets={assetsQ.data?.assets ?? []} />}
-      <div className="space-y-1 p-3"><p className="line-clamp-2 min-h-10 text-sm font-semibold group-hover:text-accent">{title.name}</p><p className="truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</p><p className="text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</p></div>
+      <div className="space-y-1 p-3"><p className="line-clamp-2 min-h-10 text-sm font-semibold group-hover:text-accent">{title.name}</p><p className="truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</p><p className="text-[10px] font-semibold uppercase tracking-wider text-accent">{statusLabel ?? title.status.replaceAll("_", " ")}</p></div>
     </Link>
   );
 }
