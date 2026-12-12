@@ -74,6 +74,10 @@ const publishInput = z.object({
     .optional(),
 });
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
 function iso(v: string | Date | null) {
   if (!v) return null;
   return v instanceof Date ? v.toISOString() : String(v);
@@ -382,11 +386,6 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                  and q.reviewer_findings->0->>'masterKey'=b.master_key
                  and q.reviewer_findings->0->>'posterKey'=b.poster_key
              ) as qc_approved,
-             coalesce((
-               select jsonb_agg(lc.evidence->0->>'grantId')
-               from bridge_legal_cases lc
-               where lc.title_id=b.id and lc.status='APPROVED'
-             ), '[]'::jsonb) as legal_grant_ids,
              g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status
       from bridge_titles b
       left join bridge_loop_publications p on p.bridge_title_id = b.id
@@ -398,15 +397,15 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
 
     const canReadRightsEvidence = canReadLegalReviewData(actor);
     const grants = canReadRightsEvidence
-      ? await sql<BridgeRightsGrant & { title_id: string; evidence: Array<Record<string, unknown>> | null }>\` 
+      ? await sql<BridgeRightsGrant & { title_id: string; evidence: Array<Record<string, unknown>> | null }>` 
           select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
           from bridge_rights_grants where status = 'VALID'
-        \`
+        `
       : [];
     const linkedDocuments = canReadRightsEvidence
       ? await sql<{ title_id: string; document_id: string; evidence_type: string; document_type: string;
           status: string; verified_at: string | Date | null; revoked_at: string | Date | null;
-          legal_review_decision: string | null; legal_review_source_kind: string | null }>\`
+          legal_review_decision: string | null; legal_review_source_kind: string | null }>`
           select dl.title_id,dl.document_id,dl.evidence_type,d.document_type,d.status,d.verified_at,d.revoked_at,
             latest.decision as legal_review_decision,latest.source_kind as legal_review_source_kind
           from bridge_title_document_links dl
@@ -416,7 +415,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
             where title_id=dl.title_id and document_id=dl.document_id
             order by reviewed_at desc limit 1
           ) latest on true
-        \`
+        `
       : [];
     const licenses = canReadRightsEvidence
       ? await sql<{ title_id: string; id: string; rights_grant_id: string; status: string;
@@ -425,18 +424,18 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           rights_owner_share_percent: number | string | null; distributor_share_percent: number | string | null;
           approved_rights_model: string | null; approved_term_type: string | null;
           approved_third_party_distribution_policy: string | null; effective_at: string | Date | null;
-          expires_at: string | Date | null }>\`
+          expires_at: string | Date | null }>`
           select title_id,id,rights_grant_id,status,agreement_document_id,owner_accepted_at,approved_at,approved_by,
             agreement_version,rights_owner_share_percent,distributor_share_percent,approved_rights_model,
             approved_term_type,approved_third_party_distribution_policy,effective_at,expires_at
           from bridge_title_licenses
-        \`
+        `
       : [];
     const legalRows = canReadRightsEvidence
-      ? await sql<{ title_id: string; status: string; evidence: Array<Record<string, unknown>> }>\`
+      ? await sql<{ title_id: string; status: string; evidence: Array<Record<string, unknown>> }>`
           select distinct on (title_id) title_id,status,evidence
           from bridge_legal_cases order by title_id,created_at desc
-        \`
+        `
       : [];
 
     return {
