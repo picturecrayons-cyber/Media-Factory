@@ -67,7 +67,7 @@ test("Super Admin account-type integrity is replayed as an isolated candidate mi
     new URL(`../supabase/migrations/${migrationName}`, import.meta.url),
     "utf8",
   );
-  assert.match(replaySource, new RegExp(migrationName.replaceAll(".", "\\\\.")));
+  assert.ok(replaySource.includes(migrationName));
   assert.match(migrationSource, /internal_role = 'super_admin'[\s\S]*?account_type <> 'independent_creator'/);
   assert.match(migrationSource, /bridge_profiles_super_admin_account_type_chk/);
 });
