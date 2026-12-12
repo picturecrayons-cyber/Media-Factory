@@ -468,6 +468,9 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "studio" || actor.internalRole !== "super_admin") {
+      throw new Error("Only the verified Studio Global Super Admin may perform final Loop publication approval.");
+    }
     assertPermission(actor, "loop.publish");
 
     if (!data.windowStart || !data.windowEnd) {
@@ -501,20 +504,42 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           and exclusivity='NON_EXCLUSIVE'
           and effective_at <= now() and expires_at > now()
           and exists (
-            select 1 from bridge_legal_evidence_reviews r
+            select 1
+            from bridge_profiles final_approver
+            where final_approver.user_id=bridge_title_licenses.approved_by
+              and final_approver.account_type='studio'
+              and final_approver.internal_role='super_admin'
+              and final_approver.email_verified is true
+          )
+          and exists (
+            select 1
+            from bridge_legal_evidence_reviews r
+            join bridge_profiles reviewer on reviewer.user_id=r.reviewer_user_id
             where r.title_id=bridge_title_licenses.title_id
               and r.source_kind='creator_document'
               and r.document_id=bridge_title_licenses.agreement_document_id
               and r.decision='ACCEPTED_AS_EVIDENCE'
+              and r.reviewer_role='LEGAL'
+              and reviewer.internal_role='legal_reviewer'
+              and reviewer.email_verified is true
+              and r.reviewer_user_id <> bridge_title_licenses.approved_by
+              and r.reviewer_user_id <> ${actor.userId}
           )
           and exists (
-            select 1 from bridge_title_document_links dl
+            select 1
+            from bridge_title_document_links dl
             join bridge_legal_evidence_reviews r
               on r.title_id=dl.title_id and r.document_id=dl.document_id
+            join bridge_profiles reviewer on reviewer.user_id=r.reviewer_user_id
             where dl.title_id=bridge_title_licenses.title_id
               and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
               and r.source_kind='creator_document'
               and r.decision='ACCEPTED_AS_EVIDENCE'
+              and r.reviewer_role='LEGAL'
+              and reviewer.internal_role='legal_reviewer'
+              and reviewer.email_verified is true
+              and r.reviewer_user_id <> bridge_title_licenses.approved_by
+              and r.reviewer_user_id <> ${actor.userId}
           )
         order by approved_at desc limit 1 for update`;
       if (!activeLicense) throw new Error("No Bridge-approved owner-consented title licence is active.");
