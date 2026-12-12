@@ -146,6 +146,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     titleLanguage: title.language,
     masterKey: title.masterKey,
     qc: reviewQ.data?.qc,
+    // Current workflow DTO omits reviewer identity and approval actor roles.
+    qcReviewerVerified: false,
     grants: reviewQ.data?.grants,
     documents: reviewQ.data?.documents,
     legalStatus: reviewQ.data?.legal?.status ?? null,
@@ -156,6 +158,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     // The current read DTO does not expose the Legal Reviewer's verified role.
     // Therefore the UI must not promote an accepted note into independent clearance.
     independentLegalReviewerVerified: false,
+    // There is no separate, role-verified Global Super Admin final-approval record in this DTO.
+    verifiedSuperAdminApproval: false,
   });
 
   return (
