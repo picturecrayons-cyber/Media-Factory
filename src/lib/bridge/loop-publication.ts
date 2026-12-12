@@ -420,6 +420,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       ? await sql<BridgeRightsGrant & { title_id: string; evidence: Array<Record<string, unknown>> | null }>` 
           select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
           from bridge_rights_grants where status = 'VALID' and title_id = any(${readinessTitleIds}::text[])
+          order by created_at desc
         `
       : [];
     const linkedDocuments = canReadRightsEvidence
@@ -450,6 +451,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
             agreement_version,rights_owner_share_percent,distributor_share_percent,approved_rights_model,
             approved_term_type,approved_third_party_distribution_policy,effective_at,expires_at
           from bridge_title_licenses where title_id = any(${readinessTitleIds}::text[])
+          order by created_at desc
         `
       : [];
     const legalRows = canReadRightsEvidence
