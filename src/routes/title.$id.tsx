@@ -185,7 +185,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 </p>
               </div>
               <span className="rounded-full border border-line bg-elevated px-3 py-1.5 text-xs font-semibold">
-                {title.status}
+                Recorded lifecycle · {title.status}
               </span>
             </div>
             {title.synopsis ? (
