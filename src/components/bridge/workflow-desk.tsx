@@ -165,7 +165,10 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     (groups[reference] ??= []).push(grant);
     return groups;
   }, {});
-  const valid = grants.find((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
+  // A VALID lifecycle label is not sufficient for Loop publication. The current
+  // workflow DTO does not expose independently verified reviewer identities or
+  // a separate Global Super Admin final-approval record, so fail closed here.
+  const valid = undefined;
   const pub = publication.data?.publication;
   const button = (label: string, run: () => Promise<unknown>, disabled = false) => (
     <button
@@ -352,6 +355,19 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 </section>
               ) : null}
 
+              <section className="space-y-3 rounded-xl border border-line p-4" aria-labelledby="target-commercial-model">
+                <div>
+                  <h3 id="target-commercial-model" className="font-semibold">Target Commercial Model · Pranayam 1947 (Telugu)</h3>
+                  <p className="mt-1 text-xs text-muted">Founder instruction received for the proposed commercial model. This instruction is not documentary proof of distribution rights, an executed agreement, or a grant-level approval.</p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="rounded-lg bg-elevated p-3"><p className="text-xs text-muted">Rights holder</p><p className="text-lg font-semibold">80%</p></div>
+                  <div className="rounded-lg bg-elevated p-3"><p className="text-xs text-muted">Loop / distributor</p><p className="text-lg font-semibold">20%</p></div>
+                  <div className="rounded-lg bg-elevated p-3"><p className="text-xs text-muted">Exploitation</p><p className="text-lg font-semibold">TVOD · paid rentals</p></div>
+                </div>
+                <p className="text-sm font-semibold text-amber-700">PENDING — NOT VERIFIED / NOT AUTHORISED FOR DISTRIBUTION</p>
+                <p className="text-xs text-muted">Target terms only. The selected 79:21 Malayalam grant and its historical evidence remain unchanged. Do not apply these target terms to that grant. Telugu-specific executed agreement, verified ownership chain, owner acceptance, independent Legal approval and separate verified Global Super Admin final approval are still required.</p>
+              </section>
               {input("Legal review note", note, setNote)}
               <p className="text-xs text-muted" aria-live="polite">
                 {note.trim().length < 8
