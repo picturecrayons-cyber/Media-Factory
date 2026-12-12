@@ -153,6 +153,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       })
     : null;
   const rightsReady = Boolean(rightsAssessment?.ready);
+  const readinessLabel = reviewQ.isError ? "READINESS UNAVAILABLE" :
+    title.status === "LICENSING_READY" && !rightsReady ? "EVIDENCE PENDING" : title.status.replaceAll("_", " ");
   const distributionReady = Boolean(
     pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
   );
@@ -246,7 +248,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Metadata</p>
               <h2 className="mt-1 font-display text-xl font-semibold">OTT title details</h2>
             </div>
-            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{title.status}</span>
+            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{readinessLabel}</span>
           </div>
           <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Metric label="Original title" value={title.nameMl || "—"} />
@@ -264,6 +266,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
               {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Metric label="Recorded lifecycle" value={title.status.replaceAll("_", " ")} />
                 <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
                 <Metric label="Rights evidence" value={reviewQ.isError ? "UNAVAILABLE" : rightsAssessment?.evidenceVerified ? "VERIFIED" : "PENDING"} />
                 <Metric label="Legal review" value={reviewQ.isError ? "UNAVAILABLE" : rightsAssessment?.reviewerApproved ? "APPROVED" : "PENDING"} />
