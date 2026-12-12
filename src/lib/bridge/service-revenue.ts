@@ -519,6 +519,7 @@ export async function createServicePaymentOrder(opts: {
 
   const keyId = bridgeEnv.razorpayKeyId();
   if (!keyId) throw new Error("Razorpay is not configured");
+  if (!keyId.startsWith("rzp_test_")) throw new Error("Razorpay Test Mode key required; live payment orders are blocked in this workflow");
 
   if (existing[0]?.provider_order_id) {
     return {
