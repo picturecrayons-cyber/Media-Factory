@@ -80,6 +80,18 @@ jobs:
           psql "$SUPABASE_DB_URL" --no-psqlrc --set=ON_ERROR_STOP=1 --csv \
             --command="SELECT e.extname AS extension_name, e.extversion AS extension_version, n.nspname AS extension_schema FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace ORDER BY e.extname" \
             > "$RUNNER_TEMP/bridge-schema-export/extensions.csv"
+          psql "$SUPABASE_DB_URL" --no-psqlrc --set=ON_ERROR_STOP=1 --csv \
+            --command="SELECT schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check FROM pg_policies ORDER BY schemaname, tablename, policyname" \
+            > "$RUNNER_TEMP/bridge-schema-export/rls-policies.csv"
+          psql "$SUPABASE_DB_URL" --no-psqlrc --set=ON_ERROR_STOP=1 --csv \
+            --command="SELECT n.nspname AS schema_name, c.relname AS table_name, t.tgname AS trigger_name, pg_get_triggerdef(t.oid, true) AS trigger_definition FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE NOT t.tgisinternal AND n.nspname NOT IN ('pg_catalog', 'information_schema') ORDER BY n.nspname, c.relname, t.tgname" \
+            > "$RUNNER_TEMP/bridge-schema-export/triggers.csv"
+          psql "$SUPABASE_DB_URL" --no-psqlrc --set=ON_ERROR_STOP=1 --csv \
+            --command="SELECT schemaname, viewname, definition FROM pg_views WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY schemaname, viewname" \
+            > "$RUNNER_TEMP/bridge-schema-export/views.csv"
+          psql "$SUPABASE_DB_URL" --no-psqlrc --set=ON_ERROR_STOP=1 --csv \
+            --command="SELECT pg_get_functiondef(p.oid) AS function_definition FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.prokind IN ('f', 'p', 'w') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e') ORDER BY n.nspname, p.proname, pg_get_function_identity_arguments(p.oid)" \
+            > "$RUNNER_TEMP/bridge-schema-export/functions.csv"
           {
             echo "Export: Crayons Bridge Production schema-only"
             echo "Project ref: mlmgugivsyoxzdgwkbpu"
@@ -87,13 +99,14 @@ jobs:
             echo "Supabase CLI: $(supabase --version)"
             echo "Data rows: excluded"
             echo "Custom role definitions: excluded by Supabase CLI default"
-            echo "Included: application schema DDL, tables, constraints, indexes, views, functions, triggers, RLS policies and object grants present in dumped schemas"
-            echo "Supabase-managed schemas (including auth/storage) and extension-owned schemas are excluded by the Supabase CLI dump defaults; installed extension names/versions/schemas are listed in extensions.csv"
+            echo "Included: Supabase CLI schema-only DDL for custom application schemas, including tables, constraints, indexes, views, functions, triggers, RLS policies and object grants present in dumped schemas"
+            echo "Catalog inventories additionally capture installed extensions, RLS policies, non-internal triggers, views and non-extension function definitions across non-system schemas, including managed schemas where catalog access permits"
+            echo "Supabase-managed schemas and extension-owned object DDL remain excluded by Supabase CLI dump defaults; their custom RLS/trigger/view/function catalog definitions are inventoried separately where visible"
             echo "Target was validated against db.mlmgugivsyoxzdgwkbpu.supabase.co"
           } > "$RUNNER_TEMP/bridge-schema-export/EXPORT-METADATA.txt"
           (
             cd "$RUNNER_TEMP/bridge-schema-export"
-            sha256sum production-schema.sql extensions.csv EXPORT-METADATA.txt > SHA256SUMS
+            sha256sum production-schema.sql extensions.csv rls-policies.csv triggers.csv views.csv functions.csv EXPORT-METADATA.txt > SHA256SUMS
           )
 
       - name: Encrypt export before artifact upload
