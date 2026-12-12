@@ -78,6 +78,12 @@ function DashboardBody() {
   const liveOrCommercial = titles.filter((title) =>
     evidenceReadyIds.has(title.id) && ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status),
   );
+  const titleStatusLabels = Object.fromEntries(titles.map((title) => [
+    title.id,
+    rightsUnavailable ? "READINESS UNAVAILABLE" :
+      title.status === "LICENSING_READY" && !evidenceReadyIds.has(title.id) ? "EVIDENCE PENDING" :
+      title.status.replaceAll("_", " "),
+  ]));
   const readyToList = evidenceReadyIds.size;
   const activeDeals = titles.filter((title) =>
     evidenceReadyIds.has(title.id) && (title.status === "LICENSED" || title.status === "IN_NEGOTIATION"),
@@ -150,7 +156,7 @@ function DashboardBody() {
         ) : titlesQ.isPending ? (
           <p className="py-4 text-sm text-muted">Loading production gallery…</p>
         ) : (
-          <TitlePosterGallery titles={titles} />
+          <TitlePosterGallery titles={titles} statusLabels={titleStatusLabels} />
         )}
       </section>
 
