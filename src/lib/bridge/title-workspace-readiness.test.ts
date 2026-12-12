@@ -9,7 +9,7 @@ const base = {
   grants: [{
     id: "grant-1", status: "VALID", languages: ["Telugu"], territories: ["WORLDWIDE"],
     window_start: "2026-01-01T00:00:00.000Z", window_end: "2027-01-01T00:00:00.000Z",
-    evidence: [{ commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20 } }],
+    evidence: [{ commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD" } }],
   }],
   documents: [
     { evidence_type: "AGREEMENT", status: "VERIFIED", revoked_at: null, legal_review_decision: "ACCEPTED_AS_EVIDENCE" },
@@ -19,7 +19,9 @@ const base = {
   licenses: [{ status: "APPROVED", rights_grant_id: "grant-1", owner_accepted_at: "2026-12-01T00:00:00.000Z" }],
   publicationActive: true,
   now: Date.parse("2026-12-13T00:00:00.000Z"),
+  qcReviewerVerified: true,
   independentLegalReviewerVerified: true,
+  verifiedSuperAdminApproval: true,
 };
 
 test("lifecycle is not an input to readiness; valid complete evidence may pass", () => {
@@ -59,4 +61,16 @@ test("loading or assessment failure is NOT VERIFIED, never PASS", () => {
 test("duplicate or conflicting grants fail closed", () => {
   const result = assessTitleWorkspaceReadiness({ ...base, grants: [...base.grants, { ...base.grants[0], id: "grant-2" }] });
   assert.equal(result.rights, "BLOCKED");
+});
+
+test("missing verified Super Admin final approval keeps rights and downstream gates NOT VERIFIED", () => {
+  const result = assessTitleWorkspaceReadiness({ ...base, verifiedSuperAdminApproval: false });
+  assert.equal(result.rights, "NOT VERIFIED");
+  assert.equal(result.licensing, "NOT VERIFIED");
+  assert.equal(result.publish, "NOT VERIFIED");
+});
+
+test("QC decision without a verified QC reviewer identity is NOT VERIFIED", () => {
+  const result = assessTitleWorkspaceReadiness({ ...base, qcReviewerVerified: false });
+  assert.equal(result.qc, "NOT VERIFIED");
 });
