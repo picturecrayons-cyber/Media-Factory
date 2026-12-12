@@ -81,7 +81,7 @@ function DashboardBody() {
   );
   const titleStatusLabels = Object.fromEntries(titles.map((title) => [
     title.id,
-    rightsUnavailable ? "READINESS UNAVAILABLE" :
+    rightsQ.isPending ? "CHECKING READINESS" : rightsQ.isError ? "READINESS UNAVAILABLE" :
       title.status === "LICENSING_READY" && !evidenceReadyIds.has(title.id) ? "EVIDENCE PENDING" :
       title.status.replaceAll("_", " "),
   ]));
