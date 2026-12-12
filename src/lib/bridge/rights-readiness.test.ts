@@ -7,7 +7,7 @@ const grant = (overrides: Record<string, unknown> = {}) => ({
   id: "grant-1", status: "VALID", territories: ["WORLDWIDE"], languages: ["Telugu"],
   window_start: "2026-01-01T00:00:00.000Z", window_end: "2030-01-01T00:00:00.000Z",
   exclusivity: "NON_EXCLUSIVE",
-  evidence: [{ type: "EXECUTED_DISTRIBUTION_AGREEMENT", commercialTerms: {
+  evidence: [\n    { documentId: "agreement-1", agreementReference: "agreement-1", type: "EXECUTED_DISTRIBUTION_AGREEMENT" },\n    { documentId: "ownership-1", ownershipReference: "ownership-1", type: "OWNERSHIP_CHAIN_OF_TITLE" },\n    { commercialTerms: {
     rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "v1",
   }}],
   ...overrides,
@@ -18,7 +18,7 @@ const documents = [
 ];
 const licenses = [{
   id: "license-1", rights_grant_id: "grant-1", status: "APPROVED", agreement_document_id: "agreement-1",
-  owner_accepted_at: "2026-01-01T00:00:00.000Z", approved_at: "2026-01-02T00:00:00.000Z", approved_by: "legal",
+  owner_accepted_at: "2026-01-01T00:00:00.000Z", approved_at: "2026-01-02T00:00:00.000Z", approved_by: "legal",\n  approved_rights_model: "DIGITAL_NON_EXCLUSIVE", approved_term_type: "FIXED_TERM",\n  approved_third_party_distribution_policy: "BRIDGE_APPROVAL_REQUIRED",
   agreement_version: "v1", rights_owner_share_percent: 80, distributor_share_percent: 20,
   effective_at: "2026-01-01T00:00:00.000Z", expires_at: "2030-01-01T00:00:00.000Z",
 }];
