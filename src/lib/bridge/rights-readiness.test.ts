@@ -59,6 +59,14 @@ test("owner consent does not substitute for independent licence approval", () =>
   assert.equal(result.evidenceVerified, true);
   assert.equal(result.ready, false);
 });
+test("79:21 cannot satisfy the required 80:20 Loop split", () => {
+  const nonStandard = grant({ evidence: [{
+    commercialTerms: { rightsOwnerSharePct: 79, distributorSharePct: 21, exploitationModel: "TVOD", agreementVersion: "v1" },
+  }]});
+  const result = assess({ grants: [nonStandard] });
+  assert.equal(result.ready, false);
+  assert.match(result.reasons.join(" "), /exactly 80% rights holder \/ 20% Loop/i);
+});
 test("non-TVOD exploitation cannot satisfy the Loop rights gate", () => {
   const nonTvod = grant({ evidence: [{
     commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "SVOD", agreementVersion: "v1" },
