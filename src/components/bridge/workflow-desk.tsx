@@ -314,7 +314,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       <div key={String(label)} className="rounded-lg bg-elevated p-3">
                         <div className="flex items-start justify-between gap-2">
                           <span className="text-xs text-muted">{label}</span>
-                          <span className={`text-xs font-medium ${present ? "text-emerald-600" : "text-amber-600"}`}>{!present ? "Pending" : label === "QC reviewer status" && value === "PASSED" || label === "Legal reviewer status" && value === "APPROVED" ? "Verified" : "Recorded · not verified"}</span>
+                          <span className={`text-xs font-medium ${present ? "text-emerald-600" : "text-amber-600"}`}>{!present ? "Pending" : "Recorded · reviewer identity not verified"}</span>
                         </div>
                         <p className="mt-1 break-words text-sm font-medium">{value}</p>
                         <p className="mt-1 text-xs text-muted">Source: {source}</p>
@@ -461,7 +461,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
                               ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
+                              ["Independent Legal Reviewer approval verified", false],
+                              ["Verified Global Super Admin final approval verified", false],
                             ] as const;
                             return (
                               <>
@@ -483,7 +484,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                 </div>
                                 <p className="text-xs font-medium" role="status">
                                   {checks.every(([, passed]) => passed)
-                                    ? "All required fields are recorded. Documentary verification and Legal approval remain separate gates."
+                                    ? "Recorded fields do not equal approval. Independent Legal review and verified Global Super Admin final approval remain separate mandatory gates."
                                     : "PENDING — do not mark READY until every required item is verified and the verified Super Admin approves."}
                                 </p>
                               </>
