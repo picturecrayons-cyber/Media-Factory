@@ -21,8 +21,10 @@ function harness(
   },
   licenseAvailable = true,
   commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+  ociIntegrityOk = true,
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
+  const integrityCalls: { key: string; checksum: string; byteSize: number; bucket: string }[] = [];
   const title = {
     id: "title-1",
     slug: "film",
@@ -108,6 +110,13 @@ function harness(
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
+    "./oci-object-storage.server": {
+      verifyObjectSha256: async (key: string, checksum: string, byteSize: number, bucket: string) => {
+        integrityCalls.push({ key, checksum, byteSize, bucket });
+        if (!ociIntegrityOk) throw new Error("OCI object SHA-256 mismatch");
+        return { key, checksum, byteSize, bucket, verified: true };
+      },
+    },
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
@@ -125,7 +134,7 @@ function harness(
       return modules[name];
     },
   });
-  return { authorize: exports.authorizeLoopPublication, writes };
+  return { authorize: exports.authorizeLoopPublication, writes, integrityCalls };
 }
 
 const grant = {
