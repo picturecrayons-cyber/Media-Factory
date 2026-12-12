@@ -168,14 +168,6 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   // A VALID lifecycle label is not sufficient for Loop publication. The current
   // workflow DTO does not expose independently verified reviewer identities or
   // a separate Global Super Admin final-approval record, so fail closed here.
-  type PublicationCandidate = {
-    territories: string[];
-    languages: string[];
-    window_start: string;
-    window_end: string;
-    evidence: GrantEvidenceRecord[];
-  };
-  const valid: PublicationCandidate | undefined = undefined;
   const pub = publication.data?.publication;
   const button = (label: string, run: () => Promise<unknown>, disabled = false) => (
     <button
@@ -596,24 +588,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 Publish copies the approved title metadata, artwork and media reference into the
                 shared Loop catalog. Catalog publication alone does not prove consumer playback.
               </p>
-              {valid && hasPermission(actor, "loop.publish")
-                ? button("Publish approved license to Loop", () =>
-                    authorizeLoopPublication({
-                      data: {
-                        bridgeTitleId: title.id,
-                        destination: "CRAYONS_LOOP",
-                        territories: valid.territories,
-                        languages: valid.languages,
-                        exploitationModels: ["TVOD"],
-                        accessTier: "TVOD",
-                        windowStart: valid.window_start,
-                        windowEnd: valid.window_end,
-                        commercialTerms: summarizeGrantEvidence(valid.evidence).commercialTerms,
-                      },
-                    }),
-                  )
-                : null}
-              {!valid ? <p>Blocked: approved, unexpired Loop license required.</p> : null}
+              <p role="status">
+                Blocked: publication remains unavailable until the workflow provides independently
+                verified rights evidence, an approved unexpired Loop license, independent Legal
+                clearance and separate Global Super Admin final approval.
+              </p>
               {pub && hasPermission(actor, "loop.revoke") ? (
                 <div className="flex gap-2">
                   {button("Suspend", () =>
