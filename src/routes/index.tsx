@@ -84,6 +84,42 @@ function Home() {
           </div></div>
         </section>
 
+        <section id="featured-films" aria-labelledby="featured-films-heading" className="border-b border-line bg-surface py-12 sm:py-16">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">Crayons Pictures</p>
+                <h2 id="featured-films-heading" className="mt-2 font-display text-3xl font-semibold tracking-tight text-fg sm:text-4xl">Featured films</h2>
+                <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">A selection of titles from the production portfolio. These cards are portfolio references only, not offers of licensing or streaming availability. Opening a title record requires an authorized Bridge account.</p>
+              </div>
+              <span className="text-xs font-medium text-muted">Scroll to explore</span>
+            </div>
+            <div className="mt-7 flex snap-x snap-mandatory gap-4 overflow-x-auto pb-4" aria-label="Featured films carousel">
+              <Link to="/title/$id" params={{ id: "cb8c141dc72d727a53a4f35d8851e100" }} aria-label="Open authorized Bridge title workspace for Jananam 1947 Pranayam Thudarunnu" className="w-[min(82vw,320px)] shrink-0 snap-start overflow-hidden rounded-2xl border border-line bg-white transition-shadow hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+                <div className="flex aspect-[3/4] flex-col justify-between bg-gradient-to-br from-stone-900 via-slate-800 to-slate-700 p-6 text-white">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/70">Malayalam · 2024</span>
+                  <div><p className="text-xs font-medium uppercase tracking-[0.16em] text-white/65">Crayons Pictures</p><h3 className="mt-3 font-display text-3xl font-semibold leading-tight">Jananam 1947<br />Pranayam Thudarunnu</h3></div>
+                </div>
+                <div className="p-4"><p className="text-sm font-semibold text-fg">Jananam 1947 Pranayam Thudarunnu</p><p className="mt-1 text-xs text-muted">Rights verification in progress. Not available for licensing or streaming through this page.</p><p className="mt-2 text-[10px] font-semibold uppercase tracking-wide text-accent">Open authorized title workspace · Sign-in required</p></div>
+              </Link>
+              <Link to="/title/$id" params={{ id: "f15e0a5385aaf8365f6ad730de747da0" }} aria-label="Open authorized Bridge title workspace for Pranayam 1947" className="w-[min(82vw,320px)] shrink-0 snap-start overflow-hidden rounded-2xl border border-line bg-white transition-shadow hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+                <div className="flex aspect-[3/4] flex-col justify-between bg-gradient-to-br from-amber-950 via-stone-800 to-zinc-700 p-6 text-white">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/70">Telugu · 2024</span>
+                  <div><p className="text-xs font-medium uppercase tracking-[0.16em] text-white/65">Crayons Pictures</p><h3 className="mt-3 font-display text-4xl font-semibold leading-tight">Pranayam<br />1947</h3></div>
+                </div>
+                <div className="p-4"><p className="text-sm font-semibold text-fg">Pranayam 1947</p><p className="mt-1 text-xs text-muted">Separate Telugu title. Rights verification in progress; not available for licensing or streaming through this page.</p><p className="mt-2 text-[10px] font-semibold uppercase tracking-wide text-accent">Open authorized title workspace · Sign-in required</p></div>
+              </Link>
+              <Link to="/title/$id" params={{ id: "858f0ec5a11bc9acd2e9c20266541a3a" }} aria-label="Open authorized Bridge title workspace for Malayalakkara Residency" className="w-[min(82vw,320px)] shrink-0 snap-start overflow-hidden rounded-2xl border border-line bg-white transition-shadow hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+                <div className="flex aspect-[3/4] flex-col justify-between bg-gradient-to-br from-emerald-950 via-slate-800 to-stone-700 p-6 text-white">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/70">Malayalam · 2014</span>
+                  <div><p className="text-xs font-medium uppercase tracking-[0.16em] text-white/65">Crayons Pictures</p><h3 className="mt-3 font-display text-3xl font-semibold leading-tight">Malayalakkara<br />Residency</h3></div>
+                </div>
+                <div className="p-4"><p className="text-sm font-semibold text-fg">Malayalakkara Residency</p><p className="mt-1 text-xs text-muted">Rights verification in progress. Not available for licensing or streaming through this page.</p><p className="mt-2 text-[10px] font-semibold uppercase tracking-wide text-accent">Open authorized title workspace · Sign-in required</p></div>
+              </Link>
+            </div>
+          </div>
+        </section>
+
         <section id="how-it-works" className="border-b border-line bg-surface/50 py-10 sm:py-12">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
             <h2 className="font-display text-3xl font-semibold tracking-tight text-fg sm:text-4xl">From upload to delivery.</h2>
