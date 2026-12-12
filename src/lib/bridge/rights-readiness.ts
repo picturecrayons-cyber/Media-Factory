@@ -131,11 +131,13 @@ export function assessRightsReadiness(input: {
     const sharesValid = Number.isFinite(ownerShare) && Number.isFinite(distributorShare) &&
       ownerShare >= 0 && distributorShare >= 0 && ownerShare + distributorShare === 100;
     const tvodRequired = upper(canonicalTerms?.exploitationModel) === "TVOD";
-    const commercialTermsVerified = termsConsistent && termsComplete && sharesValid && tvodRequired;
+    const standardLoopSplit = ownerShare === 80 && distributorShare === 20;
+    const commercialTermsVerified = termsConsistent && termsComplete && sharesValid && tvodRequired && standardLoopSplit;
     if (!termsEntries.length) reasons.push("Commercial terms are not recorded against the grant.");
     else if (!termsConsistent) reasons.push("Commercial terms conflict across recorded evidence.");
     if (!termsComplete) reasons.push("Exploitation model or agreement version is missing from commercial terms.");
     if (!tvodRequired) reasons.push("Loop exploitation model must be TVOD.");
+    if (!standardLoopSplit) reasons.push("Loop commercial split must be exactly 80% rights holder / 20% Loop.");
     if (!sharesValid) reasons.push("Commercial shares are incomplete or do not total 100%.");
 
     const ownerAcceptedLicense = input.licenses.find((license) =>
