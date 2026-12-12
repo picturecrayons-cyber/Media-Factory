@@ -9,6 +9,7 @@ import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
+import { verifyObjectSha256 } from "./oci-object-storage.server";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -622,6 +623,21 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       if (!masterAsset || !posterAsset || !verifiedAsset(masterAsset) || !verifiedAsset(posterAsset)) {
         throw new Error("Loop package requires current OCI-verified Primary master and poster asset provenance.");
       }
+      // Metadata provenance is not a byte-integrity proof. Read the exact
+      // immutable OCI objects and compare their full SHA-256 and byte lengths
+      // with the accepted manifest before any Loop authorization writes.
+      await verifyObjectSha256(
+        masterAsset.verified_object_key!,
+        masterAsset.checksum_sha256!,
+        Number(masterAsset.byte_size),
+        masterAsset.storage_bucket!,
+      );
+      await verifyObjectSha256(
+        posterAsset.verified_object_key!,
+        posterAsset.checksum_sha256!,
+        Number(posterAsset.byte_size),
+        posterAsset.storage_bucket!,
+      );
       const existing = await sql<{ id: string }>`select id from loop_titles where bridge_title_id=${title.id} limit 1`;
       const loopTitleId = existing[0]?.id ?? randomUUID();
 
