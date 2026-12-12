@@ -247,9 +247,10 @@ export const acceptStudioMemberInvitation = createServerFn({ method: "POST" })
       await writeAudit({ actorUserId: actor.userId, action: "studio.membership.created",
         entityType: "bridge_organization_membership", entityId: `${invite.organization_id}:${invite.invitee_user_id}`,
         metadata: { organizationId: invite.organization_id, userId: invite.invitee_user_id, membershipRole: invite.invited_role } }, tx);
+      return invite.invited_role;
     });
     if (outcome === "expired") throw new Error("Invitation has expired");
-    return { accepted: true, membershipRole: "invited" as const };
+    return { accepted: true, membershipRole: outcome };
   });
 
 export const rejectStudioMemberInvitation = createServerFn({ method: "POST" })
