@@ -156,7 +156,7 @@ export async function verifyDistributionPreflight(
     select exists(
       select 1 from bridge_qc_cases q
       where q.id=(select latest.id from bridge_qc_cases latest
-        where latest.title_id=${titleId} order by latest.reviewed_at desc limit 1)
+        where latest.title_id=${titleId} order by latest.reviewed_at desc,latest.created_at desc,latest.id desc limit 1)
         and q.status='PASSED'
         and q.reviewer_findings->0->>'masterKey'=${title.master_key}
         and q.reviewer_findings->0->>'posterKey'=${title.poster_key}
@@ -167,7 +167,7 @@ export async function verifyDistributionPreflight(
       where l.id=(select latest.id from bridge_legal_cases latest
         where latest.title_id=${titleId}
           and latest.evidence->0->>'grantId'=${rightsGrantId}
-        order by latest.reviewed_at desc limit 1)
+        order by latest.reviewed_at desc,latest.created_at desc,latest.id desc limit 1)
         and l.status='APPROVED'
         and l.evidence->0->>'grantId'=${rightsGrantId}
         and reviewer.internal_role='legal_reviewer'
@@ -206,10 +206,11 @@ export async function verifyDistributionPreflight(
           and l.effective_at=g.window_start and l.expires_at=g.window_end
           and d.status='VERIFIED' and d.revoked_at is null
           and r.decision='ACCEPTED_AS_EVIDENCE'
-          and r.reviewed_at=(select max(latest.reviewed_at)
+          and r.id=(select latest.id
             from bridge_legal_evidence_reviews latest
             where latest.title_id=r.title_id and latest.source_kind=r.source_kind
-              and latest.document_id=r.document_id)
+              and latest.document_id=r.document_id
+            order by latest.reviewed_at desc,latest.created_at desc,latest.id desc limit 1)
           and reviewer.internal_role='legal_reviewer'
           and reviewer.user_id <> ${title.owner_user_id}
           and reviewer.organization_id is distinct from ${title.owner_organization_id}
