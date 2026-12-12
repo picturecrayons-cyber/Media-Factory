@@ -70,6 +70,7 @@ test("Loop licence approval requires independent Legal evidence acceptance befor
   assert.ok(replaySource.includes(migrationName), "independent approval migration must be replayed in the isolated database");
   assert.match(replaySource, /bridge_enforce_separate_super_admin_license_approval/);
   assert.match(replaySource, /final_approval_trigger_enabled/);
+  assert.match(replaySource, /public_catalog_enforces_independent_approval/);
   assert.match(migrationSource, /reviewer_role is distinct from 'legal_reviewer'/);
   assert.match(migrationSource, /approver_role is distinct from 'super_admin'/);
   assert.match(migrationSource, /reviewer_email_verified is distinct from true/);
