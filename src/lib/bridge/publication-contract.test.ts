@@ -31,6 +31,8 @@ function harness(
     language: "Malayalam",
     master_key: "sealed/master",
     poster_key: "sealed/poster",
+    owner_user_id: "owner-1",
+    owner_organization_id: "owner-org-1",
   };
   const license = {
     id: "license-1",
@@ -66,6 +68,8 @@ function harness(
   ];
   const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join("?");
+    if (query.includes("agreement_ok") && query.includes("ownership_ok"))
+      return [{ agreement_ok: true, ownership_ok: true }];
     if (query.includes("from bridge_title_licenses"))
       return licenseAvailable ? [license] : [];
     if (query.includes("select id from bridge_qc_cases")) return [{ id: "qc-1" }];
