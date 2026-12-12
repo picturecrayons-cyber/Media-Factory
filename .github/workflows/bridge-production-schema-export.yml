@@ -1,0 +1,217 @@
+name: Bridge Production schema-only export
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_read_only_export:
+        description: "Confirm read-only schema export from Crayons Bridge Production"
+        required: true
+        type: choice
+        options:
+          - "I_CONFIRM_READ_ONLY_EXPORT"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bridge-production-schema-export
+  cancel-in-progress: false
+
+jobs:
+  export-schema:
+    if: github.ref == 'refs/heads/main' && inputs.confirm_read_only_export == 'I_CONFIRM_READ_ONLY_EXPORT'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_DB_URL: ${{ secrets.BRIDGE_PRODUCTION_DB_URL }}
+      AGE_RECIPIENT: ${{ secrets.BRIDGE_SCHEMA_EXPORT_AGE_RECIPIENT }}
+    steps:
+      - name: Checkout canonical repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Validate required secrets, exact Production target, and TLS
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${SUPABASE_DB_URL}" || { echo "Missing BRIDGE_PRODUCTION_DB_URL secret"; exit 1; }
+          test -n "${AGE_RECIPIENT}" || { echo "Missing BRIDGE_SCHEMA_EXPORT_AGE_RECIPIENT secret"; exit 1; }
+          python3 - <<'PY'
+          import os
+          from urllib.parse import parse_qs, urlparse
+          url = urlparse(os.environ["SUPABASE_DB_URL"])
+          expected = "db.mlmgugivsyoxzdgwkbpu.supabase.co"
+          if url.scheme not in ("postgres", "postgresql") or url.hostname != expected:
+              raise SystemExit("Refusing export: database URL must target the exact Crayons Bridge Production direct endpoint.")
+          if not url.username or not url.password:
+              raise SystemExit("Refusing export: database URL must contain authenticated connection details.")
+          sslmode = parse_qs(url.query).get("sslmode", [""])[0].lower()
+          if sslmode not in ("require", "verify-ca", "verify-full"):
+              raise SystemExit("Refusing export: database URL must explicitly require TLS (sslmode=require or stronger).")
+          recipient = os.environ["AGE_RECIPIENT"].strip()
+          if not recipient.startswith("age1"):
+              raise SystemExit("Refusing export: AGE recipient is not a valid age public recipient.")
+          print("Target and TLS requirements validated for Crayons Bridge Production.")
+          PY
+
+      - name: Install PostgreSQL client and age encryption utility
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes age postgresql-client
+
+      - name: Install exact Supabase CLI version
+        run: |
+          npm install --global supabase@3.0.0
+          supabase --version
+
+      - name: Verify database credential is least-privilege and read-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          readonly_check="$(
+            psql "$SUPABASE_DB_URL" --no-psqlrc --set=ON_ERROR_STOP=1 --tuples-only --no-align <<'SQL'
+          WITH db_privileges AS (
+            SELECT has_database_privilege(current_database(), 'CREATE') AS can_create_in_database
+          ),
+          schema_privileges AS (
+            SELECT coalesce(bool_or(has_schema_privilege(n.oid, 'CREATE')), false) AS can_create_in_schema
+            FROM pg_namespace n
+            WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+          ),
+          table_privileges AS (
+            SELECT coalesce(bool_or(
+              has_table_privilege(c.oid, 'INSERT') OR
+              has_table_privilege(c.oid, 'UPDATE') OR
+              has_table_privilege(c.oid, 'DELETE') OR
+              has_table_privilege(c.oid, 'TRUNCATE') OR
+              has_table_privilege(c.oid, 'REFERENCES') OR
+              has_table_privilege(c.oid, 'TRIGGER')
+            ), false) AS can_write_tables
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relkind IN ('r', 'p', 'f')
+              AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+          ),
+          sequence_privileges AS (
+            SELECT coalesce(bool_or(
+              has_sequence_privilege(c.oid, 'USAGE') OR
+              has_sequence_privilege(c.oid, 'UPDATE')
+            ), false) AS can_write_sequences
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relkind = 'S'
+              AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+          ),
+          role_privileges AS (
+            SELECT
+              r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication AS elevated_current_role,
+              r.rolbypassrls AS bypasses_row_level_security,
+              EXISTS (
+                SELECT 1 FROM pg_roles elevated
+                WHERE (elevated.rolsuper OR elevated.rolcreatedb OR elevated.rolcreaterole)
+                  AND pg_has_role(current_user, elevated.oid, 'MEMBER')
+              ) AS can_assume_elevated_role,
+              EXISTS (
+                SELECT 1 FROM pg_roles broad_data
+                WHERE broad_data.rolname IN ('pg_read_all_data', 'pg_write_all_data')
+                  AND pg_has_role(current_user, broad_data.oid, 'MEMBER')
+              ) AS has_broad_data_role
+            FROM pg_roles r
+            WHERE r.rolname = current_user
+          )
+          SELECT NOT (
+            role_privileges.elevated_current_role OR
+            role_privileges.bypasses_row_level_security OR
+            role_privileges.can_assume_elevated_role OR
+            role_privileges.has_broad_data_role OR
+            db_privileges.can_create_in_database OR
+            schema_privileges.can_create_in_schema OR
+            table_privileges.can_write_tables OR
+            sequence_privileges.can_write_sequences
+          )
+          FROM role_privileges, db_privileges, schema_privileges, table_privileges, sequence_privileges;
+          SQL
+          )"
+          if [ "$readonly_check" != "t" ]; then
+            echo "Refusing export: the supplied database role is not demonstrably read-only."
+            exit 1
+          fi
+          echo "Read-only database role preflight passed."
+
+      - name: Export schema only (no table data and no custom role dump)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bridge-schema-export"
+          supabase db dump --remote="$SUPABASE_DB_URL" --file="$RUNNER_TEMP/bridge-schema-export/production-schema.sql"
+          test -s "$RUNNER_TEMP/bridge-schema-export/production-schema.sql"
+          if grep -Eq '^(COPY |INSERT INTO )' "$RUNNER_TEMP/bridge-schema-export/production-schema.sql"; then
+            echo "Refusing artifact: row-data statements were found in the schema dump."
+            exit 1
+          fi
+
+      - name: Record installed extensions and export metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql "$SUPABASE_DB_URL" --no-psqlrc --set=ON_ERROR_STOP=1 --csv \
+            --command="SELECT e.extname AS extension_name, e.extversion AS extension_version, n.nspname AS extension_schema FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace ORDER BY e.extname" \
+            > "$RUNNER_TEMP/bridge-schema-export/extensions.csv"
+          psql "$SUPABASE_DB_URL" --no-psqlrc --set=ON_ERROR_STOP=1 --csv \
+            --command="SELECT schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check FROM pg_policies ORDER BY schemaname, tablename, policyname" \
+            > "$RUNNER_TEMP/bridge-schema-export/rls-policies.csv"
+          psql "$SUPABASE_DB_URL" --no-psqlrc --set=ON_ERROR_STOP=1 --csv \
+            --command="SELECT n.nspname AS schema_name, c.relname AS table_name, t.tgname AS trigger_name, pg_get_triggerdef(t.oid, true) AS trigger_definition FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE NOT t.tgisinternal AND n.nspname NOT IN ('pg_catalog', 'information_schema') ORDER BY n.nspname, c.relname, t.tgname" \
+            > "$RUNNER_TEMP/bridge-schema-export/triggers.csv"
+          psql "$SUPABASE_DB_URL" --no-psqlrc --set=ON_ERROR_STOP=1 --csv \
+            --command="SELECT schemaname, viewname, definition FROM pg_views WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY schemaname, viewname" \
+            > "$RUNNER_TEMP/bridge-schema-export/views.csv"
+          psql "$SUPABASE_DB_URL" --no-psqlrc --set=ON_ERROR_STOP=1 --csv \
+            --command="SELECT pg_get_functiondef(p.oid) AS function_definition FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.prokind IN ('f', 'p', 'w') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e') ORDER BY n.nspname, p.proname, pg_get_function_identity_arguments(p.oid)" \
+            > "$RUNNER_TEMP/bridge-schema-export/functions.csv"
+          {
+            echo "Export: Crayons Bridge Production schema-only"
+            echo "Project ref: mlmgugivsyoxzdgwkbpu"
+            echo "Created (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "Supabase CLI: $(supabase --version)"
+            echo "Data rows: excluded"
+            echo "Custom role definitions: excluded by Supabase CLI default"
+            echo "Credential: read-only privilege preflight passed"
+            echo "Transport: TLS required"
+            echo "Supabase-managed schemas and extension-owned object DDL remain excluded by Supabase CLI dump defaults; catalog inventories capture visible metadata separately."
+          } > "$RUNNER_TEMP/bridge-schema-export/EXPORT-METADATA.txt"
+          (
+            cd "$RUNNER_TEMP/bridge-schema-export"
+            sha256sum production-schema.sql extensions.csv rls-policies.csv triggers.csv views.csv functions.csv EXPORT-METADATA.txt > SHA256SUMS
+          )
+
+      - name: Encrypt export before artifact upload
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/bridge-production-schema-export.tar.gz" bridge-schema-export
+          age --recipient "$AGE_RECIPIENT" \
+            --output "$RUNNER_TEMP/bridge-production-schema-export.tar.gz.age" \
+            "$RUNNER_TEMP/bridge-production-schema-export.tar.gz"
+          sha256sum "$RUNNER_TEMP/bridge-production-schema-export.tar.gz.age" \
+            > "$RUNNER_TEMP/bridge-production-schema-export.tar.gz.age.sha256"
+          rm -rf "$RUNNER_TEMP/bridge-schema-export" "$RUNNER_TEMP/bridge-production-schema-export.tar.gz"
+
+      - name: Upload encrypted schema artifact only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bridge-production-schema-export
+          path: |
+            ${{ runner.temp }}/bridge-production-schema-export.tar.gz.age
+            ${{ runner.temp }}/bridge-production-schema-export.tar.gz.age.sha256
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Remove temporary export files
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/bridge-schema-export" \
+            "$RUNNER_TEMP/bridge-production-schema-export.tar.gz" \
+            "$RUNNER_TEMP/bridge-production-schema-export.tar.gz.age" \
+            "$RUNNER_TEMP/bridge-production-schema-export.tar.gz.age.sha256"
