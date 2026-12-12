@@ -95,6 +95,25 @@ test("Pranayam 1947 Telugu remains blocked despite APPROVED review and recorded 
   assert.equal(result.reviewerApproved, true);
   assert.equal(result.evidenceVerified, false);
 });
+test("conflicting DRAFT grant versions cannot be ignored when a VALID grant exists", () => {
+  const valid = grant({
+    id: "valid-79-21",
+    evidence: [{ commercialTerms: {
+      rightsOwnerSharePct: 79, distributorSharePct: 21, exploitationModel: "TVOD", agreementVersion: "v1",
+    }}],
+  });
+  const draft = grant({
+    id: "draft-80-20",
+    status: "DRAFT",
+    window_end: "2027-01-01T00:00:00.000Z",
+    evidence: [{ commercialTerms: {
+      rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "v2",
+    }}],
+  });
+  const result = assess({ grants: [valid, draft] });
+  assert.equal(result.ready, false);
+  assert.match(result.reasons.join(" "), /unresolved conflict/i);
+});
 test("invalid or expired dates fail closed", () => {
   assert.equal(assess({ grants: [grant({ window_end: null })] }).ready, false);
 });
