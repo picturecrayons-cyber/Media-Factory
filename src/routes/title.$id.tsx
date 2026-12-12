@@ -41,6 +41,7 @@ import {
   sessionStorageKey,
 } from "@/lib/bridge/multipart-upload";
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
+import { FounderRightsApprovalPanel } from "@/components/bridge/founder-rights-approval-panel";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -159,6 +160,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
 
   return (
     <div className="space-y-5">
+      <FounderRightsApprovalPanel title={title} actor={actor} />
       <WorkflowDesk title={title} actor={actor} />
       <OwnerTitleLicenseDesk actor={actor} titleId={title.id} />
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
