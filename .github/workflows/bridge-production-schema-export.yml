@@ -27,9 +27,11 @@ jobs:
       AGE_RECIPIENT: ${{ secrets.BRIDGE_SCHEMA_EXPORT_AGE_RECIPIENT }}
     steps:
       - name: Checkout canonical repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
-      - name: Validate required secrets and exact Production target
+      - name: Validate required secrets, exact Production target, and TLS
         shell: bash
         run: |
           set -euo pipefail
@@ -37,35 +39,103 @@ jobs:
           test -n "${AGE_RECIPIENT}" || { echo "Missing BRIDGE_SCHEMA_EXPORT_AGE_RECIPIENT secret"; exit 1; }
           python3 - <<'PY'
           import os
-          from urllib.parse import urlparse
+          from urllib.parse import parse_qs, urlparse
           url = urlparse(os.environ["SUPABASE_DB_URL"])
           expected = "db.mlmgugivsyoxzdgwkbpu.supabase.co"
           if url.scheme not in ("postgres", "postgresql") or url.hostname != expected:
               raise SystemExit("Refusing export: database URL must target the exact Crayons Bridge Production direct endpoint.")
           if not url.username or not url.password:
               raise SystemExit("Refusing export: database URL must contain authenticated connection details.")
+          sslmode = parse_qs(url.query).get("sslmode", [""])[0].lower()
+          if sslmode not in ("require", "verify-ca", "verify-full"):
+              raise SystemExit("Refusing export: database URL must explicitly require TLS (sslmode=require or stronger).")
           recipient = os.environ["AGE_RECIPIENT"].strip()
           if not recipient.startswith("age1"):
               raise SystemExit("Refusing export: AGE recipient is not a valid age public recipient.")
-          print("Target validated: Crayons Bridge Production (project mlmgugivsyoxzdgwkbpu).")
+          print("Target and TLS requirements validated for Crayons Bridge Production.")
           PY
-
-      - name: Install pinned Supabase CLI
-        uses: supabase/setup-cli@v1
-        with:
-          version: 3.0.0
 
       - name: Install PostgreSQL client and age encryption utility
         run: |
           sudo apt-get update
           sudo apt-get install --yes age postgresql-client
 
+      - name: Install exact Supabase CLI version
+        run: |
+          npm install --global supabase@3.0.0
+          supabase --version
+
+      - name: Verify database credential is read-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          readonly_check="$(
+            psql "$SUPABASE_DB_URL" --no-psqlrc --set=ON_ERROR_STOP=1 --tuples-only --no-align <<'SQL'
+          WITH db_privileges AS (
+            SELECT has_database_privilege(current_database(), 'CREATE') AS can_create_in_database
+          ),
+          schema_privileges AS (
+            SELECT coalesce(bool_or(has_schema_privilege(n.oid, 'CREATE')), false) AS can_create_in_schema
+            FROM pg_namespace n
+            WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+          ),
+          table_privileges AS (
+            SELECT coalesce(bool_or(
+              has_table_privilege(c.oid, 'INSERT') OR
+              has_table_privilege(c.oid, 'UPDATE') OR
+              has_table_privilege(c.oid, 'DELETE') OR
+              has_table_privilege(c.oid, 'TRUNCATE') OR
+              has_table_privilege(c.oid, 'REFERENCES') OR
+              has_table_privilege(c.oid, 'TRIGGER')
+            ), false) AS can_write_tables
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relkind IN ('r', 'p', 'f')
+              AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+          ),
+          sequence_privileges AS (
+            SELECT coalesce(bool_or(
+              has_sequence_privilege(c.oid, 'USAGE') OR
+              has_sequence_privilege(c.oid, 'UPDATE')
+            ), false) AS can_write_sequences
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relkind = 'S'
+              AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+          ),
+          role_privileges AS (
+            SELECT
+              r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication AS elevated_current_role,
+              EXISTS (
+                SELECT 1 FROM pg_roles elevated
+                WHERE (elevated.rolsuper OR elevated.rolcreatedb OR elevated.rolcreaterole)
+                  AND pg_has_role(current_user, elevated.oid, 'MEMBER')
+              ) AS can_assume_elevated_role
+            FROM pg_roles r
+            WHERE r.rolname = current_user
+          )
+          SELECT NOT (
+            role_privileges.elevated_current_role OR
+            role_privileges.can_assume_elevated_role OR
+            db_privileges.can_create_in_database OR
+            schema_privileges.can_create_in_schema OR
+            table_privileges.can_write_tables OR
+            sequence_privileges.can_write_sequences
+          )
+          FROM role_privileges, db_privileges, schema_privileges, table_privileges, sequence_privileges;
+          SQL
+          )"
+          if [ "$readonly_check" != "t" ]; then
+            echo "Refusing export: the supplied database role is not demonstrably read-only."
+            exit 1
+          fi
+          echo "Read-only database role preflight passed."
+
       - name: Export schema only (no table data and no custom role dump)
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/bridge-schema-export"
-          supabase --version
           supabase db dump --remote="$SUPABASE_DB_URL" --file="$RUNNER_TEMP/bridge-schema-export/production-schema.sql"
           test -s "$RUNNER_TEMP/bridge-schema-export/production-schema.sql"
           if grep -Eq '^(COPY |INSERT INTO )' "$RUNNER_TEMP/bridge-schema-export/production-schema.sql"; then
@@ -99,10 +169,9 @@ jobs:
             echo "Supabase CLI: $(supabase --version)"
             echo "Data rows: excluded"
             echo "Custom role definitions: excluded by Supabase CLI default"
-            echo "Included: Supabase CLI schema-only DDL for custom application schemas, including tables, constraints, indexes, views, functions, triggers, RLS policies and object grants present in dumped schemas"
-            echo "Catalog inventories additionally capture installed extensions, RLS policies, non-internal triggers, views and non-extension function definitions across non-system schemas, including managed schemas where catalog access permits"
-            echo "Supabase-managed schemas and extension-owned object DDL remain excluded by Supabase CLI dump defaults; their custom RLS/trigger/view/function catalog definitions are inventoried separately where visible"
-            echo "Target was validated against db.mlmgugivsyoxzdgwkbpu.supabase.co"
+            echo "Credential: read-only privilege preflight passed"
+            echo "Transport: TLS required"
+            echo "Supabase-managed schemas and extension-owned object DDL remain excluded by Supabase CLI dump defaults; catalog inventories capture visible metadata separately."
           } > "$RUNNER_TEMP/bridge-schema-export/EXPORT-METADATA.txt"
           (
             cd "$RUNNER_TEMP/bridge-schema-export"
@@ -122,7 +191,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/bridge-schema-export" "$RUNNER_TEMP/bridge-production-schema-export.tar.gz"
 
       - name: Upload encrypted schema artifact only
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: bridge-production-schema-export
           path: |
