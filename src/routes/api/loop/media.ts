@@ -115,12 +115,16 @@ export const Route = createFileRoute("/api/loop/media")({
               and id = ${publication.rights_grant_id}
             order by created_at desc
           `;
+          const publicationWindowStart = publication.window_start;
+          if (!publicationWindowStart) {
+            return Response.json({ error: "Bridge publication window is not active" }, { status: 403 });
+          }
           const grant = findCoveringRightsGrant(grants, {
             destination: "CRAYONS_LOOP",
             territories: [input.territory],
             languages: [publication.language],
             exploitationModels: ["TVOD"],
-            windowStart: new Date(publication.window_start).toISOString(),
+            windowStart: new Date(publicationWindowStart).toISOString(),
             windowEnd: publication.window_end ? new Date(publication.window_end).toISOString() : null,
           });
           if (!grant) return Response.json({ error: "Current Bridge rights grant does not cover playback" }, { status: 403 });
