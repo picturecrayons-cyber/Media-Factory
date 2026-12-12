@@ -148,8 +148,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
       ]),
     ];
     const url = URL.createObjectURL(
-      new Blob([lines.map((row) => row.map(safe).join(",")).join("
-")], {
+      new Blob([lines.map((row) => row.map(safe).join(",")).join("\n")], {
         type: "text/csv;charset=utf-8",
       }),
     );
