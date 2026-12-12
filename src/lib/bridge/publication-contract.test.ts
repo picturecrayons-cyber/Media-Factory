@@ -254,3 +254,16 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
     assert.equal(h.writes.length, 0);
   }
 });
+
+
+test("final Loop publication requires a separate verified Legal Reviewer and Studio Global Super Admin", () => {
+  const source = readFileSync(new URL("./loop-publication.ts", import.meta.url), "utf8");
+  assert.match(source, /actor\.accountType !== "studio" \|\| actor\.internalRole !== "super_admin"/);
+  assert.match(source, /final_approver\.account_type='studio'/);
+  assert.match(source, /final_approver\.internal_role='super_admin'/);
+  assert.match(source, /reviewer\.internal_role='legal_reviewer'/);
+  assert.match(source, /reviewer\.email_verified is true/);
+  assert.match(source, /r\.reviewer_user_id <> bridge_title_licenses\.approved_by/);
+  assert.match(source, /r\.reviewer_user_id <> \$\{actor\.userId\}/);
+  assert.match(source, /r\.reviewer_role='LEGAL'/);
+});
