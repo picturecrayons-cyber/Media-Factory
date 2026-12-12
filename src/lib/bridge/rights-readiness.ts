@@ -114,14 +114,18 @@ export function assessRightsReadiness(input: {
     if (!termsComplete) reasons.push("Exploitation model or agreement version is missing from commercial terms.");
     if (!sharesValid) reasons.push("Commercial shares are incomplete or do not total 100%.");
 
-    const matchingLicense = input.licenses.find((license) =>
+    const ownerAcceptedLicense = input.licenses.find((license) =>
       license.rights_grant_id === grant.id && Boolean(license.owner_accepted_at) &&
-      Boolean(license.agreement_document_id) && license.agreement_document_id === agreement?.document_id &&
-      ["APPROVED", "AUTHORIZED"].includes(upper(license.status)));
-    const ownerAccepted = Boolean(matchingLicense?.owner_accepted_at);
+      Boolean(license.agreement_document_id) && license.agreement_document_id === agreement?.document_id);
+    const ownerAccepted = Boolean(ownerAcceptedLicense);
+    const matchingLicense = ownerAcceptedLicense &&
+      ["APPROVED", "AUTHORIZED"].includes(upper(ownerAcceptedLicense.status))
+      ? ownerAcceptedLicense
+      : undefined;
     const licenseApproved = Boolean(matchingLicense?.approved_at && matchingLicense?.approved_by);
-    if (!matchingLicense) reasons.push("No owner-accepted title licence is linked to this grant and executed agreement.");
-    else {
+    if (!ownerAccepted) reasons.push("No owner consent is recorded for a title licence linked to this grant and executed agreement.");
+    else if (!matchingLicense) reasons.push("The owner-accepted title licence has not received independent licence approval.");
+    if (matchingLicense) {
       if (!licenseApproved) reasons.push("Independent legal approval of the owner-accepted licence is incomplete.");
       if (!matchingLicense.effective_at || timestamp(matchingLicense.effective_at) !== start)
         reasons.push("Licence start date does not match the grant.");
