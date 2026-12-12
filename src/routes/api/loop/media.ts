@@ -283,7 +283,7 @@ export const Route = createFileRoute("/api/loop/media")({
                 and o.copy_type = 'PRIMARY' and o.status = 'VERIFIED' and o.verified_at is not null and o.etag is not null
                 and lower(o.sha256) = lower(f.sha256) and o.byte_size = f.byte_size
                 and (a.s3_key = ${publication.master_key} or a.verified_object_key = ${publication.master_key})
-              order by created_at desc limit 1
+              order by a.created_at desc limit 1
             `;
           } else if (input.role === "POSTER" && publication.poster_key) {
             assetRows = await sql<AssetRow>`
@@ -302,7 +302,7 @@ export const Route = createFileRoute("/api/loop/media")({
                 and lower(o.sha256) = lower(f.sha256) and o.byte_size = f.byte_size
                 and a.kind in ('poster', 'poster_vertical')
                 and (a.s3_key = ${publication.poster_key} or a.verified_object_key = ${publication.poster_key})
-              order by created_at desc limit 1
+              order by a.created_at desc limit 1
             `;
           } else if (input.role === "TRAILER") {
             assetRows = await sql<AssetRow>`
@@ -319,7 +319,7 @@ export const Route = createFileRoute("/api/loop/media")({
               where a.title_id = ${input.bridgeTitleId} and a.kind = 'trailer'
                 and o.copy_type = 'PRIMARY' and o.status = 'VERIFIED' and o.verified_at is not null and o.etag is not null
                 and lower(o.sha256) = lower(f.sha256) and o.byte_size = f.byte_size
-              order by created_at desc limit 1
+              order by a.created_at desc limit 1
             `;
           } else {
             return Response.json({ error: "Requested asset is not available" }, { status: 404 });
