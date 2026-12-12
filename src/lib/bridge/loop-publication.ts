@@ -342,7 +342,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                cross join lateral jsonb_array_elements(
                  case when jsonb_typeof(lc.evidence)='array' then lc.evidence else '[]'::jsonb end
                ) evidence_item
-               where lc.title_id=b.id and lc.status='APPROVED'
+               where lc.title_id=b.id and lc.status='APPROVED' and lc.reviewed_by is not null and lc.reviewed_at is not null
                  and evidence_item->>'grantId' is not null
              ), '[]'::jsonb) as legal_grant_ids,
              exists(
@@ -368,7 +368,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                tl.rights_owner_share_percent,tl.distributor_share_percent
         from bridge_title_licenses tl
         where tl.title_id=b.id
-          and tl.status in ('APPROVED','AUTHORIZED')
+          and tl.status in ('APPROVED','AUTHORIZED') and tl.revoked_at is null
           and tl.owner_accepted_at is not null and tl.owner_accepted_by is not null
           and tl.approved_at is not null and tl.approved_by is not null
           and tl.agreement_document_id is not null
