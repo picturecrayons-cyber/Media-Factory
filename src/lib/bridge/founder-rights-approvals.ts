@@ -260,8 +260,8 @@ export const getFounderRightsApprovals = createServerFn({ method: "GET" })
       const legalScopeBlockers = evaluateFounderLegalScope(snapshot, grant, grants);
       readinessByGrant[grant.id] = {
         ownershipDeclarationFound: Boolean(declarationEvidence(grant)),
-        ownershipCurrent: Boolean(latestOwnership && sameSnapshot(latestOwnership.scope_snapshot, ownershipSnapshot)),
-        legalScopeCurrent: Boolean(latestLegalScope && sameSnapshot(latestLegalScope.scope_snapshot, legalSnapshot) && legalScopeBlockers.length === 0),
+        ownershipCurrent: Boolean(latestOwnership && latestOwnership.approved_by === actor.userId && sameSnapshot(latestOwnership.scope_snapshot, ownershipSnapshot)),
+        legalScopeCurrent: Boolean(latestLegalScope && latestLegalScope.approved_by === actor.userId && sameSnapshot(latestLegalScope.scope_snapshot, legalSnapshot) && legalScopeBlockers.length === 0),
         legalScopeBlockers,
       };
     }
@@ -325,23 +325,29 @@ export const recordFounderRightsApproval = createServerFn({ method: "POST" })
         scopeSnapshot = founderOwnershipSnapshot(title, grant);
       } else {
         const ownershipSnapshot = founderOwnershipSnapshot(title, grant);
-        const priorOwnership = await tx.query<{ id: string }>(
-          "select id::text from bridge_founder_rights_approvals where title_id=$1 and grant_id=$2 and approval_gate='OWNERSHIP' and scope_snapshot=$3::jsonb order by approved_at desc limit 1",
+        const priorOwnership = await tx.query<{ id: string; approved_by: string }>(
+          "select id::text, approved_by from bridge_founder_rights_approvals where title_id=$1 and grant_id=$2 and approval_gate='OWNERSHIP' and scope_snapshot=$3::jsonb order by approved_at desc limit 1",
           [data.titleId, data.grantId, JSON.stringify(ownershipSnapshot)],
         );
         if (!priorOwnership.length) {
           throw new Error("Gate 1 must be recorded by the authenticated Founder before Gate 2.");
+        }
+        if (priorOwnership[0].approved_by !== actor.userId) {
+          throw new Error("Gate 2 must be recorded by the same authenticated Founder account that recorded Gate 1.");
         }
         const blockers = evaluateFounderLegalScope(title, grant, grantRows);
         if (blockers.length) throw new Error(blockers.join(" "));
         scopeSnapshot = founderLegalScopeSnapshot(title, grant);
       }
 
-      const existing = await tx.query<{ id: string; approved_at: string | Date }>(
-        "select id::text, approved_at from bridge_founder_rights_approvals where title_id=$1 and grant_id=$2 and approval_gate=$3 and scope_snapshot=$4::jsonb order by approved_at desc limit 1",
+      const existing = await tx.query<{ id: string; approved_at: string | Date; approved_by: string }>(
+        "select id::text, approved_at, approved_by from bridge_founder_rights_approvals where title_id=$1 and grant_id=$2 and approval_gate=$3 and scope_snapshot=$4::jsonb order by approved_at desc limit 1",
         [data.titleId, data.grantId, data.gate, JSON.stringify(scopeSnapshot)],
       );
       if (existing[0]) {
+        if (existing[0].approved_by !== actor.userId) {
+          throw new Error("This approval snapshot was already recorded by a different Founder account. Both gates must be completed by the same account.");
+        }
         return { approvalId: existing[0].id, gate: data.gate, approvedAt: iso(existing[0].approved_at), alreadyRecorded: true };
       }
 
