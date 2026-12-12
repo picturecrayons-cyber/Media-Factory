@@ -327,10 +327,21 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
     }
 
     if (!request) {
+      const blocked = await verifyDistributionPreflight(sql, data.bridgeTitleId, {
+        destination: "CRAYONS_LOOP",
+        territories: ["WORLDWIDE"],
+        languages: [title.language],
+        exploitationModels: ["TVOD"],
+        windowStart: null,
+        windowEnd: null,
+      });
       return {
+        ...blocked,
         eligible: false,
-        reasons: ["No current VALID Bridge grant covers WORLDWIDE TVOD in the title's original language with an explicit active window."],
-        title,
+        reasons: [...new Set([
+          ...blocked.reasons,
+          "No current VALID Bridge grant covers WORLDWIDE TVOD in the title's original language with an explicit active window.",
+        ])],
         request: null,
       };
     }
