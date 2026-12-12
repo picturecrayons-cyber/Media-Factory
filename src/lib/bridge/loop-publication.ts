@@ -161,7 +161,6 @@ export async function verifyDistributionPreflight(
       select id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
       from bridge_rights_grants
       where title_id = ${titleId}
-        and status = 'VALID'
       order by created_at desc
     `;
 
@@ -419,7 +418,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
     const grants = canReadRightsEvidence
       ? await sql<BridgeRightsGrant & { title_id: string; evidence: Array<Record<string, unknown>> | null }>` 
           select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
-          from bridge_rights_grants where status = 'VALID' and title_id = any(${readinessTitleIds}::text[])
+          from bridge_rights_grants where title_id = any(${readinessTitleIds}::text[])
           order by created_at desc
         `
       : [];
