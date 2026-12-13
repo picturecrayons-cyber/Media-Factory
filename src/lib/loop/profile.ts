@@ -3,7 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getSql } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
-import type { LoopProfile, LoopWatchProgress, LoopSubscription } from "./types";
+import type { LoopProfile, LoopWatchProgress } from "./types";
 
 const PIN_PATTERN = /^\d{4,6}$/;
 const PIN_ITERATIONS = 210_000;
@@ -85,10 +85,7 @@ export const getConsumerProfiles = createServerFn({ method: "GET" })
       createdAt: new Date(r.created_at).toISOString(),
     }));
     const activeProfile = profiles.find((p) => p.isActive) || profiles[0];
-    return { profiles, activeProfile, pinConfigured } as {
-      profiles: LoopProfile[];
-      activeProfile: LoopProfile;
-    };
+    return { profiles, activeProfile, pinConfigured };
   });
 
 /** Set or change the account's parental PIN. */
