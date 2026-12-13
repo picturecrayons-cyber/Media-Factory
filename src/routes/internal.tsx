@@ -113,6 +113,7 @@ const DISTRIBUTION_TABS = [
   "Deliveries",
   "Live",
   "Suspended",
+  "Revoked",
   "Expired",
   "Failed",
 ] as const;
@@ -236,6 +237,8 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
         return pubStatus === "live" || pubStatus === "authorized";
       case "Suspended":
         return pubStatus === "suspended";
+      case "Revoked":
+        return pubStatus === "revoked";
       case "Expired":
         return pubStatus === "expired";
       case "Failed":
@@ -559,13 +562,18 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
                     Models: <strong className="text-fg">{pub.exploitationModels.join(", ")}</strong>
                   </div>
                   <div>
-                    Window:{" "}
+                    {pub.revokedAt ? "Historical window end:" : "Window:"}{" "}
                     <strong className="text-fg">
                       {pub.windowEnd
                         ? `until ${new Date(pub.windowEnd).toLocaleDateString()}`
                         : "Perpetual / Open"}
                     </strong>
                   </div>
+                  {pub.revokedAt ? (
+                    <div className="sm:col-span-4 rounded-lg border border-red-500/20 bg-red-500/5 p-2 text-red-400">
+                      <strong>Authorization revoked:</strong> {new Date(pub.revokedAt).toLocaleString()} · destination access withdrawn. The displayed window end is historical and does not reactivate publication.
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
 
