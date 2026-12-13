@@ -561,7 +561,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         Number(preflight.commercialTerms?.rightsOwnerSharePct) !== 80 ||
         Number(preflight.commercialTerms?.distributorSharePct) !== 20
       ) {
-        throw new Error("Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms.");
+        throw new Error("Distribution Authorization Blocked: Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms.");
       }
       const title = preflight.title;
       const [qcCase] = await sql<{ id: string }>`select id from bridge_qc_cases
