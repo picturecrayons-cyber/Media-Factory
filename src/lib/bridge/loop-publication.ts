@@ -457,9 +457,14 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                 exploitationModels: r.exploitation_models || ["SVOD"],
                 windowStart: iso(r.window_start),
                 windowEnd: iso(r.window_end),
-                loopStatus: publicationWindowEnded && r.published ? "expired" : r.loop_status,
-                listed: Boolean(r.listed) && !publicationWindowEnded,
-                published: Boolean(r.published) && !publicationWindowEnded,
+                revokedAt: iso(r.revoked_at),
+                loopStatus: r.revoked_at
+                  ? "revoked"
+                  : publicationWindowEnded && r.published
+                    ? "expired"
+                    : r.loop_status,
+                listed: Boolean(r.listed) && !publicationWindowEnded && !r.revoked_at,
+                published: Boolean(r.published) && !publicationWindowEnded && !r.revoked_at,
                 playbackPath: r.playback_path,
               }
             : null,
