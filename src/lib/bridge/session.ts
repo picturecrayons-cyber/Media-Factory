@@ -8,6 +8,7 @@ import { PRODUCT_NAME, LEGAL_OWNER, PRODUCTION_DOMAIN } from "./canonical";
 import { integrationStatus } from "./env";
 import { assertNotDevUser } from "./guards";
 import { isMissingOrganizationSchemaError, workspaceFailureCode } from "./workspace-schema";
+import { isGlobalSuperAdminAccountDisplay } from "./account-presentation";
 
 export type BridgeActor = Actor & {
   email: string;
@@ -163,6 +164,33 @@ export function requireActorPermission(actor: Actor, permission: Permission) {
 export function isPrivateBridgeOperator(actor: Actor): boolean {
   return canAccessDashboard(actor);
 }
+
+/**
+ * Returns the authenticated user's own account-page presentation metadata.
+ *
+ * The raw internal role is used only to label the profile. It is not returned
+ * as an Actor, fed into RBAC, or used to grant access. loadActor() remains
+ * fail-closed for invalid account-type/internal-role combinations.
+ */
+export const getAccountPresentation = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const bridgeUserId = await resolveBridgeUserId(context.userId);
+    const sql = await getSql();
+    const rows = await sql<{ account_type: string; internal_role: string | null }>`
+      select account_type, internal_role
+      from bridge_profiles
+      where user_id = ${bridgeUserId}
+      limit 1
+    `;
+    const profile = rows[0];
+    return {
+      isGlobalSuperAdmin: profile
+        ? isGlobalSuperAdminAccountDisplay(profile.account_type, profile.internal_role)
+        : false,
+    };
+  });
 
 export const getBridgeSession = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
