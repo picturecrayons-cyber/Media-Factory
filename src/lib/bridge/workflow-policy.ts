@@ -17,7 +17,7 @@ export function effectiveDistributionStatus(
   if (
     ["AUTHORIZED", "LIVE"].includes(normalized) &&
     windowEnd &&
-    new Date(windowEnd).getTime() <= now
+    new Date(windowEnd instanceof Date ? windowEnd.getTime() : windowEnd).getTime() <= now
   ) return "EXPIRED";
   return normalized;
 }
