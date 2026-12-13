@@ -200,14 +200,14 @@ export async function verifyDistributionPreflight(
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  if (
+  if (requiresJananamTvodTerms(titleId) && (
     !commercialTerms ||
     commercialTerms.rightsOwnerSharePct !== 80 ||
     commercialTerms.distributorSharePct !== 20 ||
     commercialTerms.exploitationModel !== "TVOD" ||
     commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
-  )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+  ))
+    reasons.push("Jananam 1947 Pranayam Thudarunnu requires its title-specific 80% rights-holder / 20% Crayons Loop TVOD terms.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
