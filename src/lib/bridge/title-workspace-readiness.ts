@@ -1,3 +1,5 @@
+import { JANANAM_TVOD_TITLE_ID } from "./workflow-policy.ts";
+
 export type WorkspaceGateStatus = "PASS" | "BLOCKED" | "NOT VERIFIED";
 
 type QcRecord = {
@@ -37,6 +39,7 @@ type LicenseRecord = {
 export function assessTitleWorkspaceReadiness(input: {
   loading?: boolean;
   error?: boolean;
+  titleId: string;
   titleLanguage: string;
   masterKey: string | null;
   qc?: QcRecord;
@@ -99,8 +102,16 @@ export function assessTitleWorkspaceReadiness(input: {
     }
     if (!grant.territories.length) rightsReasons.push("Grant territory is missing.");
     const terms = grant.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
-    if (terms?.rightsOwnerSharePct !== 80 || terms?.distributorSharePct !== 20 || terms?.exploitationModel !== "TVOD") {
-      rightsReasons.push("Executed-agreement commercial terms are not independently evidenced as 80:20 TVOD.");
+    if (!terms || !Number.isFinite(terms.rightsOwnerSharePct) ||
+        !Number.isFinite(terms.distributorSharePct) ||
+        (terms.rightsOwnerSharePct ?? 0) + (terms.distributorSharePct ?? 0) !== 100 ||
+        !terms.exploitationModel) {
+      rightsReasons.push("Commercial terms and exploitation model must be evidenced by the selected executed agreement.");
+    } else if (
+      input.titleId === JANANAM_TVOD_TITLE_ID &&
+      (terms.rightsOwnerSharePct !== 80 || terms.distributorSharePct !== 20 || terms.exploitationModel !== "TVOD")
+    ) {
+      rightsReasons.push("Jananam-specific 80:20 TVOD terms are not evidenced by the selected executed agreement.");
     }
   }
   if (!agreement) rightsReasons.push("A linked, verified, independently accepted agreement is missing.");
