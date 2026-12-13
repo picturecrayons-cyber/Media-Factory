@@ -20,6 +20,33 @@ function requireRazorpayKeys() {
   return { keyId, keySecret };
 }
 
+export function requireLoopRazorpayKeys() {
+  return requireRazorpayKeys();
+}
+
+export async function requireLoopRazorpayOrder(input: {
+  amountPaise: number;
+  userId: string;
+  titleId: string;
+}): Promise<{ id: string; amount: number; currency: string }> {
+  if (!Number.isSafeInteger(input.amountPaise) || input.amountPaise <= 0) {
+    throw new Error("Invalid Loop rental amount");
+  }
+  const order = await razorpayFetch<{ id: string; amount: number; currency: string }>("/orders", {
+    method: "POST",
+    body: JSON.stringify({
+      amount: input.amountPaise,
+      currency: "INR",
+      receipt: `loop-${randomBytes(12).toString("hex")}`,
+      notes: { surface: "loop", accessType: "RENTAL" },
+    }),
+  });
+  if (!order.id || order.amount !== input.amountPaise || order.currency !== "INR") {
+    throw new Error("Razorpay returned an unexpected Loop order amount or currency");
+  }
+  return order;
+}
+
 async function razorpayFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { keyId, keySecret } = requireRazorpayKeys();
   const auth = Buffer.from(`${keyId}:${keySecret}`).toString("base64");

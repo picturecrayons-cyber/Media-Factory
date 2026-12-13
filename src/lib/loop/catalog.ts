@@ -183,6 +183,14 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
       join bridge_loop_publications p on p.loop_title_id = l.id
       where (l.id = ${data.slugOrId} or l.slug = ${data.slugOrId})
         and p.authorization_status = 'authorized'
+        and p.approved_at is not null
+        and p.revoked_at is null
+        and (p.window_start is null or p.window_start <= now())
+        and (p.window_end is null or p.window_end >= now())
+        and 'WORLDWIDE' = any(p.territories)
+        and exists (select 1 from unnest(p.languages) lang where lower(lang) = lower(l.language))
+        and exists (select 1 from unnest(p.exploitation_models) model where upper(model) = upper(l.access_tier))
+        and l.listed = true
         and l.published = true
         and l.status = 'approved'
       limit 1
@@ -208,7 +216,16 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
       join bridge_loop_publications p on p.loop_title_id = l.id
       where l.id != ${title.id}
         and p.authorization_status = 'authorized'
+        and p.approved_at is not null
+        and p.revoked_at is null
+        and (p.window_start is null or p.window_start <= now())
+        and (p.window_end is null or p.window_end >= now())
+        and 'WORLDWIDE' = any(p.territories)
+        and exists (select 1 from unnest(p.languages) lang where lower(lang) = lower(l.language))
+        and exists (select 1 from unnest(p.exploitation_models) model where upper(model) = upper(l.access_tier))
+        and l.listed = true
         and l.published = true
+        and l.status = 'approved'
       limit 6
     `;
 
@@ -228,9 +245,24 @@ export const checkPlaybackEntitlement = createServerFn({ method: "GET" })
   .handler(async ({ context, data }): Promise<ConsumerEntitlement> => {
     const sql = await getSql();
 
-    // Check title access tier
+    // A Loop CMS row is never sufficient: Bridge must currently authorize this title.
     const titles = await sql<{ id: string; access_tier: string }>`
-      select id, access_tier from loop_titles where id = ${data.loopTitleId} limit 1
+      select l.id, l.access_tier
+      from loop_titles l
+      join bridge_loop_publications p on p.loop_title_id = l.id
+      where l.id = ${data.loopTitleId}
+        and p.authorization_status = 'authorized'
+        and p.approved_at is not null
+        and p.revoked_at is null
+        and (p.window_start is null or p.window_start <= now())
+        and (p.window_end is null or p.window_end >= now())
+        and 'WORLDWIDE' = any(p.territories)
+        and exists (select 1 from unnest(p.languages) lang where lower(lang) = lower(l.language))
+        and exists (select 1 from unnest(p.exploitation_models) model where upper(model) = upper(l.access_tier))
+        and l.status = 'approved'
+        and l.listed = true
+        and l.published = true
+      limit 1
     `;
     const title = titles[0];
     if (!title) {
@@ -241,43 +273,49 @@ export const checkPlaybackEntitlement = createServerFn({ method: "GET" })
       return { loopTitleId: data.loopTitleId, accessType: "FREE", expiresAt: null, canPlay: true };
     }
 
-    // Check SVOD Subscription
-    const subs = await sql<{ id: number; plan_key: string; expires_at: string | Date | null }>`
-      select id, plan_key, expires_at
-      from loop_subscriptions
-      where user_id = ${context.userId}
-        and status = 'active'
-        and (expires_at is null or expires_at > now())
-      limit 1
-    `;
+    if (title.access_tier === "SVOD") {
+      const subs = await sql<{ id: string; expires_at: string | Date | null }>`
+        select id, current_period_end as expires_at
+        from loop_subscriptions
+        where user_id = ${context.userId}
+          and status = 'active'
+          and current_period_end > now()
+        limit 1
+      `;
 
-    if (subs.length > 0 && title.access_tier === "SVOD") {
-      return {
-        loopTitleId: data.loopTitleId,
-        accessType: "SVOD_SUBSCRIPTION",
-        expiresAt: subs[0].expires_at ? new Date(subs[0].expires_at).toISOString() : null,
-        canPlay: true,
-      };
+      if (subs.length > 0) {
+        return {
+          loopTitleId: data.loopTitleId,
+          accessType: "SVOD_SUBSCRIPTION",
+          expiresAt: subs[0].expires_at ? new Date(subs[0].expires_at).toISOString() : null,
+          canPlay: true,
+        };
+      }
     }
 
-    // Check TVOD Entitlement
-    const tvods = await sql<{ id: number; access_type: string; expires_at: string | Date | null }>`
-      select id, access_type, expires_at
-      from loop_entitlements
-      where user_id = ${context.userId}
-        and loop_title_id = ${data.loopTitleId}
-        and (expires_at is null or expires_at > now())
-      order by created_at desc
-      limit 1
-    `;
+    if (title.access_tier === "TVOD") {
+      const tvods = await sql<{ access_type: string; expires_at: string | Date | null }>`
+        select access_type, expires_at
+        from loop_user_tvod_entitlements
+        where user_id = ${context.userId}
+          and title_id = ${data.loopTitleId}
+          and status = 'ACTIVE'
+          and (
+            (access_type = 'RENTAL' and expires_at is not null and expires_at > now())
+            or (access_type = 'PURCHASE' and (expires_at is null or expires_at > now()))
+          )
+        order by purchased_at desc
+        limit 1
+      `;
 
-    if (tvods.length > 0) {
-      return {
-        loopTitleId: data.loopTitleId,
-        accessType: (tvods[0].access_type as "TVOD_RENTAL" | "TVOD_PURCHASE") || "TVOD_RENTAL",
-        expiresAt: tvods[0].expires_at ? new Date(tvods[0].expires_at).toISOString() : null,
-        canPlay: true,
-      };
+      if (tvods.length > 0) {
+        return {
+          loopTitleId: data.loopTitleId,
+          accessType: tvods[0].access_type === "PURCHASE" ? "TVOD_PURCHASE" : "TVOD_RENTAL",
+          expiresAt: tvods[0].expires_at ? new Date(tvods[0].expires_at).toISOString() : null,
+          canPlay: true,
+        };
+      }
     }
 
     return {
