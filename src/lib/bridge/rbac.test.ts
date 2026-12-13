@@ -227,6 +227,16 @@ describe("PRD authorization matrix", () => {
     assert.equal(canReadTitle(member, creatorOwnedSameName), false);
   });
 
+  it("keeps explicit Super Admin authorization independent of the public account type", () => {
+    const studioSuperAdmin = actor("studio-super", "studio", "super_admin");
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
+    assert.equal(canAccessDashboard(studioSuperAdmin), true);
+    assert.equal(hasPermission(studioSuperAdmin, "title.approve"), true);
+    assert.equal(workspaceHome(studioSuperAdmin), "/dashboard");
+    assert.equal(hasPermission(actor("studio-ordinary", "studio"), "title.approve"), false);
+    assert.equal(canAccessDashboard(actor("studio-ordinary", "studio")), false);
+  });
+
   it("routes operators away from the super-admin dashboard", () => {
     assert.equal(workspaceHome(creator()), "/creator");
     assert.equal(workspaceHome(studio()), "/studio");
@@ -300,12 +310,12 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
+  it("keeps explicit Super Admin role independent of public account classification", () => {
+    for (const accountType of ["independent_creator", "studio", "buyer", "investor"] as const) {
+      assert.equal(isValidInternalRoleAssignment(accountType, "super_admin"), true);
+    }
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
+    assert.equal(isValidInternalRoleAssignment("studio", "unknown_role" as never), false);
   });
 });
