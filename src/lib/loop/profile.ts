@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { pbkdf2Sync, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getSql } from "@/lib/db";
@@ -10,11 +10,7 @@ const PIN_ITERATIONS = 210_000;
 const PIN_KEY_LENGTH = 32;
 
 function derivePinHash(pin: string, salt: string): string {
-  return createHash("sha256")
-    .update(salt, "utf8")
-    .update(":", "utf8")
-    .update(pin, "utf8")
-    .digest("hex");
+  return pbkdf2Sync(pin, salt, PIN_ITERATIONS, PIN_KEY_LENGTH, "sha256").toString("hex");
 }
 
 function verifyPin(pin: string, salt: string, storedHash: string): boolean {
