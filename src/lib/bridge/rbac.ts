@@ -102,12 +102,16 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
 }
 
 /**
- * Super Admin is an internal grant, not an account-type default. Block the
- * known invalid Studio/Buyer/Investor combinations while preserving the
- * explicitly assigned independent-creator founder dual-capability account.
+ * Internal roles are explicit authorization grants, independent of public
+ * account classification. A Studio/Buyer/Investor account with a separately
+ * assigned Super Admin grant must retain that internal role during session
+ * hydration; account_type must never silently downgrade it.
+ *
+ * Who may assign internal roles is enforced by the server-side invitation and
+ * role-management permissions. This resolver only validates the stored role.
  */
-export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
-  return !(internalRole === "super_admin" && accountType !== "independent_creator");
+export function isValidInternalRoleAssignment(_accountType: AccountType, internalRole: InternalRole | null): boolean {
+  return internalRole === null || Object.prototype.hasOwnProperty.call(INTERNAL_PERMISSIONS, internalRole);
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
