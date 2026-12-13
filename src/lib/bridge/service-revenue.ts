@@ -32,7 +32,7 @@ type ActiveRate = {
 
 type CatalogRow = {
   name: string;
-  classification: "BILLABLE" | "INCLUDED" | "INTERNAL" | "PASS_THROUGH";
+  classification: "BILLABLE" | "INCLUDED" | "INTERNAL_COST" | "PASS_THROUGH";
   pricing_method: string;
   unit_label: string;
 };
@@ -652,7 +652,7 @@ export async function captureServicePayment(opts: {
       const lines = await tx.query<{
         id: string;
         service_code: string;
-        classification: "BILLABLE" | "INCLUDED" | "INTERNAL" | "PASS_THROUGH";
+        classification: "BILLABLE" | "INCLUDED" | "INTERNAL_COST" | "PASS_THROUGH";
         unit_label: string;
         quantity: number;
         unit_price_paise: number;
@@ -829,7 +829,7 @@ export async function processServiceRefund(opts: {
 
     const existing = await tx.query<{ id: string }>(
       "select id from public.bridge_financial_ledger where idempotency_key=$1 limit 1",
-      [ledgerKey(["refund", opts.refundId])],
+      [ledgerKey(["refund", opts.refundId, "revenue"])],
     );
     if (existing[0]) return { paymentId: payment.id, orderId: order.id, refundAmountPaise: requested, duplicate: true };
 
@@ -1146,7 +1146,7 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
     };
   });
 
-export async function ingestRazorpayWebhook(rawBody: string, signature: string | null) {
+export async function ingestServiceRazorpayWebhook(rawBody: string, signature: string | null) {
   const secret = bridgeEnv.razorpayWebhookSecret();
   if (!secret) throw new Error("Razorpay webhook is not configured");
   const ok = verifyRazorpaySignature({ secret, body: rawBody, signature });

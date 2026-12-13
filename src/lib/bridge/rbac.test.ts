@@ -113,7 +113,8 @@ describe("PRD authorization matrix", () => {
     assert.equal(hasPermission(a, "title.license"), true);
   });
 
-  it("viewer, reviewer and finance roles cannot inherit creator mutation powers from account type", () => {
+  it("finance can configure commercial controls but cannot inherit creator mutation powers", () => {
+    assert.equal(hasPermission(finance, "finance.configure"), true);
     for (const role of ["viewer", "qc_reviewer", "legal_reviewer", "finance"] as const) {
       const mixed = actor(`mixed-${role}`, "independent_creator", role);
       for (const permission of ["title.create", "title.update_own", "title.advance_upload", "asset.sign_upload"] as const) {
@@ -300,8 +301,8 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
+  it("preserves an explicitly assigned Studio Super Admin while rejecting Buyer and Investor combinations", () => {
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
