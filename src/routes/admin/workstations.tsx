@@ -12,7 +12,7 @@ import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from
 
 export const Route = createFileRoute("/admin/workstations")({ component: AdminWorkstations });
 
-const TABS = ["Titles", "Concepts", "QC", "Rights", "Assets", "Buyers", "Deliveries", "Audit"] as const;
+const TABS = ["Inbox", "Titles", "Concepts", "QC", "Rights", "Assets", "Buyers", "Deliveries", "Audit"] as const;
 type Tab = (typeof TABS)[number];
 
 const STATUS_LABELS: Record<string, string> = {
@@ -73,7 +73,9 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
         ))}
       </nav>
 
-      {activeTab === "Titles" ? (
+      {activeTab === "Inbox" ? (
+        <SubmissionInbox titles={data.titles} />
+      ) : activeTab === "Titles" ? (
         <TitleQueue titles={data.titles} review={review} />
       ) : activeTab === "Concepts" ? (
         <StoryConceptDesk />
@@ -105,6 +107,47 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
 
       {review.isError || gate.isError ? <p className="rounded-xl border border-line p-4 text-sm">Action failed: {String(review.error ?? gate.error)}</p> : null}
     </div>
+  );
+}
+
+function SubmissionInbox({ titles }: { titles: any[] }) {
+  const submissions = [...titles].sort((a, b) =>
+    new Date(b.created_at ?? b.updated_at).getTime() - new Date(a.created_at ?? a.updated_at).getTime()
+  );
+  const creator = submissions.filter((t) => t.owner_account_type === "independent_creator");
+  const studio = submissions.filter((t) => t.owner_account_type === "studio");
+  const concepts = submissions.filter((t) => t.submission_type === "story_concept");
+  const finished = submissions.filter((t) => t.submission_type !== "story_concept");
+
+  return (
+    <section className="space-y-4">
+      <SectionHeader title="Unified Creator + Studio Inbox"
+        description={`${submissions.length} submissions · ${creator.length} Creator · ${studio.length} Studio · ${concepts.length} Story / Concept`} />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="rounded-xl border border-line bg-surface p-4"><p className="text-xs text-muted">Creator submissions</p><p className="mt-1 text-2xl font-semibold tabular-nums">{creator.length}</p></div>
+        <div className="rounded-xl border border-line bg-surface p-4"><p className="text-xs text-muted">Studio submissions</p><p className="mt-1 text-2xl font-semibold tabular-nums">{studio.length}</p></div>
+        <div className="rounded-xl border border-line bg-surface p-4"><p className="text-xs text-muted">Finished films</p><p className="mt-1 text-2xl font-semibold tabular-nums">{finished.length}</p></div>
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+        {submissions.length ? submissions.map((title) => (
+          <div key={title.id} className="flex flex-col gap-3 border-b border-line p-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-medium">{title.name}</p>
+                <span className="rounded-full border border-line px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted">
+                  {title.owner_account_type === "studio" ? "Studio" : title.owner_account_type === "independent_creator" ? "Creator" : title.owner_account_type ?? "Unknown"}
+                </span>
+                {title.submission_type === "story_concept" ? <span className="rounded-full border border-line px-2 py-0.5 text-[10px] text-muted">Story / Concept</span> : null}
+              </div>
+              <p className="mt-1 text-xs text-muted">{STATUS_LABELS[title.status] ?? title.status} · {title.language ?? "Language pending"} · Updated {new Date(title.updated_at).toLocaleDateString()}</p>
+              {title.synopsis ? <p className="mt-2 line-clamp-2 text-xs text-muted">{title.synopsis}</p> : null}
+            </div>
+            <Link to="/title/$id" params={{ id: title.id }} className="shrink-0 rounded-full border border-line px-3.5 py-1.5 text-xs text-muted hover:border-line-strong hover:text-fg">Open submission</Link>
+          </div>
+        )) : <Empty text="No Creator or Studio submissions found." />}
+      </div>
+      <p className="text-xs text-muted">Story / Concept submissions remain a separate development workflow and are not automatically treated as finished films. The inbox is read-only; review decisions remain in their specialist queues.</p>
+    </section>
   );
 }
 
