@@ -256,7 +256,10 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
       [grant], true, false, undefined, true, commercialTerms,
       "cb8c141dc72d727a53a4f35d8851e100",
     );
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    await assert.rejects(
+      h.authorize({ context, data: { ...data, bridgeTitleId: "cb8c141dc72d727a53a4f35d8851e100" } }),
+      /Distribution Authorization Blocked/,
+    );
     assert.equal(h.writes.length, 0);
   }
 });
