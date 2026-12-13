@@ -203,7 +203,7 @@ function PublishingDesk({ publications }: { publications: Array<any> }) {
           <span className="rounded-full border border-white/20 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white/70">Preview only</span>
         </div>
         <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {publications.map((item, index) => {
+          {publications.map((item) => {
             const pub = item.publication;
             const revoked = pub?.authorizationStatus === "REVOKED" || Boolean(pub?.revokedAt);
             const live = Boolean(pub?.published && pub?.listed && !revoked);
