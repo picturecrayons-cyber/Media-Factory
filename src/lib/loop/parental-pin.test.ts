@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, pbkdf2Sync, randomBytes, timingSafeEqual } from "node:crypto";
 
 const PIN_PATTERN = /^\d{4,6}$/;
 function pinHash(pin: string, salt: string): string {
-  return createHash("sha256").update(salt, "utf8").update(":", "utf8").update(pin, "utf8").digest("hex");
+  return pbkdf2Sync(pin, salt, 210_000, 32, "sha256").toString("hex");
 }
 function verify(pin: string, salt: string, storedHash: string): boolean {
   const actual = Buffer.from(pinHash(pin, salt), "hex");
