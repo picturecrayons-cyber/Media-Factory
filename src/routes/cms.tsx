@@ -60,6 +60,7 @@ function CmsBody({ actor }: { actor: any }) {
               <p className="mt-2 text-sm text-muted">Manage the three active film masters across ingest, rights and Loop delivery.</p>
             </div>
             <div className="flex flex-wrap gap-2">
+              <Link to="/cms" search={{ tab: "publishing" }}><Button variant="outline">Loop Preview</Button></Link>
               <Link to="/workspace"><Button variant="outline">Title workspaces ↗</Button></Link>
               <a href="https://crayonsloop.in/" target="_blank" rel="noopener noreferrer"><Button>Open Crayons Loop ↗</Button></a>
             </div>
