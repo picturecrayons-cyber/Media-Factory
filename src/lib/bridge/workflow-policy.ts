@@ -6,6 +6,15 @@ export function requiresJananamTvodTerms(titleId: string) {
   return titleId === JANANAM_TVOD_TITLE_ID;
 }
 
+export function assertPublicationCanReauthorize(
+  status: string | null | undefined,
+  revokedAt: string | Date | null | undefined,
+) {
+  if (revokedAt || (status ?? "").toUpperCase() === "REVOKED") {
+    throw new Error("A revoked Loop authorization cannot be reactivated by changing its publication window. A separate, independently approved authorization is required.");
+  }
+}
+
 export function effectiveDistributionStatus(
   status: string | null | undefined,
   revokedAt: string | Date | null | undefined,
