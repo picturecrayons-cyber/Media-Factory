@@ -97,3 +97,10 @@ test("Open Titles permits authorised internal catalog readers without weakening 
   assert.match(rbac, /if \(actor\.internalRole\) return hasPermission\(actor, "title\.read_catalog"\)/);
   assert.match(rbac, /actor\.internalRole === "super_admin"/);
 });
+
+
+test("Bridge shell exposes the public Loop destination on desktop and mobile", () => {
+  const shell = read("../../components/bridge/shell.tsx");
+  assert.match(shell, /href="https:\/\/crayonsloop\.in\/"/);
+  assert.match(shell, /aria-label="Mobile primary navigation"[\s\S]*Open Loop ↗/);
+});
