@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  assertPublicationCanReauthorize,
   effectiveDistributionStatus,
   JANANAM_TVOD_TITLE_ID,
   requiresJananamTvodTerms,
@@ -33,4 +34,18 @@ test("expired status is distinct from revoked status", () => {
 
 test("a revoked status remains revoked even if the timestamp is absent", () => {
   assert.equal(effectiveDistributionStatus("REVOKED", null, "2036-09-27T00:00:00.000Z"), "REVOKED");
+});
+
+
+test("a revoked publication cannot be reactivated by reauthorization", () => {
+  assert.throws(
+    () => assertPublicationCanReauthorize("REVOKED", null),
+    /separate, independently approved authorization is required/,
+  );
+  assert.throws(
+    () => assertPublicationCanReauthorize("AUTHORIZED", "2026-12-12T10:00:00.000Z"),
+    /separate, independently approved authorization is required/,
+  );
+  assert.doesNotThrow(() => assertPublicationCanReauthorize("EXPIRED", null));
+  assert.doesNotThrow(() => assertPublicationCanReauthorize("AUTHORIZED", null));
 });
