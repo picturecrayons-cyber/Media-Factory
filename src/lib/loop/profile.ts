@@ -236,10 +236,16 @@ export const createConsumerProfile = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }) => {
     const sql = await getSql();
-    const existing = await sql<{ id: string }>`
-      select id from loop_profiles where user_id = ${context.userId} and kind = 'adult' limit 1
+    const existing = await sql<{ id: string; kind: string }>`
+      select id, kind from loop_profiles where user_id = ${context.userId} and kind = 'adult' limit 1
     `;
     if (!existing[0]) throw new Error("An adult profile is required to create an additional profile.");
+    if (data.kind === "kids") {
+      const controls = await sql<{ pin_hash: string }>`
+        select pin_hash from loop_parental_controls where user_id = ${context.userId}::uuid limit 1
+      `;
+      if (!controls[0]?.pin_hash) throw new Error("Set a parental PIN before creating a Kids profile.");
+    }
     const id = randomUUID();
     const avatar = data.avatar || (data.kind === "kids" ? "🎈" : "🎬");
     await sql`
