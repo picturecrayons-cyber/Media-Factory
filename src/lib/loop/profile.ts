@@ -25,7 +25,7 @@ function verifyPin(pin: string, salt: string, storedHash: string): boolean {
  */
 export const getConsumerProfiles = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }): Promise<{ profiles: LoopProfile[]; activeProfile: LoopProfile }> => {
+  .handler(async ({ context }): Promise<{ profiles: LoopProfile[]; activeProfile: LoopProfile; pinConfigured: boolean }> => {
     const sql = await getSql();
     let rows = await sql<{
       id: string;
