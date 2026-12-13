@@ -1,5 +1,7 @@
 export type WorkspaceGateStatus = "PASS" | "BLOCKED" | "NOT VERIFIED";
 
+export const JANANAM_TVOD_TITLE_ID = "cb8c141dc72d727a53a4f35d8851e100";
+
 type QcRecord = {
   status: string;
   reviewer_findings?: Array<{ masterKey?: string | null }>;
@@ -37,6 +39,7 @@ type LicenseRecord = {
 export function assessTitleWorkspaceReadiness(input: {
   loading?: boolean;
   error?: boolean;
+  titleId: string;
   titleLanguage: string;
   masterKey: string | null;
   qc?: QcRecord;
@@ -99,8 +102,20 @@ export function assessTitleWorkspaceReadiness(input: {
     }
     if (!grant.territories.length) rightsReasons.push("Grant territory is missing.");
     const terms = grant.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
-    if (terms?.rightsOwnerSharePct !== 80 || terms?.distributorSharePct !== 20 || terms?.exploitationModel !== "TVOD") {
-      rightsReasons.push("Executed-agreement commercial terms are not independently evidenced as 80:20 TVOD.");
+    if (input.titleId === JANANAM_TVOD_TITLE_ID) {
+      if (terms?.rightsOwnerSharePct !== 80 || terms?.distributorSharePct !== 20 || terms?.exploitationModel !== "TVOD") {
+        rightsReasons.push("Jananam-specific executed-agreement terms are not independently evidenced as 80:20 TVOD.");
+      }
+    } else if (
+      !terms ||
+      typeof terms.rightsOwnerSharePct !== "number" ||
+      typeof terms.distributorSharePct !== "number" ||
+      terms.rightsOwnerSharePct <= 0 ||
+      terms.distributorSharePct <= 0 ||
+      terms.rightsOwnerSharePct + terms.distributorSharePct !== 100 ||
+      !terms.exploitationModel?.trim()
+    ) {
+      rightsReasons.push("This title's own executed-agreement commercial terms are missing or incomplete; do not apply Jananam's special 80:20 TVOD terms.");
     }
   }
   if (!agreement) rightsReasons.push("A linked, verified, independently accepted agreement is missing.");
