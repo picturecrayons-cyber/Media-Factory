@@ -143,6 +143,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const readiness = assessTitleWorkspaceReadiness({
     loading: reviewQ.isPending,
     error: reviewQ.isError,
+    titleId: title.id,
     titleLanguage: title.language,
     masterKey: title.masterKey,
     qc: reviewQ.data?.qc,
