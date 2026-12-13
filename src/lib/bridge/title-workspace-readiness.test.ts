@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assessTitleWorkspaceReadiness } from "./title-workspace-readiness.ts";
+import { assessTitleWorkspaceReadiness, JANANAM_TVOD_TITLE_ID } from "./title-workspace-readiness.ts";
 
 const base = {
+  titleId: "f15e0a5385aaf8365f6ad730de747da0",
   titleLanguage: "Telugu",
   masterKey: "master-1",
   qc: { status: "PASSED", reviewer_findings: [{ masterKey: "master-1" }] },
@@ -35,9 +36,35 @@ test("Telugu title with Malayalam grant is blocked", () => {
   assert.equal(result.publish, "BLOCKED");
 });
 
-test("79:21 grant terms are blocked", () => {
-  const result = assessTitleWorkspaceReadiness({ ...base, grants: [{ ...base.grants[0], evidence: [{ commercialTerms: { rightsOwnerSharePct: 79, distributorSharePct: 21 } }] }] });
+test("Jananam alone requires the special 80:20 TVOD terms", () => {
+  const jananam = assessTitleWorkspaceReadiness({
+    ...base,
+    titleId: JANANAM_TVOD_TITLE_ID,
+    titleLanguage: "Malayalam",
+    grants: [{ ...base.grants[0], languages: ["Malayalam"], evidence: [{ commercialTerms: { rightsOwnerSharePct: 79, distributorSharePct: 21, exploitationModel: "TVOD" } }] }],
+  });
+  assert.equal(jananam.rights, "BLOCKED");
+  assert.ok(jananam.reasons.some((reason) => reason.includes("Jananam-specific")));
+
+  for (const titleId of ["f15e0a5385aaf8365f6ad730de747da0", "858f0ec5a11bc9acd2e9c20266541a3a"]) {
+    const unrelated = assessTitleWorkspaceReadiness({
+      ...base,
+      titleId,
+      grants: [{ ...base.grants[0], evidence: [{ commercialTerms: { rightsOwnerSharePct: 70, distributorSharePct: 30, exploitationModel: "TVOD" } }] }],
+    });
+    assert.equal(unrelated.rights, "PASS");
+    assert.equal(unrelated.publish, "PASS");
+    assert.ok(!unrelated.reasons.some((reason) => reason.includes("80:20")));
+  }
+});
+
+test("unrelated titles still require their own complete commercial terms", () => {
+  const result = assessTitleWorkspaceReadiness({
+    ...base,
+    grants: [{ ...base.grants[0], evidence: [] }],
+  });
   assert.equal(result.rights, "BLOCKED");
+  assert.ok(result.reasons.some((reason) => reason.includes("own executed-agreement commercial terms")));
 });
 
 test("missing agreement or ownership evidence blocks rights", () => {
