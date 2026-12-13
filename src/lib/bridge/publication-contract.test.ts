@@ -155,10 +155,20 @@ test("new and existing publications emit the status accepted by the Loop catalog
     const h = harness([grant], true, existing);
     const result = await h.authorize({ context, data });
     assert.equal((result as { status: string }).status, "AUTHORIZED");
+    const loopProjection = h.writes.find((write) =>
+      write.query.includes("insert into loop_titles"),
+    );
+    assert.ok(loopProjection, "Bridge must write the Loop projection from the canonical Bridge title");
+    assert.match(loopProjection.query, /on conflict \(bridge_title_id\) do update/);
+    assert.ok(loopProjection.values.includes("title-1"), "the projection must retain the canonical Bridge title ID");
+    assert.ok(loopProjection.values.some((value) =>
+      typeof value === "string" && value.includes("crayons-bridge-master-distribution"),
+    ));
     const publication = h.writes.find((write) =>
       write.query.includes("insert into bridge_loop_publications"),
     );
     assert.ok(publication);
+    assert.ok(h.writes.indexOf(loopProjection) < h.writes.indexOf(publication), "Loop projection is written inside the Bridge authorization transaction");
     assert.match(publication.query, /'authorized'/);
     assert.match(publication.query, /authorization_status/);
     const destinationGrant = h.writes.find((write) =>
