@@ -1,4 +1,4 @@
-import { PERMISSIONS, type AccountType, type InternalRole, type Permission, type TitleStatus } from "./types.ts";
+import { ACCOUNT_TYPES, INTERNAL_ROLES, PERMISSIONS, type AccountType, type InternalRole, type Permission, type TitleStatus } from "./types.ts";
 
 const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
   viewer: ["title.read_catalog", "audit.read"],
@@ -102,12 +102,13 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
 }
 
 /**
- * Super Admin is an internal grant, not an account-type default. Block the
- * known invalid Studio/Buyer/Investor combinations while preserving the
- * explicitly assigned independent-creator founder dual-capability account.
+ * Account type and internal role are independent, explicitly stored dimensions.
+ * A valid verified account may carry a privileged role; the internal role's
+ * staff permissions replace account permissions. Unknown values fail closed.
  */
 export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
-  return !(internalRole === "super_admin" && accountType !== "independent_creator");
+  return ACCOUNT_TYPES.includes(accountType) &&
+    (internalRole === null || INTERNAL_ROLES.includes(internalRole));
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
