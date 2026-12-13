@@ -9,6 +9,11 @@ const replayScript = fileURLToPath(
 );
 const replaySource = readFileSync(replayScript, "utf8");
 
+test("replay migration inventory includes the title archive and restore migration", () => {
+  assert.match(replaySource, /const EXPECTED_MIGRATIONS = 72;/);
+  assert.match(replaySource, /manifestRows.size !== EXPECTED_MIGRATIONS/);
+});
+
 test("local replay restores Production Bridge RLS on every public Bridge table", () => {
   assert.match(replaySource, /substring\(c\.relname from 1 for 7\) = 'bridge_'/);
   assert.match(replaySource, /alter table public\.%I enable row level security/);
