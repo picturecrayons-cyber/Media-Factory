@@ -9,7 +9,7 @@ import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
-import { effectiveDistributionStatus, requiresJananamTvodTerms } from "./workflow-policy";
+import { assertPublicationCanReauthorize, effectiveDistributionStatus, requiresJananamTvodTerms } from "./workflow-policy";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -608,6 +608,12 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       if (!masterAsset || !posterAsset || !verifiedAsset(masterAsset) || !verifiedAsset(posterAsset)) {
         throw new Error("Loop package requires current OCI-verified Primary master and poster asset provenance.");
       }
+      const [priorAuthorization] = await sql<{
+        authorization_status: string | null;
+        revoked_at: string | Date | null;
+      }>`select authorization_status, revoked_at from bridge_loop_publications
+        where bridge_title_id=${title.id} limit 1 for update`;
+      assertPublicationCanReauthorize(priorAuthorization?.authorization_status, priorAuthorization?.revoked_at);
       const existing = await sql<{ id: string }>`select id from loop_titles where bridge_title_id=${title.id} limit 1`;
       const loopTitleId = existing[0]?.id ?? randomUUID();
 
