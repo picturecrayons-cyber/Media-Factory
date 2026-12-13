@@ -3,31 +3,16 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { authorizeLanguagePackage, createLanguageRight, createLicensePackage, listLanguageRights, listLicensePackages } from "@/lib/bridge/multilingual-rights";
-import { createLicenseOrder, verifyLicensePayment } from "@/lib/bridge/payments";
 import { hasPermission } from "@/lib/bridge/rbac";
 import type { BridgeActor } from "@/lib/bridge/session";
 
 type Props = { titleId: string; actor: BridgeActor };
-type RzCtor = new (opts: { key: string; amount: number; currency: string; order_id: string; handler: (res: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => void }) => { open: () => void };
-
 function csv(value: string) {
   return value.split(",").map((v) => v.trim()).filter(Boolean);
 }
 
 function toIso(value: string) {
   return value ? new Date(value).toISOString() : null;
-}
-
-function loadRazorpay(): Promise<RzCtor> {
-  return new Promise((resolve, reject) => {
-    const w = window as unknown as { Razorpay?: RzCtor };
-    if (w.Razorpay) return resolve(w.Razorpay);
-    const s = document.createElement("script");
-    s.src = "https://checkout.razorpay.com/v1/checkout.js";
-    s.onload = () => w.Razorpay ? resolve(w.Razorpay) : reject(new Error("Razorpay checkout missing"));
-    s.onerror = () => reject(new Error("Razorpay checkout failed to load"));
-    document.head.appendChild(s);
-  });
 }
 
 export function MultilingualRightsPanel({ titleId, actor }: Props) {
@@ -91,25 +76,6 @@ export function MultilingualRightsPanel({ titleId, actor }: Props) {
     onError: (e) => toast(e instanceof Error ? e.message : "Could not create package"),
   });
 
-  async function buyPackage(packageId: string) {
-    try {
-      const created = await createLicenseOrder({ data: { titleId, packageId, idempotencyKey: "pkg-" + packageId } });
-      const Razorpay = await loadRazorpay();
-      await new Promise<void>((resolve, reject) => {
-        const checkout = new Razorpay({
-          key: created.keyId, amount: created.amountPaise, currency: created.currency, order_id: created.orderId,
-          handler: (res) => void verifyLicensePayment({ data: {
-            orderId: res.razorpay_order_id, paymentId: res.razorpay_payment_id, signature: res.razorpay_signature,
-          }}).then(() => resolve()).catch(reject),
-        });
-        checkout.open();
-      });
-      toast("Package payment captured");
-      void qc.invalidateQueries({ queryKey: ["bridge-language-packages", titleId] });
-    } catch (e) {
-      toast(e instanceof Error ? e.message : "Package payment did not complete");
-    }
-  }
 
   return (
     <section className="space-y-5 rounded-2xl border border-line bg-surface p-5 sm:p-6">
@@ -166,7 +132,7 @@ export function MultilingualRightsPanel({ titleId, actor }: Props) {
       {packages.length ? (
         <div className="space-y-2">
           <h3 className="font-semibold">Buyer packages</h3>
-          {packages.map((p) => <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-4"><div><p className="font-medium">{p.name}</p><p className="text-sm text-muted">{p.languages.join(", ")} · {p.territories.join(", ")} · {p.media.join(", ")} · {p.exclusivity}</p></div><div className="flex items-center gap-3"><span className="text-sm font-semibold">₹{(p.pricePaise / 100).toLocaleString("en-IN")}</span>{actor.accountType === "buyer" && p.status === "READY" ? <Button type="button" onClick={() => void buyPackage(p.id)}>License package</Button> : canPackage && p.status === "LICENSED" && p.deliveryStatus !== "AUTHORIZED" ? <Button type="button" disabled={authorizePackage.isPending} onClick={() => authorizePackage.mutate(p.id)}>Authorize Loop delivery</Button> : <span className="text-xs text-muted">{p.status} · delivery {p.deliveryStatus}</span>}</div></div>)}
+          {packages.map((p) => <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-4"><div><p className="font-medium">{p.name}</p><p className="text-sm text-muted">{p.languages.join(", ")} · {p.territories.join(", ")} · {p.media.join(", ")} · {p.exclusivity}</p></div><div className="flex items-center gap-3"><span className="text-sm font-semibold">₹{(p.pricePaise / 100).toLocaleString("en-IN")}</span>{actor.accountType === "buyer" && p.status === "READY" ? <span className="rounded-full border border-line px-3 py-1.5 text-xs text-muted">Negotiated terms · enquiry only</span> : canPackage && p.status === "LICENSED" && p.deliveryStatus !== "AUTHORIZED" ? <Button type="button" disabled={authorizePackage.isPending} onClick={() => authorizePackage.mutate(p.id)}>Authorize Loop delivery</Button> : <span className="text-xs text-muted">{p.status} · delivery {p.deliveryStatus}</span>}</div></div>)}
         </div>
       ) : null}
     </section>
