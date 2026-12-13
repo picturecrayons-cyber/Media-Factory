@@ -22,10 +22,11 @@ function harness(
   },
   licenseAvailable = true,
   commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+  titleId = "title-1",
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
-    id: "title-1",
+    id: titleId,
     slug: "film",
     name: "Film",
     status: "LICENSED",
@@ -251,7 +252,10 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
     { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "wrong-version" },
   ];
   for (const commercialTerms of invalidSnapshots) {
-    const h = harness([grant], true, false, undefined, true, commercialTerms);
+    const h = harness(
+      [grant], true, false, undefined, true, commercialTerms,
+      "cb8c141dc72d727a53a4f35d8851e100",
+    );
     await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
     assert.equal(h.writes.length, 0);
   }
