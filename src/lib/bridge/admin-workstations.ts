@@ -45,42 +45,101 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
     const actor = await actorFor(context.userId);
     if (!actor.internalRole) throw new Error("Forbidden");
     const sql = await getSql();
-    const rows = await sql<{ id: string; status: string }>`select id, status from bridge_titles where id = ${data.titleId} limit 1`;
-    const title = rows[0];
-    if (!title) throw new Error("Title not found");
-    let next: string | null = null;
-    let action = "admin.review";
-    if (data.decision === "ACCEPT") {
-      assertPermission(actor, "title.advance_upload");
-      if (title.status !== "PREPARING") throw new Error("Submission is not awaiting acceptance");
-      next = "QC_REVIEW"; action = "submission.accept";
-    } else if (data.decision === "PASS") {
-      assertPermission(actor, "title.qc_review");
-      if (title.status !== "QC_REVIEW") throw new Error("Title is not in QC review");
-      next = "RIGHTS_REVIEW"; action = "qc.pass";
-    } else if (data.decision === "FAIL") {
-      assertPermission(actor, "title.qc_review");
-      if (title.status !== "QC_REVIEW") throw new Error("Title is not in QC review");
-      await sql`insert into bridge_qc_cases (title_id, status, reviewer_findings, reviewed_by, reviewed_at) values (${title.id}, 'FAILED', ${JSON.stringify(data.notes ? [{ note: data.notes }] : [])}::jsonb, ${actor.userId}, now())`;
-      await writeAudit({ actorUserId: actor.userId, action: "qc.fail", entityType: "bridge_title", entityId: title.id, metadata: { notes: data.notes ?? null } });
-      return { ok: true, status: "QC_REVIEW" };
-    } else if (data.decision === "APPROVE") {
-      assertPermission(actor, "title.rights_review");
-      if (title.status !== "RIGHTS_REVIEW") throw new Error("Title is not in rights review");
-      next = "LICENSING_READY"; action = "rights.approve";
-    } else {
-      assertPermission(actor, "title.rights_review");
-      if (title.status !== "RIGHTS_REVIEW") throw new Error("Title is not in rights review");
-      await sql`insert into bridge_legal_cases (title_id, status, evidence, reviewed_by, reviewed_at) values (${title.id}, 'REJECTED', ${JSON.stringify(data.notes ? [{ note: data.notes }] : [])}::jsonb, ${actor.userId}, now())`;
-      await writeAudit({ actorUserId: actor.userId, action: "rights.reject", entityType: "bridge_title", entityId: title.id, metadata: { notes: data.notes ?? null } });
-      return { ok: true, status: "RIGHTS_REVIEW" };
-    }
-    await sql`update bridge_titles set status = ${next}, updated_at = now() where id = ${title.id}`;
-    await sql`insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note) values (${title.id}, ${title.status}, ${next}, ${actor.userId}, ${data.notes ?? null})`;
-    if (data.decision === "PASS") await sql`insert into bridge_qc_cases (title_id, status, reviewer_findings, reviewed_by, reviewed_at) values (${title.id}, 'PASSED', ${JSON.stringify(data.notes ? [{ note: data.notes }] : [])}::jsonb, ${actor.userId}, now())`;
-    if (data.decision === "APPROVE") await sql`insert into bridge_legal_cases (title_id, status, evidence, reviewed_by, reviewed_at) values (${title.id}, 'APPROVED', ${JSON.stringify(data.notes ? [{ note: data.notes }] : [])}::jsonb, ${actor.userId}, now())`;
-    await writeAudit({ actorUserId: actor.userId, action, entityType: "bridge_title", entityId: title.id, metadata: { from: title.status, to: next, notes: data.notes ?? null } });
-    return { ok: true, status: next };
+
+    const outcome = await sql.transaction(async (tx) => {
+      // Serialize competing reviewer actions for the same title.
+      const rows = await tx<{ id: string; name: string; status: string; owner_user_id: string }>`
+        select id, name, status, owner_user_id
+        from bridge_titles where id = ${data.titleId} for update
+      `;
+      const title = rows[0];
+      if (!title) throw new Error("Title not found");
+
+      let next: string | null = null;
+      let action = "admin.review";
+      let queueTable: "qc" | "legal" | null = null;
+      let queueStatus: string | null = null;
+
+      if (data.decision === "ACCEPT") {
+        assertPermission(actor, "title.advance_upload");
+        if (title.status !== "PREPARING") throw new Error("Submission is not awaiting acceptance");
+        next = "QC_REVIEW"; action = "submission.accept";
+      } else if (data.decision === "PASS") {
+        assertPermission(actor, "title.qc_review");
+        if (title.status !== "QC_REVIEW") throw new Error("Title is not in QC review");
+        next = "RIGHTS_REVIEW"; action = "qc.pass"; queueTable = "qc"; queueStatus = "PASSED";
+      } else if (data.decision === "FAIL") {
+        assertPermission(actor, "title.qc_review");
+        if (title.status !== "QC_REVIEW") throw new Error("Title is not in QC review");
+        action = "qc.fail"; queueTable = "qc"; queueStatus = "FAILED";
+      } else if (data.decision === "APPROVE") {
+        assertPermission(actor, "title.rights_review");
+        if (title.status !== "RIGHTS_REVIEW") throw new Error("Title is not in rights review");
+        next = "LICENSING_READY"; action = "rights.approve"; queueTable = "legal"; queueStatus = "APPROVED";
+      } else {
+        assertPermission(actor, "title.rights_review");
+        if (title.status !== "RIGHTS_REVIEW") throw new Error("Title is not in rights review");
+        action = "rights.reject"; queueTable = "legal"; queueStatus = "REJECTED";
+      }
+
+      if (next) {
+        const changed = await tx<{ id: string }>`
+          update bridge_titles set status = ${next}, updated_at = now()
+          where id = ${title.id} and status = ${title.status}
+          returning id
+        `;
+        if (!changed[0]) throw new Error("Title status changed; refresh and retry");
+        await tx`
+          insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note)
+          values (${title.id}, ${title.status}, ${next}, ${actor.userId}, ${data.notes ?? null})
+        `;
+      }
+
+      const findings = JSON.stringify(data.notes ? [{ note: data.notes }] : []);
+      if (queueTable === "qc") {
+        await tx`
+          insert into bridge_qc_cases (title_id, status, reviewer_findings, reviewed_by, reviewed_at)
+          values (${title.id}, ${queueStatus}, ${findings}::jsonb, ${actor.userId}, now())
+        `;
+      } else if (queueTable === "legal") {
+        await tx`
+          insert into bridge_legal_cases (title_id, status, evidence, reviewed_by, reviewed_at)
+          values (${title.id}, ${queueStatus}, ${findings}::jsonb, ${actor.userId}, now())
+        `;
+      }
+
+      await writeAudit({
+        actorUserId: actor.userId,
+        action,
+        entityType: "bridge_title",
+        entityId: title.id,
+        metadata: { from: title.status, to: next ?? title.status, decision: data.decision, notes: data.notes ?? null },
+      }, tx);
+
+      // Queue a deduplicated email in the same transaction; delivery remains async.
+      const recipients = await tx<{ email: string }>`
+        select email from bridge_profiles
+        where user_id = ${title.owner_user_id} and email_verified = true and email is not null
+        limit 1
+      `;
+      if (recipients[0]?.email) {
+        const visibleStatus = next ?? title.status;
+        await tx`
+          insert into bridge_notification_outbox
+            (event_key, recipient_email, subject, text_body)
+          values (
+            ${`title-review:${title.id}:${action}:${visibleStatus}`},
+            ${recipients[0].email},
+            ${`Crayons Bridge update: ${title.name}`},
+            ${`Your title "${title.name}" has a workflow update. Current status: ${visibleStatus}. Please sign in to Bridge for details.`}
+          )
+          on conflict (event_key) do nothing
+        `;
+      }
+      return { status: next ?? title.status, action };
+    });
+
+    return { ok: true, status: outcome.status, action: outcome.action };
   });
 
 const gateInput = z.object({
@@ -98,49 +157,68 @@ export const setBuyerPublicationGate = createServerFn({ method: "POST" })
     if (!actor.internalRole) throw new Error("Forbidden");
     assertPermission(actor, "title.approve");
     const sql = await getSql();
-    const rows = await sql<{ id: string }>`select id from bridge_titles where id = ${data.titleId} limit 1`;
-    if (!rows[0]) throw new Error("Title not found");
 
-    const value = data.decision === "PASS"
-      ? ({OTT:"READY",PACKAGING:"COMPLETE",CURATION:"APPROVED",DELIVERY:"READY"} as const)[data.gate]
-      : data.decision === "REVOKE" && data.gate === "DELIVERY" ? "REVOKED"
-      : "HOLD";
+    const result = await sql.transaction(async (tx) => {
+      const rows = await tx<{ id: string; name: string; owner_user_id: string }>`
+        select id, name, owner_user_id from bridge_titles
+        where id = ${data.titleId} for update
+      `;
+      const title = rows[0];
+      if (!title) throw new Error("Title not found");
 
-    await sql`
-      insert into bridge_title_gate_certifications (title_id, ott_preparation_status, packaging_status, curation_status, delivery_status, updated_by, evidence, updated_at)
-      values (${data.titleId}, 'HOLD', 'HOLD', 'HOLD', 'HOLD', ${actor.userId}, ${JSON.stringify({[data.gate]:{decision:data.decision,notes:data.notes??null,actor:actor.userId,at:new Date().toISOString()}})}::jsonb, now())
-      on conflict (title_id) do nothing
-    `;
-    const gateEvidence = JSON.stringify({
-      [data.gate]: {
-        decision: data.decision,
-        notes: data.notes ?? null,
-        actor: actor.userId,
-        at: new Date().toISOString(),
-      },
+      const value = data.decision === "PASS"
+        ? ({OTT:"READY",PACKAGING:"COMPLETE",CURATION:"APPROVED",DELIVERY:"READY"} as const)[data.gate]
+        : data.decision === "REVOKE" && data.gate === "DELIVERY" ? "REVOKED"
+        : "HOLD";
+      const gateEvidence = JSON.stringify({
+        [data.gate]: { decision: data.decision, notes: data.notes ?? null, actor: actor.userId, at: new Date().toISOString() },
+      });
+
+      await tx`
+        insert into bridge_title_gate_certifications
+          (title_id, ott_preparation_status, packaging_status, curation_status, delivery_status, updated_by, evidence, updated_at)
+        values (${data.titleId}, 'HOLD', 'HOLD', 'HOLD', 'HOLD', ${actor.userId}, ${gateEvidence}::jsonb, now())
+        on conflict (title_id) do nothing
+      `;
+      if (data.gate === "OTT") {
+        await tx`update bridge_title_gate_certifications set ott_preparation_status=${value}, updated_by=${actor.userId}, evidence=evidence || ${gateEvidence}::jsonb, updated_at=now() where title_id=${data.titleId}`;
+      } else if (data.gate === "PACKAGING") {
+        await tx`update bridge_title_gate_certifications set packaging_status=${value}, updated_by=${actor.userId}, evidence=evidence || ${gateEvidence}::jsonb, updated_at=now() where title_id=${data.titleId}`;
+      } else if (data.gate === "CURATION") {
+        await tx`update bridge_title_gate_certifications set curation_status=${value}, updated_by=${actor.userId}, evidence=evidence || ${gateEvidence}::jsonb, updated_at=now() where title_id=${data.titleId}`;
+      } else {
+        await tx`update bridge_title_gate_certifications set delivery_status=${value}, updated_by=${actor.userId}, evidence=evidence || ${gateEvidence}::jsonb, updated_at=now() where title_id=${data.titleId}`;
+      }
+
+      const action = `buyer_gate.${data.gate.toLowerCase()}.${data.decision.toLowerCase()}`;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action,
+        entityType: "bridge_title",
+        entityId: data.titleId,
+        metadata: { gate: data.gate, decision: data.decision, notes: data.notes ?? null },
+      }, tx);
+
+      const result = await tx<{ ok: boolean }>`select public.bridge_title_buyer_visibility(${data.titleId}) as ok`;
+      const recipients = await tx<{ email: string }>`
+        select email from bridge_profiles
+        where user_id = ${title.owner_user_id} and email_verified = true and email is not null
+        limit 1
+      `;
+      if (recipients[0]?.email) {
+        await tx`
+          insert into bridge_notification_outbox (event_key, recipient_email, subject, text_body)
+          values (
+            ${`buyer-gate:${data.titleId}:${data.gate}:${data.decision}:${value}`},
+            ${recipients[0].email},
+            ${`Crayons Bridge review update: ${title.name}`},
+            ${`The ${data.gate} gate was marked ${data.decision}. Sign in to Bridge to review the current status.`}
+          )
+          on conflict (event_key) do nothing
+        `;
+      }
+      return { publishable: result[0]?.ok === true, action };
     });
-    if (data.gate === "OTT") {
-      await sql`update bridge_title_gate_certifications
-        set ott_preparation_status=${value}, updated_by=${actor.userId},
-            evidence=evidence || ${gateEvidence}::jsonb, updated_at=now()
-        where title_id=${data.titleId}`;
-    } else if (data.gate === "PACKAGING") {
-      await sql`update bridge_title_gate_certifications
-        set packaging_status=${value}, updated_by=${actor.userId},
-            evidence=evidence || ${gateEvidence}::jsonb, updated_at=now()
-        where title_id=${data.titleId}`;
-    } else if (data.gate === "CURATION") {
-      await sql`update bridge_title_gate_certifications
-        set curation_status=${value}, updated_by=${actor.userId},
-            evidence=evidence || ${gateEvidence}::jsonb, updated_at=now()
-        where title_id=${data.titleId}`;
-    } else {
-      await sql`update bridge_title_gate_certifications
-        set delivery_status=${value}, updated_by=${actor.userId},
-            evidence=evidence || ${gateEvidence}::jsonb, updated_at=now()
-        where title_id=${data.titleId}`;
-    }
-    await writeAudit({actorUserId:actor.userId,action:`buyer_gate.${data.gate.toLowerCase()}.${data.decision.toLowerCase()}`,entityType:"bridge_title",entityId:data.titleId,metadata:{gate:data.gate,decision:data.decision,notes:data.notes??null}});
-    const result=await sql<{ok:boolean}>`select public.bridge_title_buyer_visibility(${data.titleId}) as ok`;
-    return {ok:true,gate:data.gate,decision:data.decision,publishable:result[0]?.ok===true};
+
+    return { ok: true, gate: data.gate, decision: data.decision, publishable: result.publishable };
   });
