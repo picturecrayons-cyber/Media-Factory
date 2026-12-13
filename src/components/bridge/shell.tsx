@@ -90,6 +90,7 @@ export function BridgeShell({ actor, title, children }: { actor: BridgeActor; ti
         </div>
         <nav aria-label="Mobile primary navigation" className="flex gap-1 overflow-x-auto border-t border-line px-4 py-2 md:hidden">
           {navigationFor(actor).map((item) => <NavLink key={item.to} item={item} />)}
+          <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="bridge-nav-item whitespace-nowrap">Open Loop ↗</a>
         </nav>
       </header>
       <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
