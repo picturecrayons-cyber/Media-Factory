@@ -2,7 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { assessTitleWorkspaceReadiness } from "./title-workspace-readiness.ts";
 
+const JANANAM = "cb8c141dc72d727a53a4f35d8851e100";
+const PRANAYAM_TELUGU = "f15e0a5385aaf8365f6ad730de747da0";
+const MALAYALAKKARA = "858f0ec5a11bc9acd2e9c20266541a3a";
+
 const base = {
+  titleId: PRANAYAM_TELUGU,
   titleLanguage: "Telugu",
   masterKey: "master-1",
   qc: { status: "PASSED", reviewer_findings: [{ masterKey: "master-1" }] },
@@ -24,9 +29,45 @@ const base = {
   verifiedSuperAdminApproval: true,
 };
 
-test("lifecycle is not an input to readiness; valid complete evidence may pass", () => {
+test("lifecycle is not an input to readiness; complete title-specific evidence may pass", () => {
   const result = assessTitleWorkspaceReadiness(base);
   assert.deepEqual(result, { qc: "PASS", rights: "PASS", licensing: "PASS", publish: "PASS", reasons: [] });
+});
+
+test("Jananam alone requires the specific 80:20 TVOD terms", () => {
+  const jananam = assessTitleWorkspaceReadiness({
+    ...base,
+    titleId: JANANAM,
+    titleLanguage: "Malayalam",
+    grants: [{ ...base.grants[0], languages: ["Malayalam"] }],
+    licenses: [{ ...base.licenses[0], rights_grant_id: "grant-1" }],
+  });
+  assert.equal(jananam.rights, "PASS");
+  const wrongTerms = assessTitleWorkspaceReadiness({
+    ...base,
+    titleId: JANANAM,
+    titleLanguage: "Malayalam",
+    grants: [{ ...base.grants[0], languages: ["Malayalam"], evidence: [{ commercialTerms: { rightsOwnerSharePct: 79, distributorSharePct: 21, exploitationModel: "TVOD" } }] }],
+  });
+  assert.equal(wrongTerms.rights, "BLOCKED");
+});
+
+test("Pranayam Telugu accepts its own evidenced 79:21 terms without inheriting Jananam's split", () => {
+  const result = assessTitleWorkspaceReadiness({
+    ...base,
+    grants: [{ ...base.grants[0], evidence: [{ commercialTerms: { rightsOwnerSharePct: 79, distributorSharePct: 21, exploitationModel: "TVOD" } }] }],
+  });
+  assert.equal(result.rights, "PASS");
+});
+
+test("Malayalakkara accepts its own evidenced commercial terms without inheriting Jananam's split", () => {
+  const result = assessTitleWorkspaceReadiness({
+    ...base,
+    titleId: MALAYALAKKARA,
+    titleLanguage: "Malayalam",
+    grants: [{ ...base.grants[0], languages: ["Malayalam"], evidence: [{ commercialTerms: { rightsOwnerSharePct: 70, distributorSharePct: 30, exploitationModel: "TVOD" } }] }],
+  });
+  assert.equal(result.rights, "PASS");
 });
 
 test("Telugu title with Malayalam grant is blocked", () => {
@@ -35,9 +76,11 @@ test("Telugu title with Malayalam grant is blocked", () => {
   assert.equal(result.publish, "BLOCKED");
 });
 
-test("79:21 grant terms are blocked", () => {
-  const result = assessTitleWorkspaceReadiness({ ...base, grants: [{ ...base.grants[0], evidence: [{ commercialTerms: { rightsOwnerSharePct: 79, distributorSharePct: 21 } }] }] });
-  assert.equal(result.rights, "BLOCKED");
+test("missing commercial terms or invalid split is blocked for every title", () => {
+  const missing = assessTitleWorkspaceReadiness({ ...base, grants: [{ ...base.grants[0], evidence: [] }] });
+  assert.equal(missing.rights, "BLOCKED");
+  const invalid = assessTitleWorkspaceReadiness({ ...base, grants: [{ ...base.grants[0], evidence: [{ commercialTerms: { rightsOwnerSharePct: 79, distributorSharePct: 20, exploitationModel: "TVOD" } }] }] });
+  assert.equal(invalid.rights, "BLOCKED");
 });
 
 test("missing agreement or ownership evidence blocks rights", () => {
