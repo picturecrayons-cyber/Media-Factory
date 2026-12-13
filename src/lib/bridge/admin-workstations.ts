@@ -6,6 +6,7 @@ import { assertPermission, canAccessAdminWorkstations } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
+import { verifyObject } from "./oci-object-storage.server.ts";
 
 async function actorFor(userId: string) {
   assertNotDevUser(userId);
@@ -18,7 +19,7 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
     const actor = await actorFor(context.userId);
     if (!canAccessAdminWorkstations(actor)) throw new Error("Forbidden");
     const sql = await getSql();
-    const [titles, assets, assetVersions, qc, legal, rights, packages, publications, audit] = await Promise.all([
+    const [titles, assets, assetVersions, qc, legal, rights, packages, publications, audit, documentsRaw, ownerSubmissions, ownerSubmissionEvents] = await Promise.all([
       sql`select id, name, owner_user_id, owner_account_type, status, language, updated_at from bridge_titles order by updated_at desc limit 200`,
       sql`select id, title_id, kind, s3_key, content_type, byte_size, created_at from bridge_assets order by created_at desc limit 300`,
       sql`select id, title_id, asset_group, asset_type, version, language, codec, s3_key, processing_state, created_at from bridge_asset_versions order by created_at desc limit 300`,
@@ -28,8 +29,34 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
       sql`select id, title_id, destination, package_version, rights_grant_id, qc_case_id, legal_case_id, readiness_state, authorized_by, authorized_at, created_at, commercial_model, distributor_exclusivity, revenue_share_percent from bridge_destination_packages order by created_at desc limit 200`,
       sql`select id, bridge_title_id, loop_title_id, authorization_status, territories, languages, exploitation_models, window_start, window_end, approved_by, approved_at, revoked_at, updated_at from bridge_loop_publications order by updated_at desc limit 200`,
       sql`select id, actor_user_id, action, entity_type, entity_id, metadata, created_at from bridge_audit_logs order by created_at desc limit 200`,
+      sql`with candidates as (
+        select d.id as document_id, t.id as title_id from bridge_creator_documents d join bridge_titles t on t.owner_user_id = d.owner_user_id
+        union select l.document_id, l.title_id from bridge_title_document_links l
+      )
+      select d.id, d.owner_user_id, d.owner_account_type, d.owner_organization_id, d.document_type, d.file_name, d.content_type, d.byte_size, d.storage_key, d.status, d.verified_at, d.revoked_at, d.created_at, t.id as title_id, t.name as title_name, t.owner_account_type as title_owner_account_type, t.owner_organization_id as title_owner_organization_id, l.id as link_id, l.evidence_type, l.linked_by, l.created_at as linked_at
+      from candidates c join bridge_creator_documents d on d.id = c.document_id join bridge_titles t on t.id = c.title_id
+      left join bridge_title_document_links l on l.document_id = d.id and l.title_id = t.id order by d.created_at desc limit 300`,
+      sql`select id, title_id, owner_user_id, owner_organization_id, details, submission_status, submitted_at, submitted_by, updated_by, created_at, updated_at from bridge_title_owner_submissions order by updated_at desc limit 200`,
+      sql`select id, title_id, submission_kind, action, from_status, to_status, actor_user_id, reason, created_at from bridge_owner_submission_events order by created_at desc limit 300`,
     ]);
-    return JSON.parse(JSON.stringify({ titles, assets, assetVersions, qc, legal, rights, packages, publications, audit }, (_, value) => typeof value === "bigint" ? value.toString() : value));
+    const storageChecksEnabled = process.env.VERCEL_ENV === "preview" && process.env.BRIDGE_STORAGE_ENVIRONMENT === "testing";
+    const documents = await Promise.all(documentsRaw.map(async (document: any) => {
+      let storageStatus: "AVAILABLE" | "MISSING" | "MISMATCH" | "UNAVAILABLE" | "NOT_CHECKED" = "NOT_CHECKED";
+      let storageByteSize: number | null = null;
+      if (storageChecksEnabled) {
+        try {
+          const object = await verifyObject(document.storage_key, document.content_type);
+          storageByteSize = object.byteSize;
+          storageStatus = document.byte_size != null && Number(document.byte_size) !== object.byteSize ? "MISMATCH" : "AVAILABLE";
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "";
+          storageStatus = message.includes("(404)") ? "MISSING" : "UNAVAILABLE";
+        }
+      }
+      const { storage_key: _storageKey, ...safeDocument } = document;
+      return { ...safeDocument, storageStatus, storageByteSize };
+    }));
+    return JSON.parse(JSON.stringify({ titles, assets, assetVersions, qc, legal, rights, packages, publications, audit, documents, ownerSubmissions, ownerSubmissionEvents, storageChecksEnabled }, (_, value) => typeof value === "bigint" ? value.toString() : value));
   });
 
 const reviewInput = z.object({
