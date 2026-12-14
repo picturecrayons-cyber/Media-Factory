@@ -17,7 +17,12 @@ export type RightsAssessmentLicense = {
   approved_term_type?: string | null; approved_third_party_distribution_policy?: string | null;
   effective_at?: string | Date | null; expires_at?: string | Date | null;
 };
-export type RightsAssessmentLegal = { status: string; evidence?: Array<{ grantId?: string; note?: string }> | null } | null;
+export type RightsAssessmentLegal = {
+  status: string;
+  evidence?: Array<{ grantId?: string; note?: string }> | null;
+  reviewer_role?: string | null;
+  reviewer_email_verified?: boolean | null;
+} | null;
 
 const upper = (value: unknown) => typeof value === "string" ? value.trim().toUpperCase() : "";
 const timestamp = (value: string | Date | null | undefined) => {
@@ -168,7 +173,11 @@ export function assessRightsReadiness(input: {
         reasons.push("Approved licence scope or third-party distribution policy is incomplete.");
     }
 
-    const reviewerApproved = upper(input.legal?.status) === "APPROVED" && legalGrantIds.includes(grant.id);
+    const reviewerApproved =
+      upper(input.legal?.status) === "APPROVED" &&
+      legalGrantIds.includes(grant.id) &&
+      upper(input.legal?.reviewer_role) === "LEGAL_REVIEWER" &&
+      input.legal?.reviewer_email_verified === true;
     if (!reviewerApproved) reasons.push("Independent legal reviewer approval is not recorded for this exact grant.");
 
     const evidenceVerified = languageMatches && worldwide && nonExclusive && validDates &&
