@@ -337,9 +337,20 @@ export const issueMarketplaceQuotation = createServerFn({ method: "POST" })
       from bridge_marketplace_enquiries e
       left join bridge_creator_film_listings f on f.id = e.film_listing_id
       left join bridge_creator_service_listings s on s.id = e.service_listing_id
+      left join bridge_titles t on t.id = f.title_id
       where e.id = ${data.enquiryId}::uuid
         and e.enquiry_status in ('SUBMITTED','ACKNOWLEDGED','IN_DISCUSSION')
-        and (f.creator_user_id = ${actor.userId} or s.creator_user_id = ${actor.userId})
+        and (
+          (f.creator_user_id = ${actor.userId} and (
+            t.owner_user_id = ${actor.userId}
+            or (t.owner_account_type='studio' and exists (
+              select 1 from bridge_organization_memberships m
+              where m.organization_id=t.owner_organization_id
+                and m.user_id=${actor.userId} and m.status='active'
+            ))
+          ))
+          or s.creator_user_id = ${actor.userId}
+        )
       limit 1
     `;
     if (!rows[0]) throw new Error("Enquiry not found or this account does not own the listed offer.");
