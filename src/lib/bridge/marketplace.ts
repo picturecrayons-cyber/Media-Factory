@@ -38,8 +38,21 @@ export const createCreatorFilmListing = createServerFn({ method: "POST" })
     const owned = await sql<{ id: string }>`
       select id from bridge_titles
       where id = ${data.titleId}
-        and owner_user_id = ${actor.userId}
-        and owner_account_type = ${actor.accountType}
+        and (
+          (owner_user_id = ${actor.userId} and owner_account_type = ${actor.accountType})
+          or (
+            ${actor.accountType} = 'studio'
+            and owner_account_type = 'studio'
+            and owner_organization_id = ${actor.organizationId ?? null}
+            and ${actor.organizationId ?? null} is not null
+            and exists (
+              select 1 from bridge_organization_memberships m
+              where m.organization_id = bridge_titles.owner_organization_id
+                and m.user_id = ${actor.userId}
+                and m.status = 'active'
+            )
+          )
+        )
       limit 1
     `;
     if (!owned[0]) throw new Error("You can only list a title owned by your verified Creator account.");
@@ -205,7 +218,19 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
         }
         const gates = await sql<{ eligible: boolean }>`
           select (
-            t.owner_user_id = l.creator_user_id
+            (
+              t.owner_user_id = l.creator_user_id
+              or (
+                t.owner_account_type = 'studio'
+                and t.owner_organization_id is not null
+                and exists (
+                  select 1 from bridge_organization_memberships m
+                  where m.organization_id = t.owner_organization_id
+                    and m.user_id = l.creator_user_id
+                    and m.status = 'active'
+                )
+              )
+            )
             and t.status = 'LICENSING_READY'
             and exists (select 1 from bridge_legal_cases c where c.title_id = t.id and c.status = 'APPROVED')
             and exists (select 1 from bridge_rights_grants g where g.title_id = t.id and g.status = 'VALID' and g.languages @> ARRAY[t.language]::text[])
