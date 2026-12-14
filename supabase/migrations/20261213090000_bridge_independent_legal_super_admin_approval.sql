@@ -57,6 +57,47 @@ before insert or update
 on public.bridge_legal_evidence_reviews
 for each row execute function public.bridge_enforce_legal_evidence_review_independence();
 
+create or replace function public.bridge_enforce_legal_case_reviewer_independence()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  reviewer_role text;
+  reviewer_email_verified boolean;
+begin
+  if new.status not in ('APPROVED','REJECTED') then
+    return new;
+  end if;
+
+  select internal_role, email_verified into reviewer_role, reviewer_email_verified
+  from public.bridge_profiles
+  where user_id = new.reviewed_by;
+
+  if reviewer_role is distinct from 'legal_reviewer' or reviewer_email_verified is distinct from true then
+    raise exception 'Only a verified Legal Reviewer may record a legal case decision';
+  end if;
+
+  if not exists (
+    select 1 from public.bridge_rights_grants g
+    where g.title_id = new.title_id
+      and g.id::text = new.evidence->0->>'grantId'
+      and g.status = 'DRAFT'
+      and g.created_by::text <> new.reviewed_by
+  ) then
+    raise exception 'Legal case decision must reference a title-matched DRAFT grant created by another user';
+  end if;
+  return new;
+end;
+$function$;
+
+drop trigger if exists bridge_legal_case_reviewer_independence on public.bridge_legal_cases;
+create trigger bridge_legal_case_reviewer_independence
+before insert or update
+on public.bridge_legal_cases
+for each row execute function public.bridge_enforce_legal_case_reviewer_independence();
+
 create or replace function public.bridge_enforce_separate_super_admin_license_approval()
 returns trigger
 language plpgsql
@@ -68,7 +109,21 @@ declare
   approver_email_verified boolean;
 begin
   if new.status not in ('APPROVED','AUTHORIZED') then
-    return new;
+    if not exists (
+    select 1
+    from public.bridge_legal_cases lc
+    join public.bridge_profiles reviewer on reviewer.user_id = lc.reviewed_by
+    where lc.title_id = new.title_id
+      and lc.status = 'APPROVED'
+      and lc.evidence @> jsonb_build_array(jsonb_build_object('grantId', new.rights_grant_id::text))
+      and reviewer.internal_role = 'legal_reviewer'
+      and reviewer.email_verified is true
+      and lc.reviewed_by <> new.approved_by::text
+  ) then
+    raise exception 'An independent verified Legal Reviewer must approve this exact rights grant before Super Admin licence approval';
+  end if;
+
+  return new;
   end if;
 
   select internal_role, email_verified into approver_role, approver_email_verified
@@ -122,6 +177,8 @@ for each row execute function public.bridge_enforce_separate_super_admin_license
 
 revoke all on function public.bridge_enforce_legal_evidence_review_independence() from public, anon, authenticated;
 grant execute on function public.bridge_enforce_legal_evidence_review_independence() to service_role;
+revoke all on function public.bridge_enforce_legal_case_reviewer_independence() from public, anon, authenticated;
+grant execute on function public.bridge_enforce_legal_case_reviewer_independence() to service_role;
 revoke all on function public.bridge_enforce_separate_super_admin_license_approval() from public, anon, authenticated;
 grant execute on function public.bridge_enforce_separate_super_admin_license_approval() to service_role;
 
@@ -157,6 +214,7 @@ join public.bridge_title_license_destinations ld on ld.license_id=tl.id and ld.t
 join public.bridge_destination_packages dp on dp.title_id=p.bridge_title_id and dp.destination='CRAYONS_LOOP' and dp.rights_grant_id=g.id and dp.readiness_state in ('AUTHORIZED','DELIVERED') and dp.authorized_by is not null and dp.authorized_at is not null
 join public.bridge_qc_cases q on q.id=dp.qc_case_id and q.title_id=p.bridge_title_id and q.status='PASSED'
 join public.bridge_legal_cases lc on lc.id=dp.legal_case_id and lc.title_id=p.bridge_title_id and lc.status='APPROVED'
+join public.bridge_profiles legal_reviewer on legal_reviewer.user_id=lc.reviewed_by and legal_reviewer.internal_role='legal_reviewer' and legal_reviewer.email_verified is true
 join public.bridge_creator_documents ad on ad.id=tl.agreement_document_id and ad.status='VERIFIED' and ad.revoked_at is null
 where lower(p.authorization_status)='authorized' and p.approved_at is not null and p.revoked_at is null and p.window_start is not null and p.window_start<=now()
  and ((tl.approved_term_type='PERPETUAL' and tl.expires_at is null and g.window_end is null and p.window_end is null)
