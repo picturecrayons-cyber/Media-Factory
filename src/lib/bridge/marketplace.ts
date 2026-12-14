@@ -243,7 +243,7 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
                 select c.status,c.reviewed_by
                 from bridge_legal_cases c
                 where c.title_id=t.id
-                order by c.reviewed_at desc nulls last,c.created_at desc
+                order by c.created_at desc,c.reviewed_at desc nulls last
                 limit 1
               ) latest_case
               join bridge_profiles lr on lr.user_id=latest_case.reviewed_by
