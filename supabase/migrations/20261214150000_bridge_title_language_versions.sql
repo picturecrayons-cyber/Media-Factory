@@ -26,7 +26,6 @@ as $$
 declare
   original_row public.bridge_titles%rowtype;
   version_row public.bridge_titles%rowtype;
-  cycle_found boolean;
 begin
   select * into original_row from public.bridge_titles where id = new.original_title_id;
   select * into version_row from public.bridge_titles where id = new.version_title_id;
@@ -39,6 +38,9 @@ begin
      or original_row.owner_organization_id is distinct from version_row.owner_organization_id then
     raise exception 'Language versions must have identical ownership';
   end if;
+  if coalesce(original_row.original_language, original_row.language) <> original_row.language then
+    raise exception 'Only an original-language title can anchor language versions';
+  end if;
   if original_row.language = version_row.language then
     raise exception 'Language versions must have different catalogue languages';
   end if;
@@ -49,17 +51,11 @@ begin
     raise exception 'Relationship language metadata must match the canonical title records';
   end if;
 
-  with recursive descendants(title_id) as (
-    select version_title_id from public.bridge_title_relationships
-      where original_title_id = new.version_title_id
-    union
-    select r.version_title_id
-    from public.bridge_title_relationships r
-    join descendants d on r.original_title_id = d.title_id
-  )
-  select exists(select 1 from descendants where title_id = new.original_title_id) into cycle_found;
-  if cycle_found then
-    raise exception 'Language-version relationship would create a cycle';
+  if exists (
+    select 1 from public.bridge_title_relationships
+    where version_title_id = new.original_title_id
+  ) then
+    raise exception 'A language version cannot anchor another version relationship';
   end if;
   return new;
 end;
