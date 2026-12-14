@@ -435,7 +435,9 @@ export const listCreatorMarketplaceWorkspace = createServerFn({ method: "GET" })
                  e.buyer_user_id, p.display_name as buyer_name,
                  coalesce(f.headline, s.title) as listing_title,
                  q.id::text as quotation_id, q.amount, q.currency, q.terms,
-                 q.quotation_status, q.valid_until
+                 q.quotation_status, q.valid_until,
+                 (select coalesce(jsonb_agg(jsonb_build_object('eventType',d.event_type,'note',d.note,'createdAt',d.created_at) order by d.created_at),'[]'::jsonb)
+                  from bridge_marketplace_deal_events d where d.enquiry_id=e.id) as events
           from bridge_marketplace_enquiries e
           left join bridge_creator_film_listings f on f.id=e.film_listing_id
           left join bridge_creator_service_listings s on s.id=e.service_listing_id
@@ -469,7 +471,9 @@ export const listBuyerMarketplaceEnquiries = createServerFn({ method: "GET" })
     return await sql`select e.id::text, e.subject, e.message, e.enquiry_status, e.created_at,
         coalesce(f.headline, s.title) as listing_title,
         q.id::text as quotation_id, q.amount, q.currency, q.terms,
-        q.quotation_status, q.valid_until
+        q.quotation_status, q.valid_until,
+        (select coalesce(jsonb_agg(jsonb_build_object('eventType',d.event_type,'note',d.note,'createdAt',d.created_at) order by d.created_at),'[]'::jsonb)
+         from bridge_marketplace_deal_events d where d.enquiry_id=e.id) as events
       from bridge_marketplace_enquiries e
       left join bridge_creator_film_listings f on f.id=e.film_listing_id
       left join bridge_creator_service_listings s on s.id=e.service_listing_id
