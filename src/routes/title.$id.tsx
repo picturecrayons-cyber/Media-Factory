@@ -142,16 +142,20 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const qcReady =
     reviewQ.data?.qc?.status === "PASSED" &&
     reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey;
-  const legalReady = [
+  const rightsReady = Boolean(
+    reviewQ.data?.legal?.status === "APPROVED" &&
+    reviewQ.data.rightsAssessments?.some((assessment) =>
+      assessment.eligible &&
+      reviewQ.data?.grants.some((grant) => grant.id === assessment.grantId && grant.status === "VALID"),
+    ),
+  );
+  const legalReady = rightsReady && [
     "LICENSING_READY",
     "LIVE_FOR_BUYERS",
     "IN_NEGOTIATION",
     "LICENSED",
     "DELIVERED",
   ].includes(title.status);
-  const rightsReady =
-    reviewQ.data?.legal?.status === "APPROVED" &&
-    reviewQ.data.grants.some((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
   const packageReady = Boolean(qcReady && legalReady);
   const distributionReady = Boolean(
     pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
