@@ -69,6 +69,8 @@ test("Loop licence approval requires independent Legal evidence acceptance befor
   );
   assert.ok(replaySource.includes(migrationName), "independent approval migration must be replayed in the isolated database");
   assert.match(replaySource, /bridge_enforce_separate_super_admin_license_approval/);
+  assert.match(replaySource, /bridge_enforce_legal_case_reviewer_independence/);
+  assert.match(replaySource, /legal_case_reviewer_trigger_enabled/);
   assert.match(replaySource, /final_approval_trigger_enabled/);
   assert.match(replaySource, /public_catalog_enforces_independent_approval/);
   assert.match(migrationSource, /reviewer_role is distinct from 'legal_reviewer'/);
@@ -77,6 +79,9 @@ test("Loop licence approval requires independent Legal evidence acceptance befor
   assert.match(migrationSource, /approver_email_verified is distinct from true/);
   assert.match(migrationSource, /r\.reviewer_user_id <> new\.approved_by::text/);
   assert.match(migrationSource, /bridge_title_license_separate_super_admin_approval/);
+  assert.match(migrationSource, /bridge_legal_case_reviewer_independence/);
+  assert.match(migrationSource, /Only a verified Legal Reviewer may record a legal case decision/);
+  assert.match(migrationSource, /lc\.reviewed_by <> new\.approved_by::text/);
   assert.match(migrationSource, /ACCEPTED_AS_EVIDENCE/);
   assert.match(migrationSource, /OWNERSHIP_CHAIN_OF_TITLE/);
 });
