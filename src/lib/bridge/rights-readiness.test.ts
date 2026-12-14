@@ -27,7 +27,12 @@ const licenses = [{
   agreement_version: "v1", rights_owner_share_percent: 80, distributor_share_percent: 20,
   effective_at: "2026-01-01T00:00:00.000Z", expires_at: "2030-01-01T00:00:00.000Z",
 }];
-const legal = { status: "APPROVED", evidence: [{ grantId: "grant-1" }] };
+const legal = {
+  status: "APPROVED",
+  evidence: [{ grantId: "grant-1" }],
+  reviewer_role: "legal_reviewer",
+  reviewer_email_verified: true,
+};
 const assess = (overrides: Partial<Parameters<typeof assessRightsReadiness>[0]> = {}) =>
   assessRightsReadiness({ title, grants: [grant()], documents, licenses, legal, now: new Date("2027-01-01T00:00:00.000Z"), ...overrides });
 
@@ -50,6 +55,11 @@ test("verified evidence does not substitute for recorded owner consent", () => {
   const result = assess({ licenses: [{ ...licenses[0], owner_accepted_at: null }] });
   assert.equal(result.evidenceVerified, true);
   assert.equal(result.reviewerApproved, true);
+  const superAdminDecision = assess({
+    legal: { status: "APPROVED", evidence: [{ grantId: "grant-1" }], reviewer_role: "super_admin", reviewer_email_verified: true },
+  });
+  assert.equal(superAdminDecision.reviewerApproved, false);
+  assert.equal(superAdminDecision.ready, false);
   assert.equal(result.ownerAccepted, false);
   assert.equal(result.ready, false);
 });
@@ -104,7 +114,7 @@ test("Pranayam 1947 Telugu remains blocked despite APPROVED review and recorded 
     })],
     documents: [],
     licenses: [],
-    legal: { status: "APPROVED", evidence: [{ grantId }] },
+    legal: { status: "APPROVED", evidence: [{ grantId }], reviewer_role: "legal_reviewer", reviewer_email_verified: true },
     now: new Date("2026-12-12T00:00:00.000Z"),
   });
   assert.equal(result.ready, false);
