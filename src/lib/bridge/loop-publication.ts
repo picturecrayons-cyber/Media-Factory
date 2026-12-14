@@ -192,8 +192,18 @@ export async function verifyDistributionPreflight(
         approved_third_party_distribution_policy,effective_at,expires_at
       from bridge_title_licenses where title_id=${titleId} order by created_at desc
     `;
-    const legalRows = await sql<Array<{ status: string; evidence: Array<{ grantId?: string; note?: string }> | null }>[number]> `
-      select status,evidence from bridge_legal_cases where title_id=${titleId} order by created_at desc limit 1
+    const legalRows = await sql<Array<{
+      status: string;
+      evidence: Array<{ grantId?: string; note?: string }> | null;
+      reviewer_role: string | null;
+      reviewer_email_verified: boolean | null;
+    }>[number]> `
+      select lc.status,lc.evidence,reviewer.internal_role as reviewer_role,
+        reviewer.email_verified as reviewer_email_verified
+      from bridge_legal_cases lc
+      left join bridge_profiles reviewer on reviewer.user_id=lc.reviewed_by
+      where lc.title_id=${titleId}
+      order by lc.created_at desc limit 1
     `;
     const rightsAssessment = assessRightsReadiness({
       title: { id: title.id, language: title.language, status: title.status },
@@ -229,8 +239,11 @@ export async function verifyDistributionPreflight(
     select exists(select 1 from bridge_qc_cases q where q.title_id=${titleId} and q.status='PASSED'
       and q.reviewer_findings->0->>'masterKey'=${title.master_key}
       and q.reviewer_findings->0->>'posterKey'=${title.poster_key}) as qc_ok,
-    exists(select 1 from bridge_legal_cases l where l.title_id=${titleId} and l.status='APPROVED'
-      and l.evidence->0->>'grantId'=${rightsGrantId}) as legal_ok
+    exists(select 1 from bridge_legal_cases l
+      join bridge_profiles reviewer on reviewer.user_id=l.reviewed_by
+      where l.title_id=${titleId} and l.status='APPROVED'
+        and l.evidence->0->>'grantId'=${rightsGrantId}
+        and reviewer.internal_role='legal_reviewer' and reviewer.email_verified is true) as legal_ok
   `;
   if (!reviews[0]?.qc_ok) reasons.push("Recorded QC approval for the current assets is required.");
   if (!reviews[0]?.legal_ok) reasons.push("Recorded legal approval for this license is required.");
@@ -462,10 +475,16 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         `
       : [];
     const legalRows = canReadRightsEvidence
-      ? await sql<{ title_id: string; status: string; evidence: Array<{ grantId?: string; note?: string }> | null }>`
-          select distinct on (title_id) title_id,status,evidence
-          from bridge_legal_cases where title_id = any(${readinessTitleIds}::text[])
-          order by title_id,created_at desc
+      ? await sql<{
+          title_id: string; status: string; evidence: Array<{ grantId?: string; note?: string }> | null;
+          reviewer_role: string | null; reviewer_email_verified: boolean | null;
+        }>`
+          select distinct on (lc.title_id) lc.title_id,lc.status,lc.evidence,
+            reviewer.internal_role as reviewer_role,reviewer.email_verified as reviewer_email_verified
+          from bridge_legal_cases lc
+          left join bridge_profiles reviewer on reviewer.user_id=lc.reviewed_by
+          where lc.title_id = any(${readinessTitleIds}::text[])
+          order by lc.title_id,lc.created_at desc
         `
       : [];
 
@@ -690,10 +709,12 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           and reviewer_findings->0->>'masterKey'=${title.master_key}
           and reviewer_findings->0->>'posterKey'=${title.poster_key}
         order by reviewed_at desc limit 1`;
-      const [legalCase] = await sql<{ id: string }>`select id from bridge_legal_cases
-        where title_id=${title.id} and status='APPROVED'
-          and evidence->0->>'grantId'=${preflight.rightsGrantId}
-        order by reviewed_at desc limit 1`;
+      const [legalCase] = await sql<{ id: string }>`select lc.id from bridge_legal_cases lc
+        join bridge_profiles reviewer on reviewer.user_id=lc.reviewed_by
+        where lc.title_id=${title.id} and lc.status='APPROVED'
+          and lc.evidence->0->>'grantId'=${preflight.rightsGrantId}
+          and reviewer.internal_role='legal_reviewer' and reviewer.email_verified is true
+        order by lc.reviewed_at desc limit 1`;
       if (!qcCase || !legalCase) {
         throw new Error("Current asset QC and grant-specific Legal approval are required for the Loop destination package.");
       }
