@@ -122,11 +122,13 @@ async function main() {
        values ($1::uuid,$2,'dubbing','requested') on conflict (id) do nothing`,
       [deliveryId, titleA],
     );
-    const conceptId = "a7000000-0000-4000-8000-000000000007";
+    const conceptAId = "a7000000-0000-4000-8000-000000000007";
+    const conceptBId = "a8000000-0000-4000-8000-000000000008";
     await client.query(
       `insert into public.bridge_story_concept_submissions (id,title_id,logline)
-       values ($1::uuid,$2,'Synthetic local RLS test only') on conflict (id) do nothing`,
-      [conceptId, titleA],
+       values ($1::uuid,$2,'Synthetic owner A concept'),($3::uuid,$4,'Synthetic owner B concept')
+       on conflict (id) do nothing`,
+      [conceptAId, titleA, conceptBId, titleB],
     );
 
     const grants = await client.query(`
@@ -155,9 +157,32 @@ async function main() {
         client.query("select id from public.bridge_delivery_jobs"),
       ]);
       assert.deepEqual(assets.rows.map((r) => r.id), [assetA], "owner A must see own Production Asset");
-      assert.deepEqual(concepts.rows.map((r) => r.id), [conceptId], "owner A must see own Story/Concept submission");
+      assert.deepEqual(concepts.rows.map((r) => r.id), [conceptAId], "owner A must see only own Story/Concept submission");
       assert.equal(prospects.rowCount, 0, "creator must not see admin-only buyer prospects");
       assert.equal(jobs.rowCount, 0, "creator must not see internal-only Delivery Desk jobs");
+      await expectRlsDenied(
+        () => client.query(
+          `insert into public.bridge_story_concept_submissions (title_id,logline)
+           values ($1,'Unauthorized synthetic concept')`,
+          [titleB],
+        ),
+        "non-owner Story/Concept INSERT",
+      );
+      await expectRlsDenied(
+        () => client.query(
+          "insert into public.bridge_buyer_prospects (id) values ($1::uuid)",
+          ["a9000000-0000-4000-8000-000000000009"],
+        ),
+        "non-admin Buyer Prospects INSERT",
+      );
+      await expectRlsDenied(
+        () => client.query(
+          `insert into public.bridge_delivery_jobs (title_id,job_type,status)
+           values ($1,'dubbing','requested')`,
+          [titleA],
+        ),
+        "non-internal Delivery Desk INSERT",
+      );
     });
 
     await asIdentity(identities.ownerB, async () => {
@@ -168,11 +193,16 @@ async function main() {
         client.query("select id from public.bridge_delivery_jobs"),
       ]);
       assert.equal(assets.rowCount, 0, "other creator must not see owner A Production Asset");
-      assert.equal(concepts.rowCount, 0, "other creator must not see owner A Story/Concept submission");
+      assert.deepEqual(concepts.rows.map((r) => r.id), [conceptBId], "other creator must see only own Story/Concept submission");
       assert.equal(prospects.rowCount, 0, "other creator must not see buyer prospects");
       assert.equal(jobs.rowCount, 0, "other creator must not see internal Delivery Desk jobs");
       const removed = await client.query("delete from public.bridge_production_assets where id=$1::uuid", [assetA]);
       assert.equal(removed.rowCount, 0, "other creator must not delete owner A Production Asset");
+      const changed = await client.query(
+        "update public.bridge_story_concept_submissions set logline='unauthorized overwrite' where id=$1::uuid",
+        [conceptAId],
+      );
+      assert.equal(changed.rowCount, 0, "other creator must not update owner A Story/Concept submission");
     });
 
     await asIdentity(identities.ownerA, async () => {
@@ -180,11 +210,39 @@ async function main() {
       assert.equal(removed.rowCount, 1, "owner must retain DELETE on own Production Asset");
     });
 
+    await asIdentity(identities.ownerA, async () => {
+      const updated = await client.query(
+        "update public.bridge_story_concept_submissions set logline='owner A updated synthetic concept' where id=$1::uuid returning id",
+        [conceptAId],
+      );
+      assert.equal(updated.rowCount, 1, "owner must retain Story/Concept UPDATE");
+      const removed = await client.query(
+        "delete from public.bridge_story_concept_submissions where id=$1::uuid returning id",
+        [conceptAId],
+      );
+      assert.equal(removed.rowCount, 1, "owner must retain Story/Concept DELETE");
+    });
+
     await asIdentity(identities.admin, async () => {
       const prospects = await client.query("select id from public.bridge_buyer_prospects");
       const jobs = await client.query("select id from public.bridge_delivery_jobs");
       assert.deepEqual(prospects.rows.map((r) => r.id), [prospectId], "admin must retain buyer-prospect access");
       assert.deepEqual(jobs.rows.map((r) => r.id), [deliveryId], "internal admin must retain Delivery Desk access");
+      const prospectUpdated = await client.query(
+        "update public.bridge_buyer_prospects set id=$2::uuid where id=$1::uuid returning id",
+        [prospectId, "b9000000-0000-4000-8000-000000000009"],
+      );
+      assert.equal(prospectUpdated.rowCount, 1, "admin must retain Buyer Prospects UPDATE");
+      const jobUpdated = await client.query(
+        "update public.bridge_delivery_jobs set status='in_progress' where id=$1::uuid returning id",
+        [deliveryId],
+      );
+      assert.equal(jobUpdated.rowCount, 1, "internal admin must retain Delivery Desk UPDATE");
+      const conceptUpdated = await client.query(
+        "update public.bridge_story_concept_submissions set logline='owner A updated synthetic concept' where id=$1::uuid returning id",
+        [conceptAId],
+      );
+      assert.equal(conceptUpdated.rowCount, 0, "admin must not bypass owner-only Story/Concept RLS");
       await expectRlsDenied(
         () => client.query("delete from public.bridge_delivery_jobs where id=$1::uuid", [deliveryId]),
         "Delivery Desk client DELETE",
@@ -195,8 +253,8 @@ async function main() {
     await client.query("ROLLBACK");
     transactionOpen = false;
     console.log("PASS: authenticated synthetic JWT claims exercised under PostgreSQL authenticated role.");
-    console.log("PASS: owner isolation verified for Production Assets and Story/Concept; cross-owner reads/deletes denied.");
-    console.log("PASS: Buyer Prospects and Delivery Desk remain restricted to admin/internal identities.");
+    console.log("PASS: owner isolation verified for Production Assets and Story/Concept; cross-owner reads, inserts, updates and deletes denied.");
+    console.log("PASS: Buyer Prospects and Delivery Desk remain restricted to admin/internal identities; allowed admin/internal updates verified.");
     console.log("PASS: targeted client grants verified; all synthetic users and records rolled back.");
   } finally {
     if (transactionOpen) {
