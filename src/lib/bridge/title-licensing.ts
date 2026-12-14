@@ -265,6 +265,8 @@ const approveLicenseInput = z.object({
 export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer<typeof approveLicenseInput>) {
   data = approveLicenseInput.parse(data);
   assertPermission(actor, "title.rights_review");
+  if (actor.internalRole !== "super_admin" || !actor.emailVerified)
+    throw new Error("Final title licence approval requires a verified Super Admin");
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
     status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string;
@@ -281,10 +283,20 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
   const [grant] = await tx<{ status: string }>`select status from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
+  const [legalApproval] = await tx<{ id: string }>`select lc.id
+    from bridge_legal_cases lc
+    join bridge_profiles reviewer on reviewer.user_id=lc.reviewed_by
+    where lc.title_id=${lic.title_id}
+      and lc.status='APPROVED'
+      and reviewer.internal_role='legal_reviewer'
+      and reviewer.email_verified is true
+      and lc.evidence @> ${JSON.stringify([{ grantId: lic.rights_grant_id }])}::jsonb
+      and lc.reviewed_by <> ${actor.userId}
+    order by lc.reviewed_at desc limit 1`;
+  if (!legalApproval)
+    throw new Error("Independent Legal Reviewer approval for this exact rights grant is required before Super Admin approval");
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
   await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now() where id=${lic.id}`;
-  await tx`insert into bridge_legal_cases(title_id,status,evidence,restrictions,reviewed_by,reviewed_at)
-    values (${lic.title_id},'APPROVED',${JSON.stringify([{grantId:lic.rights_grant_id,licenseId:lic.id,agreementVersion:lic.agreement_version,note:data.note}])}::jsonb,'[]'::jsonb,${actor.userId},now())`;
   await tx`update bridge_titles set status='LICENSING_READY',updated_at=now() where id=${lic.title_id} and status='RIGHTS_REVIEW'`;
   await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
     values (${lic.title_id},'RIGHTS_REVIEW','LICENSING_READY',${actor.userId},${data.note})`;

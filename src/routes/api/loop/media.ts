@@ -2,10 +2,11 @@ import { createFileRoute } from "@tanstack/react-router";
 import { getSql } from "@/lib/db";
 import { parseSingleByteRange, verifyLoopMediaSignature } from "@/lib/bridge/loop-media-auth";
 import { findCoveringRightsGrant } from "@/lib/bridge/rights-coverage";
-import { fetchObjectResponse } from "@/lib/bridge/oci-object-storage.server";
+import { fetchObjectResponse, verifyObject } from "@/lib/bridge/oci-object-storage.server";
+import { hasVerifiedOciReadback, isLoopMediaRoleAuthorized, type LoopMediaRole } from "@/lib/bridge/loop-media-authorization";
 import { bridgeEnv } from "@/lib/bridge/env";
 
-type MediaRole = "MASTER" | "POSTER" | "TRAILER";
+type MediaRole = LoopMediaRole;
 
 type MediaRequest = {
   loopTitleId: string;
@@ -88,15 +89,9 @@ export const Route = createFileRoute("/api/loop/media")({
           `;
           const publication = publications[0];
           const now = Date.now();
-          if (
-            !publication ||
-            !["AUTHORIZED", "LIVE"].includes(String(publication.authorization_status).toUpperCase()) ||
-            !["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(String(publication.title_status).toUpperCase()) ||
-            publication.revoked_at || !publication.approved_at ||
-            !publication.window_start ||
-            new Date(String(publication.window_start)).getTime() > now ||
-            (publication.window_end && new Date(String(publication.window_end)).getTime() <= now)
-          ) return Response.json({ error: "Bridge publication is not active" }, { status: 403 });
+          if (!isLoopMediaRoleAuthorized(publication ?? null, input.role, now)) {
+            return Response.json({ error: "Bridge publication is not active or has been revoked" }, { status: 403 });
+          }
 
           if (
             !covers(publication.territories, input.territory, ["WORLDWIDE", "GLOBAL", "ALL", "*"]) ||
@@ -120,12 +115,16 @@ export const Route = createFileRoute("/api/loop/media")({
               and id = ${publication.rights_grant_id}
             order by created_at desc
           `;
+          const publicationWindowStart = publication.window_start;
+          if (!publicationWindowStart) {
+            return Response.json({ error: "Bridge publication window is not active" }, { status: 403 });
+          }
           const grant = findCoveringRightsGrant(grants, {
             destination: "CRAYONS_LOOP",
             territories: [input.territory],
             languages: [publication.language],
             exploitationModels: ["TVOD"],
-            windowStart: new Date(publication.window_start).toISOString(),
+            windowStart: new Date(publicationWindowStart).toISOString(),
             windowEnd: publication.window_end ? new Date(publication.window_end).toISOString() : null,
           });
           if (!grant) return Response.json({ error: "Current Bridge rights grant does not cover playback" }, { status: 403 });
@@ -134,12 +133,14 @@ export const Route = createFileRoute("/api/loop/media")({
             select exists (
               select 1 from bridge_title_licenses l
               join bridge_title_license_destinations d on d.license_id = l.id
+              join bridge_profiles approver on approver.user_id = l.approved_by::text
               where l.id = ${publication.title_license_id}
                 and l.title_id = ${input.bridgeTitleId}
                 and l.rights_grant_id = ${grant.id}
                 and l.status in ('APPROVED','AUTHORIZED')
                 and l.owner_accepted_at is not null
                 and l.approved_at is not null and l.approved_by is not null
+                and approver.internal_role = 'super_admin' and approver.email_verified is true
                 and l.agreement_document_id is not null
                 and l.approved_rights_model is not null
                 and l.approved_term_type is not null
@@ -182,22 +183,27 @@ export const Route = createFileRoute("/api/loop/media")({
             select
               exists (
                 select 1 from bridge_legal_evidence_reviews r
+                join bridge_profiles reviewer on reviewer.user_id = r.reviewer_user_id
+                join bridge_title_licenses l on l.id = ${publication.title_license_id}
                 where r.title_id = ${input.bridgeTitleId}
                   and r.source_kind = 'creator_document'
-                  and r.document_id = (
-                    select l.agreement_document_id from bridge_title_licenses l
-                    where l.id = ${publication.title_license_id}
-                  )
+                  and r.document_id = l.agreement_document_id
                   and r.decision = 'ACCEPTED_AS_EVIDENCE'
+                  and reviewer.internal_role = 'legal_reviewer' and reviewer.email_verified is true
+                  and r.reviewer_user_id <> l.approved_by::text
               ) as agreement_ok,
               exists (
                 select 1 from bridge_title_document_links dl
                 join bridge_legal_evidence_reviews r
                   on r.title_id = dl.title_id and r.document_id = dl.document_id
+                join bridge_profiles reviewer on reviewer.user_id = r.reviewer_user_id
+                join bridge_title_licenses l on l.id = ${publication.title_license_id}
                 where dl.title_id = ${input.bridgeTitleId}
                   and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
                   and r.source_kind = 'creator_document'
                   and r.decision = 'ACCEPTED_AS_EVIDENCE'
+                  and reviewer.internal_role = 'legal_reviewer' and reviewer.email_verified is true
+                  and r.reviewer_user_id <> l.approved_by::text
               ) as ownership_ok
           `;
           const gates = await sql<{
@@ -254,36 +260,140 @@ export const Route = createFileRoute("/api/loop/media")({
             restore_state: string;
             legal_hold: boolean;
             commercial_hold: boolean;
+            storage_object_status: string | null;
+            storage_copy_type: string | null;
+            storage_object_verified_at: string | Date | null;
+            storage_object_etag: string | null;
+            storage_object_sha256: string | null;
+            storage_object_byte_size: number | string | null;
+            manifest_sha256: string | null;
+            manifest_byte_size: number | string | null;
+            manifest_title_id: string | null;
+            primary_manifest_verified: boolean;
+            recovery_bucket: string | null;
+            recovery_object_key: string | null;
+            recovery_object_status: string | null;
+            recovery_copy_type: string | null;
+            recovery_object_verified_at: string | Date | null;
+            recovery_object_etag: string | null;
+            recovery_object_sha256: string | null;
+            recovery_object_byte_size: number | string | null;
+            recovery_manifest_verified: boolean;
           };
           let assetRows: AssetRow[];
           if (input.role === "MASTER" && publication.master_key) {
             assetRows = await sql<AssetRow>`
-              select s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
-                     checksum_sha256, byte_size, content_type, storage_business_state, restore_state, legal_hold, commercial_hold
-              from bridge_assets
-              where title_id = ${input.bridgeTitleId} and kind = 'master'
-                and (s3_key = ${publication.master_key} or verified_object_key = ${publication.master_key})
-              order by created_at desc limit 1
+              select a.s3_key, a.verified_object_key, a.storage_provider, a.storage_bucket, a.storage_verified_at,
+                     a.checksum_sha256, a.byte_size, a.content_type, a.storage_business_state, a.restore_state,
+                     a.legal_hold, a.commercial_hold, o.status as storage_object_status, o.copy_type as storage_copy_type,
+                     o.verified_at as storage_object_verified_at, o.etag as storage_object_etag,
+                     o.sha256 as storage_object_sha256, o.byte_size as storage_object_byte_size,
+                     f.sha256 as manifest_sha256, f.byte_size as manifest_byte_size, s.title_id as manifest_title_id,
+                     exists (
+                       select 1 from bridge_dit_copy_verifications cv
+                       join bridge_dit_ingest_sessions cs on cs.id = cv.session_id
+                       where cv.session_id = o.session_id and cv.copy_type = 'PRIMARY' and cv.verified is true
+                         and cv.manifest_sha256 = cs.source_manifest_sha256
+                         and cv.file_count = cs.source_file_count and cv.total_bytes = cs.source_total_bytes
+                     ) as primary_manifest_verified,
+                     ro.bucket_name as recovery_bucket, ro.object_key as recovery_object_key,
+                     ro.status as recovery_object_status, ro.copy_type as recovery_copy_type,
+                     ro.verified_at as recovery_object_verified_at, ro.etag as recovery_object_etag,
+                     ro.sha256 as recovery_object_sha256, ro.byte_size as recovery_object_byte_size,
+                     exists (
+                       select 1 from bridge_dit_copy_verifications cv
+                       join bridge_dit_ingest_sessions cs on cs.id = cv.session_id
+                       where cv.session_id = o.session_id and cv.copy_type = 'RECOVERY' and cv.verified is true
+                         and cv.manifest_sha256 = cs.source_manifest_sha256
+                         and cv.file_count = cs.source_file_count and cv.total_bytes = cs.source_total_bytes
+                     ) as recovery_manifest_verified
+              from bridge_assets a
+              join bridge_dit_storage_objects o on o.id = a.storage_object_id
+              join bridge_dit_ingest_sessions s on s.id = o.session_id and s.title_id = a.title_id
+              join bridge_dit_ingest_files f on f.session_id = o.session_id and f.relative_path = o.relative_path
+              left join bridge_dit_storage_objects ro
+                on ro.session_id = o.session_id and ro.relative_path = o.relative_path and ro.copy_type = 'RECOVERY'
+              where a.title_id = ${input.bridgeTitleId} and a.kind = 'master'
+                and o.copy_type = 'PRIMARY' and o.status = 'VERIFIED' and o.verified_at is not null and o.etag is not null
+                and lower(o.sha256) = lower(f.sha256) and o.byte_size = f.byte_size
+                and (a.s3_key = ${publication.master_key} or a.verified_object_key = ${publication.master_key})
+              order by a.created_at desc limit 1
             `;
           } else if (input.role === "POSTER" && publication.poster_key) {
             assetRows = await sql<AssetRow>`
-              select s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
-                     checksum_sha256, sha256, byte_size, content_type, storage_business_state, restore_state,
-                     legal_hold, commercial_hold
-              from bridge_assets
-              where title_id = ${input.bridgeTitleId}
-                and kind in ('poster', 'poster_vertical')
-                and (s3_key = ${publication.poster_key} or verified_object_key = ${publication.poster_key})
-              order by created_at desc limit 1
+              select a.s3_key, a.verified_object_key, a.storage_provider, a.storage_bucket, a.storage_verified_at,
+                     a.checksum_sha256, a.sha256, a.byte_size, a.content_type, a.storage_business_state, a.restore_state,
+                     a.legal_hold, a.commercial_hold, o.status as storage_object_status, o.copy_type as storage_copy_type,
+                     o.verified_at as storage_object_verified_at, o.etag as storage_object_etag,
+                     o.sha256 as storage_object_sha256, o.byte_size as storage_object_byte_size,
+                     f.sha256 as manifest_sha256, f.byte_size as manifest_byte_size, s.title_id as manifest_title_id,
+                     exists (
+                       select 1 from bridge_dit_copy_verifications cv
+                       join bridge_dit_ingest_sessions cs on cs.id = cv.session_id
+                       where cv.session_id = o.session_id and cv.copy_type = 'PRIMARY' and cv.verified is true
+                         and cv.manifest_sha256 = cs.source_manifest_sha256
+                         and cv.file_count = cs.source_file_count and cv.total_bytes = cs.source_total_bytes
+                     ) as primary_manifest_verified,
+                     ro.bucket_name as recovery_bucket, ro.object_key as recovery_object_key,
+                     ro.status as recovery_object_status, ro.copy_type as recovery_copy_type,
+                     ro.verified_at as recovery_object_verified_at, ro.etag as recovery_object_etag,
+                     ro.sha256 as recovery_object_sha256, ro.byte_size as recovery_object_byte_size,
+                     exists (
+                       select 1 from bridge_dit_copy_verifications cv
+                       join bridge_dit_ingest_sessions cs on cs.id = cv.session_id
+                       where cv.session_id = o.session_id and cv.copy_type = 'RECOVERY' and cv.verified is true
+                         and cv.manifest_sha256 = cs.source_manifest_sha256
+                         and cv.file_count = cs.source_file_count and cv.total_bytes = cs.source_total_bytes
+                     ) as recovery_manifest_verified
+              from bridge_assets a
+              join bridge_dit_storage_objects o on o.id = a.storage_object_id
+              join bridge_dit_ingest_sessions s on s.id = o.session_id and s.title_id = a.title_id
+              join bridge_dit_ingest_files f on f.session_id = o.session_id and f.relative_path = o.relative_path
+              left join bridge_dit_storage_objects ro
+                on ro.session_id = o.session_id and ro.relative_path = o.relative_path and ro.copy_type = 'RECOVERY'
+              where a.title_id = ${input.bridgeTitleId}
+                and o.copy_type = 'PRIMARY' and o.status = 'VERIFIED' and o.verified_at is not null and o.etag is not null
+                and lower(o.sha256) = lower(f.sha256) and o.byte_size = f.byte_size
+                and a.kind in ('poster', 'poster_vertical')
+                and (a.s3_key = ${publication.poster_key} or a.verified_object_key = ${publication.poster_key})
+              order by a.created_at desc limit 1
             `;
           } else if (input.role === "TRAILER") {
             assetRows = await sql<AssetRow>`
-              select s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
-                     checksum_sha256, sha256, byte_size, content_type, storage_business_state, restore_state,
-                     legal_hold, commercial_hold
-              from bridge_assets
-              where title_id = ${input.bridgeTitleId} and kind = 'trailer'
-              order by created_at desc limit 1
+              select a.s3_key, a.verified_object_key, a.storage_provider, a.storage_bucket, a.storage_verified_at,
+                     a.checksum_sha256, a.sha256, a.byte_size, a.content_type, a.storage_business_state, a.restore_state,
+                     a.legal_hold, a.commercial_hold, o.status as storage_object_status, o.copy_type as storage_copy_type,
+                     o.verified_at as storage_object_verified_at, o.etag as storage_object_etag,
+                     o.sha256 as storage_object_sha256, o.byte_size as storage_object_byte_size,
+                     f.sha256 as manifest_sha256, f.byte_size as manifest_byte_size, s.title_id as manifest_title_id,
+                     exists (
+                       select 1 from bridge_dit_copy_verifications cv
+                       join bridge_dit_ingest_sessions cs on cs.id = cv.session_id
+                       where cv.session_id = o.session_id and cv.copy_type = 'PRIMARY' and cv.verified is true
+                         and cv.manifest_sha256 = cs.source_manifest_sha256
+                         and cv.file_count = cs.source_file_count and cv.total_bytes = cs.source_total_bytes
+                     ) as primary_manifest_verified,
+                     ro.bucket_name as recovery_bucket, ro.object_key as recovery_object_key,
+                     ro.status as recovery_object_status, ro.copy_type as recovery_copy_type,
+                     ro.verified_at as recovery_object_verified_at, ro.etag as recovery_object_etag,
+                     ro.sha256 as recovery_object_sha256, ro.byte_size as recovery_object_byte_size,
+                     exists (
+                       select 1 from bridge_dit_copy_verifications cv
+                       join bridge_dit_ingest_sessions cs on cs.id = cv.session_id
+                       where cv.session_id = o.session_id and cv.copy_type = 'RECOVERY' and cv.verified is true
+                         and cv.manifest_sha256 = cs.source_manifest_sha256
+                         and cv.file_count = cs.source_file_count and cv.total_bytes = cs.source_total_bytes
+                     ) as recovery_manifest_verified
+              from bridge_assets a
+              join bridge_dit_storage_objects o on o.id = a.storage_object_id
+              join bridge_dit_ingest_sessions s on s.id = o.session_id and s.title_id = a.title_id
+              join bridge_dit_ingest_files f on f.session_id = o.session_id and f.relative_path = o.relative_path
+              left join bridge_dit_storage_objects ro
+                on ro.session_id = o.session_id and ro.relative_path = o.relative_path and ro.copy_type = 'RECOVERY'
+              where a.title_id = ${input.bridgeTitleId} and a.kind = 'trailer'
+                and o.copy_type = 'PRIMARY' and o.status = 'VERIFIED' and o.verified_at is not null and o.etag is not null
+                and lower(o.sha256) = lower(f.sha256) and o.byte_size = f.byte_size
+              order by a.created_at desc limit 1
             `;
           } else {
             return Response.json({ error: "Requested asset is not available" }, { status: 404 });
@@ -299,8 +409,31 @@ export const Route = createFileRoute("/api/loop/media")({
             !Number.isSafeInteger(Number(asset.byte_size)) || Number(asset.byte_size) <= 0 ||
             String(asset.storage_business_state).toUpperCase() !== "ACTIVE" ||
             String(asset.restore_state).toUpperCase() !== "READY" ||
-            asset.legal_hold || asset.commercial_hold || !objectKey
+            asset.legal_hold || asset.commercial_hold || !objectKey ||
+            !hasVerifiedOciReadback(asset, input.bridgeTitleId)
           ) return Response.json({ error: "Verified OCI Primary asset is unavailable" }, { status: 404 });
+
+          // DIT's recorded SHA-256 is based on a full-byte OCI read-back. Recheck
+          // the live object ETag and size before delivery so replacement of the
+          // object behind a previously verified key fails closed without
+          // downloading a multi-gigabyte master on every range request.
+          const liveObject = await verifyObject(objectKey, asset.content_type, bucket);
+          if (
+            liveObject.byteSize !== Number(asset.byte_size) ||
+            !liveObject.etag ||
+            liveObject.etag !== asset.storage_object_etag
+          ) return Response.json({ error: "OCI Primary object no longer matches verified read-back evidence" }, { status: 404 });
+
+          const liveRecoveryObject = await verifyObject(
+            asset.recovery_object_key!,
+            asset.content_type,
+            asset.recovery_bucket!,
+          );
+          if (
+            liveRecoveryObject.byteSize !== Number(asset.byte_size) ||
+            !liveRecoveryObject.etag ||
+            liveRecoveryObject.etag !== asset.recovery_object_etag
+          ) return Response.json({ error: "OCI Recovery object no longer matches verified read-back evidence" }, { status: 404 });
 
           const upstream = await fetchObjectResponse(objectKey, bucket, range || undefined);
           if (!upstream.ok || !upstream.body) {
