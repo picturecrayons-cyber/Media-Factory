@@ -18,6 +18,7 @@ export type RefundReconciliation = {
 export function reconcileProcessedRefunds(
   items: RazorpayRefundItem[],
   currentRefundId: string,
+  currentRefundAmount: number,
   originalAmount: number,
 ): RefundReconciliation {
   if (!Number.isSafeInteger(originalAmount) || originalAmount <= 0) {
@@ -43,6 +44,9 @@ export function reconcileProcessedRefunds(
 
   if (!byId.has(currentRefundId)) {
     return { valid: false, processedTotal: 0, fullyRefunded: false, reason: "current_refund_not_confirmed" };
+  }
+  if (!Number.isSafeInteger(currentRefundAmount) || currentRefundAmount <= 0 || byId.get(currentRefundId) !== currentRefundAmount) {
+    return { valid: false, processedTotal: 0, fullyRefunded: false, reason: "current_refund_amount_mismatch" };
   }
 
   const processedTotal = [...byId.values()].reduce((sum, amount) => sum + amount, 0);
