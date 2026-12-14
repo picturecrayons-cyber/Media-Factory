@@ -161,16 +161,16 @@ export function assessRightsGrantApproval(input: {
     const territoryOverlap = intersects(values(left.territories), values(right.territories), ["WORLDWIDE", "GLOBAL", "ALL", "*"]);
     const languageOverlap = intersects(values(left.languages), values(right.languages), ["ALL", "*"]);
     const mediaOverlap = intersects(values(left.media), values(right.media), ["OTT", "STREAMING", "DIGITAL", "ALL", "*"]);
-    const leftStart = dateValue(left.window_start);
-    const leftEnd = dateValue(left.window_end);
-    const rightStart = dateValue(right.window_start);
-    const rightEnd = dateValue(right.window_end);
-    const timeOverlap = leftStart !== null && leftEnd !== null && rightStart !== null && rightEnd !== null &&
-      leftStart < rightEnd && rightStart < leftEnd;
+    const leftStart = dateValue(left.window_start) ?? Number.NEGATIVE_INFINITY;
+    const leftEnd = dateValue(left.window_end) ?? Number.POSITIVE_INFINITY;
+    const rightStart = dateValue(right.window_start) ?? Number.NEGATIVE_INFINITY;
+    const rightEnd = dateValue(right.window_end) ?? Number.POSITIVE_INFINITY;
+    const timeOverlap = leftStart < rightEnd && rightStart < leftEnd;
     return territoryOverlap && languageOverlap && mediaOverlap && timeOverlap;
   };
   const currentTerms = [...new Set(evidence.filter((entry) => entry.commercialTerms).map((entry) => stableTerms(entry.commercialTerms)))].sort().join("|");
   for (const sibling of siblingGrants) {
+    if (!["VALID", "DRAFT", "PENDING_APPROVAL"].includes(sibling.status.trim().toUpperCase())) continue;
     if (!overlaps(grant, sibling)) continue;
     const siblingTerms = [...new Set((sibling.evidence ?? []).filter((entry) => entry.commercialTerms).map((entry) => stableTerms(entry.commercialTerms)))].sort().join("|");
     if (
@@ -186,6 +186,7 @@ export function assessRightsGrantApproval(input: {
   const references = new Set(evidence.map((entry) => entry.agreementReference?.trim()).filter((value): value is string => Boolean(value)));
   for (const reference of references) {
     const related = siblingGrants.filter((item) =>
+      ["VALID", "DRAFT", "PENDING_APPROVAL"].includes(item.status.trim().toUpperCase()) &&
       (item.evidence ?? []).some((entry) => entry.agreementReference?.trim() === reference),
     );
     if (related.length) {
