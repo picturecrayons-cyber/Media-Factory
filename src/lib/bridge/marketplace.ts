@@ -203,12 +203,30 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
             and t.status = 'LICENSING_READY'
             and exists (select 1 from bridge_legal_cases c where c.title_id = t.id and c.status = 'APPROVED')
             and exists (select 1 from bridge_rights_grants g where g.title_id = t.id and g.status = 'VALID')
+            and exists (
+              select 1 from bridge_title_document_links dl
+              join bridge_legal_evidence_reviews er
+                on er.title_id=dl.title_id and er.document_id=dl.document_id
+              where dl.title_id=t.id
+                and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+                and er.source_kind='creator_document'
+                and er.decision='ACCEPTED_AS_EVIDENCE'
+            )
+            and exists (
+              select 1 from bridge_title_document_links dl
+              join bridge_legal_evidence_reviews er
+                on er.title_id=dl.title_id and er.document_id=dl.document_id
+              where dl.title_id=t.id
+                and upper(dl.evidence_type) in ('FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT')
+                and er.source_kind='creator_document'
+                and er.decision='ACCEPTED_AS_EVIDENCE'
+            )
           ) as eligible
           from bridge_titles t
           join bridge_creator_film_listings l on l.title_id = t.id
           where l.id = ${data.listingId}::uuid
         `;
-        if (!gates[0]?.eligible) throw new Error("Film listing cannot be approved: title ownership mapping, Licensing Ready status, approved Legal case and valid rights grant must all be verified first.");
+        if (!gates[0]?.eligible) throw new Error("Film listing cannot be approved: owner mapping, Licensing Ready, approved Legal case, valid grant, accepted chain-of-title evidence and accepted executed-agreement evidence are all required.");
       }
       const updatedRows = await sql<{ id: string }>`
         update bridge_creator_film_listings
