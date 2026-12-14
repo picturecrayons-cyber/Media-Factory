@@ -757,7 +757,7 @@ try {
   // the historical reconciliation manifest.
   const correctionSql = await readFile(join(MIGRATIONS_DIR, CORRECTION_MIGRATION), "utf8");
   const aclSnapshot = async () => {
-    const result = await client.query(\`
+    const result = await client.query(`
       select jsonb_build_object(
         'buyer_auth', jsonb_build_object(
           'select', has_table_privilege('authenticated', 'public.bridge_buyer_prospects', 'SELECT'),
@@ -805,7 +805,7 @@ try {
           'story_maintain', has_table_privilege('postgres', 'public.bridge_story_concept_submissions', 'MAINTAIN')
         )
       ) as acl
-    \`);
+    `);
     return result.rows[0].acl;
   };
   const assertAcl = (snapshot, phase) => {
@@ -825,14 +825,14 @@ try {
     for (const [role, grants] of Object.entries(expected)) {
       for (const [privilege, wanted] of Object.entries(grants)) {
         if (snapshot[role]?.[privilege] !== wanted) {
-          throw new Error(\`\${phase}: \${role}.\${privilege} expected \${wanted}, got \${snapshot[role]?.[privilege]}\`);
+          throw new Error(`${phase}: ${role}.${privilege} expected ${wanted}, got ${snapshot[role]?.[privilege]}`);
         }
       }
     }
     for (const [role, privileges] of Object.entries(denied)) {
       for (const privilege of privileges) {
         if (snapshot[role]?.[privilege] !== false) {
-          throw new Error(\`\${phase}: \${role}.\${privilege} should be revoked\`);
+          throw new Error(`${phase}: ${role}.${privilege} should be revoked`);
         }
       }
     }
@@ -847,11 +847,11 @@ try {
   for (const [role, grants] of Object.entries(baselineExpected)) {
     for (const [privilege, wanted] of Object.entries(grants)) {
       if (beforeCorrection[role]?.[privilege] !== wanted) {
-        throw new Error(\`Correction baseline mismatch: \${role}.\${privilege} expected \${wanted}, got \${beforeCorrection[role]?.[privilege]}\`);
+        throw new Error(`Correction baseline mismatch: ${role}.${privilege} expected ${wanted}, got ${beforeCorrection[role]?.[privilege]}`);
       }
     }
   }
-  const rlsState = await client.query(\`
+  const rlsState = await client.query(`
     select c.relname, c.relrowsecurity as rls_enabled
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public' and c.relname in (
@@ -859,11 +859,11 @@ try {
       'bridge_production_assets',
       'bridge_story_concept_submissions'
     )
-  \`);
+  `);
   if (rlsState.rows.length !== 3 || rlsState.rows.some((row) => !row.rls_enabled)) {
     throw new Error("Role regression: RLS must remain enabled on all three corrected tables");
   }
-  const storyPolicies = await client.query(\`
+  const storyPolicies = await client.query(`
     select
       exists (
         select 1 from pg_policy
@@ -883,7 +883,7 @@ try {
           and position('auth.uid()' in coalesce(pg_get_expr(polwithcheck, polrelid), '')) > 0
           and position('bridge_loop_identity_links' in coalesce(pg_get_expr(polwithcheck, polrelid), '')) > 0
       ) as authenticated_owner_policy
-  \`);
+  `);
   if (!storyPolicies.rows[0]?.anon_deny_policy || !storyPolicies.rows[0]?.authenticated_owner_policy) {
     throw new Error("Role regression: Story/Concept anon-deny or authenticated owner policy changed");
   }
@@ -895,7 +895,7 @@ try {
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK");
-    throw new Error(\`Privilege correction failed in disposable replay: \${error?.message || error}\`);
+    throw new Error(`Privilege correction failed in disposable replay: ${error?.message || error}`);
   }
   const afterCorrection = await aclSnapshot();
   assertAcl(afterCorrection, "Forward correction");
@@ -905,7 +905,7 @@ try {
   // every affected privilege with the exact pre-correction snapshot.
   await client.query("BEGIN");
   try {
-    await client.query(\`
+    await client.query(`
       grant delete, truncate, references, trigger, maintain
         on table public.bridge_buyer_prospects to authenticated;
       grant truncate, references, trigger, maintain
@@ -914,17 +914,17 @@ try {
         on table public.bridge_story_concept_submissions to anon;
       grant maintain
         on table public.bridge_story_concept_submissions to authenticated;
-    \`);
+    `);
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK");
-    throw new Error(\`Privilege correction rollback failed: \${error?.message || error}\`);
+    throw new Error(`Privilege correction rollback failed: ${error?.message || error}`);
   }
   const afterRollback = await aclSnapshot();
   for (const role of ["buyer_auth", "assets_auth", "story_anon", "story_auth", "service_role", "postgres_owner"]) {
     for (const [privilege, value] of Object.entries(beforeCorrection[role])) {
       if (afterRollback[role]?.[privilege] !== value) {
-        throw new Error(\`Rollback mismatch: \${role}.\${privilege} expected \${value}, got \${afterRollback[role]?.[privilege]}\`);
+        throw new Error(`Rollback mismatch: ${role}.${privilege} expected ${value}, got ${afterRollback[role]?.[privilege]}`);
       }
     }
   }
