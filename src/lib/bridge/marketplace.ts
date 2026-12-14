@@ -651,8 +651,17 @@ export const updateInvestorProjectInterest = createServerFn({ method: "POST" })
           (${isAdmin})
           or exists (
             select 1 from bridge_creator_film_listings f
+            join bridge_titles t on t.id=f.title_id
             where f.id=i.film_listing_id and f.creator_user_id=${actor.userId}
               and ${actor.accountType} in ('independent_creator','studio')
+              and (
+                t.owner_user_id=${actor.userId}
+                or (t.owner_account_type='studio' and exists (
+                  select 1 from bridge_organization_memberships m
+                  where m.organization_id=t.owner_organization_id
+                    and m.user_id=${actor.userId} and m.status='active'
+                ))
+              )
           )
           or (i.investor_user_id=${actor.userId} and ${data.decision}='WITHDRAWN'
               and ${actor.accountType}='investor')
