@@ -38,7 +38,7 @@ as $function$
           )
           and exists (
             select 1 from jsonb_array_elements_text(case when jsonb_typeof(g.media) = 'array' then g.media else '[]'::jsonb end) scope(value)
-            where upper(trim(scope.value)) = 'TVOD'
+            where upper(trim(scope.value)) = 'OTT / STREAMING'
           )
           and g.window_start is not null and g.window_start <= now()
           and g.window_end is not null and g.window_end > now()
