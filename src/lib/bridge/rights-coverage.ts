@@ -35,7 +35,8 @@ function coversRequested(granted: Set<string>, requested: string[], wildcards: s
 }
 
 function mediaCovers(grantedMedia: Set<string>, destination: string, exploitationModels: string[]) {
-  const broadStreaming = ["OTT", "STREAMING", "DIGITAL", "ALL", "*"].some((token) => grantedMedia.has(token));
+  // DIGITAL identifies a medium, not a destination. It must not turn an Aha-specific grant into Loop authorization.
+  const broadStreaming = ["OTT", "STREAMING", "ALL", "*"].some((token) => grantedMedia.has(token));
   const destinationCovered = broadStreaming || grantedMedia.has(destination.toUpperCase());
   if (!destinationCovered) return false;
 
