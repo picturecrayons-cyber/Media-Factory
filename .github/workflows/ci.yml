@@ -28,6 +28,7 @@ jobs:
       # Install that type-only dependency into node_modules for Deno's resolver;
       # keep it out of the app manifest and lockfile.
       - run: npm install --no-save --package-lock=false --ignore-scripts --legacy-peer-deps openai@^4.52.5
+      - run: deno lint supabase/functions/razorpay-webhook/index.ts supabase/functions/razorpay-webhook/refund-logic.ts supabase/functions/razorpay-webhook/refund-logic.test.ts
       - run: deno check supabase/functions/razorpay-webhook/index.ts
       - run: deno test supabase/functions/razorpay-webhook/refund-logic.test.ts
       - run: node scripts/secret-scan.mjs
