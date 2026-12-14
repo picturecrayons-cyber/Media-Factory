@@ -13,6 +13,7 @@ test("Creator listings remain separate from the canonical title submission workf
   assert.match(marketplace, /requireCreator\(actor\.accountType\)/);
   assert.match(marketplace, /bridge_organization_memberships/);
   assert.match(shell, /creator-marketplace/);
+  assert.match(marketplace, /quoted_value_inr/);
   assert.match(read("../src/routes/creator-marketplace.tsx"), /href="\/submit-film"/);
 });
 
