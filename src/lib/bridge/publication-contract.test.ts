@@ -150,7 +150,7 @@ const grant = {
   status: "VALID",
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
-  media: ["OTT", "TVOD"],
+  media: ["DIGITAL", "CRAYONS_LOOP", "TVOD"],
   window_start: "2026-01-01T00:00:00.000Z",
   window_end: "2099-01-01T00:00:00.000Z",
   exclusivity: "NON_EXCLUSIVE",
