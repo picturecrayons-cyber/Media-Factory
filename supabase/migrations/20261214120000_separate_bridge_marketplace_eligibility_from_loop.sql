@@ -29,15 +29,15 @@ as $function$
         where g.title_id = t.id
           and g.status = 'VALID'
           and exists (
-            select 1 from jsonb_array_elements_text(coalesce(g.territories, '[]'::jsonb)) scope(value)
+            select 1 from jsonb_array_elements_text(case when jsonb_typeof(g.territories) = 'array' then g.territories else '[]'::jsonb end) scope(value)
             where upper(trim(scope.value)) = 'WORLDWIDE'
           )
           and exists (
-            select 1 from jsonb_array_elements_text(coalesce(g.languages, '[]'::jsonb)) scope(value)
+            select 1 from jsonb_array_elements_text(case when jsonb_typeof(g.languages) = 'array' then g.languages else '[]'::jsonb end) scope(value)
             where lower(trim(scope.value)) = lower(trim(t.language))
           )
           and exists (
-            select 1 from jsonb_array_elements_text(coalesce(g.media, '[]'::jsonb)) scope(value)
+            select 1 from jsonb_array_elements_text(case when jsonb_typeof(g.media) = 'array' then g.media else '[]'::jsonb end) scope(value)
             where upper(trim(scope.value)) = 'TVOD'
           )
           and g.window_start is not null and g.window_start <= now()
@@ -140,6 +140,8 @@ before insert or update of status on public.bridge_titles
 for each row execute function public.bridge_block_uncertified_live_title();
 
 revoke all on function public.bridge_title_marketplace_eligibility(text) from public, anon;
-revoke all on function public.bridge_assert_marketplace_eligible(text) from public, anon;
+revoke all on function public.bridge_assert_marketplace_eligible(text) from public, anon, authenticated;
+revoke all on function public.bridge_assert_buyer_publishable(text) from public, anon, authenticated;
 grant execute on function public.bridge_title_marketplace_eligibility(text) to service_role;
 grant execute on function public.bridge_assert_marketplace_eligible(text) to service_role;
+grant execute on function public.bridge_assert_buyer_publishable(text) to service_role;
