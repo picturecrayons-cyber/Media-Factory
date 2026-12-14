@@ -7,7 +7,6 @@ import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 
 const idSchema = z.string().uuid();
-const listingStatusSchema = z.enum(["SUBMITTED", "WITHDRAWN"]);
 
 function requireCreator(accountType: string) {
   if (accountType !== "independent_creator" && accountType !== "studio") {
@@ -52,8 +51,10 @@ export const createCreatorFilmListing = createServerFn({ method: "POST" })
         set headline = excluded.headline,
             description = excluded.description,
             updated_at = now()
+        where bridge_creator_film_listings.listing_status in ('DRAFT','CHANGES_REQUESTED')
       returning id::text
     `;
+    if (!rows[0]) throw new Error("An existing submitted or moderated listing cannot be overwritten.");
     await writeAudit({
       actorUserId: actor.userId,
       action: "marketplace.film_listing.draft_saved",
@@ -214,16 +215,20 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
         set listing_status = ${data.decision}, moderation_note = ${data.note},
             reviewed_by = ${actor.userId}, reviewed_at = now(), updated_at = now()
         where id = ${data.listingId}::uuid
+          and listing_status in ('SUBMITTED','IN_REVIEW')
+        returning id::text
       `;
+      if (!rows[0]) throw new Error("Film listing is not awaiting moderation.");
     } else {
-      const exists = await sql<{ id: string }>`select id::text from bridge_creator_service_listings where id = ${data.listingId}::uuid`;
-      if (!exists[0]) throw new Error("Service listing not found.");
-      await sql`
+      const rows = await sql<{ id: string }>`
         update bridge_creator_service_listings
         set listing_status = ${data.decision}, moderation_note = ${data.note},
             reviewed_by = ${actor.userId}, reviewed_at = now(), updated_at = now()
         where id = ${data.listingId}::uuid
+          and listing_status in ('SUBMITTED','IN_REVIEW')
+        returning id::text
       `;
+      if (!rows[0]) throw new Error("Service listing is not awaiting moderation.");
     }
     await writeAudit({
       actorUserId: actor.userId,
