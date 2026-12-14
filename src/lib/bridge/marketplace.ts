@@ -557,10 +557,6 @@ export const updateInvestorProjectInterest = createServerFn({ method: "POST" })
       returning i.id::text
     `;
     if(!rows[0]) throw new Error("Interest not found or this account cannot update it.");
-    await sql`insert into bridge_marketplace_deal_events(enquiry_id,actor_user_id,event_type,note,metadata)
-      select null::uuid,${actor.userId},'INVESTOR_INTEREST_STATUS',${data.note},
-        ${JSON.stringify({interestId:data.interestId,decision:data.decision,binding:false,investmentCreated:false})}::jsonb
-      where false`;
     await writeAudit({actorUserId:actor.userId,action:"marketplace.investor_interest.status_updated",
       entityType:"bridge_investor_project_interest",entityId:data.interestId,
       metadata:{decision:data.decision,note:data.note,binding:false,investmentCreated:false,ownershipGranted:false}});
