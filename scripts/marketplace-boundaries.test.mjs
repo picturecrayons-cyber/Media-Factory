@@ -46,6 +46,7 @@ test("Investor interest is non-binding and cannot create investment or ownership
 test("Marketplace tables are server-only with RLS enabled and browser grants revoked", () => {
   for (const table of [
     "bridge_creator_film_listings",
+    "idx_creator_film_listings_one_offer_per_title",
     "bridge_creator_service_listings",
     "bridge_marketplace_enquiries",
     "bridge_marketplace_quotations",
