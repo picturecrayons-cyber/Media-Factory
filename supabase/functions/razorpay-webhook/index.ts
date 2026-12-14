@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { reconcileProcessedRefunds } from "./refund-logic.ts";
 
 const encoder = new TextEncoder();
 
@@ -168,18 +169,11 @@ Deno.serve(async (req: Request) => {
       // the original captured payment amount.
       const refundsResponse: any = await razorpayGet(`/payments/${encodeURIComponent(paymentId)}/refunds?count=100`);
       const refundItems: any[] = Array.isArray(refundsResponse?.items) ? refundsResponse.items : [];
-      const currentRefundConfirmed = refundItems.some((item) =>
-        item?.id === refundId && String(item?.status ?? "").toLowerCase() === "processed"
-      );
-      if (!currentRefundConfirmed) {
-        return await failEvent(supabase, id, "Razorpay refund list does not confirm this processed refund");
+      const refundReconciliation = reconcileProcessedRefunds(refundItems, refundId, Number(payment.amount));
+      if (!refundReconciliation.valid) {
+        return await failEvent(supabase, id, `Razorpay refund reconciliation failed: ${refundReconciliation.reason ?? "invalid"}`);
       }
-      const processedRefundTotal = refundItems
-        .filter((item) => String(item?.status ?? "").toLowerCase() === "processed")
-        .reduce((total, item) => total + Number(item?.amount ?? 0), 0);
-      if (!Number.isSafeInteger(processedRefundTotal) || processedRefundTotal > Number(payment.amount)) {
-        return await failEvent(supabase, id, "Razorpay refund totals are inconsistent with the captured payment");
-      }
+      const processedRefundTotal = refundReconciliation.processedTotal;
 
       const refundAudit = {
         refund_id: refundId,
@@ -190,7 +184,7 @@ Deno.serve(async (req: Request) => {
         currency: "INR",
         status: "processed",
       };
-      if (processedRefundTotal < Number(payment.amount)) {
+      if (!refundReconciliation.fullyRefunded) {
         const { error: partialAuditError } = await supabase.from("loop_payment_events").upsert({
           event_id: `refund:${refundId}`,
           event_name: "tvod_partial_refund_processed",
