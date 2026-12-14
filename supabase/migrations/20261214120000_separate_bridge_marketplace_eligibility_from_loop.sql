@@ -21,12 +21,15 @@ as $function$
         join public.bridge_legal_cases lc
           on lc.title_id = g.title_id
          and lc.status = 'APPROVED'
-         and lc.evidence->0->>'grantId' = g.id::text
+         and lc.rights_grant_id = g.id
         where g.title_id = t.id
           and g.status = 'VALID'
-          and cardinality(coalesce(g.territories, '{}'::text[])) > 0
-          and cardinality(coalesce(g.languages, '{}'::text[])) > 0
-          and cardinality(coalesce(g.media, '{}'::text[])) > 0
+          and jsonb_typeof(g.territories) = 'array'
+          and jsonb_array_length(g.territories) > 0
+          and jsonb_typeof(g.languages) = 'array'
+          and jsonb_array_length(g.languages) > 0
+          and jsonb_typeof(g.media) = 'array'
+          and jsonb_array_length(g.media) > 0
       )
       and exists (
         select 1
