@@ -232,7 +232,20 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
               )
             )
             and t.status = 'LICENSING_READY'
-            and exists (select 1 from bridge_legal_cases c where c.title_id = t.id and c.status = 'APPROVED')
+            and exists (
+              select 1 from bridge_legal_cases c
+              join bridge_profiles lr on lr.user_id=c.reviewed_by
+              where c.title_id=t.id and c.status='APPROVED'
+                and lr.account_type='legal_reviewer'
+                and lr.internal_role='legal_reviewer'
+                and lr.organization_id is null
+                and lr.user_id <> t.owner_user_id
+                and not exists (
+                  select 1 from bridge_organization_memberships lm
+                  where lm.organization_id=t.owner_organization_id
+                    and lm.user_id=lr.user_id and lm.status='active'
+                )
+            )
             and exists (select 1 from bridge_rights_grants g where g.title_id = t.id and g.status = 'VALID' and g.languages @> ARRAY[t.language]::text[])
             and exists (
               select 1 from bridge_title_document_links dl
@@ -240,10 +253,20 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
                 and d.status='VERIFIED' and d.revoked_at is null
               join bridge_legal_evidence_reviews er
                 on er.title_id=dl.title_id and er.document_id=dl.document_id
+              join bridge_profiles lr on lr.user_id=er.reviewer_user_id
               where dl.title_id=t.id
                 and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
                 and er.source_kind='creator_document'
                 and er.decision='ACCEPTED_AS_EVIDENCE'
+                and lr.account_type='legal_reviewer'
+                and lr.internal_role='legal_reviewer'
+                and lr.organization_id is null
+                and lr.user_id <> t.owner_user_id
+                and not exists (
+                  select 1 from bridge_organization_memberships lm
+                  where lm.organization_id=t.owner_organization_id
+                    and lm.user_id=lr.user_id and lm.status='active'
+                )
             )
             and exists (
               select 1 from bridge_title_document_links dl
@@ -251,10 +274,20 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
                 and d.status='VERIFIED' and d.revoked_at is null
               join bridge_legal_evidence_reviews er
                 on er.title_id=dl.title_id and er.document_id=dl.document_id
+              join bridge_profiles lr on lr.user_id=er.reviewer_user_id
               where dl.title_id=t.id
                 and upper(dl.evidence_type) in ('FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT')
                 and er.source_kind='creator_document'
                 and er.decision='ACCEPTED_AS_EVIDENCE'
+                and lr.account_type='legal_reviewer'
+                and lr.internal_role='legal_reviewer'
+                and lr.organization_id is null
+                and lr.user_id <> t.owner_user_id
+                and not exists (
+                  select 1 from bridge_organization_memberships lm
+                  where lm.organization_id=t.owner_organization_id
+                    and lm.user_id=lr.user_id and lm.status='active'
+                )
             )
           ) as eligible
           from bridge_titles t
