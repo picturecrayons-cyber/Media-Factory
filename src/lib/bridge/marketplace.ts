@@ -460,6 +460,14 @@ export const listCreatorMarketplaceWorkspace = createServerFn({ method: "GET" })
           from bridge_creator_film_listings l
           join bridge_titles t on t.id=l.title_id
           where l.creator_user_id=${actor.userId}
+            and (
+              t.owner_user_id=${actor.userId}
+              or (t.owner_account_type='studio' and exists (
+                select 1 from bridge_organization_memberships m
+                where m.organization_id=t.owner_organization_id
+                  and m.user_id=${actor.userId} and m.status='active'
+              ))
+            )
           order by l.updated_at desc limit 200`,
       sql<any>`select id::text, category, title, description, listing_status, moderation_note,
                  created_at, updated_at
@@ -481,7 +489,18 @@ export const listCreatorMarketplaceWorkspace = createServerFn({ method: "GET" })
             select * from bridge_marketplace_quotations
             where enquiry_id=e.id order by created_at desc limit 1
           ) q on true
-          where f.creator_user_id=${actor.userId} or s.creator_user_id=${actor.userId}
+          left join bridge_titles ft on ft.id=f.title_id
+          where (
+            f.creator_user_id=${actor.userId}
+            and (
+              ft.owner_user_id=${actor.userId}
+              or (ft.owner_account_type='studio' and exists (
+                select 1 from bridge_organization_memberships m
+                where m.organization_id=ft.owner_organization_id
+                  and m.user_id=${actor.userId} and m.status='active'
+              ))
+            )
+          ) or s.creator_user_id=${actor.userId}
           order by e.created_at desc limit 200`,
       sql<any>`select i.id::text, i.message, i.interest_status, i.created_at,
                  p.display_name as investor_name, f.headline, t.name as title_name
@@ -490,6 +509,14 @@ export const listCreatorMarketplaceWorkspace = createServerFn({ method: "GET" })
           join bridge_titles t on t.id=f.title_id
           join bridge_profiles p on p.user_id=i.investor_user_id
           where f.creator_user_id=${actor.userId}
+            and (
+              t.owner_user_id=${actor.userId}
+              or (t.owner_account_type='studio' and exists (
+                select 1 from bridge_organization_memberships m
+                where m.organization_id=t.owner_organization_id
+                  and m.user_id=${actor.userId} and m.status='active'
+              ))
+            )
           order by i.created_at desc limit 200`,
     ]);
     return { films, services, enquiries, interests };
