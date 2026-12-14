@@ -102,6 +102,8 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       values (${data.titleId},${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
       ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
   } else {
+    if (actor.internalRole !== "legal_reviewer" || !actor.emailVerified)
+      throw new Error("Only a verified Legal Reviewer may record a legal decision");
     if (!data.grantId) throw new Error("Select a license draft");
     const [grant] = await tx<{
       status: string;
@@ -109,23 +111,26 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       created_by: string;
     }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
-      throw new Error("Only the verified Super Admin may approve their own license draft");
+    if (grant.created_by === actor.userId)
+      throw new Error("The grant author cannot independently review their own rights evidence");
     if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
       throw new Error("License has expired");
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
       values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
       ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
-    await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
+
   }
-  const next =
-    data.decision === "REJECT"
-      ? "PREPARING"
-      : data.stage === "QC"
-        ? "RIGHTS_REVIEW"
-        : "LICENSING_READY";
-  await tx`update bridge_titles set status=${next},updated_at=now() where id=${data.titleId}`;
-  await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note) values (${data.titleId},${title.status},${next},${actor.userId},${data.note})`;
+  // Legal review is an independent decision only. It must never activate a
+  // rights grant or advance the title lifecycle; final licence approval is a
+  // separate verified Super Admin action after owner acceptance.
+  const next = data.stage === "QC"
+    ? data.decision === "REJECT" ? "PREPARING" : "RIGHTS_REVIEW"
+    : title.status;
+  if (next !== title.status) {
+    await tx`update bridge_titles set status=${next},updated_at=now() where id=${data.titleId}`;
+    await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
+      values (${data.titleId},${title.status},${next},${actor.userId},${data.note})`;
+  }
   await audit(
     tx,
     actor.userId,
@@ -262,7 +267,14 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       status: string;
       reviewed_at: string | Date;
       evidence: Array<{ grantId?: string; note?: string }> | null;
-    }>`select status,reviewed_at,evidence from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
+      reviewer_role: string | null;
+      reviewer_email_verified: boolean | null;
+    }>`select lc.status,lc.reviewed_at,lc.evidence,
+        reviewer.internal_role as reviewer_role,reviewer.email_verified as reviewer_email_verified
+      from bridge_legal_cases lc
+      left join bridge_profiles reviewer on reviewer.user_id=lc.reviewed_by
+      where lc.title_id=${data.titleId}
+      order by lc.created_at desc limit 1` : [];
 
     return {
       owner: ownerProfile[0] ?? null,
