@@ -449,7 +449,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             const approved = Boolean(
                               assessment?.eligible &&
                               selectedGrant.status === "VALID" &&
-                              workflow.data?.legal?.status === "APPROVED",
+                              workflow.data?.legal?.status === "APPROVED" &&
+                              workflow.data?.legal?.evidence?.some((entry) => entry.grantId === selectedGrant.id),
                             );
                             const ownerShare = evidence.commercialTerms?.rightsOwnerSharePct;
                             const distributorShare = evidence.commercialTerms?.distributorSharePct;
