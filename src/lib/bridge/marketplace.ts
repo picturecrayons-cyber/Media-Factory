@@ -234,3 +234,80 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
     });
     return { listingId: data.listingId, status: data.decision };
   });
+
+/** Creator explicitly submits a draft listing for independent admin moderation. */
+export const submitCreatorMarketplaceListing = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ listingType: z.enum(["FILM", "SERVICE"]), listingId: idSchema }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireCreator(actor.accountType);
+    const sql = await getSql();
+    const table = data.listingType === "FILM" ? "film" : "service";
+    const rows = table === "film"
+      ? await sql<{ id: string }>`update bridge_creator_film_listings set listing_status='SUBMITTED', updated_at=now() where id=${data.listingId}::uuid and creator_user_id=${actor.userId} and listing_status in ('DRAFT','CHANGES_REQUESTED') returning id::text`
+      : await sql<{ id: string }>`update bridge_creator_service_listings set listing_status='SUBMITTED', updated_at=now() where id=${data.listingId}::uuid and creator_user_id=${actor.userId} and listing_status in ('DRAFT','CHANGES_REQUESTED') returning id::text`;
+    if (!rows[0]) throw new Error("Listing not found, not owned by this account, or not eligible for submission.");
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "marketplace.listing.submitted",
+      entityType: table === "film" ? "bridge_creator_film_listing" : "bridge_creator_service_listing",
+      entityId: data.listingId,
+      metadata: { listingStatus: "SUBMITTED" },
+    });
+    return { listingId: data.listingId, status: "SUBMITTED" as const };
+  });
+
+/** Only the listing owner can issue a commercial quotation against its enquiry. */
+export const issueMarketplaceQuotation = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    enquiryId: idSchema,
+    amount: z.number().min(0).max(9999999999),
+    currency: z.string().regex(/^[A-Z]{3}$/).default("INR"),
+    terms: z.string().trim().min(10).max(5000),
+    validUntil: z.string().datetime().optional(),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireCreator(actor.accountType);
+    const sql = await getSql();
+    const rows = await sql<{ enquiry_id: string }>`
+      select e.id::text as enquiry_id
+      from bridge_marketplace_enquiries e
+      left join bridge_creator_film_listings f on f.id = e.film_listing_id
+      left join bridge_creator_service_listings s on s.id = e.service_listing_id
+      where e.id = ${data.enquiryId}::uuid
+        and e.enquiry_status in ('SUBMITTED','ACKNOWLEDGED','IN_DISCUSSION')
+        and (f.creator_user_id = ${actor.userId} or s.creator_user_id = ${actor.userId})
+      limit 1
+    `;
+    if (!rows[0]) throw new Error("Enquiry not found or this account does not own the listed offer.");
+    const quote = await sql<{ id: string }>`
+      insert into bridge_marketplace_quotations
+        (enquiry_id, issuer_user_id, amount, currency, terms, valid_until, quotation_status)
+      values (${data.enquiryId}::uuid, ${actor.userId}, ${data.amount}, ${data.currency},
+        ${data.terms}, ${data.validUntil ?? null}, 'ISSUED')
+      returning id::text
+    `;
+    await sql`
+      update bridge_marketplace_enquiries set enquiry_status='QUOTE_ISSUED', updated_at=now()
+      where id=${data.enquiryId}::uuid
+    `;
+    await sql`
+      insert into bridge_marketplace_deal_events (enquiry_id, actor_user_id, event_type, note, metadata)
+      values (${data.enquiryId}::uuid, ${actor.userId}, 'QUOTATION_ISSUED',
+        'A commercial quotation was issued; this is not an executed license or proof of payment.',
+        ${JSON.stringify({ quotationId: quote[0].id, amount: data.amount, currency: data.currency })}::jsonb)
+    `;
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "marketplace.quotation.issued",
+      entityType: "bridge_marketplace_quotation",
+      entityId: quote[0].id,
+      metadata: { enquiryId: data.enquiryId, currency: data.currency, amount: data.amount },
+    });
+    return { quotationId: quote[0].id, status: "ISSUED" as const };
+  });
