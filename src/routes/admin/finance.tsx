@@ -60,6 +60,26 @@ function FinanceView({from,to,setFrom,setTo}:{
           {r.rows.map((row,i)=><tr key={i} className="border-b border-line last:border-0"><td className="p-3">{row.entryType}</td><td className="p-3">{row.classification}</td><td className="p-3 tabular-nums">{row.entryCount}</td><td className="p-3 text-right tabular-nums">{money(row.amountPaise)}</td></tr>)}
         </tbody></table>
       </div>
+      <section className="space-y-3">
+        <div>
+          <h2 className="font-display text-xl font-semibold">Reconciliation evidence</h2>
+          <p className="text-sm text-muted">Record counts from the connected Bridge database. These are evidence checks, not verified provider settlements or complete company accounts.</p>
+        </div>
+        <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+          <table className="w-full text-left text-sm">
+            <thead><tr className="border-b border-line text-xs text-muted"><th className="p-3">Source</th><th className="p-3">Records</th><th className="p-3 text-right">Recorded amount</th><th className="p-3">Evidence status</th></tr></thead>
+            <tbody>
+              {Object.entries(r.evidence).map(([source,item])=><tr key={source} className="border-b border-line last:border-0">
+                <td className="p-3">{source.replaceAll("_"," ")}</td>
+                <td className="p-3 tabular-nums">{item.records}</td>
+                <td className="p-3 text-right tabular-nums">{item.amountPaise ? money(item.amountPaise) : "—"}</td>
+                <td className="p-3">{source === "bridge_service_rates" ? (item.records ? "Rate rows present; activation not implied" : "No active rate rows") : item.records ? "Records present; reconciliation required" : "No records in selected period"}</td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>
+        <p className="text-xs text-muted">Razorpay provider settlement statements, OCI/Vercel/Supabase/Hostinger invoices, and Loop-to-Bridge internal consumption evidence are not imported by this ledger query. Missing evidence remains unreconciled.</p>
+      </section>
       <p className="text-xs text-muted">{r.note}</p>
     </>:null}
   </div>;
