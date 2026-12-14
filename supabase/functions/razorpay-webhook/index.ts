@@ -122,6 +122,16 @@ Deno.serve(async (req: Request) => {
       if (lookupError) return await failEvent(supabase, id, "Bridge payment lookup failed");
       if (localPayment) surface = "bridge";
 
+      let loopOrder: any = null;
+      if (!localPayment && surface !== "bridge") {
+        const { data, error } = await supabase.from("loop_tvod_orders")
+          .select("id,razorpay_order_id,user_id,title_id,amount_paise,currency,status,razorpay_payment_id")
+          .eq("razorpay_order_id", payment.order_id).maybeSingle();
+        if (error) return await failEvent(supabase, id, "Loop TVOD order lookup failed");
+        loopOrder = data;
+        if (loopOrder) surface = "loop";
+      }
+
       if (surface === "bridge") {
         if (!localPayment) return await failEvent(supabase, id, "Bridge order not persisted yet");
         if (localPayment.provider !== "razorpay") return await failEvent(supabase, id, "Bridge payment provider mismatch");
@@ -238,6 +248,46 @@ Deno.serve(async (req: Request) => {
             }, { onConflict: "event_key", ignoreDuplicates: true });
             if (mailQueueError) return await failEvent(supabase, id, "Bridge licence email queue write failed");
           }
+        }
+      } else if (surface === "loop") {
+        if (!loopOrder) return await failEvent(supabase, id, "Loop TVOD order not persisted yet");
+        if (String(loopOrder.status ?? "").toLowerCase() === "refunded") {
+          return await failEvent(supabase, id, "Refunded Loop order cannot grant a rental");
+        }
+        if (loopOrder.razorpay_payment_id && loopOrder.razorpay_payment_id !== payment.id) {
+          return await failEvent(supabase, id, "Loop order is linked to another payment");
+        }
+
+        const providerAmount = Number(payment.amount);
+        const providerCurrency = String(payment.currency ?? "").toUpperCase();
+        if (!Number.isSafeInteger(providerAmount) || providerAmount !== Number(loopOrder.amount_paise)) {
+          return await failEvent(supabase, id, "Loop payment amount mismatch");
+        }
+        if (providerCurrency !== "INR" || providerCurrency !== String(loopOrder.currency ?? "").toUpperCase()) {
+          return await failEvent(supabase, id, "Loop payment currency mismatch");
+        }
+
+        const providerCreatedAt = Number(payment.created_at);
+        const purchasedAt = Number.isFinite(providerCreatedAt) && providerCreatedAt > 0
+          ? new Date(providerCreatedAt * 1000).toISOString()
+          : new Date().toISOString();
+        const expiresAt = new Date(Date.parse(purchasedAt) + 48 * 60 * 60 * 1000).toISOString();
+
+        const { error: fulfillmentError } = await supabase.rpc("loop_fulfill_captured_rental", {
+          p_payment_id: payment.id,
+          p_order_id: payment.order_id,
+          p_user_id: loopOrder.user_id,
+          p_title_id: loopOrder.title_id,
+          p_purchased_at: purchasedAt,
+          p_expires_at: expiresAt,
+        });
+        if (fulfillmentError) return await failEvent(supabase, id, "Loop rental fulfillment gate rejected captured payment");
+
+        const { data: updatedOrder, error: orderUpdateError } = await supabase.from("loop_tvod_orders")
+          .update({ status: "captured", razorpay_payment_id: payment.id, captured_at: purchasedAt })
+          .eq("id", loopOrder.id).select("id").maybeSingle();
+        if (orderUpdateError || !updatedOrder) {
+          return await failEvent(supabase, id, "Loop TVOD order capture record failed");
         }
       }
     }
