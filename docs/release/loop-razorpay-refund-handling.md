@@ -33,6 +33,7 @@ Do not put any SMTP or Razorpay secret in client-side variables. Do not commit s
 - The existing `loop_refund_captured_rental` RPC handles captured refunds and refund-before-capture tombstones. Retries skip an already-recorded refunded event, so a failed later order/mail step does not re-enter the tombstone RPC.
 - Customer notification is sent only to the customer's confirmed Supabase Auth email. The sender is the Hostinger mailbox `abijithasokan@crayonspictures.com`; the founder mailbox is not used as the recipient.
 - Mail is written to the durable `bridge_notification_outbox` first. If the dispatch endpoint or shared secret is not configured, the refund remains recorded and the notification stays pending for later dispatch.
+- SMTP delivery is not exactly-once: the dispatch endpoint claims only `pending` rows and never automatically reclaims `sending` or retries legacy `failed` rows. Any SMTP error or failure to persist the post-send `sent` state leaves the row in `sending` for manual reconciliation against Hostinger delivery logs before an operator changes its state. This intentionally favors avoiding duplicate customer emails over automatic retry; do not reset a `sending` row without checking provider evidence.
 
 ## Required verification before Production
 
