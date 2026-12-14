@@ -53,7 +53,14 @@ if (
 const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
-const names = allNames;
+const CORRECTION_MIGRATION = "20261214170000_bridge_table_privilege_least_privilege.sql";
+const names = allNames.filter((name) => name !== CORRECTION_MIGRATION);
+if (!allNames.includes(CORRECTION_MIGRATION)) {
+  throw new Error(`Missing isolated correction migration: ${CORRECTION_MIGRATION}`);
+}
+if (allNames.length !== EXPECTED_MIGRATIONS + 1) {
+  throw new Error(`Expected ${EXPECTED_MIGRATIONS} ledger files plus one isolated correction; found ${allNames.length}`);
+}
 
 if (names.length !== EXPECTED_MIGRATIONS) {
   throw new Error(
@@ -117,8 +124,7 @@ const client = await pool.connect();
 try {
   const baseline = await client.query(`
     select
-      current_database() as database_name,
-      current_setting('server_version_num') as server_version_num,
+      current_database() as database_name,      current_setting('server_version_num') as server_version_num,
       to_regclass('auth.users') is not null as auth_users_ready,
       to_regclass('storage.buckets') is not null as storage_ready,
       to_regclass('supabase_migrations.schema_migrations') is not null as migrations_ledger_ready,
@@ -237,8 +243,7 @@ try {
               email text not null,
               notification_type text not null,
               title_ids text[] not null,
-              status text not null default 'PENDING'
-                constraint bridge_creator_notifications_status_check
+              status text not null default 'PENDING'                constraint bridge_creator_notifications_status_check
                 check (status in ('PENDING', 'SENT', 'FAILED')),
               provider text not null default 'hostinger_mail',
               provider_message text,
@@ -357,8 +362,7 @@ try {
                 using (exists (
                   select 1
                   from public.bridge_titles t
-                  join public.bridge_loop_identity_links l
-                    on l.bridge_user_id = t.owner_user_id
+                  join public.bridge_loop_identity_links l                    on l.bridge_user_id = t.owner_user_id
                   where t.id = bridge_story_concept_submissions.title_id
                     and l.auth_user_id = (select auth.uid())
                 ))
@@ -477,8 +481,7 @@ try {
         from pg_class c
         join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public'
-          and c.relkind = 'r'
-          and substring(c.relname from 1 for 7) = 'bridge_'
+          and c.relkind = 'r'          and substring(c.relname from 1 for 7) = 'bridge_'
       loop
         execute format(
           'alter table public.%I enable row level security',
@@ -597,8 +600,7 @@ try {
         when 'bridge_loop_identity_links' then
           position('auth_user_id' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
         when 'bridge_buyer_title_access' then
-          position('bridge_buyer_title_access.buyer_user_id' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0
-        else false
+          position('bridge_buyer_title_access.buyer_user_id' in coalesce(pg_get_expr(p.polqual, p.polrelid), '')) > 0        else false
       end as owner_scope_valid,
       has_table_privilege('authenticated', c.oid, 'SELECT') as authenticated_select,
       has_table_privilege('anon', c.oid, 'SELECT') as anon_select
@@ -748,6 +750,185 @@ try {
   ) {
     throw new Error("The one-time Studio owner mapping did not complete in replay");
   }
+
+
+  // Validate the proposed ACL correction separately from the authoritative
+  // 106-row Production ledger. This candidate is intentionally not added to
+  // the historical reconciliation manifest.
+  const correctionSql = await readFile(join(MIGRATIONS_DIR, CORRECTION_MIGRATION), "utf8");
+  const aclSnapshot = async () => {
+    const result = await client.query(\`
+      select jsonb_build_object(
+        'buyer_auth', jsonb_build_object(
+          'select', has_table_privilege('authenticated', 'public.bridge_buyer_prospects', 'SELECT'),
+          'insert', has_table_privilege('authenticated', 'public.bridge_buyer_prospects', 'INSERT'),
+          'update', has_table_privilege('authenticated', 'public.bridge_buyer_prospects', 'UPDATE'),
+          'delete', has_table_privilege('authenticated', 'public.bridge_buyer_prospects', 'DELETE'),
+          'truncate', has_table_privilege('authenticated', 'public.bridge_buyer_prospects', 'TRUNCATE'),
+          'references', has_table_privilege('authenticated', 'public.bridge_buyer_prospects', 'REFERENCES'),
+          'trigger', has_table_privilege('authenticated', 'public.bridge_buyer_prospects', 'TRIGGER'),
+          'maintain', has_table_privilege('authenticated', 'public.bridge_buyer_prospects', 'MAINTAIN')
+        ),
+        'assets_auth', jsonb_build_object(
+          'select', has_table_privilege('authenticated', 'public.bridge_production_assets', 'SELECT'),
+          'insert', has_table_privilege('authenticated', 'public.bridge_production_assets', 'INSERT'),
+          'update', has_table_privilege('authenticated', 'public.bridge_production_assets', 'UPDATE'),
+          'delete', has_table_privilege('authenticated', 'public.bridge_production_assets', 'DELETE'),
+          'truncate', has_table_privilege('authenticated', 'public.bridge_production_assets', 'TRUNCATE'),
+          'references', has_table_privilege('authenticated', 'public.bridge_production_assets', 'REFERENCES'),
+          'trigger', has_table_privilege('authenticated', 'public.bridge_production_assets', 'TRIGGER'),
+          'maintain', has_table_privilege('authenticated', 'public.bridge_production_assets', 'MAINTAIN')
+        ),
+        'story_anon', jsonb_build_object(
+          'select', has_table_privilege('anon', 'public.bridge_story_concept_submissions', 'SELECT'),
+          'insert', has_table_privilege('anon', 'public.bridge_story_concept_submissions', 'INSERT'),
+          'update', has_table_privilege('anon', 'public.bridge_story_concept_submissions', 'UPDATE'),
+          'delete', has_table_privilege('anon', 'public.bridge_story_concept_submissions', 'DELETE'),
+          'maintain', has_table_privilege('anon', 'public.bridge_story_concept_submissions', 'MAINTAIN')
+        ),
+        'story_auth', jsonb_build_object(
+          'select', has_table_privilege('authenticated', 'public.bridge_story_concept_submissions', 'SELECT'),
+          'insert', has_table_privilege('authenticated', 'public.bridge_story_concept_submissions', 'INSERT'),
+          'update', has_table_privilege('authenticated', 'public.bridge_story_concept_submissions', 'UPDATE'),
+          'delete', has_table_privilege('authenticated', 'public.bridge_story_concept_submissions', 'DELETE'),
+          'maintain', has_table_privilege('authenticated', 'public.bridge_story_concept_submissions', 'MAINTAIN')
+        ),
+        'service_role', jsonb_build_object(
+          'buyer_select', has_table_privilege('service_role', 'public.bridge_buyer_prospects', 'SELECT'),
+          'buyer_delete', has_table_privilege('service_role', 'public.bridge_buyer_prospects', 'DELETE'),
+          'assets_insert', has_table_privilege('service_role', 'public.bridge_production_assets', 'INSERT'),
+          'story_select', has_table_privilege('service_role', 'public.bridge_story_concept_submissions', 'SELECT')
+        ),
+        'postgres_owner', jsonb_build_object(
+          'buyer_delete', has_table_privilege('postgres', 'public.bridge_buyer_prospects', 'DELETE'),
+          'assets_truncate', has_table_privilege('postgres', 'public.bridge_production_assets', 'TRUNCATE'),
+          'story_maintain', has_table_privilege('postgres', 'public.bridge_story_concept_submissions', 'MAINTAIN')
+        )
+      ) as acl
+    \`);
+    return result.rows[0].acl;
+  };
+  const assertAcl = (snapshot, phase) => {
+    const expected = {
+      buyer_auth: { select: true, insert: true, update: true },
+      assets_auth: { select: true, insert: true, update: true, delete: true },
+      story_auth: { select: true, insert: true, update: true, delete: true },
+      service_role: { buyer_select: true, buyer_delete: true, assets_insert: true, story_select: true },
+      postgres_owner: { buyer_delete: true, assets_truncate: true, story_maintain: true },
+    };
+    const denied = {
+      buyer_auth: ["delete", "truncate", "references", "trigger", "maintain"],
+      assets_auth: ["truncate", "references", "trigger", "maintain"],
+      story_auth: ["maintain"],
+      story_anon: ["select", "insert", "update", "delete", "maintain"],
+    };
+    for (const [role, grants] of Object.entries(expected)) {
+      for (const [privilege, wanted] of Object.entries(grants)) {
+        if (snapshot[role]?.[privilege] !== wanted) {
+          throw new Error(\`\${phase}: \${role}.\${privilege} expected \${wanted}, got \${snapshot[role]?.[privilege]}\`);
+        }
+      }
+    }
+    for (const [role, privileges] of Object.entries(denied)) {
+      for (const privilege of privileges) {
+        if (snapshot[role]?.[privilege] !== false) {
+          throw new Error(\`\${phase}: \${role}.\${privilege} should be revoked\`);
+        }
+      }
+    }
+  };
+  const beforeCorrection = await aclSnapshot();
+  const baselineExpected = {
+    buyer_auth: { select: true, insert: true, update: true, delete: true, truncate: true, references: true, trigger: true, maintain: true },
+    assets_auth: { select: true, insert: true, update: true, delete: true, truncate: true, references: true, trigger: true, maintain: true },
+    story_anon: { select: true, insert: true, update: true, delete: true, maintain: true },
+    story_auth: { select: true, insert: true, update: true, delete: true, maintain: true },
+  };
+  for (const [role, grants] of Object.entries(baselineExpected)) {
+    for (const [privilege, wanted] of Object.entries(grants)) {
+      if (beforeCorrection[role]?.[privilege] !== wanted) {
+        throw new Error(\`Correction baseline mismatch: \${role}.\${privilege} expected \${wanted}, got \${beforeCorrection[role]?.[privilege]}\`);
+      }
+    }
+  }
+  const rlsState = await client.query(\`
+    select c.relname, c.relrowsecurity as rls_enabled
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relname in (
+      'bridge_buyer_prospects',
+      'bridge_production_assets',
+      'bridge_story_concept_submissions'
+    )
+  \`);
+  if (rlsState.rows.length !== 3 || rlsState.rows.some((row) => !row.rls_enabled)) {
+    throw new Error("Role regression: RLS must remain enabled on all three corrected tables");
+  }
+  const storyPolicies = await client.query(\`
+    select
+      exists (
+        select 1 from pg_policy
+        where polrelid = 'public.bridge_story_concept_submissions'::regclass
+          and polname = 'Deny anonymous public access'
+          and polroles = ARRAY[(select oid from pg_roles where rolname = 'anon')]
+          and coalesce(pg_get_expr(polqual, polrelid), '') = 'false'
+      ) as anon_deny_policy,
+      exists (
+        select 1 from pg_policy
+        where polrelid = 'public.bridge_story_concept_submissions'::regclass
+          and polname = 'bridge_story_concept_submissions_owner_only'
+          and polroles = ARRAY[(select oid from pg_roles where rolname = 'authenticated')]
+          and polcmd = '*'
+          and position('auth.uid()' in coalesce(pg_get_expr(polqual, polrelid), '')) > 0
+          and position('bridge_loop_identity_links' in coalesce(pg_get_expr(polqual, polrelid), '')) > 0
+          and position('auth.uid()' in coalesce(pg_get_expr(polwithcheck, polrelid), '')) > 0
+          and position('bridge_loop_identity_links' in coalesce(pg_get_expr(polwithcheck, polrelid), '')) > 0
+      ) as authenticated_owner_policy
+  \`);
+  if (!storyPolicies.rows[0]?.anon_deny_policy || !storyPolicies.rows[0]?.authenticated_owner_policy) {
+    throw new Error("Role regression: Story/Concept anon-deny or authenticated owner policy changed");
+  }
+  console.log("[privilege-correction] verified exact pre-correction ACL baseline and RLS policy state");
+
+  await client.query("BEGIN");
+  try {
+    await client.query(correctionSql);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw new Error(\`Privilege correction failed in disposable replay: \${error?.message || error}\`);
+  }
+  const afterCorrection = await aclSnapshot();
+  assertAcl(afterCorrection, "Forward correction");
+  console.log("[privilege-correction] PASS: forward migration ACL assertions");
+
+  // Exercise the documented inverse GRANT set as a rollback, then compare
+  // every affected privilege with the exact pre-correction snapshot.
+  await client.query("BEGIN");
+  try {
+    await client.query(\`
+      grant delete, truncate, references, trigger, maintain
+        on table public.bridge_buyer_prospects to authenticated;
+      grant truncate, references, trigger, maintain
+        on table public.bridge_production_assets to authenticated;
+      grant select, insert, update, delete, maintain
+        on table public.bridge_story_concept_submissions to anon;
+      grant maintain
+        on table public.bridge_story_concept_submissions to authenticated;
+    \`);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw new Error(\`Privilege correction rollback failed: \${error?.message || error}\`);
+  }
+  const afterRollback = await aclSnapshot();
+  for (const role of ["buyer_auth", "assets_auth", "story_anon", "story_auth", "service_role", "postgres_owner"]) {
+    for (const [privilege, value] of Object.entries(beforeCorrection[role])) {
+      if (afterRollback[role]?.[privilege] !== value) {
+        throw new Error(\`Rollback mismatch: \${role}.\${privilege} expected \${value}, got \${afterRollback[role]?.[privilege]}\`);
+      }
+    }
+  }
+  console.log("[privilege-correction] PASS: rollback restored exact pre-correction ACL snapshot");
 
   console.log(
     `[migration-replay] PASS: all ${names.length} Production-ledger migrations replayed in a fresh local Supabase stack.`,
