@@ -159,7 +159,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   ].includes(title.status);
   const packageReady = Boolean(qcReady && legalReady);
   const distributionReady = Boolean(
-    pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
+    rightsReady && legalReady && pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
   );
 
   return (
