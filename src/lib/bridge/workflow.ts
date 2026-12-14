@@ -237,7 +237,6 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         documentId?: string;
         type?: string;
         verificationStatus?: string;
-        type?: string;
         scope?: string;
         note?: string;
         source?: string;
