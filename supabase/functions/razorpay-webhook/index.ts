@@ -233,6 +233,36 @@ Deno.serve(async (req: Request) => {
             html_body: htmlBody,
           }, { onConflict: "event_key", ignoreDuplicates: true });
           if (mailQueueError) return await failEvent(supabase, id, "Loop refund Hostinger mail queue write failed");
+
+          // Supabase Edge Functions cannot reliably deliver through Hostinger's
+          // standard SMTP ports. Dispatch through the app server, which uses the
+          // existing Hostinger SMTP transport and the configured sender mailbox.
+          const mailEndpoint = Deno.env.get("LOOP_REFUND_MAIL_ENDPOINT") ?? "";
+          const mailSecret = Deno.env.get("LOOP_REFUND_MAIL_SECRET") ?? "";
+          if (mailEndpoint && mailSecret) {
+            let endpoint: URL;
+            try { endpoint = new URL(mailEndpoint); } catch {
+              return await failEvent(supabase, id, "Loop refund mail endpoint is invalid");
+            }
+            if (endpoint.protocol !== "https:") {
+              return await failEvent(supabase, id, "Loop refund mail endpoint must use HTTPS");
+            }
+            const mailResponse = await fetch(endpoint.toString(), {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${mailSecret}`,
+              },
+              body: JSON.stringify({ eventKey: `loop-refund:${refundId}` }),
+            });
+            if (!mailResponse.ok) {
+              return await failEvent(supabase, id, "Loop refund Hostinger mail dispatch failed");
+            }
+          } else {
+            // Keep the durable outbox row pending; do not make money/refund
+            // state depend on mail configuration being present at webhook time.
+            console.warn("Loop refund notification remains queued; mail dispatch endpoint is not configured");
+          }
         }
       }
     } else if (eventName === "refund.created" || eventName === "refund.failed") {
