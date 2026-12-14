@@ -160,16 +160,20 @@ export function assessRightsGrantApproval(input: {
       a.some((value) => wildcard.includes(value) || b.includes(value) || b.some((other) => wildcard.includes(other)));
     const territoryOverlap = intersects(values(left.territories), values(right.territories), ["WORLDWIDE", "GLOBAL", "ALL", "*"]);
     const languageOverlap = intersects(values(left.languages), values(right.languages), ["ALL", "*"]);
-    const modelTokens = new Set(["TVOD", "SVOD", "AVOD", "FAST", "FREE", "EST", "VOD", "PPV"]);
+    const modelTokens = new Set(["TVOD", "SVOD", "AVOD", "FAST", "FREE", "PROMOTIONAL", "EST", "VOD", "PPV"]);
+    const broadDestinationTokens = new Set(["OTT", "STREAMING", "ALL", "*"]);
     const leftMedia = values(left.media);
     const rightMedia = values(right.media);
     const leftModels = leftMedia.filter((value) => modelTokens.has(value));
     const rightModels = rightMedia.filter((value) => modelTokens.has(value));
     const modelOverlap = !leftModels.length || !rightModels.length ||
       intersects(leftModels, rightModels, ["ALL", "*"]);
-    const leftDestinations = leftMedia.filter((value) => !modelTokens.has(value));
-    const rightDestinations = rightMedia.filter((value) => !modelTokens.has(value));
-    const destinationOverlap = !leftDestinations.length || !rightDestinations.length || intersects(leftDestinations, rightDestinations, ["OTT", "STREAMING", "DIGITAL", "ALL", "*"]);
+    const leftBroadDestination = leftMedia.some((value) => broadDestinationTokens.has(value));
+    const rightBroadDestination = rightMedia.some((value) => broadDestinationTokens.has(value));
+    const leftDestinations = leftMedia.filter((value) => !modelTokens.has(value) && value !== "DIGITAL" && !broadDestinationTokens.has(value));
+    const rightDestinations = rightMedia.filter((value) => !modelTokens.has(value) && value !== "DIGITAL" && !broadDestinationTokens.has(value));
+    const destinationOverlap = leftBroadDestination || rightBroadDestination ||
+      Boolean(leftDestinations.length && rightDestinations.length && intersects(leftDestinations, rightDestinations));
     const mediaOverlap = modelOverlap && destinationOverlap;
     const leftStart = dateValue(left.window_start) ?? Number.NEGATIVE_INFINITY;
     const leftEnd = dateValue(left.window_end) ?? Number.POSITIVE_INFINITY;
