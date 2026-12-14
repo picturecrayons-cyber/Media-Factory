@@ -341,8 +341,11 @@ Deno.serve(async (req: Request) => {
             String(loopOrder.currency ?? "").toUpperCase() !== "INR") {
           return await failEvent(supabase, id, "Refund lifecycle payment does not match the Loop order");
         }
-        const expectedStatus = eventName === "refund.created" ? "created" : "failed";
-        if (String(refund?.status ?? "").toLowerCase() !== expectedStatus) {
+        const actualRefundStatus = String(refund?.status ?? "").toLowerCase();
+        const validLifecycleStatus = eventName === "refund.created"
+          ? ["created", "pending"].includes(actualRefundStatus)
+          : actualRefundStatus === "failed";
+        if (!validLifecycleStatus) {
           return await failEvent(supabase, id, "Razorpay refund lifecycle status does not match its event");
         }
         try {
