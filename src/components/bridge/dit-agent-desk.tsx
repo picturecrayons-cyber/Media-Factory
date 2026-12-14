@@ -308,7 +308,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                   {signoffMutation.error ? <p role="alert" className="mt-2 text-sm text-red-600">{signoffMutation.error.message}</p> : null}
                 </div>
               ) : (
-                <p className="mt-4 rounded-lg border border-line px-3 py-2 text-sm">Signed off by the independent DIT approver. {session.signoff_note}</p>
+                <p className="mt-4 rounded-lg border border-line px-3 py-2 text-sm">Signed-off record. Check the audit event for the authenticated approver identity. {session.signoff_note}</p>
               )}
             </article>
           );
