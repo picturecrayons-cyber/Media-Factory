@@ -21,8 +21,10 @@ function harness(
   },
   licenseAvailable = true,
   commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+  ociIntegrityOk = true,
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
+  const integrityCalls: { key: string; checksum: string; byteSize: number; bucket: string }[] = [];
   const title = {
     id: "title-1",
     slug: "film",
@@ -104,10 +106,17 @@ function harness(
     "@/lib/auth/middleware": { authMiddleware: {} },
     "@/lib/db": { getSql: async () => sql },
     "./rbac": { assertPermission: () => { if (!allowed) throw new Error("Forbidden"); } },
-    "./session": { requireVerifiedActor: async () => ({ userId: "operator", emailVerified: true }) },
+    "./session": { requireVerifiedActor: async () => ({ userId: "operator", emailVerified: true, accountType: "studio", internalRole: "super_admin" }) },
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
+    "./oci-object-storage.server": {
+      verifyObjectSha256: async (key: string, checksum: string, byteSize: number, bucket: string) => {
+        integrityCalls.push({ key, checksum, byteSize, bucket });
+        if (!ociIntegrityOk) throw new Error("OCI object SHA-256 mismatch");
+        return { key, checksum, byteSize, bucket, verified: true };
+      },
+    },
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
@@ -125,7 +134,7 @@ function harness(
       return modules[name];
     },
   });
-  return { authorize: exports.authorizeLoopPublication, writes };
+  return { authorize: exports.authorizeLoopPublication, writes, integrityCalls };
 }
 
 const grant = {
@@ -155,6 +164,8 @@ test("new and existing publications emit the status accepted by the Loop catalog
     const h = harness([grant], true, existing);
     const result = await h.authorize({ context, data });
     assert.equal((result as { status: string }).status, "AUTHORIZED");
+    assert.equal(h.integrityCalls.length, 2, "master and poster OCI bytes must be verified before authorization");
+    assert.deepEqual(h.integrityCalls.map((call) => call.key).sort(), ["sealed/master", "sealed/poster"]);
     const publication = h.writes.find((write) =>
       write.query.includes("insert into bridge_loop_publications"),
     );
@@ -253,4 +264,28 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
     await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
     assert.equal(h.writes.length, 0);
   }
+});
+
+
+test("final Loop publication requires a separate verified Legal Reviewer and Studio Global Super Admin", () => {
+  const source = readFileSync(new URL("./loop-publication.ts", import.meta.url), "utf8");
+  assert.match(source, /actor\.accountType !== "studio" \|\| actor\.internalRole !== "super_admin"/);
+  assert.match(source, /final_approver\.account_type='studio'/);
+  assert.match(source, /final_approver\.internal_role='super_admin'/);
+  assert.match(source, /reviewer\.internal_role='legal_reviewer'/);
+  assert.match(source, /reviewer\.email_verified is true/);
+  assert.match(source, /r\.reviewer_user_id <> bridge_title_licenses\.approved_by/);
+  assert.match(source, /r\.reviewer_user_id <> \$\{actor\.userId\}/);
+  assert.match(source, /r\.reviewer_role='LEGAL'/);
+});
+
+
+test("Loop publication fails closed when actual OCI bytes do not match the manifest", async () => {
+  const h = harness([grant], true, false, undefined, true, undefined, false);
+  await assert.rejects(
+    h.authorize({ context, data }),
+    /OCI object SHA-256 mismatch/,
+  );
+  assert.equal(h.integrityCalls.length, 1);
+  assert.equal(h.writes.length, 0, "no Loop authorization write may occur after an OCI integrity mismatch");
 });

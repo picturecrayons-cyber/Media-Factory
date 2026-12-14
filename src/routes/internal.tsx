@@ -18,6 +18,7 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
+import { LegalEvidenceReviewDesk } from "@/components/bridge/legal-evidence-review-desk";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
 
@@ -29,11 +30,11 @@ function Internal() {
           <p className="mb-6 text-xs text-muted">
             {actor.internalRole?.replaceAll("_", " ")} · {actor.email}
           </p>
-          <InternalBody
+          {actor.internalRole === "legal_reviewer" ? <LegalEvidenceReviewDesk /> : <InternalBody
             canInvite={hasPermission(actor, "users.invite_internal")}
             canPublish={hasPermission(actor, "loop.publish")}
             canRevoke={hasPermission(actor, "loop.revoke")}
-          />
+          />}
         </BridgeShell>
       )}
     </RequireBridge>
