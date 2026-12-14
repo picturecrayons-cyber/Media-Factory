@@ -160,7 +160,17 @@ export function assessRightsGrantApproval(input: {
       a.some((value) => wildcard.includes(value) || b.includes(value) || b.some((other) => wildcard.includes(other)));
     const territoryOverlap = intersects(values(left.territories), values(right.territories), ["WORLDWIDE", "GLOBAL", "ALL", "*"]);
     const languageOverlap = intersects(values(left.languages), values(right.languages), ["ALL", "*"]);
-    const mediaOverlap = intersects(values(left.media), values(right.media), ["OTT", "STREAMING", "DIGITAL", "ALL", "*"]);
+    const modelTokens = new Set(["TVOD", "SVOD", "AVOD", "FAST", "FREE", "EST", "VOD", "PPV"]);
+    const leftMedia = values(left.media);
+    const rightMedia = values(right.media);
+    const leftModels = leftMedia.filter((value) => modelTokens.has(value));
+    const rightModels = rightMedia.filter((value) => modelTokens.has(value));
+    const modelOverlap = !leftModels.length || !rightModels.length ||
+      intersects(leftModels, rightModels, ["ALL", "*"]);
+    const leftDestinations = leftMedia.filter((value) => !modelTokens.has(value));
+    const rightDestinations = rightMedia.filter((value) => !modelTokens.has(value));
+    const destinationOverlap = intersects(leftDestinations, rightDestinations, ["OTT", "STREAMING", "DIGITAL", "ALL", "*"]);
+    const mediaOverlap = modelOverlap && destinationOverlap;
     const leftStart = dateValue(left.window_start) ?? Number.NEGATIVE_INFINITY;
     const leftEnd = dateValue(left.window_end) ?? Number.POSITIVE_INFINITY;
     const rightStart = dateValue(right.window_start) ?? Number.NEGATIVE_INFINITY;
