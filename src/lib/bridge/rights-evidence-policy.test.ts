@@ -61,6 +61,18 @@ test("rejects overlapping grants with conflicting commercial terms even when ref
   assert.ok(result.blockers.some((item) => item.includes("overlapping title/territory")));
 });
 
+test("does not treat separate TVOD and SVOD grants as overlapping exploitation rights", () => {
+  const sibling = {
+    ...grant, id: "grant-svod", media: ["CRAYONS_LOOP", "SVOD"],
+    evidence: [
+      { agreementReference: "OTHER-AGREEMENT" },
+      { commercialTerms: { rightsOwnerSharePct: 70, distributorSharePct: 30, exploitationModel: "SVOD", agreementVersion: "svod-v1" } },
+    ],
+  };
+  const result = assessRightsGrantApproval({ titleLanguage: "Telugu", grant, documents: docs, siblingGrants: [sibling], now });
+  assert.deepEqual(result.blockers, []);
+});
+
 test("rejects overlapping exclusive grants", () => {
   const sibling = { ...grant, id: "grant-2", exclusivity: "EXCLUSIVE" };
   const result = assessRightsGrantApproval({ titleLanguage: "Telugu", grant, documents: docs, siblingGrants: [sibling], now });
