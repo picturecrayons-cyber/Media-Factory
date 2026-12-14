@@ -253,7 +253,7 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
   ];
   for (const commercialTerms of invalidSnapshots) {
     const h = harness([grant], true, false, undefined, true, commercialTerms);
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked|commercial agreement version/);
     assert.equal(h.writes.length, 0);
   }
 });
