@@ -647,6 +647,69 @@ export const advanceTitle = createServerFn({ method: "POST" })
     });
   });
 
+/** Explicit Bridge marketplace listing; does not certify or mutate any delivery gate. */
+export const listTitleOnBridgeMarketplace = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") {
+      throw new Error("Only the verified Super Admin may authorize Bridge marketplace listing.");
+    }
+
+    const title = await loadTitle(data.titleId);
+    if (!title) throw new Error("Title not found.");
+    if (title.status !== "LICENSING_READY") {
+      throw new Error("Marketplace listing requires lifecycle LICENSING_READY; current status is " + title.status + ".");
+    }
+
+    const gates = await getBuyerGateStatus(title.id);
+    const blockers = [
+      !gates.qc ? "Current QC approval is missing." : null,
+      !gates.legal ? "Approved Legal clearance is missing." : null,
+      !gates.ott ? "OTT preparation is not independently certified READY." : null,
+      !gates.packaging ? "Consumer packaging is not independently certified COMPLETE." : null,
+      !gates.curation ? "Editorial curation is not independently certified APPROVED." : null,
+      !gates.delivery ? "Final delivery is not independently certified READY with a destination package." : null,
+      !gates.publishable ? "Bridge buyer-visibility authorization is not satisfied." : null,
+    ].filter((reason): reason is string => Boolean(reason));
+    if (blockers.length) return { listed: false as const, blockers };
+
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{ status: string }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== "LICENSING_READY") {
+        throw new Error("Title lifecycle changed; refresh before retrying.");
+      }
+      // Re-check the canonical database assertion under the same transaction
+      // that records the marketplace lifecycle transition.
+      await tx`select public.bridge_assert_buyer_publishable(${title.id})`;
+      await recordTransition({
+        titleId: title.id,
+        from: "LICENSING_READY",
+        to: "LIVE_FOR_BUYERS",
+        actorUserId: actor.userId,
+        note: "Explicit Super Admin Bridge marketplace listing; existing QC, Legal and release certifications independently verified.",
+      }, tx);
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "marketplace.list_bridge",
+        entityType: "bridge_title",
+        entityId: title.id,
+        metadata: {
+          from: "LICENSING_READY",
+          to: "LIVE_FOR_BUYERS",
+          certificationsChanged: false,
+          loopPublicationChanged: false,
+          paymentOrPlaybackChanged: false,
+          gateSnapshot: gates,
+        },
+      }, tx);
+      return { listed: true as const, status: "LIVE_FOR_BUYERS" as const, blockers: [] as string[] };
+    });
+  });
+
 export const listAuditLogs = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
