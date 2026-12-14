@@ -63,6 +63,8 @@ test("refund lifecycle events validate amount and INR currency before notificati
   assert.match(source, /Number\(refund\?\.amount\) <= 0/);
   assert.match(source, /Number\(refund\?\.amount\) > Number\(payment\.amount\)/);
   assert.match(source, /Refund lifecycle payment\/refund amount or currency is invalid/);
+  assert.match(source, /razorpayGet\("\/refunds\/" \+ encodeURIComponent\(refundId\)\)/);
+  assert.match(source, /String\(currentRefund\?\.status/);
 });
 
 test("refund notification endpoint accepts only the four lifecycle event-key suffixes", async () => {
