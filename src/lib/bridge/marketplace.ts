@@ -461,7 +461,7 @@ export const issueMarketplaceQuotation = createServerFn({ method: "POST" })
 
 
 /**
- * Investor Desk: discovery and non-binding interest only.
+ * Investor Desk: discovery and non-binding interest only; approved creator film offers only.
  * This intentionally accepts no amount, valuation, return, ownership percentage,
  * funding commitment, payment, or investment terms.
  */
