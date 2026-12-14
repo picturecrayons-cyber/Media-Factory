@@ -1,0 +1,125 @@
+-- Separate Bridge buyer-marketplace eligibility from Crayons Loop delivery readiness.
+-- This migration is proposed for review only; it must not be applied to Production
+-- without a separate, explicit database-migration approval.
+
+create or replace function public.bridge_title_marketplace_eligibility(p_title_id text)
+returns boolean
+language sql
+stable
+set search_path = public, pg_temp
+as $function$
+  select exists (
+    select 1
+    from public.bridge_titles t
+    where t.id = p_title_id
+      and t.status in ('LICENSING_READY','LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+      and t.master_key is not null
+      and t.poster_key is not null
+      and exists (
+        select 1
+        from public.bridge_rights_grants g
+        join public.bridge_legal_cases lc
+          on lc.title_id = g.title_id
+         and lc.status = 'APPROVED'
+         and lc.evidence->0->>'grantId' = g.id::text
+        where g.title_id = t.id
+          and g.status = 'VALID'
+          and cardinality(coalesce(g.territories, '{}'::text[])) > 0
+          and cardinality(coalesce(g.languages, '{}'::text[])) > 0
+          and cardinality(coalesce(g.media, '{}'::text[])) > 0
+      )
+      and exists (
+        select 1
+        from public.bridge_qc_cases q
+        where q.title_id = t.id
+          and q.status = 'PASSED'
+          and q.reviewer_findings->0->>'masterKey' = t.master_key
+          and q.reviewer_findings->0->>'posterKey' = t.poster_key
+      )
+      and exists (
+        select 1
+        from public.bridge_title_document_links dl
+        join public.bridge_creator_documents d
+          on d.id = dl.document_id
+         and d.status = 'VERIFIED'
+         and d.revoked_at is null
+        join public.bridge_legal_evidence_reviews er
+          on er.title_id = dl.title_id
+         and er.document_id = dl.document_id
+         and er.source_kind = 'creator_document'
+         and er.decision = 'ACCEPTED_AS_EVIDENCE'
+        where dl.title_id = t.id
+          and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+      )
+  );
+$function$;
+
+create or replace function public.bridge_assert_marketplace_eligible(p_title_id text)
+returns void
+language plpgsql
+stable
+set search_path = public, pg_temp
+as $function$
+begin
+  if not public.bridge_title_marketplace_eligibility(p_title_id) then
+    raise exception 'TITLE_NOT_MARKETPLACE_ELIGIBLE: valid rights, matching approved Legal case, current QC and accepted chain-of-title evidence are required';
+  end if;
+end;
+$function$;
+
+-- Buyer visibility is Bridge marketplace visibility. It deliberately does not
+-- depend on Loop OTT preparation, consumer packaging, editorial curation,
+-- final delivery certifications, or a Loop destination package.
+create or replace function public.bridge_title_buyer_visibility(p_title_id text)
+returns boolean
+language sql
+stable
+set search_path = public, pg_temp
+as $function$
+  select exists (
+    select 1
+    from public.bridge_titles t
+    where t.id = p_title_id
+      and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+      and public.bridge_title_marketplace_eligibility(t.id)
+  );
+$function$;
+
+create or replace function public.bridge_assert_buyer_publishable(p_title_id text)
+returns void
+language plpgsql
+stable
+set search_path = public, pg_temp
+as $function$
+begin
+  if not public.bridge_title_buyer_visibility(p_title_id) then
+    raise exception 'TITLE_NOT_BUYER_PUBLISHABLE: Bridge marketplace eligibility and LIVE_FOR_BUYERS lifecycle are required';
+  end if;
+end;
+$function$;
+
+-- BEFORE UPDATE runs while the stored row still has its old lifecycle status.
+-- Check pre-listing eligibility rather than the post-listing visibility predicate.
+create or replace function public.bridge_block_uncertified_live_title()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $function$
+begin
+  if new.status = 'LIVE_FOR_BUYERS'
+     and (tg_op = 'INSERT' or old.status is distinct from new.status) then
+    perform public.bridge_assert_marketplace_eligible(new.id);
+  end if;
+  return new;
+end;
+$function$;
+
+drop trigger if exists bridge_block_uncertified_live_title on public.bridge_titles;
+create trigger bridge_block_uncertified_live_title
+before insert or update of status on public.bridge_titles
+for each row execute function public.bridge_block_uncertified_live_title();
+
+revoke all on function public.bridge_title_marketplace_eligibility(text) from public, anon;
+revoke all on function public.bridge_assert_marketplace_eligible(text) from public, anon;
+grant execute on function public.bridge_title_marketplace_eligibility(text) to authenticated, service_role;
+grant execute on function public.bridge_assert_marketplace_eligible(text) to service_role;
