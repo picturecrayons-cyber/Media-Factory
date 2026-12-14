@@ -169,7 +169,7 @@ export function assessRightsGrantApproval(input: {
       intersects(leftModels, rightModels, ["ALL", "*"]);
     const leftDestinations = leftMedia.filter((value) => !modelTokens.has(value));
     const rightDestinations = rightMedia.filter((value) => !modelTokens.has(value));
-    const destinationOverlap = intersects(leftDestinations, rightDestinations, ["OTT", "STREAMING", "DIGITAL", "ALL", "*"]);
+    const destinationOverlap = !leftDestinations.length || !rightDestinations.length || intersects(leftDestinations, rightDestinations, ["OTT", "STREAMING", "DIGITAL", "ALL", "*"]);
     const mediaOverlap = modelOverlap && destinationOverlap;
     const leftStart = dateValue(left.window_start) ?? Number.NEGATIVE_INFINITY;
     const leftEnd = dateValue(left.window_end) ?? Number.POSITIVE_INFINITY;
