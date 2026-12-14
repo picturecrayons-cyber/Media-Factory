@@ -72,6 +72,11 @@ export async function saveLoopLicense(
     throw new Error("The fast digital licence template is only available for finished-film submissions");
   if (new Date(data.windowEnd) <= new Date() || new Date(data.windowEnd) <= new Date(data.windowStart))
     throw new Error("License window must be in the future and end after its start");
+  const existingGrants = await tx<{ id: string; status: string }>`select id,status from bridge_rights_grants
+    where title_id=${data.titleId} and status in ('DRAFT','VALID') for update`;
+  if (existingGrants.length) {
+    throw new Error("Existing DRAFT or VALID rights grants must be reconciled first; attach verified evidence to an existing DRAFT instead of creating another grant.");
+  }
   if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
     throw new Error("The fast digital licence template is non-exclusive only");
   if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(data.titleId))
