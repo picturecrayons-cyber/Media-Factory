@@ -202,9 +202,11 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
             t.owner_user_id = l.creator_user_id
             and t.status = 'LICENSING_READY'
             and exists (select 1 from bridge_legal_cases c where c.title_id = t.id and c.status = 'APPROVED')
-            and exists (select 1 from bridge_rights_grants g where g.title_id = t.id and g.status = 'VALID')
+            and exists (select 1 from bridge_rights_grants g where g.title_id = t.id and g.status = 'VALID' and g.languages @> ARRAY[t.language]::text[])
             and exists (
               select 1 from bridge_title_document_links dl
+              join bridge_creator_documents d on d.id=dl.document_id
+                and d.status='VERIFIED' and d.revoked_at is null
               join bridge_legal_evidence_reviews er
                 on er.title_id=dl.title_id and er.document_id=dl.document_id
               where dl.title_id=t.id
@@ -214,6 +216,8 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
             )
             and exists (
               select 1 from bridge_title_document_links dl
+              join bridge_creator_documents d on d.id=dl.document_id
+                and d.status='VERIFIED' and d.revoked_at is null
               join bridge_legal_evidence_reviews er
                 on er.title_id=dl.title_id and er.document_id=dl.document_id
               where dl.title_id=t.id
@@ -226,7 +230,7 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
           join bridge_creator_film_listings l on l.title_id = t.id
           where l.id = ${data.listingId}::uuid
         `;
-        if (!gates[0]?.eligible) throw new Error("Film listing cannot be approved: owner mapping, Licensing Ready, approved Legal case, valid grant, accepted chain-of-title evidence and accepted executed-agreement evidence are all required.");
+        if (!gates[0]?.eligible) throw new Error("Film listing cannot be approved: owner mapping, Licensing Ready, approved Legal case, valid language-matched grant, current verified documents, accepted chain-of-title evidence and accepted executed-agreement evidence are all required.");
       }
       const updatedRows = await sql<{ id: string }>`
         update bridge_creator_film_listings
