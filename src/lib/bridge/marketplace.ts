@@ -391,3 +391,178 @@ export const submitInvestorProjectInterest = createServerFn({ method: "POST" })
     });
     return { interestId: rows[0].id, status: "SUBMITTED" as const, binding: false as const };
   });
+
+
+/** Creator inbox: only enquiries attached to listings owned by the signed-in creator. */
+export const listCreatorMarketplaceWorkspace = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireCreator(actor.accountType);
+    const sql = await getSql();
+    const [films, services, enquiries, interests] = await Promise.all([
+      sql`select l.id::text, l.title_id, l.headline, l.description, l.listing_status,
+                 l.moderation_note, l.created_at, l.updated_at, t.name as title_name
+          from bridge_creator_film_listings l
+          join bridge_titles t on t.id=l.title_id
+          where l.creator_user_id=${actor.userId}
+          order by l.updated_at desc limit 200`,
+      sql`select id::text, category, title, description, listing_status, moderation_note,
+                 created_at, updated_at
+          from bridge_creator_service_listings
+          where creator_user_id=${actor.userId}
+          order by updated_at desc limit 200`,
+      sql`select e.id::text, e.subject, e.message, e.enquiry_status, e.created_at,
+                 e.buyer_user_id, p.display_name as buyer_name,
+                 coalesce(f.headline, s.title) as listing_title,
+                 q.id::text as quotation_id, q.amount, q.currency, q.terms,
+                 q.quotation_status, q.valid_until
+          from bridge_marketplace_enquiries e
+          left join bridge_creator_film_listings f on f.id=e.film_listing_id
+          left join bridge_creator_service_listings s on s.id=e.service_listing_id
+          join bridge_profiles p on p.user_id=e.buyer_user_id
+          left join lateral (
+            select * from bridge_marketplace_quotations
+            where enquiry_id=e.id order by created_at desc limit 1
+          ) q on true
+          where f.creator_user_id=${actor.userId} or s.creator_user_id=${actor.userId}
+          order by e.created_at desc limit 200`,
+      sql`select i.id::text, i.message, i.interest_status, i.created_at,
+                 p.display_name as investor_name, f.headline, t.name as title_name
+          from bridge_investor_project_interests i
+          join bridge_creator_film_listings f on f.id=i.film_listing_id
+          join bridge_titles t on t.id=f.title_id
+          join bridge_profiles p on p.user_id=i.investor_user_id
+          where f.creator_user_id=${actor.userId}
+          order by i.created_at desc limit 200`,
+    ]);
+    return { films, services, enquiries, interests };
+  });
+
+/** Buyer can see only its own enquiries and quotations. */
+export const listBuyerMarketplaceEnquiries = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireBuyer(actor.accountType);
+    const sql = await getSql();
+    return await sql`select e.id::text, e.subject, e.message, e.enquiry_status, e.created_at,
+        coalesce(f.headline, s.title) as listing_title,
+        q.id::text as quotation_id, q.amount, q.currency, q.terms,
+        q.quotation_status, q.valid_until
+      from bridge_marketplace_enquiries e
+      left join bridge_creator_film_listings f on f.id=e.film_listing_id
+      left join bridge_creator_service_listings s on s.id=e.service_listing_id
+      left join lateral (
+        select * from bridge_marketplace_quotations
+        where enquiry_id=e.id order by created_at desc limit 1
+      ) q on true
+      where e.buyer_user_id=${actor.userId}
+      order by e.created_at desc limit 200`;
+  });
+
+/** A buyer's quotation response is negotiation only, never license acceptance or payment. */
+export const respondToMarketplaceQuotation = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ enquiryId: idSchema, quotationId: idSchema, decision: z.enum(["ACCEPTED","DECLINED"]) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireBuyer(actor.accountType);
+    const sql = await getSql();
+    const rows = await sql<{ id: string }>`
+      update bridge_marketplace_quotations q
+      set quotation_status=${data.decision}
+      from bridge_marketplace_enquiries e
+      where q.id=${data.quotationId}::uuid
+        and q.enquiry_id=e.id and e.id=${data.enquiryId}::uuid
+        and e.buyer_user_id=${actor.userId}
+        and q.quotation_status='ISSUED'
+        and (q.valid_until is null or q.valid_until > now())
+      returning q.id::text
+    `;
+    if (!rows[0]) throw new Error("Quotation not found, expired, or already responded to.");
+    await sql`update bridge_marketplace_enquiries set enquiry_status=${data.decision}, updated_at=now()
+      where id=${data.enquiryId}::uuid and buyer_user_id=${actor.userId}`;
+    await sql`insert into bridge_marketplace_deal_events(enquiry_id,actor_user_id,event_type,note,metadata)
+      values(${data.enquiryId}::uuid,${actor.userId},${"QUOTATION_"+data.decision},
+        'Buyer quotation response is negotiation only; no license, buyer title access, or payment was created.',
+        ${JSON.stringify({quotationId:data.quotationId, binding:false, licenseCreated:false, paymentCreated:false})}::jsonb)`;
+    await writeAudit({actorUserId:actor.userId,action:"marketplace.quotation.responded",
+      entityType:"bridge_marketplace_quotation",entityId:data.quotationId,
+      metadata:{enquiryId:data.enquiryId,decision:data.decision,licenseCreated:false,paymentCreated:false}});
+    return {quotationId:data.quotationId,status:data.decision,binding:false as const};
+  });
+
+/** Admin review queue. It never includes private draft listings. */
+export const listMarketplaceModerationQueue = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireMarketplaceAdmin(actor.internalRole);
+    const sql = await getSql();
+    const [films, services] = await Promise.all([
+      sql`select l.id::text,l.headline,l.description,l.listing_status,l.created_at,
+                 t.id as title_id,t.name as title_name,t.status as title_status,
+                 t.owner_user_id,l.creator_user_id,p.display_name as creator_name
+          from bridge_creator_film_listings l
+          join bridge_titles t on t.id=l.title_id
+          join bridge_profiles p on p.user_id=l.creator_user_id
+          where l.listing_status in ('SUBMITTED','IN_REVIEW')
+          order by l.created_at asc limit 200`,
+      sql`select l.id::text,l.category,l.title,l.description,l.listing_status,l.created_at,
+                 p.display_name as creator_name
+          from bridge_creator_service_listings l
+          join bridge_profiles p on p.user_id=l.creator_user_id
+          where l.listing_status in ('SUBMITTED','IN_REVIEW')
+          order by l.created_at asc limit 200`,
+    ]);
+    return {films,services};
+  });
+
+/** Creator or authorized admin can move an investor interest through review states. */
+export const updateInvestorProjectInterest = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    interestId:idSchema,
+    decision:z.enum(["UNDER_REVIEW","CONTACT_REQUESTED","DECLINED","WITHDRAWN"]),
+    note:z.string().trim().min(5).max(1000),
+  }))
+  .handler(async ({context,data}) => {
+    assertNotDevUser(context.userId);
+    const actor=await requireVerifiedActor(context.userId);
+    const sql=await getSql();
+    const isAdmin=actor.internalRole==="admin" || actor.internalRole==="super_admin";
+    const rows=await sql<{id:string}>`
+      update bridge_investor_project_interests i
+      set interest_status=${data.decision},
+          reviewed_by=${isAdmin?actor.userId:null},
+          reviewed_at=case when ${isAdmin} then now() else reviewed_at end,
+          updated_at=now()
+      where i.id=${data.interestId}::uuid
+        and i.interest_status in ('SUBMITTED','UNDER_REVIEW','CONTACT_REQUESTED')
+        and (
+          (${isAdmin})
+          or exists (
+            select 1 from bridge_creator_film_listings f
+            where f.id=i.film_listing_id and f.creator_user_id=${actor.userId}
+              and ${actor.accountType} in ('independent_creator','studio')
+          )
+          or (i.investor_user_id=${actor.userId} and ${data.decision}='WITHDRAWN'
+              and ${actor.accountType}='investor')
+        )
+      returning i.id::text
+    `;
+    if(!rows[0]) throw new Error("Interest not found or this account cannot update it.");
+    await sql`insert into bridge_marketplace_deal_events(enquiry_id,actor_user_id,event_type,note,metadata)
+      select null::uuid,${actor.userId},'INVESTOR_INTEREST_STATUS',${data.note},
+        ${JSON.stringify({interestId:data.interestId,decision:data.decision,binding:false,investmentCreated:false})}::jsonb
+      where false`;
+    await writeAudit({actorUserId:actor.userId,action:"marketplace.investor_interest.status_updated",
+      entityType:"bridge_investor_project_interest",entityId:data.interestId,
+      metadata:{decision:data.decision,note:data.note,binding:false,investmentCreated:false,ownershipGranted:false}});
+    return {interestId:data.interestId,status:data.decision,binding:false as const};
+  });
