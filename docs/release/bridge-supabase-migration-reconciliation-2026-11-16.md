@@ -1,24 +1,24 @@
 # Crayons Bridge Production migration-source reconciliation
 
-- Source: Supabase Production `supabase_migrations.schema_migrations`.
+- Authoritative source: Supabase Production `supabase_migrations.schema_migrations`.
 - Project ref: `mlmgugivsyoxzdgwkbpu`.
-- Snapshot date: 2026-11-18.
-- Recorded remote migrations restored to active `supabase/migrations/`: **70**. The new additive title-licensing migration is a proposed, not-yet-applied Production change and is included separately in the source manifest.
-- SQL bytes: **144632**.
-- Every active SQL file now preserves the exact stored statement text joined with LF, including all trailing spaces and newline characters. No trailing-whitespace normalization is performed. SHA-256 values are calculated from the same exact stored statement text.
-- The additive `bridge_master_language` migration (version `20261118123335`) was applied to canonical Production project `mlmgugivsyoxzdgwkbpu`. Read-back confirmed the column exists; all 42 existing title rows retain `master_language = NULL`. No `language` values, title rows, asset rows, or OCI objects were changed.
-- The local replay temporarily removes the active migrations directory while `supabase start` bootstraps managed services, then restores it for the script's controlled one-by-one replay. The script asserts that the local Supabase migration ledger is still empty before applying the 70 files itself.
-- Production catalog read-back confirms RLS is enabled on every `public.bridge_%` table. Four core client-readable tables also have explicit `authenticated` SELECT-only identity/owner policies: `bridge_profiles_self_select`, `bridge_titles_owner_or_buyer_select`, `bridge_identity_links_self_select`, and `bridge_buyer_title_access_self_select`. Because the 70 SQL statements do not fully capture this current baseline, the local replay reconstructs the verified RLS/GRANT/policy state after the 69 migrations. It enables RLS on all local `public.bridge_%` tables and asserts that none remain unprotected, and verifies that each core policy is restricted to `authenticated`, binds to `auth.uid()`, and enforces the correct self/owner/buyer relation. These statements execute only against the disposable local CI database; they do not change Production.
-- CI pins the disposable local Supabase API/database/shadow ports to `55431`/`55432`/`55430` in `supabase/config.toml` to avoid runner port collisions. The replay script accepts only local Postgres at `127.0.0.1:55432/postgres` and rejects every other host/port.
-- Production contains a pre-ledger parental-controls baseline absent from the 70 recorded SQL statements: `public.loop_parental_controls`, its RLS deny policy, lock index, and `public.loop_parental_controls_set_updated_at()` function/BEFORE UPDATE trigger. The live table has one row; replay recreates only its schema/security baseline locally, never the row.
-- Production also contains a pre-ledger Delivery Desk table `public.bridge_delivery_jobs`, absent from the 70 recorded SQL statements. Read-only catalog checks confirmed its UUID primary key, cascading title FK, job type/status checks, indexes, RLS enabled, and authenticated-only `private.bridge_is_internal()` policy. It currently has zero rows. The replay script recreates only this empty table/security baseline before migration `20261114135437_bridge_delivery_job_ownership_20261114` adds requester fields and its index; no Production rows are copied.
-- Production also contains a pre-ledger Story/Concept baseline absent from the 70 recorded SQL statements: `bridge_titles.submission_type`, `public.bridge_story_concept_submissions`, and `public.bridge_buyer_interest`. Production read-back confirmed the Story/Concept table's two RLS policies (anonymous deny and authenticated owner-only), its schema/indexes/constraints, and a row count of three. The 13 November recorded migration `20261113090257_bridge_story_concept_nonrow_privileges_20261113` later removes TRUNCATE/REFERENCES/TRIGGER client privileges from that table. Replay recreates the schema, policy, and role-grant baseline locally before that recorded migration; no Production Story/Concept rows or buyer-interest rows are copied.
+- Snapshot date: 2026-12-14.
+- Production migration ledger: **106** entries.
+- Active migration SQL files: **106**, each named using the exact Production version and migration name.
+- Total source SQL bytes: **257805**.
+- Every source file is the exact UTF-8 statement text stored in the Production migration ledger, with statements joined by LF. SHA-256 values below are calculated over those exact bytes. No SQL formatting, whitespace normalization, or semantic rewriting is performed.
+- The 36 filename gaps identified against the prior `main` branch were restored from Production's stored SQL statements. The two timestamp aliases were replaced with canonical Production-version filenames:
+  - `20261207123932_bridge_title_license_control_plane_jananam_80_20.sql`
+  - `20261208210531_bridge_authoritative_rights_oci_provenance_20261209.sql`
+- The previous `20261118123335_bridge_master_language.sql` source had one extra trailing byte relative to Production; it has been corrected to the exact 458-byte Production statement.
+- The previously mismatched PR #745 Story/Concept declaration file was not used as source; the exact 2,483-byte Production statement is restored under its canonical filename.
+- This manifest is an evidence inventory only. It does not authorize `db push`, migration repair, Production writes, merge, deployment, or publication.
+- The local replay runner verifies every active file against this manifest before applying any migration. It is restricted to the disposable local Supabase Postgres endpoint at `127.0.0.1:55432/postgres`.
 
-## Remote version manifest
+## Complete Production version manifest
 
 | Version | Name | SQL bytes | SHA-256 |
 |---|---|---:|---|
-| 20261207170000 | bridge_title_license_control_plane | 4807 | `13452b2c01ed43fe5a218f182d05be89095b22bba430d77a0333ae4475704365` |
 | 20260925141006 | create_legacy_import_schema | 5132 | `3acbcbd468f5548961115a5330ee1dcc31fb1a86710a67f82d12a01e219ae94a` |
 | 20260925170237 | bridge_auth_schema | 1661 | `4976e9459298d9aceac9d7b0e2b32db95a6bb73f04784eb2ab27f9c1da7fb50b` |
 | 20260925170239 | bridge_operational_schema | 4428 | `3860f2568f616d9fb247319d1f598b292f3398b4424e7cf834cf9e92e775d29f` |
@@ -88,7 +88,43 @@
 | 20261115164711 | bridge_production_owner_rls_helper | 1690 | `c304e0569da1b2909b1373f0b6920bbae1fc8c9a45da54be0d01e008e62ffa0a` |
 | 20261115165233 | bridge_production_owner_helper_revoke_anon | 155 | `d4a980b33b895324231304f17fbaf912043d5659c6cf43e78421a00ed568a71e` |
 | 20261116090923 | bridge_title_owner_helper_search_path_hardening_20261116 | 824 | `486eba102805b78a28a4509466eecab3f2557cb4093dac20d619f51c6a946fba` |
-| 20261118123335 | bridge_master_language | 459 | `3a22cd57e41d7b0cbf0a40489c9b448981a9540bec672b0be34768213fc6b53c` |
+| 20261116114408 | secure_public_loop_catalog_production | 2285 | `0f4748d0f134e2b3fc442fb2c10a50600a99e61b1a7012d30aaba91b94bc1c27` |
+| 20261118123335 | bridge_master_language | 458 | `15c1030f16824547fe5f5a88d38a6c9980fde915147bb56f8a02e9bd059cbf69` |
+| 20261119203855 | bridge_story_concept_author_rights_declaration_20261120 | 2483 | `4daf83c1353fd6bde7fb68d633c6496d11252361499251f1cd88a03bf2072b8a` |
+| 20261121042907 | secure_production_asset_owner_helper | 1839 | `6fb227b87fd80762f55082fe6a8066835ba6d3ce78f706aafac0615395076523` |
+| 20261122082934 | bridge_creator_document_vault_20261122 | 2785 | `69520c94387147e13c4afdd1ea392bbccf1c6667ceca2edc30b9aed92c009c9f` |
+| 20261122083819 | bridge_title_owner_submissions_20261122 | 1557 | `5a6959ef461f0de8b06fdd898119580d462a6c27f851b085193948a5e2af683c` |
+| 20261122164115 | grant_authenticated_watch_progress_read | 66 | `14a473bfd3756edbfb05961d5040f5dd9bb603d82ab332282d9bea739ae8286d` |
+| 20261123015009 | bridge_owner_submission_production_rollout | 15036 | `a290637b540db3dcd9891db5895f33ef996032c845023a16dd4abc89f7ea121a` |
+| 20261124222927 | bridge_qc_verified_asset_gate_20261125 | 1652 | `89236bfb1221d74247de9ff200f3b8ffb3db26c2ab712eb20e650b8184588eb1` |
+| 20261127032540 | bridge_qc_match_sealed_asset_pointer_20261127 | 1307 | `a0cfca010029c130a244ef84bd453f40ccd5832e3df4693c689bdc4e60c75c89` |
+| 20261130142139 | bridge_asset_org_membership_read_scope_20261130 | 2436 | `0b6e26a43ad53164340f48e2c92bd9e54b79e91b9f18d57875444d2f816d7d55` |
+| 20261201145613 | create_private_buyer_prospect_directory | 3099 | `ecac827ee4b97745102f0a0a7b525bc88d236f63d694ac33cbe915abbbc83a7d` |
+| 20261203000619 | optimize_buyer_prospect_admin_rls_policies_20261203 | 1103 | `44d207c088fcb806fec771474fab0d4b37f0a074e10621ed6aae657169caeac5` |
+| 20261203013353 | bridge_loop_session_revocation_check | 902 | `7de61cf8c022d5d478f74dfe9e63524e43c771203e6699db05f7275d1725dcb5` |
+| 20261203032400 | production_client_grant_hardening_20261203 | 1049 | `a8b42a63c6c96758d5158049a2ed2f1fb8a34b17aa14eb5a789527eddbff1d72` |
+| 20261203055107 | loop_account_rental_summary_20261203 | 1038 | `6744a548e996e89c37cf040b06a824e71806f7347faf7f94e17d9502a220ad39` |
+| 20261203055111 | loop_private_viewer_avatars_20261203 | 1428 | `530b4badff476606c70be2067322a2b852ac80ecd02db79117be6af64a604e0a` |
+| 20261203055117 | loop_durable_contact_intake_20261203 | 1243 | `b38e920ac2bec2c9516e84916998ff87ee756686ee8cbaeb9e221dac41828d4d` |
+| 20261203055148 | loop_account_view_and_enquiry_privilege_hardening_20261203 | 423 | `eeb78e1cd6b1b922539a220264ab578ca6d0174244d5216749e7c9fa62939085` |
+| 20261204034418 | secure_loop_account_views_invoker_20261204 | 976 | `ecf5d2f83f94c83a2e4ea03586338c8838ea0f0f2367b6e0a354ec9745143f8c` |
+| 20261207021752 | bridge_production_operations_schema_parity_20261204 | 7558 | `802128691734dcd7a33ff65e5a3e5c5781257fadf97d59d3cebc44cba0ddbbf7` |
+| 20261207044032 | loop_tvod_order_binding | 1229 | `f757601cc9121b17dc6d82d141a85eb15b6b851094ebcb24b0d59e7a1d1ad6cd` |
+| 20261207044046 | loop_tvod_checkout_bindings_and_refunds | 4584 | `dfc3d7ce94a7e53ce5aebb1da9dce07494c3f3c519cd620b17b2feab8e549efb` |
+| 20261207082520 | harden_confidential_reviewer_read_policies_20261207 | 865 | `4c95d2dc7adcc852237c2ac1d2604760857f8bf0ee2fdb00751b4587a4775d2a` |
+| 20261207123932 | bridge_title_license_control_plane_jananam_80_20 | 4807 | `13452b2c01ed43fe5a218f182d05be89095b22bba430d77a0333ae4475704365` |
+| 20261208210531 | bridge_authoritative_rights_oci_provenance_20261209 | 23162 | `c93a3f22ace37964cc45894fda05b8f86a15689adb2dd4ce60833f9405c7ede8` |
+| 20261210042702 | 20261209120000_bridge_creator_document_vault_source_parity | 5494 | `096de0631e9459f75449684ae17272d68e757dc02039e5966eba6d024e3aebc9` |
+| 20261210042704 | 20261209130000_bridge_title_evidence_requirements_workflow | 6349 | `4eda4f24afbdfc9941a6a414b9b26bf7680d96f5e5fc225bd0326947dbc6d94b` |
+| 20261210042706 | 20261209140000_bridge_title_evidence_document_immutability | 3691 | `b311de817b9757f0c6ae9bdf980496f017c3a99cee190837fcada31f880a8a88` |
+| 20261210042708 | 20261209150000_bridge_title_evidence_explicit_deny_policies | 992 | `7c002773160616f4b3eef3481b919d6d89be738a64b1d1ec7f1c0263838dd220` |
+| 20261210042709 | 20261209160000_bridge_title_evidence_owner_correction_notes | 594 | `cf1da6acfc8483896d7454ed36c44016a821db70c55d9d8504fa429f33eed5de` |
+| 20261210042711 | 20261209170000_bridge_buyer_deal_room_server_only | 1937 | `93c5f846f89e9da9e395ac27d320981d59f7639f7020c83df19d7f9e5139dc57` |
+| 20261210042713 | 20261209172309_bridge_owner_finished_film_submission_gate_20261209 | 1388 | `761b8f787185cad232baca6cc4c52c2de805238f2abb92d2c4094ef4b85a305c` |
+| 20261210042715 | 20261209180000_bridge_distribution_interest_requests | 2980 | `685ceeb834f2fd0f7c825f415ebcb46585c559451519dd57d8b66ce3b9edae93` |
+| 20261210042717 | 20261209190000_bridge_storage_catalog_label_correction | 872 | `9d37741398c2d599f2a58c582e87246b01dee60608f112cb60d0ea9ecd9a1150` |
+| 20261210042718 | 20261210000000_bridge_remove_duplicate_evidence_deny_policies | 372 | `49eb9f95c52ded4845f27d13363a6f8d1a49ba14c9859c1410f30905aab48652` |
+| 20261210233257 | bridge_immutable_asset_lineage_20261211 | 3593 | `c3426143d50b3d2da997ac8861de50fd2ea5ad765e2bb4ac01659dbbd24c8870` |
 
 ## Previously committed files
 
