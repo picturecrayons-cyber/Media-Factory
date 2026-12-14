@@ -197,6 +197,12 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
       `;
       if (!rows[0]) throw new Error("Film listing not found.");
       if (data.decision === "APPROVED") {
+        const evidenceSchema = await sql<{ available: boolean }>`
+          select to_regclass('public.bridge_legal_evidence_reviews') is not null as available
+        `;
+        if (!evidenceSchema[0]?.available) {
+          throw new Error("Independent Legal evidence-review schema is unavailable; film listing approval remains BLOCKED.");
+        }
         const gates = await sql<{ eligible: boolean }>`
           select (
             t.owner_user_id = l.creator_user_id
