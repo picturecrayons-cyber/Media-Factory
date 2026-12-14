@@ -58,7 +58,7 @@ test("Marketplace tables are server-only with RLS enabled and browser grants rev
   assert.match(coreMigration, /REVOKE ALL ON TABLE public\.%I FROM public, anon, authenticated/);
   assert.match(coreMigration, /TO service_role/);
   assert.match(coreMigration, /Marketplace Deal Room events are append-only/);
-  assert.match(coreMigration, /REVOKE UPDATE, DELETE ON TABLE public\\.bridge_marketplace_deal_events FROM service_role/);
+  assert.match(coreMigration, /REVOKE UPDATE, DELETE ON TABLE public[.]bridge_marketplace_deal_events FROM service_role/);
   assert.match(investorMigration, /ENABLE ROW LEVEL SECURITY/);
   assert.match(investorMigration, /REVOKE ALL ON TABLE public\.bridge_investor_project_interests FROM public, anon, authenticated/);
   assert.match(investorMigration, /TO service_role/);
