@@ -147,7 +147,7 @@ async function main() {
     assert.equal(acl.auth_assets_delete, true, "owner-scoped Production Assets DELETE must remain available");
     assert.equal(acl.auth_concept_delete, true, "authenticated Story/Concept owner CRUD must remain available");
 
-    const ownerA = await asIdentity(identities.ownerA, async () => {
+    await asIdentity(identities.ownerA, async () => {
       const [assets, concepts, prospects, jobs] = await Promise.all([
         client.query("select id from public.bridge_production_assets"),
         client.query("select id from public.bridge_story_concept_submissions"),
@@ -158,8 +158,6 @@ async function main() {
       assert.deepEqual(concepts.rows.map((r) => r.id), [conceptId], "owner A must see own Story/Concept submission");
       assert.equal(prospects.rowCount, 0, "creator must not see admin-only buyer prospects");
       assert.equal(jobs.rowCount, 0, "creator must not see internal-only Delivery Desk jobs");
-      const removed = await client.query("delete from public.bridge_production_assets where id=$1::uuid", [assetA]);
-      assert.equal(removed.rowCount, 1, "owner must retain DELETE on own Production Asset");
     });
 
     await asIdentity(identities.ownerB, async () => {
@@ -175,6 +173,11 @@ async function main() {
       assert.equal(jobs.rowCount, 0, "other creator must not see internal Delivery Desk jobs");
       const removed = await client.query("delete from public.bridge_production_assets where id=$1::uuid", [assetA]);
       assert.equal(removed.rowCount, 0, "other creator must not delete owner A Production Asset");
+    });
+
+    await asIdentity(identities.ownerA, async () => {
+      const removed = await client.query("delete from public.bridge_production_assets where id=$1::uuid", [assetA]);
+      assert.equal(removed.rowCount, 1, "owner must retain DELETE on own Production Asset");
     });
 
     await asIdentity(identities.admin, async () => {
