@@ -35,9 +35,9 @@ function coversRequested(granted: Set<string>, requested: string[], wildcards: s
 }
 
 function mediaCovers(grantedMedia: Set<string>, destination: string, exploitationModels: string[]) {
-  // DIGITAL identifies a medium, not a destination. It must not turn an Aha-specific grant into Loop authorization.
-  const broadStreaming = ["OTT", "STREAMING", "ALL", "*"].some((token) => grantedMedia.has(token));
-  const destinationCovered = broadStreaming || grantedMedia.has(destination.toUpperCase());
+  // Loop requires an explicit destination grant. Generic OTT/DIGITAL or another platform's agreement
+  // must never be interpreted as permission for CRAYONS_LOOP.
+  const destinationCovered = grantedMedia.has(destination.toUpperCase());
   if (!destinationCovered) return false;
 
   const modelTokensPresent = ["SVOD", "TVOD", "AVOD", "FREE", "PROMOTIONAL"].some((token) => grantedMedia.has(token));
