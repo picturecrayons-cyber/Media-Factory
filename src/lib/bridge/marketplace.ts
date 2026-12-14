@@ -522,7 +522,7 @@ export const listMarketplaceModerationQueue = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     requireMarketplaceAdmin(actor.internalRole);
     const sql = await getSql();
-    const [films, services] = await Promise.all([
+    const [films, services, interests] = await Promise.all([
       sql`select l.id::text,l.headline,l.description,l.listing_status,l.created_at,
                  t.id as title_id,t.name as title_name,t.status as title_status,
                  t.owner_user_id,l.creator_user_id,p.display_name as creator_name
@@ -537,8 +537,16 @@ export const listMarketplaceModerationQueue = createServerFn({ method: "GET" })
           join bridge_profiles p on p.user_id=l.creator_user_id
           where l.listing_status in ('SUBMITTED','IN_REVIEW')
           order by l.created_at asc limit 200`,
+      sql`select i.id::text,i.message,i.interest_status,i.created_at,
+                 p.display_name as investor_name,f.headline,t.name as title_name
+          from bridge_investor_project_interests i
+          join bridge_creator_film_listings f on f.id=i.film_listing_id
+          join bridge_titles t on t.id=f.title_id
+          join bridge_profiles p on p.user_id=i.investor_user_id
+          where i.interest_status in ('SUBMITTED','UNDER_REVIEW','CONTACT_REQUESTED')
+          order by i.created_at asc limit 200`,
     ]);
-    return {films,services};
+    return {films,services,interests};
   });
 
 /** Creator or authorized admin can move an investor interest through review states. */
