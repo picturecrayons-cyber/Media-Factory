@@ -167,8 +167,29 @@ Deno.serve(async (req: Request) => {
       // Reconcile all processed refunds so several partial refunds cannot be mistaken
       // for a full refund. Access is revoked only when the cumulative amount equals
       // the original captured payment amount.
-      const refundsResponse: any = await razorpayGet(`/payments/${encodeURIComponent(paymentId)}/refunds?count=100`);
-      const refundItems: any[] = Array.isArray(refundsResponse?.items) ? refundsResponse.items : [];
+      // Razorpay caps each refund-list response at 100 rows. Page through the
+      // complete history so an older partial refund cannot be omitted from the
+      // cumulative total and incorrectly treated as a full refund.
+      const refundItems: any[] = [];
+      let refundSkip = 0;
+      let refundsComplete = false;
+      for (let page = 0; page < 100; page += 1) {
+        const refundsResponse: any = await razorpayGet(
+          `/payments/${encodeURIComponent(paymentId)}/refunds?count=100&skip=${refundSkip}`,
+        );
+        if (!Array.isArray(refundsResponse?.items)) {
+          return await failEvent(supabase, id, "Razorpay refund history response is invalid");
+        }
+        refundItems.push(...refundsResponse.items);
+        if (refundsResponse.items.length < 100) {
+          refundsComplete = true;
+          break;
+        }
+        refundSkip += refundsResponse.items.length;
+      }
+      if (!refundsComplete) {
+        return await failEvent(supabase, id, "Razorpay refund history exceeds the reconciliation safety limit");
+      }
       const refundReconciliation = reconcileProcessedRefunds(refundItems, refundId, Number(payment.amount));
       if (!refundReconciliation.valid) {
         return await failEvent(supabase, id, `Razorpay refund reconciliation failed: ${refundReconciliation.reason ?? "invalid"}`);
