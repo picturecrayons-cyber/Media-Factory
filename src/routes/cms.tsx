@@ -7,6 +7,7 @@ import { CreateTitleForm } from "@/components/bridge/title-desk";
 import { listTitles } from "@/lib/bridge/titles";
 import { listLoopPublicationReadiness } from "@/lib/bridge/loop-publication";
 import { hasPermission } from "@/lib/bridge/rbac";
+import { FilmReleaseActions } from "@/components/bridge/release-actions";
 
 export const Route = createFileRoute("/cms")({ component: OperationalCms });
 
@@ -89,7 +90,7 @@ function CmsBody({ actor }: { actor: any }) {
           <aside className="h-fit rounded-2xl border border-line bg-surface p-5">
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Release rule</p>
             <h3 className="mt-2 font-display text-xl font-semibold">Bridge authorizes. Loop delivers.</h3>
-            <p className="mt-2 text-sm leading-relaxed text-muted">No title is published until rights, legal, QC, master, packaging and delivery checks are satisfied.</p>
+            <p className="mt-2 text-sm leading-relaxed text-muted">Two releases, one click each. Marketplace listing and Loop sub-license stay separate. QC, legal approval and the owner-accepted licence are still required.</p>
             <div className="mt-4 border-t border-line pt-4">
               <p className="text-xs text-muted">Active scope</p>
               <p className="mt-1 text-sm font-semibold">3 film records · Existing assets retained</p>
@@ -140,9 +141,9 @@ function LicensingDesk({ titles }: { titles: Array<any> }) {
 function PublishingDesk({ publications }: { publications: Array<any> }) {
   return (
     <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-[11px] font-bold uppercase tracking-[0.18em] text-accent">03 · Loop delivery</p><h3 className="mt-1 font-display text-2xl font-semibold">Publication gate</h3><p className="mt-1 text-sm text-muted">Readiness is evaluated from Bridge records; no gate is bypassed here.</p></div><a href="https://crayonsloop.in/" target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-accent hover:underline">Open Loop ↗</a></div>
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-[11px] font-bold uppercase tracking-[0.18em] text-accent">03 · Loop delivery</p><h3 className="mt-1 font-display text-2xl font-semibold">Publication gate</h3><p className="mt-1 text-sm text-muted">Two actions per film. List it on the Bridge marketplace, or publish the Loop sub-license. QC, legal approval and the owner-accepted licence are still required.</p></div><a href="https://crayonsloop.in/" target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-accent hover:underline">Open Loop ↗</a></div>
       <div className="mt-5 space-y-3">
-        {publications.map((item) => <article key={item.id} className="rounded-xl border border-line bg-elevated/50 p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><h4 className="font-semibold">{item.name}</h4><p className="mt-1 text-xs text-muted">{item.language} · {String(item.bridgeStatus).replaceAll("_", " ")}</p></div><span className={`rounded-full border px-3 py-1 text-[10px] font-bold ${item.publication?.published ? "border-emerald-500/30 text-emerald-500" : item.ready ? "border-line text-fg" : "border-amber-500/30 text-amber-500"}`}>{item.publication?.published ? "LIVE" : item.ready ? "READY" : "BLOCKED"}</span></div>{!item.ready && item.blockers?.length ? <ul className="mt-3 space-y-1 border-t border-line pt-3 text-xs text-muted">{item.blockers.map((blocker: string) => <li key={blocker}>• {blocker}</li>)}</ul> : null}<div className="mt-3"><Link to="/title/$id" params={{ id: item.id }} className="text-sm font-semibold text-accent hover:underline">Open Bridge title →</Link></div></article>)}
+        {publications.map((item) => <article key={item.id} className="rounded-xl border border-line bg-elevated/50 p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><h4 className="font-semibold">{item.name}</h4><p className="mt-1 text-xs text-muted">{item.language} · {String(item.bridgeStatus).replaceAll("_", " ")}</p></div><span className={`rounded-full border px-3 py-1 text-[10px] font-bold ${item.publication?.published ? "border-emerald-500/30 text-emerald-500" : item.ready ? "border-line text-fg" : "border-amber-500/30 text-amber-500"}`}>{item.publication?.published ? "LIVE" : item.ready ? "READY" : "BLOCKED"}</span></div>{!item.ready && item.blockers?.length ? <ul className="mt-3 space-y-1 border-t border-line pt-3 text-xs text-muted">{item.blockers.map((blocker: string) => <li key={blocker}>• {blocker}</li>)}</ul> : null}<FilmReleaseActions titleId={item.id} status={item.bridgeStatus} loopLive={Boolean(item.publication?.published)} /><div className="mt-3"><Link to="/title/$id" params={{ id: item.id }} className="text-sm font-semibold text-accent hover:underline">Open Bridge title →</Link></div></article>)}
         {!publications.length ? <p className="py-6 text-center text-sm text-muted">No publication candidates returned for the three active films.</p> : null}
       </div>
     </section>

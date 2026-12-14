@@ -3,8 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listTitles } from "@/lib/bridge/titles";
+import { listLoopPublicationReadiness } from "@/lib/bridge/loop-publication";
 import { getDashboardSession } from "@/lib/bridge/session";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
+import { FilmReleaseActions } from "@/components/bridge/release-actions";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -47,11 +49,20 @@ function DashboardBody() {
     enabled: dashboardQ.isSuccess,
     retry: 1,
   });
+  const publicationsQ = useQuery({
+    queryKey: ["loop-publication-readiness"],
+    queryFn: () => listLoopPublicationReadiness(),
+    enabled: dashboardQ.isSuccess,
+    retry: 1,
+  });
 
   if (dashboardQ.isPending) return <p className="text-sm text-muted">Checking access…</p>;
   if (dashboardQ.isError) return <p role="alert" className="text-sm text-accent">Super Admin access required.</p>;
 
   const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
+  const loopLive = new Map(
+    (publicationsQ.data?.titles ?? []).map((item) => [item.id, Boolean(item.publication?.published)]),
+  );
   const actionItems = titles.filter((title) => title.status in ACTION_GUIDANCE);
   const liveOrCommercial = titles.filter((title) =>
     ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status),
@@ -103,6 +114,24 @@ function DashboardBody() {
           </ul>
         ) : (
           <p className="px-4 py-5 text-sm text-muted">No decision is waiting for these three production titles.</p>
+        )}
+      </section>
+
+      <section aria-labelledby="release-title" className="space-y-3">
+        <h2 id="release-title" className="font-display text-xl font-semibold">Release</h2>
+        <p className="text-sm text-muted">One click lists the film on the Bridge marketplace. The other publishes the Loop sub-license. Both stay blocked until rights are licensing-ready.</p>
+        {titlesQ.isPending ? (
+          <p className="text-sm text-muted">Loading release actions…</p>
+        ) : (
+          <ul className="divide-y divide-line border border-line">
+            {titles.map((title) => (
+              <li key={title.id} className="px-4 py-4">
+                <p className="font-medium">{title.name}</p>
+                <p className="mt-1 text-xs text-muted">{title.language} · {title.status.replaceAll("_", " ").toLowerCase()}</p>
+                <FilmReleaseActions titleId={title.id} status={title.status} loopLive={loopLive.get(title.id) === true} />
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 
