@@ -15,6 +15,10 @@ as $function$
       and t.status in ('LICENSING_READY','LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
       and t.master_key is not null
       and t.poster_key is not null
+      and not exists (
+        select 1 from public.bridge_title_controls control
+        where control.title_id = t.id and control.control_state in ('HOLD','BLOCK')
+      )
       and exists (
         select 1
         from public.bridge_rights_grants g
@@ -24,12 +28,24 @@ as $function$
          and lc.rights_grant_id = g.id
         where g.title_id = t.id
           and g.status = 'VALID'
-          and jsonb_typeof(g.territories) = 'array'
-          and jsonb_array_length(g.territories) > 0
-          and jsonb_typeof(g.languages) = 'array'
-          and jsonb_array_length(g.languages) > 0
-          and jsonb_typeof(g.media) = 'array'
-          and jsonb_array_length(g.media) > 0
+          and exists (
+            select 1 from jsonb_array_elements_text(coalesce(g.territories, '[]'::jsonb)) scope(value)
+            where upper(trim(scope.value)) = 'WORLDWIDE'
+          )
+          and exists (
+            select 1 from jsonb_array_elements_text(coalesce(g.languages, '[]'::jsonb)) scope(value)
+            where lower(trim(scope.value)) = lower(trim(t.language))
+          )
+          and exists (
+            select 1 from jsonb_array_elements_text(coalesce(g.media, '[]'::jsonb)) scope(value)
+            where upper(trim(scope.value)) = 'TVOD'
+          )
+          and g.window_start is not null and g.window_start <= now()
+          and g.window_end is not null and g.window_end > now()
+          and g.evidence->0->'commercialTerms'->>'rightsOwnerSharePct' = '80'
+          and g.evidence->0->'commercialTerms'->>'distributorSharePct' = '20'
+          and g.evidence->0->'commercialTerms'->>'exploitationModel' = 'TVOD'
+          and nullif(trim(g.evidence->0->'commercialTerms'->>'agreementVersion'), '') is not null
       )
       and exists (
         select 1
@@ -89,7 +105,7 @@ as $function$
 $function$;
 
 create or replace function public.bridge_assert_buyer_publishable(p_title_id text)
-returns void
+returns boolean
 language plpgsql
 stable
 set search_path = public, pg_temp
@@ -98,6 +114,7 @@ begin
   if not public.bridge_title_buyer_visibility(p_title_id) then
     raise exception 'TITLE_NOT_BUYER_PUBLISHABLE: Bridge marketplace eligibility and LIVE_FOR_BUYERS lifecycle are required';
   end if;
+  return true;
 end;
 $function$;
 
@@ -124,5 +141,5 @@ for each row execute function public.bridge_block_uncertified_live_title();
 
 revoke all on function public.bridge_title_marketplace_eligibility(text) from public, anon;
 revoke all on function public.bridge_assert_marketplace_eligible(text) from public, anon;
-grant execute on function public.bridge_title_marketplace_eligibility(text) to authenticated, service_role;
+grant execute on function public.bridge_title_marketplace_eligibility(text) to service_role;
 grant execute on function public.bridge_assert_marketplace_eligible(text) to service_role;
