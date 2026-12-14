@@ -33,7 +33,7 @@ test("Film listing moderation requires independently accepted chain-of-title and
   assert.match(marketplace, /FINISHED_FILM_AGREEMENT/);
   assert.match(marketplace, /d.owner_user_id=t.owner_user_id/);
   assert.match(marketplace, /LICENSING_READY/);
-  assert.match(marketplace, /status = 'VALID'/);
+  assert.match(marketplace, /g.status='VALID'/);
 });
 
 test("Investor interest is non-binding and cannot create investment or ownership records", () => {
