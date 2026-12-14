@@ -155,6 +155,34 @@ export function assessRightsGrantApproval(input: {
     if (!terms?.agreementVersion?.trim()) blockers.push("The executed agreement version must be identified.");
   }
 
+  const overlaps = (left: RightsGrantSnapshot, right: RightsGrantSnapshot) => {
+    const intersects = (a: string[], b: string[], wildcard: string[] = []) =>
+      a.some((value) => wildcard.includes(value) || b.includes(value) || b.some((other) => wildcard.includes(other)));
+    const territoryOverlap = intersects(values(left.territories), values(right.territories), ["WORLDWIDE", "GLOBAL", "ALL", "*"]);
+    const languageOverlap = intersects(values(left.languages), values(right.languages), ["ALL", "*"]);
+    const mediaOverlap = intersects(values(left.media), values(right.media), ["OTT", "STREAMING", "DIGITAL", "ALL", "*"]);
+    const leftStart = dateValue(left.window_start);
+    const leftEnd = dateValue(left.window_end);
+    const rightStart = dateValue(right.window_start);
+    const rightEnd = dateValue(right.window_end);
+    const timeOverlap = leftStart !== null && leftEnd !== null && rightStart !== null && rightEnd !== null &&
+      leftStart < rightEnd && rightStart < leftEnd;
+    return territoryOverlap && languageOverlap && mediaOverlap && timeOverlap;
+  };
+  const currentTerms = [...new Set(evidence.filter((entry) => entry.commercialTerms).map((entry) => stableTerms(entry.commercialTerms)))].sort().join("|");
+  for (const sibling of siblingGrants) {
+    if (!overlaps(grant, sibling)) continue;
+    const siblingTerms = [...new Set((sibling.evidence ?? []).filter((entry) => entry.commercialTerms).map((entry) => stableTerms(entry.commercialTerms)))].sort().join("|");
+    if (
+      grant.exclusivity.trim().toUpperCase() === "EXCLUSIVE" ||
+      sibling.exclusivity.trim().toUpperCase() === "EXCLUSIVE" ||
+      (currentTerms && siblingTerms && currentTerms !== siblingTerms)
+    ) {
+      blockers.push("An overlapping title/territory/language/media grant has conflicting exclusivity or commercial terms; reconcile the immutable grant records before approval.");
+      break;
+    }
+  }
+
   const references = new Set(evidence.map((entry) => entry.agreementReference?.trim()).filter((value): value is string => Boolean(value)));
   for (const reference of references) {
     const related = siblingGrants.filter((item) =>
