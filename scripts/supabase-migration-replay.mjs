@@ -880,6 +880,13 @@ try {
   const targetedPrivilegeChecks = await client.query(`
     select
       c.relname,
+      c.relrowsecurity as rls_enabled,
+      array(
+        select p.policyname
+        from pg_policies p
+        where p.schemaname='public' and p.tablename=c.relname
+        order by p.policyname
+      ) as policy_names,
       has_table_privilege('anon', c.oid, 'SELECT') as anon_select,
       has_table_privilege('anon', c.oid, 'INSERT') as anon_insert,
       has_table_privilege('anon', c.oid, 'UPDATE') as anon_update,
@@ -909,10 +916,22 @@ try {
     "bridge_story_concept_submissions",
   ]]);
   const privilegeExpectations = {
-    bridge_buyer_prospects: { anon: Array(8).fill(false), auth: [true,true,true,false,false,false,false,false], policies: 3 },
-    bridge_production_assets: { anon: Array(8).fill(false), auth: [true,true,true,true,false,false,false,false], policies: 4 },
-    bridge_delivery_jobs: { anon: Array(8).fill(false), auth: [true,true,true,false,false,false,false,false], policies: 1 },
-    bridge_story_concept_submissions: { anon: Array(8).fill(false), auth: [true,true,true,true,false,false,false,false], policies: 2 },
+    bridge_buyer_prospects: {
+      anon: Array(8).fill(false), auth: [true,true,true,false,false,false,false,false], policies: 3,
+      policyNames: ["bridge_buyer_prospects_admin_insert","bridge_buyer_prospects_admin_select","bridge_buyer_prospects_admin_update"],
+    },
+    bridge_production_assets: {
+      anon: Array(8).fill(false), auth: [true,true,true,true,false,false,false,false], policies: 4,
+      policyNames: ["bridge_production_assets_owner_delete","bridge_production_assets_owner_insert","bridge_production_assets_owner_select","bridge_production_assets_owner_update"],
+    },
+    bridge_delivery_jobs: {
+      anon: Array(8).fill(false), auth: [true,true,true,false,false,false,false,false], policies: 1,
+      policyNames: ["bridge_delivery_jobs_internal_only"],
+    },
+    bridge_story_concept_submissions: {
+      anon: Array(8).fill(false), auth: [true,true,true,true,false,false,false,false], policies: 2,
+      policyNames: ["Deny anonymous public access","bridge_story_concept_submissions_owner_only"],
+    },
   };
   if (targetedPrivilegeChecks.rows.length !== 4 || targetedPrivilegeChecks.rows.some((row) => {
     const expected = privilegeExpectations[row.relname];
@@ -925,9 +944,11 @@ try {
       row.auth_select,row.auth_insert,row.auth_update,row.auth_delete,
       row.auth_truncate,row.auth_references,row.auth_trigger,row.auth_maintain,
     ];
-    return anon.some((value,i) => value !== expected.anon[i])
+    return !row.rls_enabled
+      || anon.some((value,i) => value !== expected.anon[i])
       || auth.some((value,i) => value !== expected.auth[i])
-      || row.policy_count !== expected.policies;
+      || row.policy_count !== expected.policies
+      || JSON.stringify(row.policy_names) !== JSON.stringify(expected.policyNames);
   })) {
     throw new Error(
       "Targeted client privilege/policy verification failed: " +
