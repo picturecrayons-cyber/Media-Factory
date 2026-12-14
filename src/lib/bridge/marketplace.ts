@@ -414,6 +414,7 @@ export const issueMarketplaceQuotation = createServerFn({ method: "POST" })
       left join bridge_titles t on t.id = f.title_id
       where e.id = ${data.enquiryId}::uuid
         and e.enquiry_status in ('SUBMITTED','ACKNOWLEDGED','IN_DISCUSSION')
+        and coalesce(f.listing_status,s.listing_status)='APPROVED'
         and (
           (f.creator_user_id = ${actor.userId} and (
             t.owner_user_id = ${actor.userId}
@@ -427,7 +428,10 @@ export const issueMarketplaceQuotation = createServerFn({ method: "POST" })
         )
       limit 1
     `;
-    if (!rows[0]) throw new Error("Enquiry not found or this account does not own the listed offer.");
+    if (!rows[0]) throw new Error("Enquiry not found, listing is no longer approved, or this account does not own the listed offer.");
+    await sql`update bridge_marketplace_quotations
+      set quotation_status='SUPERSEDED'
+      where enquiry_id=${data.enquiryId}::uuid and quotation_status='ISSUED'`;
     const quote = await sql<{ id: string }>`
       insert into bridge_marketplace_quotations
         (enquiry_id, issuer_user_id, amount, currency, terms, valid_until, quotation_status)
