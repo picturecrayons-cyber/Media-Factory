@@ -248,7 +248,6 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
               ) latest_case
               join bridge_profiles lr on lr.user_id=latest_case.reviewed_by
               where latest_case.status='APPROVED'
-                and lr.account_type='legal_reviewer'
                 and lr.internal_role='legal_reviewer'
                 and lr.organization_id is null
                 and lr.user_id <> t.owner_user_id
@@ -290,7 +289,6 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
                     and newer.source_kind=er.source_kind
                     and (newer.reviewed_at,newer.created_at) > (er.reviewed_at,er.created_at)
                 )
-                and lr.account_type='legal_reviewer'
                 and lr.internal_role='legal_reviewer'
                 and lr.organization_id is null
                 and lr.user_id <> t.owner_user_id
@@ -323,7 +321,6 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
                     and newer.source_kind=er.source_kind
                     and (newer.reviewed_at,newer.created_at) > (er.reviewed_at,er.created_at)
                 )
-                and lr.account_type='legal_reviewer'
                 and lr.internal_role='legal_reviewer'
                 and lr.organization_id is null
                 and lr.user_id <> t.owner_user_id
