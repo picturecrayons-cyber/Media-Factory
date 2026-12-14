@@ -24,11 +24,13 @@ async function sha256(raw: string) {
 }
 
 async function eventId(payload: any, raw: string) {
-  const event = payload?.event ?? "unknown";
+  const event = String(payload?.event ?? "unknown");
   const payment = payload?.payload?.payment?.entity;
   const order = payload?.payload?.order?.entity;
   const refund = payload?.payload?.refund?.entity;
   const subscription = payload?.payload?.subscription?.entity;
+  // Refunds are keyed by refund ID: one payment may legitimately have multiple refunds.
+  if (event.startsWith("refund.") && refund?.id) return `${event}:${refund.id}`;
   return (payment?.id && `${event}:${payment.id}`)
     || (order?.id && `${event}:${order.id}`)
     || (refund?.id && `${event}:${refund.id}`)
@@ -51,6 +53,18 @@ function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[character] ?? character);
+}
+
+async function razorpayGet(path: string) {
+  const keyId = Deno.env.get("RAZORPAY_KEY_ID") ?? "";
+  const keySecret = Deno.env.get("RAZORPAY_KEY_SECRET") ?? "";
+  if (!keyId || !keySecret) throw new Error("Razorpay API credentials are not configured");
+  const auth = btoa(`${keyId}:${keySecret}`);
+  const response = await fetch(`https://api.razorpay.com/v1${path}`, {
+    headers: { Authorization: `Basic ${auth}`, Accept: "application/json" },
+  });
+  if (!response.ok) throw new Error("Razorpay resource lookup failed");
+  return await response.json();
 }
 
 async function failEvent(supabase: any, id: string, message: string) {
@@ -109,7 +123,122 @@ Deno.serve(async (req: Request) => {
   if (!claimed) return Response.json({ ok: true, duplicate: true, in_progress: true });
 
   try {
-    if (eventName === "payment.captured") {
+    if (eventName === "refund.processed") {
+      const refund = payload?.payload?.refund?.entity;
+      const paymentId = String(refund?.payment_id ?? "");
+      const refundId = String(refund?.id ?? "");
+      if (!paymentId.startsWith("pay_") || !refundId.startsWith("rfnd_")) {
+        return await failEvent(supabase, id, "Processed refund is missing Razorpay identifiers");
+      }
+      if (String(refund?.status ?? "").toLowerCase() !== "processed") {
+        return await failEvent(supabase, id, "Razorpay refund is not processed");
+      }
+
+      const payment: any = await razorpayGet(`/payments/${encodeURIComponent(paymentId)}`);
+      const orderId = String(payment?.order_id ?? "");
+      if (!orderId || !Number.isSafeInteger(Number(payment?.amount)) ||
+          String(payment?.currency ?? "").toUpperCase() !== "INR") {
+        return await failEvent(supabase, id, "Refund payment identity or currency is invalid");
+      }
+
+      const { data: loopOrder, error: orderLookupError } = await supabase.from("loop_tvod_orders")
+        .select("id,razorpay_order_id,user_id,title_id,amount_paise,currency,status,razorpay_payment_id")
+        .eq("razorpay_order_id", orderId).maybeSingle();
+      if (orderLookupError) return await failEvent(supabase, id, "Loop refund order lookup failed");
+      if (!loopOrder) {
+        const { data: bridgePayment, error: bridgeLookupError } = await supabase.from("bridge_payments")
+          .select("id").eq("provider_payment_id", paymentId).maybeSingle();
+        if (bridgeLookupError) return await failEvent(supabase, id, "Bridge refund routing lookup failed");
+        if (bridgePayment) return await failEvent(supabase, id, "Bridge refund requires separate Bridge refund handling");
+        return await failEvent(supabase, id, "Refund does not match a persisted Loop TVOD order");
+      }
+      if (loopOrder.razorpay_payment_id && loopOrder.razorpay_payment_id !== paymentId) {
+        return await failEvent(supabase, id, "Loop order is linked to another Razorpay payment");
+      }
+      if (Number(payment.amount) !== Number(loopOrder.amount_paise) ||
+          Number(refund.amount) <= 0 || Number(refund.amount) > Number(payment.amount) ||
+          String(loopOrder.currency ?? "").toUpperCase() !== "INR") {
+        return await failEvent(supabase, id, "Refund amount or currency does not match the Loop order");
+      }
+
+      // Reconcile all processed refunds so several partial refunds cannot be mistaken
+      // for a full refund. Access is revoked only when the cumulative amount equals
+      // the original captured payment amount.
+      const refundsResponse: any = await razorpayGet(`/payments/${encodeURIComponent(paymentId)}/refunds`);
+      const refundItems: any[] = Array.isArray(refundsResponse?.items) ? refundsResponse.items : [];
+      const processedRefundTotal = refundItems
+        .filter((item) => String(item?.status ?? "").toLowerCase() === "processed")
+        .reduce((total, item) => total + Number(item?.amount ?? 0), 0);
+      if (!Number.isSafeInteger(processedRefundTotal) || processedRefundTotal > Number(payment.amount)) {
+        return await failEvent(supabase, id, "Razorpay refund totals are inconsistent with the captured payment");
+      }
+
+      const refundAudit = {
+        refund_id: refundId,
+        order_id: orderId,
+        amount_paise: Number(refund.amount),
+        cumulative_refunded_paise: processedRefundTotal,
+        original_amount_paise: Number(payment.amount),
+        currency: "INR",
+        status: "processed",
+      };
+      if (processedRefundTotal < Number(payment.amount)) {
+        const { error: partialAuditError } = await supabase.from("loop_payment_events").upsert({
+          event_id: `refund:${refundId}`,
+          event_name: "tvod_partial_refund_processed",
+          razorpay_payment_id: paymentId,
+          user_id: loopOrder.user_id,
+          status: "processed",
+          payload: refundAudit,
+          processed_at: new Date().toISOString(),
+        }, { onConflict: "event_id", ignoreDuplicates: true });
+        if (partialAuditError) return await failEvent(supabase, id, "Loop partial-refund audit write failed");
+      } else {
+        const { error: refundError } = await supabase.rpc("loop_refund_captured_rental", {
+          p_payment_id: paymentId,
+          p_refund_id: refundId,
+        });
+        if (refundError) return await failEvent(supabase, id, "Loop rental refund gate rejected processed refund");
+
+        const { data: updatedOrder, error: updateOrderError } = await supabase.from("loop_tvod_orders")
+          .update({ status: "refunded", razorpay_payment_id: paymentId })
+          .eq("id", loopOrder.id).select("id").maybeSingle();
+        if (updateOrderError || !updatedOrder) {
+          return await failEvent(supabase, id, "Loop TVOD order refund status update failed");
+        }
+
+        const { error: refundAuditError } = await supabase.from("loop_payment_events").upsert({
+          event_id: `refund:${refundId}`,
+          event_name: "tvod_refund_processed",
+          razorpay_payment_id: paymentId,
+          user_id: loopOrder.user_id,
+          status: "processed",
+          payload: refundAudit,
+          processed_at: new Date().toISOString(),
+        }, { onConflict: "event_id", ignoreDuplicates: true });
+        if (refundAuditError) return await failEvent(supabase, id, "Loop refund audit write failed");
+
+        const { data: authUser, error: userError } = await supabase.auth.admin.getUserById(loopOrder.user_id);
+        if (userError) return await failEvent(supabase, id, "Loop refund recipient lookup failed");
+        const recipient = authUser?.user?.email;
+        if (recipient && authUser.user.email_confirmed_at) {
+          const subject = "Your Crayons Loop rental refund has been processed";
+          const textBody = `Your refund for the Crayons Loop rental has been processed by Razorpay. Refund reference: ${refundId}. Payment reference: ${paymentId}. The rental entitlement has been revoked. If you need help, contact abijithasokan@crayonspictures.com.`;
+          const htmlBody = `<p>Your refund for the Crayons Loop rental has been processed by Razorpay.</p><p>Refund reference: <strong>${escapeHtml(refundId)}</strong><br>Payment reference: <strong>${escapeHtml(paymentId)}</strong></p><p>The rental entitlement has been revoked.</p><p>Support: <a href="mailto:abijithasokan@crayonspictures.com">abijithasokan@crayonspictures.com</a></p>`;
+          const { error: mailQueueError } = await supabase.from("bridge_notification_outbox").upsert({
+            event_key: `loop-refund:${refundId}`,
+            recipient_email: recipient,
+            subject,
+            text_body: textBody,
+            html_body: htmlBody,
+          }, { onConflict: "event_key", ignoreDuplicates: true });
+          if (mailQueueError) return await failEvent(supabase, id, "Loop refund Hostinger mail queue write failed");
+        }
+      }
+    } else if (eventName === "refund.created" || eventName === "refund.failed") {
+      // A refund request or failed refund is not proof that money was returned.
+      // Acknowledge the event without revoking rental access.
+    } else if (eventName === "payment.captured") {
       const payment = payload?.payload?.payment?.entity;
       if (!payment?.order_id || !payment?.id) return await failEvent(supabase, id, "Capture missing payment identifiers");
       if (String(payment.status ?? "").toLowerCase() !== "captured") {
