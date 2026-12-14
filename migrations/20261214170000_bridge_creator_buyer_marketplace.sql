@@ -112,9 +112,28 @@ END $$;
 
 
 GRANT ALL ON TABLE public.bridge_creator_film_listings, public.bridge_creator_service_listings,
-  public.bridge_marketplace_enquiries, public.bridge_marketplace_quotations,
-  public.bridge_marketplace_deal_events TO service_role;
+  public.bridge_marketplace_enquiries, public.bridge_marketplace_quotations TO service_role;
+GRANT SELECT, INSERT ON TABLE public.bridge_marketplace_deal_events TO service_role;
+REVOKE UPDATE, DELETE ON TABLE public.bridge_marketplace_deal_events FROM service_role;
 GRANT USAGE, SELECT ON SEQUENCE public.bridge_marketplace_deal_events_id_seq TO service_role;
+
+CREATE OR REPLACE FUNCTION public.bridge_marketplace_deal_events_append_only()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $function$
+BEGIN
+  RAISE EXCEPTION 'Marketplace Deal Room events are append-only';
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS bridge_marketplace_deal_events_immutable ON public.bridge_marketplace_deal_events;
+CREATE TRIGGER bridge_marketplace_deal_events_immutable
+BEFORE UPDATE OR DELETE ON public.bridge_marketplace_deal_events
+FOR EACH ROW EXECUTE FUNCTION public.bridge_marketplace_deal_events_append_only();
+
+REVOKE ALL ON FUNCTION public.bridge_marketplace_deal_events_append_only() FROM public, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.bridge_marketplace_deal_events_append_only() TO service_role;
 
 COMMENT ON TABLE public.bridge_creator_film_listings IS
   'Creator marketplace offers for existing Bridge titles. Approval is not a rights grant, license, buyer access, or Loop publication.';
