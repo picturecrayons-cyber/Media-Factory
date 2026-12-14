@@ -893,7 +893,7 @@ try {
       c.relname,
       c.relrowsecurity as rls_enabled,
       array(
-        select p.policyname
+        select p.policyname::text
         from pg_policies p
         where p.schemaname='public' and p.tablename=c.relname
         order by p.policyname
