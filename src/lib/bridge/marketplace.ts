@@ -256,6 +256,11 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
               join bridge_profiles lr on lr.user_id=er.reviewer_user_id
               where dl.title_id=t.id
                 and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+                and d.document_type='OWNERSHIP_CHAIN_OF_TITLE'
+                and (
+                  (t.owner_account_type='independent_creator' and d.owner_account_type='independent_creator' and d.owner_user_id=t.owner_user_id)
+                  or (t.owner_account_type='studio' and d.owner_account_type='studio' and d.owner_organization_id=t.owner_organization_id::text)
+                )
                 and er.source_kind='creator_document'
                 and er.decision='ACCEPTED_AS_EVIDENCE'
                 and lr.account_type='legal_reviewer'
@@ -277,6 +282,11 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
               join bridge_profiles lr on lr.user_id=er.reviewer_user_id
               where dl.title_id=t.id
                 and upper(dl.evidence_type) in ('FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT')
+                and d.document_type=any(ARRAY['FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT']::text[])
+                and (
+                  (t.owner_account_type='independent_creator' and d.owner_account_type='independent_creator' and d.owner_user_id=t.owner_user_id)
+                  or (t.owner_account_type='studio' and d.owner_account_type='studio' and d.owner_organization_id=t.owner_organization_id::text)
+                )
                 and er.source_kind='creator_document'
                 and er.decision='ACCEPTED_AS_EVIDENCE'
                 and lr.account_type='legal_reviewer'
