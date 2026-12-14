@@ -111,7 +111,7 @@ export const listApprovedMarketplaceListings = createServerFn({ method: "GET" })
     requireBuyer(actor.accountType);
     const sql = await getSql();
     const [films, services] = await Promise.all([
-      sql`
+      sql<any>`
         select l.id::text, l.headline, l.description, l.created_at,
                t.id as title_id, t.name as title_name, t.language, t.year,
                p.display_name as creator_name
@@ -121,7 +121,7 @@ export const listApprovedMarketplaceListings = createServerFn({ method: "GET" })
         where l.listing_status = 'APPROVED'
         order by l.updated_at desc limit 200
       `,
-      sql`
+      sql<any>`
         select l.id::text, l.category, l.title, l.description, l.languages,
                l.territories, l.indicative_price, l.currency, l.availability_note,
                p.display_name as creator_name
@@ -161,7 +161,7 @@ export const createMarketplaceEnquiry = createServerFn({ method: "POST" })
         ${data.subject}, ${data.message})
       returning id::text
     `;
-    await sql`
+    await sql<any>`
       insert into bridge_marketplace_deal_events (enquiry_id, actor_user_id, event_type, note)
       values (${rows[0].id}::uuid, ${actor.userId}, 'ENQUIRY_SUBMITTED',
         'Buyer submitted a Marketplace enquiry. No title access or license was granted.')
@@ -325,11 +325,11 @@ export const issueMarketplaceQuotation = createServerFn({ method: "POST" })
         ${data.terms}, ${data.validUntil ?? null}, 'ISSUED')
       returning id::text
     `;
-    await sql`
+    await sql<any>`
       update bridge_marketplace_enquiries set enquiry_status='QUOTE_ISSUED', updated_at=now()
       where id=${data.enquiryId}::uuid
     `;
-    await sql`
+    await sql<any>`
       insert into bridge_marketplace_deal_events (enquiry_id, actor_user_id, event_type, note, metadata)
       values (${data.enquiryId}::uuid, ${actor.userId}, 'QUOTATION_ISSUED',
         'A commercial quotation was issued; this is not an executed license or proof of payment.',
@@ -360,7 +360,7 @@ export const listApprovedInvestorProjects = createServerFn({ method: "GET" })
       throw new Error("A verified Investor account is required.");
     }
     const sql = await getSql();
-    return await sql`
+    return await sql<any>`
       select l.id::text as listing_id, l.headline, l.description,
              t.id as title_id, t.name as title_name, t.language, t.year,
              p.display_name as creator_name, l.updated_at
@@ -430,18 +430,18 @@ export const listCreatorMarketplaceWorkspace = createServerFn({ method: "GET" })
     requireCreator(actor.accountType);
     const sql = await getSql();
     const [films, services, enquiries, interests] = await Promise.all([
-      sql`select l.id::text, l.title_id, l.headline, l.description, l.listing_status,
+      sql<any>`select l.id::text, l.title_id, l.headline, l.description, l.listing_status,
                  l.moderation_note, l.created_at, l.updated_at, t.name as title_name
           from bridge_creator_film_listings l
           join bridge_titles t on t.id=l.title_id
           where l.creator_user_id=${actor.userId}
           order by l.updated_at desc limit 200`,
-      sql`select id::text, category, title, description, listing_status, moderation_note,
+      sql<any>`select id::text, category, title, description, listing_status, moderation_note,
                  created_at, updated_at
           from bridge_creator_service_listings
           where creator_user_id=${actor.userId}
           order by updated_at desc limit 200`,
-      sql`select e.id::text, e.subject, e.message, e.enquiry_status, e.created_at,
+      sql<any>`select e.id::text, e.subject, e.message, e.enquiry_status, e.created_at,
                  e.buyer_user_id, p.display_name as buyer_name,
                  coalesce(f.headline, s.title) as listing_title,
                  q.id::text as quotation_id, q.amount, q.currency, q.terms,
@@ -458,7 +458,7 @@ export const listCreatorMarketplaceWorkspace = createServerFn({ method: "GET" })
           ) q on true
           where f.creator_user_id=${actor.userId} or s.creator_user_id=${actor.userId}
           order by e.created_at desc limit 200`,
-      sql`select i.id::text, i.message, i.interest_status, i.created_at,
+      sql<any>`select i.id::text, i.message, i.interest_status, i.created_at,
                  p.display_name as investor_name, f.headline, t.name as title_name
           from bridge_investor_project_interests i
           join bridge_creator_film_listings f on f.id=i.film_listing_id
@@ -478,7 +478,7 @@ export const listBuyerMarketplaceEnquiries = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     requireBuyer(actor.accountType);
     const sql = await getSql();
-    return await sql`select e.id::text, e.subject, e.message, e.enquiry_status, e.created_at,
+    return await sql<any>`select e.id::text, e.subject, e.message, e.enquiry_status, e.created_at,
         coalesce(f.headline, s.title) as listing_title,
         q.id::text as quotation_id, q.amount, q.currency, q.terms,
         q.quotation_status, q.valid_until,
@@ -516,9 +516,9 @@ export const respondToMarketplaceQuotation = createServerFn({ method: "POST" })
       returning q.id::text
     `;
     if (!rows[0]) throw new Error("Quotation not found, expired, or already responded to.");
-    await sql`update bridge_marketplace_enquiries set enquiry_status=${data.decision}, updated_at=now()
+    await sql<any>`update bridge_marketplace_enquiries set enquiry_status=${data.decision}, updated_at=now()
       where id=${data.enquiryId}::uuid and buyer_user_id=${actor.userId}`;
-    await sql`insert into bridge_marketplace_deal_events(enquiry_id,actor_user_id,event_type,note,metadata)
+    await sql<any>`insert into bridge_marketplace_deal_events(enquiry_id,actor_user_id,event_type,note,metadata)
       values(${data.enquiryId}::uuid,${actor.userId},${"QUOTATION_"+data.decision},
         'Buyer quotation response is negotiation only; no license, buyer title access, or payment was created.',
         ${JSON.stringify({quotationId:data.quotationId, binding:false, licenseCreated:false, paymentCreated:false})}::jsonb)`;
@@ -537,7 +537,7 @@ export const listMarketplaceModerationQueue = createServerFn({ method: "GET" })
     requireMarketplaceAdmin(actor.internalRole);
     const sql = await getSql();
     const [films, services, interests] = await Promise.all([
-      sql`select l.id::text,l.headline,l.description,l.listing_status,l.created_at,
+      sql<any>`select l.id::text,l.headline,l.description,l.listing_status,l.created_at,
                  t.id as title_id,t.name as title_name,t.status as title_status,
                  t.owner_user_id,l.creator_user_id,p.display_name as creator_name
           from bridge_creator_film_listings l
@@ -545,13 +545,13 @@ export const listMarketplaceModerationQueue = createServerFn({ method: "GET" })
           join bridge_profiles p on p.user_id=l.creator_user_id
           where l.listing_status in ('SUBMITTED','IN_REVIEW')
           order by l.created_at asc limit 200`,
-      sql`select l.id::text,l.category,l.title,l.description,l.listing_status,l.created_at,
+      sql<any>`select l.id::text,l.category,l.title,l.description,l.listing_status,l.created_at,
                  p.display_name as creator_name
           from bridge_creator_service_listings l
           join bridge_profiles p on p.user_id=l.creator_user_id
           where l.listing_status in ('SUBMITTED','IN_REVIEW')
           order by l.created_at asc limit 200`,
-      sql`select i.id::text,i.message,i.interest_status,i.created_at,
+      sql<any>`select i.id::text,i.message,i.interest_status,i.created_at,
                  p.display_name as investor_name,f.headline,t.name as title_name
           from bridge_investor_project_interests i
           join bridge_creator_film_listings f on f.id=i.film_listing_id
@@ -612,7 +612,7 @@ export const listMyInvestorProjectInterests = createServerFn({ method: "GET" })
     const actor=await requireVerifiedActor(context.userId);
     if(actor.accountType!=="investor") throw new Error("A verified Investor account is required.");
     const sql=await getSql();
-    return await sql`select i.id::text,i.message,i.interest_status,i.created_at,
+    return await sql<any>`select i.id::text,i.message,i.interest_status,i.created_at,
       f.headline,t.name as title_name
       from bridge_investor_project_interests i
       join bridge_creator_film_listings f on f.id=i.film_listing_id
