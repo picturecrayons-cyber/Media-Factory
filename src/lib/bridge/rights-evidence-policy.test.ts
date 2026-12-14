@@ -52,6 +52,21 @@ test("rejects missing exploitation model and conflicting revenue splits", () => 
   assert.ok(result.blockers.some((item) => item.includes("conflict across")));
 });
 
+test("rejects overlapping grants with conflicting commercial terms even when references differ", () => {
+  const sibling = { ...grant, id: "grant-2", evidence: [
+    { agreementReference: "OTHER-AGREEMENT" },
+    { commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "other-v1" } },
+  ] };
+  const result = assessRightsGrantApproval({ titleLanguage: "Telugu", grant, documents: docs, siblingGrants: [sibling], now });
+  assert.ok(result.blockers.some((item) => item.includes("overlapping title/territory")));
+});
+
+test("rejects overlapping exclusive grants", () => {
+  const sibling = { ...grant, id: "grant-2", exclusivity: "EXCLUSIVE" };
+  const result = assessRightsGrantApproval({ titleLanguage: "Telugu", grant, documents: docs, siblingGrants: [sibling], now });
+  assert.ok(result.blockers.some((item) => item.includes("overlapping title/territory")));
+});
+
 test("rejects reused agreement references across grant records", () => {
   const sibling = { ...grant, id: "grant-2", window_end: "2027-11-29T00:00:00.000Z", evidence: [{ agreementReference: "AGR-PRN1947-WW-01" }] };
   const result = assessRightsGrantApproval({ titleLanguage: "Telugu", grant, documents: docs, siblingGrants: [sibling], now });
