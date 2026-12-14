@@ -86,7 +86,7 @@ export const getLoopCatalog = createServerFn({ method: "GET" })
         p.authorization_status, p.window_start, p.window_end
       from loop_titles l
       join bridge_loop_publications p on p.loop_title_id = l.id
-      where and p.authorization_status = 'authorized'
+      where p.authorization_status = 'authorized'
         and l.published = true
         and l.listed = true
         and l.status = 'approved'
