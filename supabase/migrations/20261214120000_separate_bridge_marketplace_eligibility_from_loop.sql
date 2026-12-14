@@ -186,9 +186,13 @@ create trigger bridge_block_uncertified_live_title
 before insert or update of status on public.bridge_titles
 for each row execute function public.bridge_block_uncertified_live_title();
 
-revoke all on function public.bridge_title_marketplace_eligibility(text) from public, anon;
+-- These helpers are internal server-side checks. Supabase's default function
+-- privileges grant EXECUTE to anon/authenticated, so revoke those explicitly.
+revoke all on function public.bridge_title_marketplace_eligibility(text) from public, anon, authenticated;
+revoke all on function public.bridge_title_buyer_visibility(text) from public, anon, authenticated;
 revoke all on function public.bridge_assert_marketplace_eligible(text) from public, anon, authenticated;
 revoke all on function public.bridge_assert_buyer_publishable(text) from public, anon, authenticated;
 grant execute on function public.bridge_title_marketplace_eligibility(text) to service_role;
+grant execute on function public.bridge_title_buyer_visibility(text) to service_role;
 grant execute on function public.bridge_assert_marketplace_eligible(text) to service_role;
 grant execute on function public.bridge_assert_buyer_publishable(text) to service_role;
