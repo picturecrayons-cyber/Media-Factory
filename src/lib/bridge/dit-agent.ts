@@ -703,7 +703,7 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
         await tx`
           update bridge_dit_copy_verifications
           set verified = true,
-              verification_method = 'OCI_HEAD_AND_SHA256_READBACK',
+              verification_method = 'oci_primary_readback',
               created_at = now()
           where session_id = ${data.sessionId}::uuid
             and copy_type = ${copyType}
