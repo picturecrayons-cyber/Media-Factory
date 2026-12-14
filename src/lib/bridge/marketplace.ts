@@ -239,9 +239,15 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
             )
             and t.status = 'LICENSING_READY'
             and exists (
-              select 1 from bridge_legal_cases c
-              join bridge_profiles lr on lr.user_id=c.reviewed_by
-              where c.title_id=t.id and c.status='APPROVED'
+              select 1 from (
+                select c.status,c.reviewed_by
+                from bridge_legal_cases c
+                where c.title_id=t.id
+                order by c.reviewed_at desc nulls last,c.created_at desc
+                limit 1
+              ) latest_case
+              join bridge_profiles lr on lr.user_id=latest_case.reviewed_by
+              where latest_case.status='APPROVED'
                 and lr.account_type='legal_reviewer'
                 and lr.internal_role='legal_reviewer'
                 and lr.organization_id is null
@@ -252,7 +258,15 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
                     and lm.user_id=lr.user_id and lm.status='active'
                 )
             )
-            and exists (select 1 from bridge_rights_grants g where g.title_id = t.id and g.status = 'VALID' and g.languages @> ARRAY[t.language]::text[])
+            and exists (
+              select 1 from bridge_rights_grants g
+              where g.id = (
+                select g2.id from bridge_rights_grants g2
+                where g2.title_id=t.id and g2.languages @> ARRAY[t.language]::text[]
+                order by g2.created_at desc,g2.id desc limit 1
+              )
+              and g.status='VALID'
+            )
             and exists (
               select 1 from bridge_title_document_links dl
               join bridge_creator_documents d on d.id=dl.document_id
@@ -269,6 +283,13 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
                 )
                 and er.source_kind='creator_document'
                 and er.decision='ACCEPTED_AS_EVIDENCE'
+                and not exists (
+                  select 1 from bridge_legal_evidence_reviews newer
+                  where newer.title_id=er.title_id
+                    and newer.document_id=er.document_id
+                    and newer.source_kind=er.source_kind
+                    and (newer.reviewed_at,newer.created_at) > (er.reviewed_at,er.created_at)
+                )
                 and lr.account_type='legal_reviewer'
                 and lr.internal_role='legal_reviewer'
                 and lr.organization_id is null
@@ -295,6 +316,13 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
                 )
                 and er.source_kind='creator_document'
                 and er.decision='ACCEPTED_AS_EVIDENCE'
+                and not exists (
+                  select 1 from bridge_legal_evidence_reviews newer
+                  where newer.title_id=er.title_id
+                    and newer.document_id=er.document_id
+                    and newer.source_kind=er.source_kind
+                    and (newer.reviewed_at,newer.created_at) > (er.reviewed_at,er.created_at)
+                )
                 and lr.account_type='legal_reviewer'
                 and lr.internal_role='legal_reviewer'
                 and lr.organization_id is null
