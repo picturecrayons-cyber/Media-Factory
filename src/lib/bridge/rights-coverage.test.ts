@@ -58,6 +58,11 @@ test("generic OTT and DIGITAL terms do not substitute for an explicit Loop desti
   assert.equal(findCoveringRightsGrant([explicitLoopWithRightModel], { ...request, exploitationModels: ["SVOD"] })?.id, "grant-1");
 });
 
+test("normalizes the human-readable Crayons Loop destination without broadening other platforms", () => {
+  const grant = { ...baseGrant, media: ["Digital", "Crayons Loop", "TVOD"] };
+  assert.equal(findCoveringRightsGrant([grant], request)?.id, "grant-1");
+});
+
 test("DIGITAL alone or an Aha-specific destination does not authorize Crayons Loop", () => {
   assert.equal(findCoveringRightsGrant([{ ...baseGrant, media: ["DIGITAL", "TVOD"] }], request), null);
   assert.equal(findCoveringRightsGrant([{ ...baseGrant, media: ["DIGITAL", "AHA", "TVOD"] }], request), null);
