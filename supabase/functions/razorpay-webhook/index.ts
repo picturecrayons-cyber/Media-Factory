@@ -326,13 +326,17 @@ Deno.serve(async (req: Request) => {
       if (!paymentId.startsWith("pay_") || !refundId.startsWith("rfnd_")) {
         return await failEvent(supabase, id, "Refund lifecycle event is missing Razorpay identifiers");
       }
-      const payment: any = await razorpayGet(`/payments/${encodeURIComponent(paymentId)}`);
+      const [payment, currentRefund]: any[] = await Promise.all([
+        razorpayGet("/payments/" + encodeURIComponent(paymentId)),
+        razorpayGet("/refunds/" + encodeURIComponent(refundId)),
+      ]);
       const orderId = String(payment?.order_id ?? "");
       if (!orderId || !Number.isSafeInteger(Number(payment?.amount)) ||
           String(payment?.currency ?? "").toUpperCase() !== "INR" ||
-          !Number.isSafeInteger(Number(refund?.amount)) || Number(refund.amount) <= 0 ||
-          Number(refund.amount) > Number(payment.amount) ||
-          String(refund?.currency ?? payment.currency ?? "").toUpperCase() !== "INR") {
+          String(currentRefund?.payment_id ?? "") !== paymentId ||
+          Number(currentRefund?.amount) !== Number(refund?.amount) ||
+          Number(currentRefund?.amount) <= 0 || Number(currentRefund?.amount) > Number(payment.amount) ||
+          String(currentRefund?.currency ?? refund?.currency ?? payment.currency ?? "").toUpperCase() !== "INR") {
         return await failEvent(supabase, id, "Refund lifecycle payment/refund amount or currency is invalid");
       }
       const { data: loopOrder, error: orderError } = await supabase.from("loop_tvod_orders")
@@ -345,20 +349,21 @@ Deno.serve(async (req: Request) => {
             String(loopOrder.currency ?? "").toUpperCase() !== "INR") {
           return await failEvent(supabase, id, "Refund lifecycle payment does not match the Loop order");
         }
-        const actualRefundStatus = String(refund?.status ?? "").toLowerCase();
+        const actualRefundStatus = String(currentRefund?.status ?? "").toLowerCase();
         const validLifecycleStatus = eventName === "refund.created"
           ? ["created", "pending"].includes(actualRefundStatus)
           : actualRefundStatus === "failed";
-        if (!validLifecycleStatus) {
-          return await failEvent(supabase, id, "Razorpay refund lifecycle status does not match its event");
-        }
-        try {
-          await queueRefundNotification(
-            supabase, loopOrder.user_id, refundId, paymentId,
-            eventName === "refund.created" ? "requested" : "failed",
-          );
-        } catch (error) {
-          return await failEvent(supabase, id, error instanceof Error ? error.message : "Loop refund lifecycle notification failed");
+        // Webhook delivery can be out of order. Do not send a stale request/failure
+        // notice when the live Razorpay refund has already moved to another state.
+        if (validLifecycleStatus) {
+          try {
+            await queueRefundNotification(
+              supabase, loopOrder.user_id, refundId, paymentId,
+              eventName === "refund.created" ? "requested" : "failed",
+            );
+          } catch (error) {
+            return await failEvent(supabase, id, error instanceof Error ? error.message : "Loop refund lifecycle notification failed");
+          }
         }
       }
       // Non-Loop refunds are acknowledged without entering the Loop state machine.
