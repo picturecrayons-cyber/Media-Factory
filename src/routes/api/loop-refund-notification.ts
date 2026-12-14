@@ -42,10 +42,7 @@ export const Route = createFileRoute("/api/loop-refund-notification")({
               updated_at = now()
           where event_key = ${eventKey}
             and next_attempt_at <= now()
-            and (
-              status in ('pending','failed')
-              or (status = 'sending' and processing_started_at < now() - interval '10 minutes')
-            )
+            and status = 'pending'
           returning id, recipient_email, subject, text_body, html_body, attempts
         `;
         const message = claimed[0];
@@ -57,39 +54,41 @@ export const Route = createFileRoute("/api/loop-refund-notification")({
           return Response.json({ error: "Refund notification is not ready to send" }, { status: 409 });
         }
 
+        // SMTP does not provide an idempotency key. Once delivery is attempted,
+        // keep the row in 'sending' on any ambiguous outcome rather than retrying
+        // automatically and risking a duplicate customer email.
         try {
-          const result = await sendTransactionalEmail({
+          await sendTransactionalEmail({
             to: message.recipient_email,
             subject: message.subject,
             text: message.text_body,
             html: message.html_body ?? undefined,
             category: "loop_tvod_refund_notification",
           });
-          await sql`
+        } catch {
+          console.error("[loop-refund-notification] SMTP outcome requires manual reconciliation");
+          return Response.json({ error: "Refund notification outcome requires manual reconciliation" }, { status: 503 });
+        }
+
+        try {
+          const markedSent = await sql`
             update bridge_notification_outbox
             set status = 'sent',
                 sent_at = now(),
-                provider_message_id = ${result.messageId ?? null},
                 last_error = null,
                 processing_started_at = null,
                 updated_at = now()
             where id = ${message.id}::uuid
+            returning id
           `;
-          return Response.json({ ok: true, sent: true });
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : "mail_delivery_failed";
-          await sql`
-            update bridge_notification_outbox
-            set status = 'failed',
-                last_error = ${reason.slice(0, 500)},
-                next_attempt_at = now() + make_interval(mins => least(60, greatest(1, power(2, least(attempts, 6))::int))),
-                processing_started_at = null,
-                updated_at = now()
-            where id = ${message.id}::uuid
-          `;
-          console.error("[loop-refund-notification] Hostinger SMTP delivery failed");
-          return Response.json({ error: "Refund notification delivery failed" }, { status: 503 });
+          if (!markedSent[0]) throw new Error("Outbox sent-state update did not confirm a row");
+        } catch {
+          // The SMTP provider may already have accepted the message. Leave the
+          // claim untouched so a later request cannot send it a second time.
+          console.error("[loop-refund-notification] SMTP sent; outbox finalization requires manual reconciliation");
+          return Response.json({ error: "Refund notification finalization requires manual reconciliation" }, { status: 503 });
         }
+        return Response.json({ ok: true, sent: true });
       },
     },
   },
