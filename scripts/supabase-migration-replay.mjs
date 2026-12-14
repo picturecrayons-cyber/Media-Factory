@@ -323,7 +323,7 @@ try {
             on public.bridge_story_concept_submissions (curation_status, created_at desc);
           alter table public.bridge_story_concept_submissions enable row level security;
           revoke all on table public.bridge_story_concept_submissions from public, anon, authenticated;
-          grant select, insert, update, delete, maintain
+          grant select, insert, update, delete
             on table public.bridge_story_concept_submissions to anon, authenticated;
           grant all on table public.bridge_story_concept_submissions to postgres, service_role;
 
@@ -414,7 +414,7 @@ try {
             on public.bridge_delivery_jobs (title_id);
           alter table public.bridge_delivery_jobs enable row level security;
           revoke all on table public.bridge_delivery_jobs from public;
-          grant all on table public.bridge_delivery_jobs to anon, authenticated, postgres, service_role;
+          grant all on table public.bridge_delivery_jobs to authenticated, postgres, service_role;
           create policy bridge_delivery_jobs_internal_only
             on public.bridge_delivery_jobs
             for all to authenticated
