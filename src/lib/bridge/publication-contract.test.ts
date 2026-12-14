@@ -56,12 +56,14 @@ function harness(
       asset_version_id: "asset-master-version", kind: "master", verified_object_key: "sealed/master",
       storage_provider: "OCI", storage_bucket: "primary", storage_verified_at: "2026-01-01T00:00:00.000Z",
       checksum_sha256: "a".repeat(64), byte_size: 100, storage_business_state: "ACTIVE",
+      storage_copy_type: "PRIMARY", storage_object_status: "VERIFIED", storage_etag: "etag-master",
       restore_state: "READY", legal_hold: false, commercial_hold: false,
     },
     {
       asset_version_id: "asset-poster-version", kind: "poster", verified_object_key: "sealed/poster",
       storage_provider: "OCI", storage_bucket: "primary", storage_verified_at: "2026-01-01T00:00:00.000Z",
       checksum_sha256: "b".repeat(64), byte_size: 20, storage_business_state: "ACTIVE",
+      storage_copy_type: "PRIMARY", storage_object_status: "VERIFIED", storage_etag: "etag-poster",
       restore_state: "READY", legal_hold: false, commercial_hold: false,
     },
   ];
