@@ -29,6 +29,7 @@ test("Film listing moderation requires independently accepted chain-of-title and
   assert.match(marketplace, /lr.account_type='legal_reviewer'/);
   assert.match(marketplace, /lr.organization_id is null/);
   assert.match(marketplace, /FINISHED_FILM_AGREEMENT/);
+  assert.match(marketplace, /d.owner_user_id=t.owner_user_id/);
   assert.match(marketplace, /LICENSING_READY/);
   assert.match(marketplace, /status = 'VALID'/);
 });
