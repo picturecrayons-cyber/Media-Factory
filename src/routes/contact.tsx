@@ -1,35 +1,102 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { BrandMark } from "@/components/bridge/shell";
+import { submitBusinessEnquiry } from "@/lib/bridge/business-enquiries";
 
-export const Route = createFileRoute("/contact")({ component: Contact });
-
-const CONTACT_EMAIL = "abijithasokan@crayonspictures.com";
+export const Route = createFileRoute("/contact")({
+  head: () => ({ meta: [
+    { title: "Contact Crayons Bridge | Business Enquiries" },
+    { name: "description", content: "Send a film submission, buyer access, licensing, media services or storage enquiry to Crayons Bridge." },
+  ] }),
+  component: Contact,
+});
 
 const ENQUIRY_TYPES = [
-  ["Film submission", "Submitting a film or series for review"],
-  ["Buyer access", "OTT, broadcaster or content acquisition access"],
-  ["Film licensing", "Licensing rights, territories, languages or commercial terms"],
-  ["Media services", "Ingest, QC, mastering, subtitles, dubbing or delivery"],
-  ["Media storage", "Master, proxy, recovery or archive storage"],
-  ["Distribution partnership", "Platform, broadcaster or distribution partnership"],
-  ["Other business enquiry", "Other Crayons Bridge business enquiries"],
-];
+  ["FILM_SUBMISSION", "Film submission"], ["BUYER_ACCESS", "Buyer access"],
+  ["FILM_LICENSING", "Film licensing"], ["MEDIA_SERVICES", "Media services"],
+  ["MEDIA_STORAGE", "Media storage"], ["DISTRIBUTION_PARTNERSHIP", "Distribution partnership"],
+  ["OTHER", "Other business enquiry"],
+] as const;
+const ACCOUNT_TYPES = [
+  ["PRODUCER", "Film owner / Producer"], ["STUDIO", "Production studio"],
+  ["BUYER", "OTT / Content buyer"], ["DISTRIBUTOR", "Distributor"], ["OTHER", "Other"],
+] as const;
+type ContactForm = {
+  category: "PRODUCER" | "STUDIO" | "BUYER" | "DISTRIBUTOR" | "OTHER";
+  enquiryType: "FILM_SUBMISSION" | "BUYER_ACCESS" | "FILM_LICENSING" | "MEDIA_SERVICES" | "MEDIA_STORAGE" | "DISTRIBUTION_PARTNERSHIP" | "OTHER";
+  contactName: string; email: string; companyName: string; phone: string;
+  country: string; message: string; website: string;
+};
 
 function Contact() {
+  const [form, setForm] = useState<ContactForm>({
+    category: "PRODUCER", enquiryType: "FILM_SUBMISSION", contactName: "",
+    email: "", companyName: "", phone: "", country: "India", message: "", website: "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [success, setSuccess] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError(null); setSuccess(false);
+    try {
+      await submitBusinessEnquiry({ data: form });
+      setSuccess(true);
+      setForm((current) => ({ ...current, contactName: "", email: "", companyName: "", phone: "", message: "", website: "" }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The enquiry could not be saved. Please try again.");
+    } finally { setBusy(false); }
+  }
+  function update<K extends keyof ContactForm>(key: K, value: ContactForm[K]) {
+    setForm((current) => ({ ...current, [key]: value }));
+  }
+
   return (
-    <main className="min-h-screen bg-white p-6 text-fg">
-      <section className="mx-auto w-full max-w-3xl rounded-3xl border border-line bg-surface p-8 sm:p-10">
-        <Link to="/" className="text-sm font-semibold text-accent">← Crayons Bridge</Link>
+    <main className="min-h-screen bg-white p-5 text-fg sm:p-8">
+      <section className="mx-auto w-full max-w-3xl rounded-3xl border border-line bg-surface p-6 sm:p-10">
+        <div className="flex items-center justify-between gap-4"><BrandMark /><Link to="/" className="text-sm font-semibold text-accent">← Home</Link></div>
         <p className="mt-8 text-xs font-semibold uppercase tracking-[0.18em] text-accent">StreamVista OPC Pvt Ltd</p>
         <h1 className="mt-3 font-display text-4xl font-semibold">Talk to Crayons Bridge</h1>
-        <p className="mt-3 max-w-xl text-sm leading-7 text-muted">Choose the enquiry that best describes what you need. Your email application will open with a clear subject so the team can route your request.</p>
-        <div className="mt-8 grid gap-3 sm:grid-cols-2">
-          {ENQUIRY_TYPES.map(([title, description]) => (
-            <a key={title} href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(`Crayons Bridge — ${title}`)}&body=${encodeURIComponent(`Hello Crayons Bridge Team,\n\nI would like to enquire about: ${title}.\n\nBrief details:\n\nName / Company:\nFilm / Project (if applicable):\nTerritory / Language (if applicable):\nTarget platform / service (if applicable):\nContact number:\n\nThank you.`)}`} className="rounded-xl border border-line bg-white p-5 transition hover:border-accent">
-              <h2 className="font-semibold">{title}</h2><p className="mt-2 text-sm leading-6 text-muted">{description}</p><span className="mt-4 inline-flex text-sm font-semibold text-accent">Start enquiry →</span>
-            </a>
-          ))}
-        </div>
-        <div className="mt-8 rounded-2xl bg-elevated p-5"><p className="text-xs font-semibold uppercase tracking-wide text-muted">Contact email</p><a href={`mailto:${CONTACT_EMAIL}?subject=Crayons%20Bridge%20Enquiry`} className="mt-2 inline-flex break-all font-semibold text-accent underline">{CONTACT_EMAIL}</a><p className="mt-2 text-xs leading-5 text-muted">This page opens an email draft; it does not submit or store an enquiry in Bridge.</p></div>
+        <p className="mt-3 max-w-xl text-sm leading-7 text-muted">Send a business enquiry to the Bridge team. The enquiry is saved for authorised Admin review; this form does not approve film rights, licensing or publication.</p>
+        <form onSubmit={(event) => void onSubmit(event)} className="mt-8 space-y-5">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block text-sm font-medium">I am a
+              <select required value={form.category} onChange={(e) => update("category", e.target.value as ContactForm["category"])} className="mt-2 h-11 w-full rounded-xl border border-line-strong bg-white px-3">
+                {ACCOUNT_TYPES.map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <label className="block text-sm font-medium">Enquiry type
+              <select required value={form.enquiryType} onChange={(e) => update("enquiryType", e.target.value as ContactForm["enquiryType"])} className="mt-2 h-11 w-full rounded-xl border border-line-strong bg-white px-3">
+                {ENQUIRY_TYPES.map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <label className="block text-sm font-medium">Name
+              <input required minLength={2} maxLength={120} autoComplete="name" value={form.contactName} onChange={(e) => update("contactName", e.target.value)} className="mt-2 h-11 w-full rounded-xl border border-line-strong bg-white px-3" />
+            </label>
+            <label className="block text-sm font-medium">Business email
+              <input required type="email" maxLength={254} autoComplete="email" value={form.email} onChange={(e) => update("email", e.target.value)} className="mt-2 h-11 w-full rounded-xl border border-line-strong bg-white px-3" />
+            </label>
+            <label className="block text-sm font-medium">Company / Organisation
+              <input maxLength={160} autoComplete="organization" value={form.companyName} onChange={(e) => update("companyName", e.target.value)} className="mt-2 h-11 w-full rounded-xl border border-line-strong bg-white px-3" />
+            </label>
+            <label className="block text-sm font-medium">Phone (optional)
+              <input maxLength={40} autoComplete="tel" value={form.phone} onChange={(e) => update("phone", e.target.value)} className="mt-2 h-11 w-full rounded-xl border border-line-strong bg-white px-3" />
+            </label>
+            <label className="block text-sm font-medium sm:col-span-2">Country
+              <input required maxLength={80} autoComplete="country-name" value={form.country} onChange={(e) => update("country", e.target.value)} className="mt-2 h-11 w-full rounded-xl border border-line-strong bg-white px-3" />
+            </label>
+            <label className="block text-sm font-medium sm:col-span-2">How can we help?
+              <textarea required minLength={20} maxLength={3000} rows={5} value={form.message} onChange={(e) => update("message", e.target.value)} className="mt-2 w-full rounded-xl border border-line-strong bg-white px-3 py-3" placeholder="Share the title or project, required service, target platform, territory or other relevant details." />
+            </label>
+          </div>
+          <label aria-hidden="true" className="absolute -left-[10000px] top-auto h-px w-px overflow-hidden">Leave this field empty
+            <input tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => update("website", e.target.value)} />
+          </label>
+          {success ? <p role="status" className="rounded-xl border border-line bg-white p-4 text-sm">Your enquiry has been saved. The Bridge team can review it in the Admin Enquiries desk.</p> : null}
+          {error ? <p role="alert" className="rounded-xl border border-line p-4 text-sm text-accent">{error}</p> : null}
+          <div className="flex flex-wrap items-center gap-4"><Button type="submit" disabled={busy}>{busy ? "Submitting…" : "Submit enquiry"}</Button><span className="text-xs text-muted">Your details are visible only to authorised Bridge staff.</span></div>
+        </form>
       </section>
     </main>
   );

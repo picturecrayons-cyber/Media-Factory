@@ -49,10 +49,12 @@ function Home() {
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-5 px-5 py-3.5 sm:px-6 lg:px-8">
           <Link to="/" aria-label="Crayons Bridge home"><BrandMark /></Link>
           <nav aria-label="Main navigation" className="hidden items-center gap-5 text-xs font-semibold text-muted md:flex">
-            <a href="#platform" className="hover:text-fg">Platform</a>
-            <a href="#services" className="hover:text-fg">Media Services</a>
-            <a href="#licensing" className="hover:text-fg">Film Licensing</a>
-            <a href="#destinations" className="hover:text-fg">Destinations</a>
+            <Link to="/for-film-owners" className="hover:text-fg">Film Owners</Link>
+            <Link to="/for-studios" className="hover:text-fg">Studios</Link>
+            <Link to="/for-buyers" className="hover:text-fg">Buyers</Link>
+            <Link to="/film-licensing" className="hover:text-fg">Licensing</Link>
+            <Link to="/media-storage" className="hover:text-fg">Storage</Link>
+            <a href="#services" className="hover:text-fg">Services</a>
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm">
             <SignedOut>
@@ -136,7 +138,7 @@ function Home() {
         </section>
       </main>
 
-      <footer className="bg-surface px-4 py-10 text-xs text-muted sm:px-6"><div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 sm:flex-row"><div><span className="font-semibold text-fg">Crayons Bridge</span><span className="mx-2 text-muted/40">·</span><span>© 2026 StreamVista OPC Pvt Ltd.</span></div><nav aria-label="Footer links" className="flex flex-wrap items-center gap-5"><Link to="/privacy" className="hover:text-fg">Privacy</Link><Link to="/terms" className="hover:text-fg">Terms</Link><Link to="/contact" className="hover:text-fg">Contact</Link></nav></div></footer>
+      <footer className="bg-surface px-4 py-10 text-xs text-muted sm:px-6"><div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 sm:flex-row"><div><span className="font-semibold text-fg">Crayons Bridge</span><span className="mx-2 text-muted/40">·</span><span>© 2026 StreamVista OPC Pvt Ltd.</span></div><nav aria-label="Footer links" className="flex flex-wrap items-center gap-5"><Link to="/for-film-owners" className="hover:text-fg">Film Owners</Link><Link to="/for-studios" className="hover:text-fg">Studios</Link><Link to="/for-buyers" className="hover:text-fg">Buyers</Link><Link to="/film-licensing" className="hover:text-fg">Licensing</Link><Link to="/media-storage" className="hover:text-fg">Storage</Link><Link to="/privacy" className="hover:text-fg">Privacy</Link><Link to="/terms" className="hover:text-fg">Terms</Link><Link to="/contact" className="hover:text-fg">Contact</Link></nav></div></footer>
     </div>
   );
 }
