@@ -166,7 +166,7 @@ Deno.serve(async (req: Request) => {
       // Reconcile all processed refunds so several partial refunds cannot be mistaken
       // for a full refund. Access is revoked only when the cumulative amount equals
       // the original captured payment amount.
-      const refundsResponse: any = await razorpayGet(`/payments/${encodeURIComponent(paymentId)}/refunds`);
+      const refundsResponse: any = await razorpayGet(`/payments/${encodeURIComponent(paymentId)}/refunds?count=100`);
       const refundItems: any[] = Array.isArray(refundsResponse?.items) ? refundsResponse.items : [];
       const currentRefundConfirmed = refundItems.some((item) =>
         item?.id === refundId && String(item?.status ?? "").toLowerCase() === "processed"
@@ -235,8 +235,8 @@ Deno.serve(async (req: Request) => {
 
         const { data: authUser, error: userError } = await supabase.auth.admin.getUserById(loopOrder.user_id);
         if (userError) return await failEvent(supabase, id, "Loop refund recipient lookup failed");
-        const recipient = authUser?.user?.email;
-        if (recipient && authUser.user.email_confirmed_at) {
+        const recipient = authUser?.user?.email_confirmed_at ? authUser.user.email : null;
+        if (recipient) {
           const subject = "Your Crayons Loop rental refund has been processed";
           const textBody = `Your refund for the Crayons Loop rental has been processed by Razorpay. Refund reference: ${refundId}. Payment reference: ${paymentId}. The rental entitlement has been revoked. If you need help, contact abijithasokan@crayonspictures.com.`;
           const htmlBody = `<p>Your refund for the Crayons Loop rental has been processed by Razorpay.</p><p>Refund reference: <strong>${escapeHtml(refundId)}</strong><br>Payment reference: <strong>${escapeHtml(paymentId)}</strong></p><p>The rental entitlement has been revoked.</p><p>Support: <a href="mailto:abijithasokan@crayonspictures.com">abijithasokan@crayonspictures.com</a></p>`;
