@@ -413,8 +413,10 @@ try {
           create index bridge_delivery_jobs_title_id_idx
             on public.bridge_delivery_jobs (title_id);
           alter table public.bridge_delivery_jobs enable row level security;
-          revoke all on table public.bridge_delivery_jobs from public;
-          grant select, insert, update, delete
+          revoke all on table public.bridge_delivery_jobs from public, anon, authenticated;
+          grant select, insert, update
+            on table public.bridge_delivery_jobs to anon;
+          grant select, insert, update, delete, maintain
             on table public.bridge_delivery_jobs to authenticated;
           grant all on table public.bridge_delivery_jobs to postgres, service_role;
           create policy bridge_delivery_jobs_internal_only
