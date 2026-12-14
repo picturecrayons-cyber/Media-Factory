@@ -29,7 +29,7 @@ export const Route = createFileRoute("/api/loop-refund-notification")({
           return Response.json({ error: "Invalid JSON" }, { status: 400 });
         }
         const eventKey = typeof body.eventKey === "string" ? body.eventKey : "";
-        if (!/^loop-refund:rfnd_[A-Za-z0-9]+$/.test(eventKey)) {
+        if (!/^loop-refund:rfnd_[A-Za-z0-9]+(?::(?:requested|failed|partial))?$/.test(eventKey)) {
           return Response.json({ error: "Invalid refund notification key" }, { status: 400 });
         }
 
@@ -63,7 +63,7 @@ export const Route = createFileRoute("/api/loop-refund-notification")({
             subject: message.subject,
             text: message.text_body,
             html: message.html_body ?? undefined,
-            category: "loop_tvod_refund_processed",
+            category: "loop_tvod_refund_notification",
           });
           await sql`
             update bridge_notification_outbox
