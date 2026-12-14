@@ -128,6 +128,9 @@ as $function$
 begin
   if new.status = 'LIVE_FOR_BUYERS'
      and (tg_op = 'INSERT' or old.status is distinct from new.status) then
+    if tg_op <> 'UPDATE' or old.status <> 'LICENSING_READY' then
+      raise exception 'TITLE_NOT_LISTABLE: only LICENSING_READY titles may enter LIVE_FOR_BUYERS';
+    end if;
     perform public.bridge_assert_marketplace_eligible(new.id);
   end if;
   return new;
