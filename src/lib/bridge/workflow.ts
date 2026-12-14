@@ -301,8 +301,9 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
 
     const legal = canReadLegal ? await sql<{
       status: string;
+      evidence: Array<{ grantId?: string }>;
       reviewed_at: string | Date;
-    }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
+    }>`select status,evidence,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
 
     return {
       owner: ownerProfile[0] ?? null,
