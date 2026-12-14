@@ -11,8 +11,8 @@ The migration narrows table-level capabilities only. It does not change table sc
 | Table | Removed client privilege | Preserved access |
 |---|---|---|
 | `bridge_buyer_prospects` | DELETE, TRUNCATE, REFERENCES, TRIGGER | Authenticated SELECT / INSERT / UPDATE, still subject to existing admin-only RLS policies |
-| `bridge_production_assets` | TRUNCATE, REFERENCES, TRIGGER | Authenticated SELECT / INSERT / UPDATE / DELETE, still subject to existing owner-only RLS policies |
-| `bridge_delivery_jobs` | DELETE, TRUNCATE, REFERENCES, TRIGGER | Authenticated SELECT / INSERT / UPDATE, still subject to existing internal-only RLS policy |
+| `bridge_production_assets` | TRUNCATE, REFERENCES, TRIGGER, MAINTAIN | Authenticated SELECT / INSERT / UPDATE / DELETE, still subject to existing owner-only RLS policies |
+| `bridge_delivery_jobs` | Anonymous ALL; authenticated DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN | Authenticated SELECT / INSERT / UPDATE, still subject to existing internal-only RLS policy |
 | `bridge_story_concept_submissions` | All anonymous table privileges | Authenticated SELECT / INSERT / UPDATE / DELETE, still subject to existing owner-only RLS policy |
 
 The application paths for Delivery Desk and Story/Concept are server functions using the trusted database connection and existing Bridge authentication/RBAC checks. The inspected Delivery Desk server functions list, create, assign, complete and approve jobs; they do not expose a delete operation. The inspected Story/Concept server functions validate the actor and curation permission before owner submission or staff curation.
@@ -20,7 +20,7 @@ The application paths for Delivery Desk and Story/Concept are server functions u
 ## Regression coverage
 
 The disposable local Supabase migration replay now:
-- Recreates the verified empty buyer-prospects baseline and its three existing admin policies.
+- Recreates verified empty pre-ledger baselines with their audited initial table privileges and existing policies, without copying Production rows.
 - Replays the targeted migration as a candidate migration, not against Production.
 - Asserts exact client-role grants and expected policy counts for all four tables.
 - Verifies the required authenticated CRUD grants remain available where the application contract requires them.
