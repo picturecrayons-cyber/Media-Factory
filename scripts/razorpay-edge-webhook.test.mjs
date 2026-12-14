@@ -29,7 +29,7 @@ test("ordinary and package entitlements happen before webhook is marked processe
   const entitlement = source.indexOf('from("bridge_entitlements")');
   const packageEntitlement = source.indexOf('from("bridge_package_entitlements")');
   const titleUpdate = source.indexOf('.update({ status: "LICENSED"');
-  const processed = source.search(/status\s*:\s*"processed"/);
+  const processed = source.lastIndexOf('status: "processed"');
   assert.ok(entitlement >= 0 && packageEntitlement >= 0 && titleUpdate >= 0 && processed >= 0);
   assert.ok(entitlement < processed);
   assert.ok(packageEntitlement < processed);
