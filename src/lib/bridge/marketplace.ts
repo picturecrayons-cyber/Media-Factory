@@ -539,7 +539,7 @@ export const listCreatorMarketplaceWorkspace = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     requireCreator(actor.accountType);
     const sql = await getSql();
-    const [films, services, enquiries, interests] = await Promise.all([
+    const [films, services, enquiries, interests, metrics] = await Promise.all([
       sql<any>`select l.id::text, l.title_id, l.headline, l.description, l.listing_status,
                  l.moderation_note, l.created_at, l.updated_at, t.name as title_name
           from bridge_creator_film_listings l
@@ -603,8 +603,57 @@ export const listCreatorMarketplaceWorkspace = createServerFn({ method: "GET" })
               ))
             )
           order by i.created_at desc limit 200`,
+      sql<any>`select
+        (select count(*)::int from bridge_marketplace_enquiries e
+          left join bridge_creator_film_listings f on f.id=e.film_listing_id
+          left join bridge_titles t on t.id=f.title_id
+          left join bridge_creator_service_listings s on s.id=e.service_listing_id
+          where (f.creator_user_id=${actor.userId} and (
+            t.owner_user_id=${actor.userId}
+            or (t.owner_account_type='studio' and exists (
+              select 1 from bridge_organization_memberships m
+              where m.organization_id=t.owner_organization_id and m.user_id=${actor.userId} and m.status='active'
+            ))
+          )) or s.creator_user_id=${actor.userId}) as enquiry_count,
+        (select count(*)::int from bridge_marketplace_quotations q
+          join bridge_marketplace_enquiries e on e.id=q.enquiry_id
+          left join bridge_creator_film_listings f on f.id=e.film_listing_id
+          left join bridge_titles t on t.id=f.title_id
+          left join bridge_creator_service_listings s on s.id=e.service_listing_id
+          where (f.creator_user_id=${actor.userId} and (
+            t.owner_user_id=${actor.userId}
+            or (t.owner_account_type='studio' and exists (
+              select 1 from bridge_organization_memberships m
+              where m.organization_id=t.owner_organization_id and m.user_id=${actor.userId} and m.status='active'
+            ))
+          )) or s.creator_user_id=${actor.userId}) as quotation_count,
+        (select count(*)::int from bridge_marketplace_quotations q
+          join bridge_marketplace_enquiries e on e.id=q.enquiry_id
+          left join bridge_creator_film_listings f on f.id=e.film_listing_id
+          left join bridge_titles t on t.id=f.title_id
+          left join bridge_creator_service_listings s on s.id=e.service_listing_id
+          where q.quotation_status='ACCEPTED'
+            and ((f.creator_user_id=${actor.userId} and (
+              t.owner_user_id=${actor.userId}
+              or (t.owner_account_type='studio' and exists (
+                select 1 from bridge_organization_memberships m
+                where m.organization_id=t.owner_organization_id and m.user_id=${actor.userId} and m.status='active'
+              ))
+            )) or s.creator_user_id=${actor.userId})) as accepted_quotes,
+        (select coalesce(sum(q.amount),0)::numeric(14,2) from bridge_marketplace_quotations q
+          join bridge_marketplace_enquiries e on e.id=q.enquiry_id
+          left join bridge_creator_film_listings f on f.id=e.film_listing_id
+          left join bridge_titles t on t.id=f.title_id
+          left join bridge_creator_service_listings s on s.id=e.service_listing_id
+          where ((f.creator_user_id=${actor.userId} and (
+            t.owner_user_id=${actor.userId}
+            or (t.owner_account_type='studio' and exists (
+              select 1 from bridge_organization_memberships m
+              where m.organization_id=t.owner_organization_id and m.user_id=${actor.userId} and m.status='active'
+            ))
+          )) or s.creator_user_id=${actor.userId})) as quoted_value_inr`,
     ]);
-    return { films, services, enquiries, interests };
+    return { films, services, enquiries, interests, metrics: metrics[0] ?? { enquiry_count:0, quotation_count:0, accepted_quotes:0, quoted_value_inr:0 } };
   });
 
 /** Buyer can see only its own enquiries and quotations. */
