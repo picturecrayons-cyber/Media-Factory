@@ -58,7 +58,7 @@ test("Marketplace tables are server-only with RLS enabled and browser grants rev
 
 test("quotation response is negotiation only and does not issue license or payment", () => {
   assert.match(marketplace, /respondToMarketplaceQuotation/);
-  assert.match(marketplace, /licenseCreated: false/);
-  assert.match(marketplace, /paymentCreated: false/);
+  assert.match(marketplace, /licenseCreated:\\s*false/);
+  assert.match(marketplace, /paymentCreated:\\s*false/);
   assert.match(marketplace, /no license, buyer title access, or payment was created/);
 });
