@@ -158,7 +158,7 @@ Deno.serve(async (req: Request) => {
       }
       if (Number(payment.amount) !== Number(loopOrder.amount_paise) ||
           Number(refund.amount) <= 0 || Number(refund.amount) > Number(payment.amount) ||
-          String(payment.status ?? "").toLowerCase() !== "refunded" && String(payment.status ?? "").toLowerCase() !== "captured" ||
+          (String(payment.status ?? "").toLowerCase() !== "refunded" && String(payment.status ?? "").toLowerCase() !== "captured") ||
           String(refund.currency ?? payment.currency ?? "").toUpperCase() !== "INR" ||
           String(loopOrder.currency ?? "").toUpperCase() !== "INR") {
         return await failEvent(supabase, id, "Refund amount or currency does not match the Loop order");
@@ -229,11 +229,12 @@ Deno.serve(async (req: Request) => {
 
         const { data: authUser, error: userError } = await supabase.auth.admin.getUserById(loopOrder.user_id);
         if (userError) return await failEvent(supabase, id, "Loop refund recipient lookup failed");
-        const recipient = authUser?.user?.email_confirmed_at ? authUser.user.email : null;
+        const confirmedUser = authUser?.user;
+        const recipient = confirmedUser?.email_confirmed_at ? confirmedUser.email : null;
         if (recipient) {
           const subject = "Your Crayons Loop rental refund has been processed";
-          const textBody = `Your refund for the Crayons Loop rental has been processed by Razorpay. Refund reference: ${refundId}. Payment reference: ${paymentId}. The rental entitlement has been revoked. If you need help, contact abijithasokan@crayonspictures.com.`;
-          const htmlBody = `<p>Your refund for the Crayons Loop rental has been processed by Razorpay.</p><p>Refund reference: <strong>${escapeHtml(refundId)}</strong><br>Payment reference: <strong>${escapeHtml(paymentId)}</strong></p><p>The rental entitlement has been revoked.</p><p>Support: <a href="mailto:abijithasokan@crayonspictures.com">abijithasokan@crayonspictures.com</a></p>`;
+          const textBody = `Your refund for the Crayons Loop rental has been processed by Razorpay. Refund reference: ${refundId}. Payment reference: ${paymentId}. Rental access has been disabled. If you need help, contact abijithasokan@crayonspictures.com.`;
+          const htmlBody = `<p>Your refund for the Crayons Loop rental has been processed by Razorpay.</p><p>Refund reference: <strong>${escapeHtml(refundId)}</strong><br>Payment reference: <strong>${escapeHtml(paymentId)}</strong></p><p>Rental access has been disabled.</p><p>Support: <a href="mailto:abijithasokan@crayonspictures.com">abijithasokan@crayonspictures.com</a></p>`;
           const { error: mailQueueError } = await supabase.from("bridge_notification_outbox").upsert({
             event_key: `loop-refund:${refundId}`,
             recipient_email: recipient,
