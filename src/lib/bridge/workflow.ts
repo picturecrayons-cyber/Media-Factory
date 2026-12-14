@@ -8,6 +8,7 @@ import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+import { assessRightsGrantApproval, type RightsEvidenceDocument, type RightsGrantSnapshot } from "./rights-evidence-policy";
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
@@ -30,7 +31,10 @@ export async function saveLoopLicense(
     owner_account_type: string;
     owner_organization_id: string | null;
     status: string;
-  }>`select owner_user_id,owner_account_type,owner_organization_id,status from bridge_titles where id=${data.titleId} for update`;
+    language: string;
+    master_key: string | null;
+    poster_key: string | null;
+  }>`select owner_user_id,owner_account_type,owner_organization_id,status,language,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
   if (
     !title ||
     !canOperateOnTitle(
@@ -103,16 +107,42 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
   } else {
     if (!data.grantId) throw new Error("Select a license draft");
-    const [grant] = await tx<{
-      status: string;
-      window_end: string;
-      created_by: string;
-    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
+    const [grant] = await tx<RightsGrantSnapshot & { created_by: string }>`select id,status,territories,languages,media,window_start,window_end,exclusivity,evidence,created_by
+      from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
-      throw new Error("Only the verified Super Admin may approve their own license draft");
-    if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
-      throw new Error("License has expired");
+    if (grant.created_by === actor.userId)
+      throw new Error("The grant author cannot independently approve their own rights grant");
+    if (data.decision === "APPROVE") {
+      const documents = await tx<RightsEvidenceDocument>`select dl.document_id,dl.evidence_type,d.document_type,d.status,d.verified_at,d.revoked_at,
+          d.owner_user_id,d.created_by,latest.decision as legal_review_decision,
+          latest.reviewer_user_id as legal_reviewer_user_id
+        from bridge_title_document_links dl
+        join bridge_creator_documents d on d.id=dl.document_id
+        left join lateral (
+          select decision,reviewer_user_id from bridge_legal_evidence_reviews
+          where title_id=dl.title_id and document_id=dl.document_id and source_kind='creator_document'
+          order by reviewed_at desc limit 1
+        ) latest on true
+        where dl.title_id=${data.titleId}`;
+      const siblingGrants = await tx<RightsGrantSnapshot>`select id,status,territories,languages,media,window_start,window_end,exclusivity,evidence
+        from bridge_rights_grants where title_id=${data.titleId} and id <> ${grant.id}`;
+      const assessment = assessRightsGrantApproval({
+        titleLanguage: title.language,
+        grant,
+        documents,
+        siblingGrants,
+      });
+      if (!assessment.eligible) {
+        throw new Error("Rights approval blocked: " + assessment.blockers.join(" "));
+      }
+      const [qc] = await tx<{ status: string; reviewer_findings: Array<{ masterKey?: string | null; posterKey?: string | null }> }>`select status,reviewer_findings
+        from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
+      if (
+        qc?.status !== "PASSED" ||
+        qc.reviewer_findings?.[0]?.masterKey !== title.master_key ||
+        qc.reviewer_findings?.[0]?.posterKey !== title.poster_key
+      ) throw new Error("Rights approval blocked: current QC for the exact master and artwork is required.");
+    }
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
       values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
       ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
