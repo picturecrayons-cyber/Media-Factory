@@ -6,7 +6,7 @@ import { assertPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
 
 type Period = { from: string; to: string };
-const ISO = /^\\d{4}-\\d{2}-\\d{2}$/;
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
 function assertPeriod(input: Period) {
   const validDate = (value: string) => {
     if (!ISO.test(value)) return false;
