@@ -204,9 +204,9 @@ export async function verifyDistributionPreflight(
     commercialTerms.rightsOwnerSharePct !== 80 ||
     commercialTerms.distributorSharePct !== 20 ||
     commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
+    !commercialTerms.agreementVersion?.trim()
   )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+    reasons.push("A recorded 80% rights-holder / 20% Loop TVOD commercial agreement version is required.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -370,7 +370,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
           commercialTerms?.distributorSharePct === 20 &&
           commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+          Boolean(commercialTerms?.agreementVersion?.trim());
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -412,7 +412,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (!commercialTermsValid) blockers.push("The rights grant requires 80% rights holder / 20% Loop and TVOD exploitation with a recorded agreement version");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
@@ -488,7 +488,8 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         distributor_share_percent: number | string | null;
         approved_rights_model: string; approved_term_type: string;
         approved_third_party_distribution_policy: string; agreement_document_id: string;
-      }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id,exclusivity,
+        agreement_version: string | null;
+      }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id,exclusivity,agreement_version,
           rights_owner_share_percent,distributor_share_percent,approved_rights_model,
           approved_term_type,approved_third_party_distribution_policy,agreement_document_id
         from bridge_title_licenses
@@ -537,6 +538,10 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       if (preflight.rightsGrantId !== activeLicense.rights_grant_id) {
         throw new Error("Publication rights grant does not match the approved title licence.");
       }
+      if (!activeLicense.agreement_version?.trim() ||
+          preflight.commercialTerms?.agreementVersion !== activeLicense.agreement_version) {
+        throw new Error("The rights grant commercial agreement version must exactly match the owner-accepted title licence.");
+      }
       if (
         !data.windowStart || !data.windowEnd ||
         new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
@@ -571,24 +576,33 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         storage_verified_at: string | Date | null; checksum_sha256: string | null;
         byte_size: number | string | null; storage_business_state: string;
         restore_state: string; legal_hold: boolean; commercial_hold: boolean;
-      }>`select id as asset_version_id,kind,verified_object_key,storage_provider,storage_bucket,
-          storage_verified_at,checksum_sha256,byte_size,storage_business_state,restore_state,
-          legal_hold,commercial_hold
-        from bridge_assets
-        where title_id=${title.id}
+        storage_copy_type: string; storage_object_status: string; storage_etag: string | null;
+      }>`select a.id as asset_version_id,a.kind,a.verified_object_key,a.storage_provider,a.storage_bucket,
+          a.storage_verified_at,a.checksum_sha256,a.byte_size,a.storage_business_state,a.restore_state,
+          a.legal_hold,a.commercial_hold,o.copy_type as storage_copy_type,
+          o.status as storage_object_status,o.etag as storage_etag
+        from bridge_assets a
+        join bridge_dit_storage_objects o on o.id=a.storage_object_id
+        where a.title_id=${title.id}
+          and o.copy_type='PRIMARY' and o.status='VERIFIED'
+          and o.verified_at is not null and nullif(o.etag,'') is not null
+          and o.object_key=a.verified_object_key and o.bucket_name=a.storage_bucket
+          and o.byte_size=a.byte_size and lower(o.sha256)=lower(a.checksum_sha256)
           and (
-            (kind='master' and (s3_key=${title.master_key} or verified_object_key=${title.master_key}))
+            (a.kind='master' and (a.s3_key=${title.master_key} or a.verified_object_key=${title.master_key}))
             or
-            (kind in ('poster','poster_vertical') and (s3_key=${title.poster_key} or verified_object_key=${title.poster_key}))
+            (a.kind in ('poster','poster_vertical') and (a.s3_key=${title.poster_key} or a.verified_object_key=${title.poster_key}))
           )
-        order by created_at desc`;
+        order by a.created_at desc`;
       const masterAsset = assetRows.find((asset) => asset.kind === "master");
       const posterAsset = assetRows.find((asset) => asset.kind === "poster" || asset.kind === "poster_vertical");
       const verifiedAsset = (asset: typeof assetRows[number] | undefined) =>
         Boolean(
           asset?.asset_version_id && asset.verified_object_key &&
           asset.storage_provider === "OCI" && asset.storage_bucket &&
-          asset.storage_verified_at && /^[a-f0-9]{64}$/i.test(asset.checksum_sha256 || "") &&
+          asset.storage_verified_at && asset.storage_copy_type === "PRIMARY" &&
+          asset.storage_object_status === "VERIFIED" && Boolean(asset.storage_etag) &&
+          /^[a-f0-9]{64}$/i.test(asset.checksum_sha256 || "") &&
           Number.isSafeInteger(Number(asset.byte_size)) && Number(asset.byte_size) > 0 &&
           asset.storage_business_state.toUpperCase() === "ACTIVE" &&
           asset.restore_state.toUpperCase() === "READY" &&

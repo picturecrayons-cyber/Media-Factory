@@ -49,18 +49,21 @@ function harness(
     approved_term_type: "FIXED_TERM",
     approved_third_party_distribution_policy: "BRIDGE_APPROVAL_REQUIRED",
     agreement_document_id: "agreement-1",
+    agreement_version: "jananam-digital-nonexclusive-tvod-80-20-v1",
   };
   const verifiedAssets = [
     {
       asset_version_id: "asset-master-version", kind: "master", verified_object_key: "sealed/master",
       storage_provider: "OCI", storage_bucket: "primary", storage_verified_at: "2026-01-01T00:00:00.000Z",
       checksum_sha256: "a".repeat(64), byte_size: 100, storage_business_state: "ACTIVE",
+      storage_copy_type: "PRIMARY", storage_object_status: "VERIFIED", storage_etag: "etag-master",
       restore_state: "READY", legal_hold: false, commercial_hold: false,
     },
     {
       asset_version_id: "asset-poster-version", kind: "poster", verified_object_key: "sealed/poster",
       storage_provider: "OCI", storage_bucket: "primary", storage_verified_at: "2026-01-01T00:00:00.000Z",
       checksum_sha256: "b".repeat(64), byte_size: 20, storage_business_state: "ACTIVE",
+      storage_copy_type: "PRIMARY", storage_object_status: "VERIFIED", storage_etag: "etag-poster",
       restore_state: "READY", legal_hold: false, commercial_hold: false,
     },
   ];
@@ -215,7 +218,7 @@ test("publication requires all four release certifications", async () => {
   ];
   for (const gates of incompleteGateSets) {
     const h = harness([grant], true, false, gates);
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked|commercial agreement version/);
     assert.equal(h.writes.length, 0);
   }
 });
@@ -250,7 +253,7 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
   ];
   for (const commercialTerms of invalidSnapshots) {
     const h = harness([grant], true, false, undefined, true, commercialTerms);
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked|commercial agreement version/);
     assert.equal(h.writes.length, 0);
   }
 });

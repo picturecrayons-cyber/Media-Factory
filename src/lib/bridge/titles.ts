@@ -11,7 +11,7 @@ import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
-import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
+import { assertBuyerPublishable } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
 
 type TitleRow = {
@@ -644,6 +644,65 @@ export const advanceTitle = createServerFn({ method: "POST" })
         tx,
       );
       return { title: { ...title, status: data.to } };
+    });
+  });
+
+/** Explicit Bridge marketplace listing; does not certify or mutate any delivery gate. */
+export const listTitleOnBridgeMarketplace = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") {
+      throw new Error("Only the verified Super Admin may authorize Bridge marketplace listing.");
+    }
+
+    const title = await loadTitle(data.titleId);
+    if (!title) throw new Error("Title not found.");
+    if (title.status !== "LICENSING_READY") {
+      throw new Error("Marketplace listing requires lifecycle LICENSING_READY; current status is " + title.status + ".");
+    }
+
+    const sql = await getSql();
+    const [eligibility] = await sql<{ eligible: boolean }>`select public.bridge_title_marketplace_eligibility(${title.id}) as eligible`;
+    if (!eligibility?.eligible) {
+      return {
+        listed: false as const,
+        blockers: ["Marketplace eligibility requires a VALID title-specific rights grant, matching APPROVED Legal case, QC passed against the current master and poster, and accepted chain-of-title evidence."],
+      };
+    }
+
+    return sql.transaction(async (tx) => {
+      const [locked] = await tx<{ status: string }>`select status from bridge_titles where id=${title.id} for update`;
+      if (!locked || locked.status !== "LICENSING_READY") {
+        throw new Error("Title lifecycle changed; refresh before retrying.");
+      }
+      // Re-check the canonical database assertion under the same transaction
+      // that records the marketplace lifecycle transition.
+      await tx`select public.bridge_assert_marketplace_eligible(${title.id})`;
+      await recordTransition({
+        titleId: title.id,
+        from: "LICENSING_READY",
+        to: "LIVE_FOR_BUYERS",
+        actorUserId: actor.userId,
+        note: "Explicit Super Admin Bridge marketplace listing; marketplace rights, Legal, current QC and chain-of-title eligibility independently verified.",
+      }, tx);
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "marketplace.list_bridge",
+        entityType: "bridge_title",
+        entityId: title.id,
+        metadata: {
+          from: "LICENSING_READY",
+          to: "LIVE_FOR_BUYERS",
+          certificationsChanged: false,
+          loopPublicationChanged: false,
+          paymentOrPlaybackChanged: false,
+          eligibility: "PASS",
+        },
+      }, tx);
+      return { listed: true as const, status: "LIVE_FOR_BUYERS" as const, blockers: [] as string[] };
     });
   });
 

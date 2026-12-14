@@ -90,8 +90,68 @@ export const getLoopCatalog = createServerFn({ method: "GET" })
         and l.published = true
         and l.listed = true
         and l.status = 'approved'
-        and (p.window_start is null or p.window_start <= now())
-        and (p.window_end is null or p.window_end >= now())
+        and l.access_tier = 'TVOD'
+        and p.window_start is not null
+        and p.window_start <= now()
+        and p.window_end is not null
+        and p.window_end > now()
+        and p.territories @> array['WORLDWIDE']::text[]
+        and p.languages @> array[l.language]::text[]
+        and p.exploitation_models @> array['TVOD']::text[]
+        and exists (
+          select 1 from public.public_loop_catalog() eligible
+          where eligible.id = l.id::text
+        )
+        and exists (
+          select 1 from bridge_titles bt
+          where bt.id = l.bridge_title_id
+            and bt.status in ('LICENSING_READY','LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+        )
+        and exists (
+          select 1 from bridge_qc_cases q
+          join bridge_titles bt on bt.id = q.title_id
+          where q.title_id = l.bridge_title_id
+            and q.status = 'PASSED'
+            and q.reviewer_findings->0->>'masterKey' = bt.master_key
+            and q.reviewer_findings->0->>'posterKey' = bt.poster_key
+        )
+        and exists (
+          select 1
+          from bridge_title_licenses tl
+          join bridge_rights_grants g
+            on g.id = p.rights_grant_id
+           and g.title_id = p.bridge_title_id
+           and g.status = 'VALID'
+          where tl.id = p.title_license_id
+            and tl.title_id = p.bridge_title_id
+            and tl.rights_grant_id = g.id
+            and tl.status in ('APPROVED','AUTHORIZED')
+            and tl.owner_accepted_at is not null
+            and tl.approved_at is not null
+            and tl.approved_by is not null
+            and tl.agreement_document_id is not null
+            and tl.approved_rights_model = 'DIGITAL_NON_EXCLUSIVE'
+            and tl.approved_term_type = 'FIXED_TERM'
+            and tl.exclusivity = 'NON_EXCLUSIVE'
+            and tl.rights_owner_share_percent = 80
+            and tl.distributor_share_percent = 20
+            and g.evidence->0->'commercialTerms'->>'rightsOwnerSharePct' = '80'
+            and g.evidence->0->'commercialTerms'->>'distributorSharePct' = '20'
+            and g.evidence->0->'commercialTerms'->>'exploitationModel' = 'TVOD'
+            and nullif(trim(g.evidence->0->'commercialTerms'->>'agreementVersion'),'') is not null
+        )
+        and exists (
+          select 1
+          from bridge_destination_packages dp
+          join bridge_legal_cases lc on lc.id = dp.legal_case_id
+          where dp.title_id = l.bridge_title_id
+            and dp.destination = 'CRAYONS_LOOP'
+            and dp.rights_grant_id = p.rights_grant_id
+            and dp.readiness_state in ('AUTHORIZED','DELIVERED')
+            and lc.title_id = l.bridge_title_id
+            and lc.status = 'APPROVED'
+            and lc.evidence->0->>'grantId' = p.rights_grant_id::text
+        )
       order by l.featured desc, l.created_at desc
       limit 100
     `;
@@ -184,7 +244,70 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
       where (l.id = ${data.slugOrId} or l.slug = ${data.slugOrId})
         and p.authorization_status = 'authorized'
         and l.published = true
+        and l.listed = true
         and l.status = 'approved'
+        and l.access_tier = 'TVOD'
+        and p.window_start is not null
+        and p.window_start <= now()
+        and p.window_end is not null
+        and p.window_end > now()
+        and p.territories @> array['WORLDWIDE']::text[]
+        and p.languages @> array[l.language]::text[]
+        and p.exploitation_models @> array['TVOD']::text[]
+        and exists (
+          select 1 from public.public_loop_catalog() eligible
+          where eligible.id = l.id::text
+        )
+        and exists (
+          select 1 from bridge_titles bt
+          where bt.id = l.bridge_title_id
+            and bt.status in ('LICENSING_READY','LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+        )
+        and exists (
+          select 1 from bridge_qc_cases q
+          join bridge_titles bt on bt.id = q.title_id
+          where q.title_id = l.bridge_title_id
+            and q.status = 'PASSED'
+            and q.reviewer_findings->0->>'masterKey' = bt.master_key
+            and q.reviewer_findings->0->>'posterKey' = bt.poster_key
+        )
+        and exists (
+          select 1
+          from bridge_title_licenses tl
+          join bridge_rights_grants g
+            on g.id = p.rights_grant_id
+           and g.title_id = p.bridge_title_id
+           and g.status = 'VALID'
+          where tl.id = p.title_license_id
+            and tl.title_id = p.bridge_title_id
+            and tl.rights_grant_id = g.id
+            and tl.status in ('APPROVED','AUTHORIZED')
+            and tl.owner_accepted_at is not null
+            and tl.approved_at is not null
+            and tl.approved_by is not null
+            and tl.agreement_document_id is not null
+            and tl.approved_rights_model = 'DIGITAL_NON_EXCLUSIVE'
+            and tl.approved_term_type = 'FIXED_TERM'
+            and tl.exclusivity = 'NON_EXCLUSIVE'
+            and tl.rights_owner_share_percent = 80
+            and tl.distributor_share_percent = 20
+            and g.evidence->0->'commercialTerms'->>'rightsOwnerSharePct' = '80'
+            and g.evidence->0->'commercialTerms'->>'distributorSharePct' = '20'
+            and g.evidence->0->'commercialTerms'->>'exploitationModel' = 'TVOD'
+            and nullif(trim(g.evidence->0->'commercialTerms'->>'agreementVersion'),'') is not null
+        )
+        and exists (
+          select 1
+          from bridge_destination_packages dp
+          join bridge_legal_cases lc on lc.id = dp.legal_case_id
+          where dp.title_id = l.bridge_title_id
+            and dp.destination = 'CRAYONS_LOOP'
+            and dp.rights_grant_id = p.rights_grant_id
+            and dp.readiness_state in ('AUTHORIZED','DELIVERED')
+            and lc.title_id = l.bridge_title_id
+            and lc.status = 'APPROVED'
+            and lc.evidence->0->>'grantId' = p.rights_grant_id::text
+        )
       limit 1
     `;
 
@@ -209,6 +332,70 @@ export const getLoopTitleDetails = createServerFn({ method: "GET" })
       where l.id != ${title.id}
         and p.authorization_status = 'authorized'
         and l.published = true
+        and l.listed = true
+        and l.status = 'approved'
+        and l.access_tier = 'TVOD'
+        and p.window_start is not null
+        and p.window_start <= now()
+        and p.window_end is not null
+        and p.window_end > now()
+        and p.territories @> array['WORLDWIDE']::text[]
+        and p.languages @> array[l.language]::text[]
+        and p.exploitation_models @> array['TVOD']::text[]
+        and exists (
+          select 1 from public.public_loop_catalog() eligible
+          where eligible.id = l.id::text
+        )
+        and exists (
+          select 1 from bridge_titles bt
+          where bt.id = l.bridge_title_id
+            and bt.status in ('LICENSING_READY','LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+        )
+        and exists (
+          select 1 from bridge_qc_cases q
+          join bridge_titles bt on bt.id = q.title_id
+          where q.title_id = l.bridge_title_id
+            and q.status = 'PASSED'
+            and q.reviewer_findings->0->>'masterKey' = bt.master_key
+            and q.reviewer_findings->0->>'posterKey' = bt.poster_key
+        )
+        and exists (
+          select 1
+          from bridge_title_licenses tl
+          join bridge_rights_grants g
+            on g.id = p.rights_grant_id
+           and g.title_id = p.bridge_title_id
+           and g.status = 'VALID'
+          where tl.id = p.title_license_id
+            and tl.title_id = p.bridge_title_id
+            and tl.rights_grant_id = g.id
+            and tl.status in ('APPROVED','AUTHORIZED')
+            and tl.owner_accepted_at is not null
+            and tl.approved_at is not null
+            and tl.approved_by is not null
+            and tl.agreement_document_id is not null
+            and tl.approved_rights_model = 'DIGITAL_NON_EXCLUSIVE'
+            and tl.approved_term_type = 'FIXED_TERM'
+            and tl.exclusivity = 'NON_EXCLUSIVE'
+            and tl.rights_owner_share_percent = 80
+            and tl.distributor_share_percent = 20
+            and g.evidence->0->'commercialTerms'->>'rightsOwnerSharePct' = '80'
+            and g.evidence->0->'commercialTerms'->>'distributorSharePct' = '20'
+            and g.evidence->0->'commercialTerms'->>'exploitationModel' = 'TVOD'
+            and nullif(trim(g.evidence->0->'commercialTerms'->>'agreementVersion'),'') is not null
+        )
+        and exists (
+          select 1
+          from bridge_destination_packages dp
+          join bridge_legal_cases lc on lc.id = dp.legal_case_id
+          where dp.title_id = l.bridge_title_id
+            and dp.destination = 'CRAYONS_LOOP'
+            and dp.rights_grant_id = p.rights_grant_id
+            and dp.readiness_state in ('AUTHORIZED','DELIVERED')
+            and lc.title_id = l.bridge_title_id
+            and lc.status = 'APPROVED'
+            and lc.evidence->0->>'grantId' = p.rights_grant_id::text
+        )
       limit 6
     `;
 

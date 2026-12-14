@@ -1,11 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
-import { listTitles } from "@/lib/bridge/titles";
+import { listTitles, listTitleOnBridgeMarketplace } from "@/lib/bridge/titles";
 import { authorizeLoopPublication, listLoopPublicationReadiness, runLoopPublicationPreflight } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -85,7 +85,7 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
   const releaseTitleIds = new Set([
     "f15e0a5385aaf8365f6ad730de747da0",
     "cb8c141dc72d727a53a4f35d8851e100",
-    "858f0ec5a11bc9acd2e9c20266541a3",
+    "858f0ec5a11bc9acd2e9c20266541a3a",
   ]);
   const releaseTitles = titles.filter((title) => releaseTitleIds.has(title.id));
   const [results, setResults] = useState<Record<string, {
@@ -96,6 +96,13 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
   }>>({});
   const [runningId, setRunningId] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const [marketplaceResults, setMarketplaceResults] = useState<Record<string, {
+    listed: boolean;
+    blockers: string[];
+  }>>({});
+  const [marketplaceRunningId, setMarketplaceRunningId] = useState<string | null>(null);
+  const [marketplaceError, setMarketplaceError] = useState<string | null>(null);
 
   async function run(titleId: string) {
     setRunningId(titleId);
@@ -120,6 +127,25 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
       setRequestError(error instanceof Error ? error.message : "Preflight unavailable");
     } finally {
       setRunningId(null);
+    }
+  }
+
+  async function listMarketplace(titleId: string) {
+    setMarketplaceRunningId(titleId);
+    setMarketplaceError(null);
+    try {
+      const result = await listTitleOnBridgeMarketplace({ data: { titleId } });
+      setMarketplaceResults((current) => ({
+        ...current,
+        [titleId]: { listed: result.listed, blockers: result.blockers },
+      }));
+      if (result.listed) {
+        await queryClient.invalidateQueries({ queryKey: ["bridge-titles"] });
+      }
+    } catch (error) {
+      setMarketplaceError(error instanceof Error ? error.message : "Marketplace listing failed");
+    } finally {
+      setMarketplaceRunningId(null);
     }
   }
 
@@ -176,6 +202,23 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
                 <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void run(title.id)}>
                   {runningId === title.id ? "Checking…" : "Run preflight"}
                 </Button>
+                {title.status === "LIVE_FOR_BUYERS" ? (
+                  <span className="text-xs font-semibold text-emerald-500">MARKETPLACE LISTED</span>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={marketplaceRunningId !== null || title.status !== "LICENSING_READY"}
+                    onClick={() => void listMarketplace(title.id)}
+                  >
+                    {marketplaceRunningId === title.id
+                      ? "Listing…"
+                      : title.status === "LICENSING_READY"
+                        ? "List on Bridge marketplace"
+                        : "Marketplace blocked · rights review"}
+                  </Button>
+                )}
                 {result?.eligible && result.request && !result.authorized ? (
                   <Button type="button" size="sm" disabled={runningId !== null} onClick={() => void authorize(title.id)}>
                     {runningId === title.id ? "Authorizing…" : "Authorize Loop"}
@@ -188,10 +231,16 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
                 {result.reasons.map((reason) => <li key={reason}>{reason}</li>)}
               </ul>
             ) : null}
+            {marketplaceResults[title.id]?.blockers.length ? (
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
+                {marketplaceResults[title.id].blockers.map((reason) => <li key={reason}>{reason}</li>)}
+              </ul>
+            ) : null}
           </div>
         );
       })}
       {requestError ? <p role="alert" className="text-xs text-accent">{requestError}</p> : null}
+      {marketplaceError ? <p role="alert" className="text-xs text-accent">{marketplaceError}</p> : null}
     </section>
   );
 }
