@@ -4,21 +4,36 @@
 
 create or replace function public.bridge_title_marketplace_eligibility(p_title_id text)
 returns boolean
-language sql
+language plpgsql
 stable
 set search_path = public, pg_temp
 as $function$
-  select exists (
+declare
+  has_title_hold boolean := false;
+begin
+  -- Some deployed environments do not yet have bridge_title_controls.
+  -- When present, respect HOLD/BLOCK without introducing a hard schema dependency.
+  if to_regclass('public.bridge_title_controls') is not null then
+    execute
+      'select exists (
+         select 1 from public.bridge_title_controls
+         where title_id = $1 and control_state in (''HOLD'',''BLOCK'')
+       )'
+      into has_title_hold
+      using p_title_id;
+  end if;
+
+  if has_title_hold then
+    return false;
+  end if;
+
+  return exists (
     select 1
     from public.bridge_titles t
     where t.id = p_title_id
       and t.status in ('LICENSING_READY','LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
       and t.master_key is not null
       and t.poster_key is not null
-      and not exists (
-        select 1 from public.bridge_title_controls control
-        where control.title_id = t.id and control.control_state in ('HOLD','BLOCK')
-      )
       and exists (
         select 1
         from public.bridge_rights_grants g
@@ -71,6 +86,7 @@ as $function$
           and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
       )
   );
+end;
 $function$;
 
 create or replace function public.bridge_assert_marketplace_eligible(p_title_id text)
@@ -104,19 +120,47 @@ as $function$
   );
 $function$;
 
-create or replace function public.bridge_assert_buyer_publishable(p_title_id text)
-returns boolean
-language plpgsql
-stable
-set search_path = public, pg_temp
-as $function$
+-- Preserve the existing return type across Production/Testing schema variants.
+do $migration$
+declare
+  current_result text := pg_get_function_result('public.bridge_assert_buyer_publishable(text)'::regprocedure);
 begin
-  if not public.bridge_title_buyer_visibility(p_title_id) then
-    raise exception 'TITLE_NOT_BUYER_PUBLISHABLE: Bridge marketplace eligibility and LIVE_FOR_BUYERS lifecycle are required';
+  if current_result = 'boolean' then
+    execute $fn$
+      create or replace function public.bridge_assert_buyer_publishable(p_title_id text)
+      returns boolean
+      language plpgsql
+      stable
+      set search_path = public, pg_temp
+      as $body$
+      begin
+        if not public.bridge_title_buyer_visibility(p_title_id) then
+          raise exception 'TITLE_NOT_BUYER_PUBLISHABLE: Bridge marketplace eligibility and LIVE_FOR_BUYERS lifecycle are required';
+        end if;
+        return true;
+      end;
+      $body$;
+    $fn$;
+  elsif current_result = 'void' then
+    execute $fn$
+      create or replace function public.bridge_assert_buyer_publishable(p_title_id text)
+      returns void
+      language plpgsql
+      stable
+      set search_path = public, pg_temp
+      as $body$
+      begin
+        if not public.bridge_title_buyer_visibility(p_title_id) then
+          raise exception 'TITLE_NOT_BUYER_PUBLISHABLE: Bridge marketplace eligibility and LIVE_FOR_BUYERS lifecycle are required';
+        end if;
+      end;
+      $body$;
+    $fn$;
+  else
+    raise exception 'Unsupported bridge_assert_buyer_publishable return type: %', current_result;
   end if;
-  return true;
 end;
-$function$;
+$migration$;
 
 -- BEFORE UPDATE runs while the stored row still has its old lifecycle status.
 -- Check pre-listing eligibility rather than the post-listing visibility predicate.
