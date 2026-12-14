@@ -36,6 +36,7 @@ function FinanceView({from,to,setFrom,setTo}:{
     ["Pass-through costs",r?.passThroughCostsPaise],
     ["Settlement liabilities",r?.settlementsPaise],
   ] as const;
+  const invalidPeriod = from > to;
   return <div className="space-y-6">
     <header className="space-y-2">
       <p className="text-xs font-semibold uppercase tracking-wider text-accent">Finance · Bridge ledger only</p>
@@ -44,11 +45,13 @@ function FinanceView({from,to,setFrom,setTo}:{
     </header>
     <section className="flex flex-wrap gap-3">
       <label className="text-xs text-muted">From <input type="date" value={from} onChange={e=>setFrom(e.target.value)} className="ml-2 rounded border border-line bg-surface p-2 text-fg"/></label>
-      <label className="text-xs text-muted">To <input type="date" value={to} onChange={e=>setTo(e.target.value)} className="ml-2 rounded border border-line bg-surface p-2 text-fg"/></label>
+      <label className="text-xs text-muted">To <input type="date" value={to} min={from} onChange={e=>setTo(e.target.value)} className="ml-2 rounded border border-line bg-surface p-2 text-fg"/></label>
     </section>
-    {query.isLoading ? <p className="text-sm text-muted">Loading ledger summary…</p> : null}
-    {query.isError ? <p role="alert" className="rounded-xl border border-line p-4 text-sm">Finance summary unavailable. No financial totals are assumed.</p> : null}
-    {r ? <>
+    {invalidPeriod ? <p role="alert" className="rounded-xl border border-line p-4 text-sm">Choose a valid date range. The start date must not be after the end date.</p> : null}
+    {!invalidPeriod && query.isLoading ? <p className="text-sm text-muted">Loading ledger summary…</p> : null}
+    {!invalidPeriod && query.isError ? <p role="alert" className="rounded-xl border border-line p-4 text-sm">Finance summary unavailable. No financial totals are assumed.</p> : null}
+    {!invalidPeriod && r ? <>
+      {r.rows.length === 0 ? <p role="status" className="rounded-xl border border-line p-4 text-sm">No posted Bridge ledger entries for this period. Displayed zero values are ledger totals only—not proof that the business had no revenue or costs. Reconcile provider records and unposted bills before using this as a profit report.</p> : null}
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {cards.map(([label,value])=><div key={label} className="rounded-xl border border-line bg-surface p-4"><p className="text-xs text-muted">{label}</p><p className="mt-2 text-xl font-semibold tabular-nums">{money(value ?? 0)}</p></div>)}
       </section>
