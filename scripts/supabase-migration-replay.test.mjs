@@ -30,8 +30,9 @@ test("targeted client grant hardening is included in local replay and checked af
   assert.match(replaySource, /privilegeExpectations/);
   assert.match(replaySource, /required row policies and application CRUD grants preserved/);
   assert.match(migration, /revoke delete, truncate, references, trigger on table public\.bridge_buyer_prospects/);
-  assert.match(migration, /revoke truncate, references, trigger on table public\.bridge_production_assets/);
-  assert.match(migration, /revoke delete, truncate, references, trigger on table public\.bridge_delivery_jobs/);
+  assert.match(migration, /revoke truncate, references, trigger, maintain on table public\.bridge_production_assets/);
+  assert.match(migration, /revoke all on table public\.bridge_delivery_jobs from public, anon/);
+  assert.match(migration, /revoke delete, truncate, references, trigger, maintain on table public\.bridge_delivery_jobs/);
   assert.match(migration, /revoke all on table public\.bridge_story_concept_submissions from public, anon/);
 });
 
