@@ -157,6 +157,8 @@ Deno.serve(async (req: Request) => {
       }
       if (Number(payment.amount) !== Number(loopOrder.amount_paise) ||
           Number(refund.amount) <= 0 || Number(refund.amount) > Number(payment.amount) ||
+          String(payment.status ?? "").toLowerCase() !== "refunded" && String(payment.status ?? "").toLowerCase() !== "captured" ||
+          String(refund.currency ?? payment.currency ?? "").toUpperCase() !== "INR" ||
           String(loopOrder.currency ?? "").toUpperCase() !== "INR") {
         return await failEvent(supabase, id, "Refund amount or currency does not match the Loop order");
       }
@@ -166,6 +168,12 @@ Deno.serve(async (req: Request) => {
       // the original captured payment amount.
       const refundsResponse: any = await razorpayGet(`/payments/${encodeURIComponent(paymentId)}/refunds`);
       const refundItems: any[] = Array.isArray(refundsResponse?.items) ? refundsResponse.items : [];
+      const currentRefundConfirmed = refundItems.some((item) =>
+        item?.id === refundId && String(item?.status ?? "").toLowerCase() === "processed"
+      );
+      if (!currentRefundConfirmed) {
+        return await failEvent(supabase, id, "Razorpay refund list does not confirm this processed refund");
+      }
       const processedRefundTotal = refundItems
         .filter((item) => String(item?.status ?? "").toLowerCase() === "processed")
         .reduce((total, item) => total + Number(item?.amount ?? 0), 0);
@@ -194,11 +202,18 @@ Deno.serve(async (req: Request) => {
         }, { onConflict: "event_id", ignoreDuplicates: true });
         if (partialAuditError) return await failEvent(supabase, id, "Loop partial-refund audit write failed");
       } else {
-        const { error: refundError } = await supabase.rpc("loop_refund_captured_rental", {
-          p_payment_id: paymentId,
-          p_refund_id: refundId,
-        });
-        if (refundError) return await failEvent(supabase, id, "Loop rental refund gate rejected processed refund");
+        const { data: priorPaymentEvent, error: priorPaymentEventError } = await supabase.from("loop_payment_events")
+          .select("status,user_id,event_name").eq("event_id", `tvod:${paymentId}`).maybeSingle();
+        if (priorPaymentEventError) return await failEvent(supabase, id, "Loop refund idempotency lookup failed");
+        // The refund RPC's refund-before-capture tombstone has no title/user identity.
+        // Skip re-entering it on retry; the unique tombstone already blocks delayed capture.
+        if (String(priorPaymentEvent?.status ?? "").toLowerCase() !== "refunded") {
+          const { error: refundError } = await supabase.rpc("loop_refund_captured_rental", {
+            p_payment_id: paymentId,
+            p_refund_id: refundId,
+          });
+          if (refundError) return await failEvent(supabase, id, "Loop rental refund gate rejected processed refund");
+        }
 
         const { data: updatedOrder, error: updateOrderError } = await supabase.from("loop_tvod_orders")
           .update({ status: "refunded", razorpay_payment_id: paymentId })
