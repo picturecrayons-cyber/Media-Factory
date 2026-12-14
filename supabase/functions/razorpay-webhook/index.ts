@@ -76,6 +76,64 @@ async function failEvent(supabase: any, id: string, message: string) {
   return new Response(message, { status: 503 });
 }
 
+async function queueRefundNotification(
+  supabase: any,
+  userId: string,
+  refundId: string,
+  paymentId: string,
+  notice: "requested" | "failed" | "partial" | "processed",
+) {
+  const { data: authUser, error: userError } = await supabase.auth.admin.getUserById(userId);
+  if (userError) throw new Error("Loop refund recipient lookup failed");
+  const confirmedUser = authUser?.user;
+  const recipient = confirmedUser?.email_confirmed_at ? confirmedUser.email : null;
+  if (!recipient) return;
+
+  const subjectByNotice = {
+    requested: "Your Crayons Loop rental refund was requested",
+    failed: "Your Crayons Loop rental refund could not be processed",
+    partial: "Your Crayons Loop rental partial refund was processed",
+    processed: "Your Crayons Loop rental refund has been processed",
+  };
+  const textByNotice = {
+    requested: `A refund has been requested for your Crayons Loop rental. Razorpay reference: ${refundId}. Payment reference: ${paymentId}. This is not confirmation that money has been returned; rental access remains unchanged until Razorpay confirms a processed refund. For help, contact abijithasokan@crayonspictures.com.`,
+    failed: `Razorpay could not process the refund for your Crayons Loop rental. Refund reference: ${refundId}. Payment reference: ${paymentId}. Your rental access has not been revoked by this failed refund. For help, contact abijithasokan@crayonspictures.com.`,
+    partial: `A partial refund for your Crayons Loop rental has been processed by Razorpay. Refund reference: ${refundId}. Payment reference: ${paymentId}. Rental access remains active because the payment has not been fully refunded. For help, contact abijithasokan@crayonspictures.com.`,
+    processed: `Your refund for the Crayons Loop rental has been processed by Razorpay. Refund reference: ${refundId}. Payment reference: ${paymentId}. Rental access has been disabled. For help, contact abijithasokan@crayonspictures.com.`,
+  };
+  const textBody = textByNotice[notice];
+  const htmlBody = `<p>${escapeHtml(textBody)}</p><p>Support: <a href="mailto:abijithasokan@crayonspictures.com">abijithasokan@crayonspictures.com</a></p>`;
+  const eventKey = notice === "processed"
+    ? `loop-refund:${refundId}`
+    : `loop-refund:${refundId}:${notice}`;
+  const { error: mailQueueError } = await supabase.from("bridge_notification_outbox").upsert({
+    event_key: eventKey,
+    recipient_email: recipient,
+    subject: subjectByNotice[notice],
+    text_body: textBody,
+    html_body: htmlBody,
+  }, { onConflict: "event_key", ignoreDuplicates: true });
+  if (mailQueueError) throw new Error("Loop refund Hostinger mail queue write failed");
+
+  const mailEndpoint = Deno.env.get("LOOP_REFUND_MAIL_ENDPOINT") ?? "";
+  const mailSecret = Deno.env.get("LOOP_REFUND_MAIL_SECRET") ?? "";
+  if (!mailEndpoint || !mailSecret) {
+    console.warn("Loop refund notification remains queued; mail dispatch endpoint is not configured");
+    return;
+  }
+  let endpoint: URL;
+  try { endpoint = new URL(mailEndpoint); } catch {
+    throw new Error("Loop refund mail endpoint is invalid");
+  }
+  if (endpoint.protocol !== "https:") throw new Error("Loop refund mail endpoint must use HTTPS");
+  const mailResponse = await fetch(endpoint.toString(), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${mailSecret}` },
+    body: JSON.stringify({ eventKey }),
+  });
+  if (!mailResponse.ok) throw new Error("Loop refund Hostinger mail dispatch failed");
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
 
@@ -216,6 +274,11 @@ Deno.serve(async (req: Request) => {
           processed_at: new Date().toISOString(),
         }, { onConflict: "event_id", ignoreDuplicates: true });
         if (partialAuditError) return await failEvent(supabase, id, "Loop partial-refund audit write failed");
+        try {
+          await queueRefundNotification(supabase, loopOrder.user_id, refundId, paymentId, "partial");
+        } catch (error) {
+          return await failEvent(supabase, id, error instanceof Error ? error.message : "Loop partial-refund notification failed");
+        }
       } else {
         const { data: priorPaymentEvent, error: priorPaymentEventError } = await supabase.from("loop_payment_events")
           .select("status,user_id,event_name").eq("event_id", `tvod:${paymentId}`).maybeSingle();
@@ -248,57 +311,50 @@ Deno.serve(async (req: Request) => {
         }, { onConflict: "event_id", ignoreDuplicates: true });
         if (refundAuditError) return await failEvent(supabase, id, "Loop refund audit write failed");
 
-        const { data: authUser, error: userError } = await supabase.auth.admin.getUserById(loopOrder.user_id);
-        if (userError) return await failEvent(supabase, id, "Loop refund recipient lookup failed");
-        const confirmedUser = authUser?.user;
-        const recipient = confirmedUser?.email_confirmed_at ? confirmedUser.email : null;
-        if (recipient) {
-          const subject = "Your Crayons Loop rental refund has been processed";
-          const textBody = `Your refund for the Crayons Loop rental has been processed by Razorpay. Refund reference: ${refundId}. Payment reference: ${paymentId}. Rental access has been disabled. If you need help, contact abijithasokan@crayonspictures.com.`;
-          const htmlBody = `<p>Your refund for the Crayons Loop rental has been processed by Razorpay.</p><p>Refund reference: <strong>${escapeHtml(refundId)}</strong><br>Payment reference: <strong>${escapeHtml(paymentId)}</strong></p><p>Rental access has been disabled.</p><p>Support: <a href="mailto:abijithasokan@crayonspictures.com">abijithasokan@crayonspictures.com</a></p>`;
-          const { error: mailQueueError } = await supabase.from("bridge_notification_outbox").upsert({
-            event_key: `loop-refund:${refundId}`,
-            recipient_email: recipient,
-            subject,
-            text_body: textBody,
-            html_body: htmlBody,
-          }, { onConflict: "event_key", ignoreDuplicates: true });
-          if (mailQueueError) return await failEvent(supabase, id, "Loop refund Hostinger mail queue write failed");
-
-          // Supabase Edge Functions cannot reliably deliver through Hostinger's
-          // standard SMTP ports. Dispatch through the app server, which uses the
-          // existing Hostinger SMTP transport and the configured sender mailbox.
-          const mailEndpoint = Deno.env.get("LOOP_REFUND_MAIL_ENDPOINT") ?? "";
-          const mailSecret = Deno.env.get("LOOP_REFUND_MAIL_SECRET") ?? "";
-          if (mailEndpoint && mailSecret) {
-            let endpoint: URL;
-            try { endpoint = new URL(mailEndpoint); } catch {
-              return await failEvent(supabase, id, "Loop refund mail endpoint is invalid");
-            }
-            if (endpoint.protocol !== "https:") {
-              return await failEvent(supabase, id, "Loop refund mail endpoint must use HTTPS");
-            }
-            const mailResponse = await fetch(endpoint.toString(), {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${mailSecret}`,
-              },
-              body: JSON.stringify({ eventKey: `loop-refund:${refundId}` }),
-            });
-            if (!mailResponse.ok) {
-              return await failEvent(supabase, id, "Loop refund Hostinger mail dispatch failed");
-            }
-          } else {
-            // Keep the durable outbox row pending; do not make money/refund
-            // state depend on mail configuration being present at webhook time.
-            console.warn("Loop refund notification remains queued; mail dispatch endpoint is not configured");
-          }
+        try {
+          await queueRefundNotification(supabase, loopOrder.user_id, refundId, paymentId, "processed");
+        } catch (error) {
+          return await failEvent(supabase, id, error instanceof Error ? error.message : "Loop refund notification failed");
         }
       }
     } else if (eventName === "refund.created" || eventName === "refund.failed") {
-      // A refund request or failed refund is not proof that money was returned.
-      // Acknowledge the event without revoking rental access.
+      // Notify only a verified Loop TVOD customer. These lifecycle events never
+      // revoke access; only a fully reconciled refund.processed event can do so.
+      const refund = payload?.payload?.refund?.entity;
+      const paymentId = String(refund?.payment_id ?? "");
+      const refundId = String(refund?.id ?? "");
+      if (!paymentId.startsWith("pay_") || !refundId.startsWith("rfnd_")) {
+        return await failEvent(supabase, id, "Refund lifecycle event is missing Razorpay identifiers");
+      }
+      const payment: any = await razorpayGet(`/payments/${encodeURIComponent(paymentId)}`);
+      const orderId = String(payment?.order_id ?? "");
+      if (!orderId || String(payment?.currency ?? "").toUpperCase() !== "INR") {
+        return await failEvent(supabase, id, "Refund lifecycle payment identity or currency is invalid");
+      }
+      const { data: loopOrder, error: orderError } = await supabase.from("loop_tvod_orders")
+        .select("id,user_id,amount_paise,currency,razorpay_payment_id")
+        .eq("razorpay_order_id", orderId).maybeSingle();
+      if (orderError) return await failEvent(supabase, id, "Loop refund lifecycle order lookup failed");
+      if (loopOrder) {
+        if ((loopOrder.razorpay_payment_id && loopOrder.razorpay_payment_id !== paymentId) ||
+            Number(loopOrder.amount_paise) !== Number(payment.amount) ||
+            String(loopOrder.currency ?? "").toUpperCase() !== "INR") {
+          return await failEvent(supabase, id, "Refund lifecycle payment does not match the Loop order");
+        }
+        const expectedStatus = eventName === "refund.created" ? "created" : "failed";
+        if (String(refund?.status ?? "").toLowerCase() !== expectedStatus) {
+          return await failEvent(supabase, id, "Razorpay refund lifecycle status does not match its event");
+        }
+        try {
+          await queueRefundNotification(
+            supabase, loopOrder.user_id, refundId, paymentId,
+            eventName === "refund.created" ? "requested" : "failed",
+          );
+        } catch (error) {
+          return await failEvent(supabase, id, error instanceof Error ? error.message : "Loop refund lifecycle notification failed");
+        }
+      }
+      // Non-Loop refunds are acknowledged without entering the Loop state machine.
     } else if (eventName === "payment.captured") {
       const payment = payload?.payload?.payment?.entity;
       if (!payment?.order_id || !payment?.id) return await failEvent(supabase, id, "Capture missing payment identifiers");
