@@ -143,11 +143,12 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     reviewQ.data?.qc?.status === "PASSED" &&
     reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey;
   const rightsReady = Boolean(
-    reviewQ.data?.legal?.status === "APPROVED" &&
+    reviewQ.data &&
+    reviewQ.data.legal?.status === "APPROVED" &&
     reviewQ.data.rightsAssessments?.some((assessment) =>
       assessment.eligible &&
-      reviewQ.data?.grants.some((grant) => grant.id === assessment.grantId && grant.status === "VALID") &&
-      reviewQ.data?.legal?.evidence?.some((entry) => entry.grantId === assessment.grantId),
+      reviewQ.data!.grants.some((grant) => grant.id === assessment.grantId && grant.status === "VALID") &&
+      reviewQ.data!.legal?.evidence?.some((entry) => entry.grantId === assessment.grantId),
     ),
   );
   const legalReady = rightsReady && [
