@@ -26,8 +26,9 @@ test("Buyer discovery and enquiries expose approved listings only", () => {
 test("Film listing moderation requires independently accepted chain-of-title and agreement evidence", () => {
   assert.match(marketplace, /OWNERSHIP_CHAIN_OF_TITLE/);
   assert.match(marketplace, /ACCEPTED_AS_EVIDENCE/);
-  assert.match(marketplace, /lr.account_type='legal_reviewer'/);
   assert.match(marketplace, /lr.organization_id is null/);
+  assert.match(marketplace, /lr.internal_role='legal_reviewer'/);
+  assert.match(marketplace, /newer.reviewed_at/);
   assert.match(marketplace, /FINISHED_FILM_AGREEMENT/);
   assert.match(marketplace, /d.owner_user_id=t.owner_user_id/);
   assert.match(marketplace, /LICENSING_READY/);
