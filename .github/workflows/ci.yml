@@ -23,6 +23,9 @@ jobs:
       - run: npm run typecheck
       - run: npx eslint "src/lib/bridge/**/*.{ts,tsx}" "src/routes/**/*.{ts,tsx}" "src/components/bridge/**/*.{ts,tsx}" "src/components/ui/**/*.tsx"
       - run: npm test
+      - uses: denoland/setup-deno@v2
+      - run: deno check supabase/functions/razorpay-webhook/index.ts
+      - run: deno test supabase/functions/razorpay-webhook/refund-logic.test.ts
       - run: node scripts/secret-scan.mjs
       - name: Forbid legacy dumps
         run: |
