@@ -55,7 +55,13 @@ export const createCreatorFilmListing = createServerFn({ method: "POST" })
         )
       limit 1
     `;
-    if (!owned[0]) throw new Error("You can only list a title owned by your verified Creator account.");
+    if (!owned[0]) throw new Error("You can only list a title owned by your verified Creator or Studio organization.");
+    const existingListing = await sql<{ creator_user_id: string }>`
+      select creator_user_id from bridge_creator_film_listings where title_id=${data.titleId} limit 1
+    `;
+    if (existingListing[0] && existingListing[0].creator_user_id !== actor.userId) {
+      throw new Error("This title already has a Marketplace listing managed by another account. Contact the listing owner or Admin.");
+    }
     const rows = await sql<{ id: string }>`
       insert into bridge_creator_film_listings
         (title_id, creator_user_id, headline, description, listing_status)
