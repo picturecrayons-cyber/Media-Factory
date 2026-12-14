@@ -31,10 +31,7 @@ export async function saveLoopLicense(
     owner_account_type: string;
     owner_organization_id: string | null;
     status: string;
-    language: string;
-    master_key: string | null;
-    poster_key: string | null;
-  }>`select owner_user_id,owner_account_type,owner_organization_id,status,language,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
+  }>`select owner_user_id,owner_account_type,owner_organization_id,status from bridge_titles where id=${data.titleId} for update`;
   if (
     !title ||
     !canOperateOnTitle(
