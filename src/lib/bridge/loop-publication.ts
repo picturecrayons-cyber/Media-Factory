@@ -204,9 +204,9 @@ export async function verifyDistributionPreflight(
     commercialTerms.rightsOwnerSharePct !== 80 ||
     commercialTerms.distributorSharePct !== 20 ||
     commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
+    !commercialTerms.agreementVersion?.trim()
   )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+    reasons.push("A recorded 80% rights-holder / 20% Loop TVOD commercial agreement version is required.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -370,7 +370,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
           commercialTerms?.distributorSharePct === 20 &&
           commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+          Boolean(commercialTerms?.agreementVersion?.trim());
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -412,7 +412,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (!commercialTermsValid) blockers.push("The rights grant requires 80% rights holder / 20% Loop and TVOD exploitation with a recorded agreement version");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
@@ -488,7 +488,8 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         distributor_share_percent: number | string | null;
         approved_rights_model: string; approved_term_type: string;
         approved_third_party_distribution_policy: string; agreement_document_id: string;
-      }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id,exclusivity,
+        agreement_version: string;
+      }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id,exclusivity,agreement_version,
           rights_owner_share_percent,distributor_share_percent,approved_rights_model,
           approved_term_type,approved_third_party_distribution_policy,agreement_document_id
         from bridge_title_licenses
@@ -536,6 +537,10 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       }
       if (preflight.rightsGrantId !== activeLicense.rights_grant_id) {
         throw new Error("Publication rights grant does not match the approved title licence.");
+      }
+      if (!activeLicense.agreement_version?.trim() ||
+          preflight.commercialTerms?.agreementVersion !== activeLicense.agreement_version) {
+        throw new Error("The rights grant commercial agreement version must exactly match the owner-accepted title licence.");
       }
       if (
         !data.windowStart || !data.windowEnd ||
