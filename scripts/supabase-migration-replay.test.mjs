@@ -16,6 +16,25 @@ test("local replay restores Production Bridge RLS on every public Bridge table",
   assert.match(replaySource, /rls_disabled_tables !== 0/);
 });
 
+test("targeted client grant hardening is included in local replay and checked after migration", () => {
+  const migrationPath = fileURLToPath(
+    new URL("../supabase/migrations/20261214100000_bridge_targeted_client_grant_hardening.sql", import.meta.url),
+  );
+  const migration = readFileSync(migrationPath, "utf8");
+
+  assert.ok(
+    replaySource.includes("20261214100000_bridge_targeted_client_grant_hardening.sql"),
+    "targeted security migration must run in disposable local replay",
+  );
+  assert.match(replaySource, /targetedPrivilegeChecks/);
+  assert.match(replaySource, /privilegeExpectations/);
+  assert.match(replaySource, /required row policies and application CRUD grants preserved/);
+  assert.match(migration, /revoke delete, truncate, references, trigger on table public\.bridge_buyer_prospects/);
+  assert.match(migration, /revoke truncate, references, trigger on table public\.bridge_production_assets/);
+  assert.match(migration, /revoke delete, truncate, references, trigger on table public\.bridge_delivery_jobs/);
+  assert.match(migration, /revoke all on table public\.bridge_story_concept_submissions from public, anon/);
+});
+
 test("core Bridge client policies are authenticated-only and identity/owner scoped", () => {
   for (const policy of [
     "bridge_profiles_self_select",
