@@ -46,7 +46,7 @@ function values(value: unknown): string[] {
 
 function dateValue(value: string | Date | null | undefined): number | null {
   if (!value) return null;
-  const time = new Date(value).getTime();
+  const time = value instanceof Date ? value.getTime() : new Date(value).getTime();
   return Number.isFinite(time) ? time : null;
 }
 
