@@ -40,6 +40,21 @@ export const getBridgeFinanceSummary = createServerFn({ method: "GET" })
       [data.from, data.to],
     );
     const sum = (type: string) => rows.filter(x => x.entry_type === type).reduce((n,x)=>n+Number(x.amount_paise),0);
+    const evidenceRows = await sql.query<{
+      source: string; record_count: string | number; amount_paise: string | number;
+    }>(
+      `select 'bridge_ledger' as source, count(*)::bigint as record_count, coalesce(sum(amount_paise),0)::bigint as amount_paise from public.bridge_financial_ledger where created_at >= $1::date and created_at < ($2::date + interval '1 day')
+       union all select 'bridge_payments', count(*)::bigint, coalesce(sum(amount_paise),0)::bigint from public.bridge_payments where created_at >= $1::date and created_at < ($2::date + interval '1 day')
+       union all select 'bridge_service_costs', count(*)::bigint, coalesce(sum(amount_paise),0)::bigint from public.bridge_service_costs where created_at >= $1::date and created_at < ($2::date + interval '1 day')
+       union all select 'bridge_service_rates', count(*)::bigint, coalesce(sum(base_price_paise),0)::bigint from public.bridge_service_rates where active = true
+       union all select 'loop_payment_events', count(*)::bigint, 0::bigint from public.loop_payment_events where received_at >= $1::date and received_at < ($2::date + interval '1 day')
+       union all select 'loop_tvod_orders', count(*)::bigint, coalesce(sum(amount_paise),0)::bigint from public.loop_tvod_orders where created_at >= $1::date and created_at < ($2::date + interval '1 day')
+       union all select 'loop_subscriptions', count(*)::bigint, 0::bigint from public.loop_subscriptions where created_at >= $1::date and created_at < ($2::date + interval '1 day')`,
+      [data.from, data.to],
+    );
+    const evidence = Object.fromEntries(evidenceRows.map(x => [x.source, {
+      records: Number(x.record_count), amountPaise: Number(x.amount_paise),
+    }]));
     return {
       platform: "BRIDGE" as const,
       period: data,
@@ -56,6 +71,7 @@ export const getBridgeFinanceSummary = createServerFn({ method: "GET" })
         amountPaise: Number(x.amount_paise), entryCount: Number(x.entry_count),
       })),
       source: "bridge_financial_ledger",
+      evidence,
       completeness: rows.length === 0 ? "NO_POSTED_LEDGER_ENTRIES" as const : "LEDGER_ENTRIES_ONLY" as const,
       note: rows.length === 0
         ? "No posted Bridge ledger entries exist for this period. This is not evidence of zero business revenue; provider transactions and unposted costs still require reconciliation."
