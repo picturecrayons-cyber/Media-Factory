@@ -492,17 +492,14 @@ export const createLanguageVersionRelationship = createServerFn({ method: "POST"
         status: "DRAFT",
       })) throw new Error("Not authorized for the original title");
 
-      const cycle = await tx<{ creates_cycle: boolean }>`
-        with recursive descendants(title_id) as (
-          select version_title_id from bridge_title_relationships where original_title_id = ${data.versionTitleId}
-          union
-          select r.version_title_id
-          from bridge_title_relationships r
-          join descendants d on r.original_title_id = d.title_id
-        )
-        select exists(select 1 from descendants where title_id = ${data.originalTitleId}) as creates_cycle
+      const originalIsVersion = await tx<{ is_version: boolean }>`
+        select exists(
+          select 1 from bridge_title_relationships where version_title_id = ${data.originalTitleId}
+        ) as is_version
       `;
-      if (cycle[0]?.creates_cycle) throw new Error("This relationship would create a language-version cycle");
+      if (originalIsVersion[0]?.is_version) {
+        throw new Error("A language version cannot anchor another version relationship");
+      }
 
       const inserted = await tx<{ id: number }>`
         insert into bridge_title_relationships
