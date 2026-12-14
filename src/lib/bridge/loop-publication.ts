@@ -576,24 +576,33 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         storage_verified_at: string | Date | null; checksum_sha256: string | null;
         byte_size: number | string | null; storage_business_state: string;
         restore_state: string; legal_hold: boolean; commercial_hold: boolean;
-      }>`select id as asset_version_id,kind,verified_object_key,storage_provider,storage_bucket,
-          storage_verified_at,checksum_sha256,byte_size,storage_business_state,restore_state,
-          legal_hold,commercial_hold
-        from bridge_assets
-        where title_id=${title.id}
+        storage_copy_type: string; storage_object_status: string; storage_etag: string | null;
+      }>`select a.id as asset_version_id,a.kind,a.verified_object_key,a.storage_provider,a.storage_bucket,
+          a.storage_verified_at,a.checksum_sha256,a.byte_size,a.storage_business_state,a.restore_state,
+          a.legal_hold,a.commercial_hold,o.copy_type as storage_copy_type,
+          o.status as storage_object_status,o.etag as storage_etag
+        from bridge_assets a
+        join bridge_dit_storage_objects o on o.id=a.storage_object_id
+        where a.title_id=${title.id}
+          and o.copy_type='PRIMARY' and o.status='VERIFIED'
+          and o.verified_at is not null and nullif(o.etag,'') is not null
+          and o.object_key=a.verified_object_key and o.bucket_name=a.storage_bucket
+          and o.byte_size=a.byte_size and lower(o.sha256)=lower(a.checksum_sha256)
           and (
-            (kind='master' and (s3_key=${title.master_key} or verified_object_key=${title.master_key}))
+            (a.kind='master' and (a.s3_key=${title.master_key} or a.verified_object_key=${title.master_key}))
             or
-            (kind in ('poster','poster_vertical') and (s3_key=${title.poster_key} or verified_object_key=${title.poster_key}))
+            (a.kind in ('poster','poster_vertical') and (a.s3_key=${title.poster_key} or a.verified_object_key=${title.poster_key}))
           )
-        order by created_at desc`;
+        order by a.created_at desc`;
       const masterAsset = assetRows.find((asset) => asset.kind === "master");
       const posterAsset = assetRows.find((asset) => asset.kind === "poster" || asset.kind === "poster_vertical");
       const verifiedAsset = (asset: typeof assetRows[number] | undefined) =>
         Boolean(
           asset?.asset_version_id && asset.verified_object_key &&
           asset.storage_provider === "OCI" && asset.storage_bucket &&
-          asset.storage_verified_at && /^[a-f0-9]{64}$/i.test(asset.checksum_sha256 || "") &&
+          asset.storage_verified_at && asset.storage_copy_type === "PRIMARY" &&
+          asset.storage_object_status === "VERIFIED" && Boolean(asset.storage_etag) &&
+          /^[a-f0-9]{64}$/i.test(asset.checksum_sha256 || "") &&
           Number.isSafeInteger(Number(asset.byte_size)) && Number(asset.byte_size) > 0 &&
           asset.storage_business_state.toUpperCase() === "ACTIVE" &&
           asset.restore_state.toUpperCase() === "READY" &&
