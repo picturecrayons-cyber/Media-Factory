@@ -16,6 +16,7 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { findCoveringRightsGrant } from "@/lib/bridge/rights-coverage";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -168,6 +169,14 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   const valid = grants.find((g) =>
     g.status === "VALID" &&
     new Date(g.window_end) > new Date() &&
+    findCoveringRightsGrant([g], {
+      destination: "CRAYONS_LOOP",
+      territories: ["WORLDWIDE"],
+      languages: [title.language],
+      exploitationModels: ["TVOD"],
+      windowStart: g.window_start,
+      windowEnd: g.window_end,
+    })?.id === g.id &&
     workflow.data?.rightsAssessments?.some((assessment) => assessment.grantId === g.id && assessment.eligible) &&
     workflow.data?.legal?.status === "APPROVED" &&
     workflow.data?.legal?.evidence?.some((entry) => entry.grantId === g.id),
