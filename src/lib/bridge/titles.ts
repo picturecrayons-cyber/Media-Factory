@@ -480,6 +480,7 @@ export const createLanguageVersionRelationship = createServerFn({ method: "POST"
         original.owner_account_type !== version.owner_account_type ||
         original.owner_organization_id !== version.owner_organization_id
       ) throw new Error("Language versions must have identical verified ownership");
+      if ((original.original_language ?? original.language) !== original.language) throw new Error("Only an original-language title can anchor language versions");
       if (original.language === version.language) throw new Error("A language version must have a different catalogue language");
       if ((version.original_language ?? original.language) !== original.language) {
         throw new Error("Version original-language metadata does not match the original title");
