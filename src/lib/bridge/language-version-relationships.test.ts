@@ -17,6 +17,7 @@ test("language-version relationship schema enforces ownership, language, origina
         owner_organization_id text
       );
     `);
+    await db.exec("create role anon; create role authenticated;");
     await db.exec(readFileSync("supabase/migrations/20261214150000_bridge_title_language_versions.sql", "utf8"));
     await db.exec(`
       insert into bridge_titles values
