@@ -316,3 +316,78 @@ export const issueMarketplaceQuotation = createServerFn({ method: "POST" })
     });
     return { quotationId: quote[0].id, status: "ISSUED" as const };
   });
+
+
+/**
+ * Investor Desk: discovery and non-binding interest only.
+ * This intentionally accepts no amount, valuation, return, ownership percentage,
+ * funding commitment, payment, or investment terms.
+ */
+export const listApprovedInvestorProjects = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "investor") {
+      throw new Error("A verified Investor account is required.");
+    }
+    const sql = await getSql();
+    return await sql`
+      select l.id::text as listing_id, l.headline, l.description,
+             t.id as title_id, t.name as title_name, t.language, t.year,
+             p.display_name as creator_name, l.updated_at
+      from bridge_creator_film_listings l
+      join bridge_titles t on t.id = l.title_id
+      join bridge_profiles p on p.user_id = l.creator_user_id
+      where l.listing_status = 'APPROVED'
+      order by l.updated_at desc
+      limit 200
+    `;
+  });
+
+/** Records a non-binding expression of interest; it is not an investment offer or commitment. */
+export const submitInvestorProjectInterest = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    filmListingId: idSchema,
+    message: z.string().trim().min(10).max(3000),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "investor") {
+      throw new Error("A verified Investor account is required.");
+    }
+    const sql = await getSql();
+    const listing = await sql<{ id: string }>`
+      select id::text from bridge_creator_film_listings
+      where id = ${data.filmListingId}::uuid and listing_status = 'APPROVED'
+      limit 1
+    `;
+    if (!listing[0]) throw new Error("Only approved film projects can receive investor interest.");
+    const rows = await sql<{ id: string }>`
+      insert into bridge_investor_project_interests
+        (investor_user_id, film_listing_id, message, interest_status)
+      values (${actor.userId}, ${data.filmListingId}::uuid, ${data.message}, 'SUBMITTED')
+      on conflict (investor_user_id, film_listing_id)
+        where interest_status in ('SUBMITTED','UNDER_REVIEW','CONTACT_REQUESTED')
+      do nothing
+      returning id::text
+    `;
+    if (!rows[0]) throw new Error("An active expression of interest already exists for this project.");
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "marketplace.investor_interest.submitted",
+      entityType: "bridge_investor_project_interest",
+      entityId: rows[0].id,
+      metadata: {
+        filmListingId: data.filmListingId,
+        binding: false,
+        investmentCommitment: false,
+        ownershipGranted: false,
+        paymentCreated: false,
+        investmentMappingCreated: false,
+      },
+    });
+    return { interestId: rows[0].id, status: "SUBMITTED" as const, binding: false as const };
+  });
