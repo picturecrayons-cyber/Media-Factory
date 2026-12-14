@@ -453,6 +453,15 @@ try {
         );
       }
 
+      // Reproduce the audited pre-migration authenticated MAINTAIN grant
+      // on Production Assets only in the disposable replay database. The
+      // candidate migration must remove it while preserving owner DELETE.
+      if (name === "20261214100000_bridge_targeted_client_grant_hardening.sql") {
+        await client.query(
+          "grant maintain on table public.bridge_production_assets to authenticated",
+        );
+      }
+
       await client.query(sql);
       await client.query("COMMIT");
     } catch (error) {
