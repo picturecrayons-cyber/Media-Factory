@@ -183,23 +183,25 @@ export const updateServiceAvailability = createServerFn({ method: "POST" })
       throw new Error("Add a verification note of at least 10 characters.");
     }
     const sql = await getSql();
-    const rows = await sql`
-      update bridge_service_catalog
-      set fulfillment_status = ${data.status},
-          fulfillment_note = ${data.note || ""},
-          availability_verified_at = case when ${data.status} = 'UNVERIFIED' then null else now() end,
-          availability_verified_by = case when ${data.status} = 'UNVERIFIED' then null else ${actor.userId} end,
-          updated_at = now()
-      where code = ${data.serviceCode} and active = true
-      returning code, fulfillment_status, fulfillment_note, availability_verified_at
-    `;
-    if (!rows[0]) throw new Error("Active service was not found.");
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "service.fulfillment_status_updated",
-      entityType: "bridge_service_catalog",
-      entityId: data.serviceCode,
-      metadata: { status: data.status },
+    return sql.transaction(async (tx) => {
+      const rows = await tx`
+        update bridge_service_catalog
+        set fulfillment_status = ${data.status},
+            fulfillment_note = ${data.note || ""},
+            availability_verified_at = case when ${data.status} = 'UNVERIFIED' then null else now() end,
+            availability_verified_by = case when ${data.status} = 'UNVERIFIED' then null else ${actor.userId} end,
+            updated_at = now()
+        where code = ${data.serviceCode} and active = true
+        returning code, fulfillment_status, fulfillment_note, availability_verified_at
+      `;
+      if (!rows[0]) throw new Error("Active service was not found.");
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "service.fulfillment_status_updated",
+        entityType: "bridge_service_catalog",
+        entityId: data.serviceCode,
+        metadata: { status: data.status },
+      }, tx);
+      return JSON.parse(JSON.stringify(rows[0]));
     });
-    return JSON.parse(JSON.stringify(rows[0]));
   });
