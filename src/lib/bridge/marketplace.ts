@@ -210,7 +210,7 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
         `;
         if (!gates[0]?.eligible) throw new Error("Film listing cannot be approved: title ownership mapping, Licensing Ready status, approved Legal case and valid rights grant must all be verified first.");
       }
-      await sql`
+      const updatedRows = await sql<{ id: string }>`
         update bridge_creator_film_listings
         set listing_status = ${data.decision}, moderation_note = ${data.note},
             reviewed_by = ${actor.userId}, reviewed_at = now(), updated_at = now()
@@ -218,7 +218,7 @@ export const moderateMarketplaceListing = createServerFn({ method: "POST" })
           and listing_status in ('SUBMITTED','IN_REVIEW')
         returning id::text
       `;
-      if (!rows[0]) throw new Error("Film listing is not awaiting moderation.");
+      if (!updatedRows[0]) throw new Error("Film listing is not awaiting moderation.");
     } else {
       const rows = await sql<{ id: string }>`
         update bridge_creator_service_listings
