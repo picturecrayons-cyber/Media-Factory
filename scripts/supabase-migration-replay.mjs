@@ -52,6 +52,7 @@ if (
 
 const CANDIDATE_MIGRATIONS = new Set([
   "20261209123000_bridge_authoritative_rights_oci_provenance.sql",
+  "20261214100000_bridge_targeted_client_grant_hardening.sql",
 ]);
 const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
@@ -322,7 +323,7 @@ try {
             on public.bridge_story_concept_submissions (curation_status, created_at desc);
           alter table public.bridge_story_concept_submissions enable row level security;
           revoke all on table public.bridge_story_concept_submissions from public, anon, authenticated;
-          grant select, insert, update, delete, maintain
+          grant select, insert, update, delete
             on table public.bridge_story_concept_submissions to anon, authenticated;
           grant all on table public.bridge_story_concept_submissions to postgres, service_role;
 
@@ -412,8 +413,12 @@ try {
           create index bridge_delivery_jobs_title_id_idx
             on public.bridge_delivery_jobs (title_id);
           alter table public.bridge_delivery_jobs enable row level security;
-          revoke all on table public.bridge_delivery_jobs from public;
-          grant all on table public.bridge_delivery_jobs to anon, authenticated, postgres, service_role;
+          revoke all on table public.bridge_delivery_jobs from public, anon, authenticated;
+          grant select, insert, update
+            on table public.bridge_delivery_jobs to anon;
+          grant select, insert, update, delete, maintain
+            on table public.bridge_delivery_jobs to authenticated;
+          grant all on table public.bridge_delivery_jobs to postgres, service_role;
           create policy bridge_delivery_jobs_internal_only
             on public.bridge_delivery_jobs
             for all to authenticated
@@ -445,6 +450,15 @@ try {
             FIXTURE_EMAIL,
             "Migration Replay Fixture",
           ],
+        );
+      }
+
+      // Reproduce the audited pre-migration authenticated MAINTAIN grant
+      // on Production Assets only in the disposable replay database. The
+      // candidate migration must remove it while preserving owner DELETE.
+      if (name === "20261214100000_bridge_targeted_client_grant_hardening.sql") {
+        await client.query(
+          "grant maintain on table public.bridge_production_assets to authenticated",
         );
       }
 
@@ -527,6 +541,68 @@ try {
     `);
     console.log("[migration-replay] restored verified empty title-document link baseline locally; no Production rows copied");
   }
+
+  // Recreate the verified pre-ledger buyer-prospects access baseline locally.
+  // The live table has admin-only row policies and broad client grants; no live rows
+  // or personal prospect data are copied into this disposable replay database.
+  await client.query(`
+    create table if not exists public.bridge_buyer_prospects (
+      id uuid primary key default gen_random_uuid()
+    );
+    alter table public.bridge_buyer_prospects enable row level security;
+    revoke all on table public.bridge_buyer_prospects from public, anon, authenticated;
+    grant select, insert, update, delete, truncate, references, trigger
+      on table public.bridge_buyer_prospects to authenticated;
+
+    do $buyer_prospects_baseline$
+    begin
+      if not exists (
+        select 1 from pg_policy
+        where polrelid = 'public.bridge_buyer_prospects'::regclass
+          and polname = 'bridge_buyer_prospects_admin_insert'
+      ) then
+        create policy bridge_buyer_prospects_admin_insert
+          on public.bridge_buyer_prospects for insert to authenticated
+          with check (exists (
+            select 1 from public.bridge_profiles p
+            where p.user_id = (select auth.uid())::text
+              and p.internal_role in ('super_admin', 'admin')
+          ));
+      end if;
+      if not exists (
+        select 1 from pg_policy
+        where polrelid = 'public.bridge_buyer_prospects'::regclass
+          and polname = 'bridge_buyer_prospects_admin_select'
+      ) then
+        create policy bridge_buyer_prospects_admin_select
+          on public.bridge_buyer_prospects for select to authenticated
+          using (exists (
+            select 1 from public.bridge_profiles p
+            where p.user_id = (select auth.uid())::text
+              and p.internal_role in ('super_admin', 'admin')
+          ));
+      end if;
+      if not exists (
+        select 1 from pg_policy
+        where polrelid = 'public.bridge_buyer_prospects'::regclass
+          and polname = 'bridge_buyer_prospects_admin_update'
+      ) then
+        create policy bridge_buyer_prospects_admin_update
+          on public.bridge_buyer_prospects for update to authenticated
+          using (exists (
+            select 1 from public.bridge_profiles p
+            where p.user_id = (select auth.uid())::text
+              and p.internal_role in ('super_admin', 'admin')
+          ))
+          with check (exists (
+            select 1 from public.bridge_profiles p
+            where p.user_id = (select auth.uid())::text
+              and p.internal_role in ('super_admin', 'admin')
+          ));
+      end if;
+    end
+    $buyer_prospects_baseline$;
+  `);
 
   // Replay the PR's additive candidate migration only after the immutable
   // Production-ledger migrations have passed manifest verification. This runs
@@ -811,6 +887,86 @@ try {
         JSON.stringify(baselineRls.rows),
     );
   }
+
+  const targetedPrivilegeChecks = await client.query(`
+    select
+      c.relname,
+      c.relrowsecurity as rls_enabled,
+      array(
+        select p.policyname::text
+        from pg_policies p
+        where p.schemaname='public' and p.tablename=c.relname
+        order by p.policyname
+      ) as policy_names,
+      has_table_privilege('anon', c.oid, 'SELECT') as anon_select,
+      has_table_privilege('anon', c.oid, 'INSERT') as anon_insert,
+      has_table_privilege('anon', c.oid, 'UPDATE') as anon_update,
+      has_table_privilege('anon', c.oid, 'DELETE') as anon_delete,
+      has_table_privilege('anon', c.oid, 'TRUNCATE') as anon_truncate,
+      has_table_privilege('anon', c.oid, 'REFERENCES') as anon_references,
+      has_table_privilege('anon', c.oid, 'TRIGGER') as anon_trigger,
+      has_table_privilege('anon', c.oid, 'MAINTAIN') as anon_maintain,
+      has_table_privilege('authenticated', c.oid, 'SELECT') as auth_select,
+      has_table_privilege('authenticated', c.oid, 'INSERT') as auth_insert,
+      has_table_privilege('authenticated', c.oid, 'UPDATE') as auth_update,
+      has_table_privilege('authenticated', c.oid, 'DELETE') as auth_delete,
+      has_table_privilege('authenticated', c.oid, 'TRUNCATE') as auth_truncate,
+      has_table_privilege('authenticated', c.oid, 'REFERENCES') as auth_references,
+      has_table_privilege('authenticated', c.oid, 'TRIGGER') as auth_trigger,
+      has_table_privilege('authenticated', c.oid, 'MAINTAIN') as auth_maintain,
+      (select count(*)::int from pg_policies p where p.schemaname='public' and p.tablename=c.relname) as policy_count
+    from pg_class c
+    join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public'
+      and c.relname = any($1::text[])
+    order by c.relname
+  `, [[
+    "bridge_buyer_prospects",
+    "bridge_production_assets",
+    "bridge_delivery_jobs",
+    "bridge_story_concept_submissions",
+  ]]);
+  const privilegeExpectations = {
+    bridge_buyer_prospects: {
+      anon: Array(8).fill(false), auth: [true,true,true,false,false,false,false,false], policies: 3,
+      policyNames: ["bridge_buyer_prospects_admin_insert","bridge_buyer_prospects_admin_select","bridge_buyer_prospects_admin_update"],
+    },
+    bridge_production_assets: {
+      anon: Array(8).fill(false), auth: [true,true,true,true,false,false,false,false], policies: 4,
+      policyNames: ["bridge_production_assets_owner_delete","bridge_production_assets_owner_insert","bridge_production_assets_owner_select","bridge_production_assets_owner_update"],
+    },
+    bridge_delivery_jobs: {
+      anon: Array(8).fill(false), auth: [true,true,true,false,false,false,false,false], policies: 1,
+      policyNames: ["bridge_delivery_jobs_internal_only"],
+    },
+    bridge_story_concept_submissions: {
+      anon: Array(8).fill(false), auth: [true,true,true,true,false,false,false,false], policies: 2,
+      policyNames: ["Deny anonymous public access","bridge_story_concept_submissions_owner_only"],
+    },
+  };
+  if (targetedPrivilegeChecks.rows.length !== 4 || targetedPrivilegeChecks.rows.some((row) => {
+    const expected = privilegeExpectations[row.relname];
+    if (!expected) return true;
+    const anon = [
+      row.anon_select,row.anon_insert,row.anon_update,row.anon_delete,
+      row.anon_truncate,row.anon_references,row.anon_trigger,row.anon_maintain,
+    ];
+    const auth = [
+      row.auth_select,row.auth_insert,row.auth_update,row.auth_delete,
+      row.auth_truncate,row.auth_references,row.auth_trigger,row.auth_maintain,
+    ];
+    return !row.rls_enabled
+      || anon.some((value,i) => value !== expected.anon[i])
+      || auth.some((value,i) => value !== expected.auth[i])
+      || row.policy_count !== expected.policies
+      || JSON.stringify(row.policy_names) !== JSON.stringify(expected.policyNames);
+  })) {
+    throw new Error(
+      "Targeted client privilege/policy verification failed: " +
+      JSON.stringify(targetedPrivilegeChecks.rows),
+    );
+  }
+  console.log("[migration-replay] PASS: targeted client grants narrowed; required row policies and application CRUD grants preserved");
 
   const fixtureCheck = await client.query(
     `select
