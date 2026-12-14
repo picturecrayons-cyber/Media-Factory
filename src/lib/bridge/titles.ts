@@ -11,7 +11,7 @@ import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
-import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
+import { assertBuyerPublishable } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
 
 type TitleRow = {
@@ -664,19 +664,15 @@ export const listTitleOnBridgeMarketplace = createServerFn({ method: "POST" })
       throw new Error("Marketplace listing requires lifecycle LICENSING_READY; current status is " + title.status + ".");
     }
 
-    const gates = await getBuyerGateStatus(title.id);
-    const blockers = [
-      !gates.qc ? "Current QC approval is missing." : null,
-      !gates.legal ? "Approved Legal clearance is missing." : null,
-      !gates.ott ? "OTT preparation is not independently certified READY." : null,
-      !gates.packaging ? "Consumer packaging is not independently certified COMPLETE." : null,
-      !gates.curation ? "Editorial curation is not independently certified APPROVED." : null,
-      !gates.delivery ? "Final delivery is not independently certified READY with a destination package." : null,
-      !gates.publishable ? "Bridge buyer-visibility authorization is not satisfied." : null,
-    ].filter((reason): reason is string => Boolean(reason));
-    if (blockers.length) return { listed: false as const, blockers };
-
     const sql = await getSql();
+    const [eligibility] = await sql<{ eligible: boolean }>`select public.bridge_title_marketplace_eligibility(${title.id}) as eligible`;
+    if (!eligibility?.eligible) {
+      return {
+        listed: false as const,
+        blockers: ["Marketplace eligibility requires a VALID title-specific rights grant, matching APPROVED Legal case, QC passed against the current master and poster, and accepted chain-of-title evidence."],
+      };
+    }
+
     return sql.transaction(async (tx) => {
       const [locked] = await tx<{ status: string }>`select status from bridge_titles where id=${title.id} for update`;
       if (!locked || locked.status !== "LICENSING_READY") {
@@ -684,13 +680,13 @@ export const listTitleOnBridgeMarketplace = createServerFn({ method: "POST" })
       }
       // Re-check the canonical database assertion under the same transaction
       // that records the marketplace lifecycle transition.
-      await tx`select public.bridge_assert_buyer_publishable(${title.id})`;
+      await tx`select public.bridge_assert_marketplace_eligible(${title.id})`;
       await recordTransition({
         titleId: title.id,
         from: "LICENSING_READY",
         to: "LIVE_FOR_BUYERS",
         actorUserId: actor.userId,
-        note: "Explicit Super Admin Bridge marketplace listing; existing QC, Legal and release certifications independently verified.",
+        note: "Explicit Super Admin Bridge marketplace listing; marketplace rights, Legal, current QC and chain-of-title eligibility independently verified.",
       }, tx);
       await writeAudit({
         actorUserId: actor.userId,
@@ -703,7 +699,7 @@ export const listTitleOnBridgeMarketplace = createServerFn({ method: "POST" })
           certificationsChanged: false,
           loopPublicationChanged: false,
           paymentOrPlaybackChanged: false,
-          gateSnapshot: gates,
+          eligibility: "PASS",
         },
       }, tx);
       return { listed: true as const, status: "LIVE_FOR_BUYERS" as const, blockers: [] as string[] };
