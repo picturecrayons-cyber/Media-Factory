@@ -50,20 +50,6 @@ if (
   );
 }
 
-const allNames = (await readdir(MIGRATIONS_DIR))
-  .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
-  .sort((a, b) => a.localeCompare(b));
-const names = allNames;
-
-if (names.length !== EXPECTED_MIGRATIONS) {
-  throw new Error(
-    `Expected ${EXPECTED_MIGRATIONS} versioned migrations; found ${names.length}`,
-  );
-}
-if (new Set(names).size !== names.length) {
-  throw new Error("Duplicate migration filenames detected");
-}
-
 const manifestPath = resolve(
   SCRIPT_DIR,
   "../docs/release/bridge-supabase-migration-reconciliation-2026-11-16.md",
@@ -91,6 +77,36 @@ if (manifestRows.size !== EXPECTED_MIGRATIONS) {
   throw new Error(
     `Expected ${EXPECTED_MIGRATIONS} manifest rows; found ${manifestRows.size}`,
   );
+}
+
+const allNames = (await readdir(MIGRATIONS_DIR))
+  .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
+  .sort((a, b) => a.localeCompare(b));
+// This workflow replays the reconciled Production ledger, not new feature
+// migrations introduced by the Preview branch. Only manifest-listed files
+// belong to that historical ledger; newer Preview-only migrations are tested
+// by their own isolated Testing DB migration workflow.
+const names = allNames.filter((name) => manifestRows.has(name));
+const previewOnlyNames = allNames.filter((name) => !manifestRows.has(name));
+if (
+  previewOnlyNames.some(
+    (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
+  )
+) {
+  throw new Error(
+    "Unexpected migration outside the reconciled Production ledger: " +
+      previewOnlyNames.filter(
+        (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
+      ).join(", "),
+  );
+}
+if (names.length !== EXPECTED_MIGRATIONS) {
+  throw new Error(
+    `Expected ${EXPECTED_MIGRATIONS} manifest-listed Production migrations; found ${names.length}`,
+  );
+}
+if (new Set(names).size !== names.length) {
+  throw new Error("Duplicate migration filenames detected");
 }
 
 for (const name of names) {
