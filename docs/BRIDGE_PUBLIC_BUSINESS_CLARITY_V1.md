@@ -50,7 +50,13 @@ A title listing, enquiry or screener is not a licence or a guarantee of platform
 
 ## Enquiry behaviour
 
-The public Contact page offers category-specific email drafts. It explicitly tells visitors that this opens their email application and does not create a stored Bridge lead. Do not describe it as CRM, lead routing or an in-app enquiry submission until a secure backend and admin workflow are implemented and tested.
+The public Contact page submits a structured business enquiry to `bridge_business_enquiries`. It captures the submitter category, enquiry type, contact details and message. The server validates input, applies a same-origin request guard, a honeypot and an email-based rate limit. Direct anon/authenticated table access remains denied; only the trusted server runtime writes and Admin reviews the records.
+
+Verified Admin / Super Admin users can review, assign to verified internal staff, update status (NEW, IN_REVIEW, QUALIFIED, CLOSED), and add private notes. Changes are audit logged. This enquiry workflow does not approve rights, legal evidence, licensing, title publication or service fulfilment.
+
+## Service pricing and operational availability
+
+The public service catalogue is descriptive. The Admin Service Readiness desk reads only active rate records from the existing `bridge_service_rates` table. It does not invent or seed missing prices. Fulfilment status is stored separately from the catalogue active flag and defaults to `UNVERIFIED`. Admin may mark a service AVAILABLE, LIMITED or PAUSED only with a verification note. No service is marked available by default.
 
 ## Release boundaries
 
