@@ -3,6 +3,7 @@ import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import { OwnerTitleLicenseDesk } from "@/components/bridge/title-license-desk";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { findCoveringRightsGrant } from "@/lib/bridge/rights-coverage";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -159,8 +160,24 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     "DELIVERED",
   ].includes(title.status);
   const packageReady = Boolean(qcReady && legalReady);
+  const loopGrant = reviewQ.data && pub
+    ? findCoveringRightsGrant(reviewQ.data.grants, {
+        destination: "CRAYONS_LOOP",
+        territories: ["WORLDWIDE"],
+        languages: [title.language],
+        exploitationModels: ["TVOD"],
+        windowStart: pub.windowStart,
+        windowEnd: pub.windowEnd,
+      })
+    : null;
+  const loopRightsReady = Boolean(
+    loopGrant &&
+    reviewQ.data?.rightsAssessments?.some((assessment) => assessment.grantId === loopGrant.id && assessment.eligible) &&
+    reviewQ.data?.legal?.status === "APPROVED" &&
+    reviewQ.data?.legal?.evidence?.some((entry) => entry.grantId === loopGrant.id),
+  );
   const distributionReady = Boolean(
-    rightsReady && legalReady && pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
+    loopRightsReady && legalReady && pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
   );
 
   return (
