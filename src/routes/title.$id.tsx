@@ -139,9 +139,12 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     return <p role="alert">Title workspace unavailable: {titleQ.error.message}</p>;
   if (!title) return <p className="text-sm text-muted">Title not found.</p>;
 
+  // QC status is authoritative; safe pointer-match booleans let Legal
+  // Reviewers verify the approved master/artwork without seeing QC findings.
   const qcReady =
     reviewQ.data?.qc?.status === "PASSED" &&
-    reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey;
+    reviewQ.data.qc.master_matches === true &&
+    reviewQ.data.qc.poster_matches === true;
   const legalReady = [
     "LICENSING_READY",
     "LIVE_FOR_BUYERS",
