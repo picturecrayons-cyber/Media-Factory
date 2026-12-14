@@ -24,6 +24,10 @@ jobs:
       - run: npx eslint "src/lib/bridge/**/*.{ts,tsx}" "src/routes/**/*.{ts,tsx}" "src/components/bridge/**/*.{ts,tsx}" "src/components/ui/**/*.tsx"
       - run: npm test
       - uses: denoland/setup-deno@v2
+      # Supabase's edge-runtime.d.ts references openai through an npm: type import.
+      # Install that type-only dependency into node_modules for Deno's resolver;
+      # keep it out of the app manifest and lockfile.
+      - run: npm install --no-save --package-lock=false --ignore-scripts openai@^4.52.5
       - run: deno check supabase/functions/razorpay-webhook/index.ts
       - run: deno test supabase/functions/razorpay-webhook/refund-logic.test.ts
       - run: node scripts/secret-scan.mjs
