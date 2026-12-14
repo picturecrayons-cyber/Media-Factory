@@ -40,7 +40,7 @@ export type RightsGrantSnapshot = {
 
 function values(value: unknown): string[] {
   return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string").map((item) => item.trim().toUpperCase()).filter(Boolean)
+    ? value.filter((item): item is string => typeof item === "string").map((item) => item.trim().toUpperCase().replace(/\s+/g, "_")).filter(Boolean)
     : [];
 }
 
