@@ -68,7 +68,8 @@ test("refund lifecycle events validate amount and INR currency before notificati
 });
 
 test("refund notification endpoint accepts only the four lifecycle event-key suffixes", async () => {
+  const handler = await readFile(new URL("../src/lib/bridge/refund-notification-handler.ts", import.meta.url), "utf8");
   const route = await readFile(new URL("../src/routes/api/loop-refund-notification.ts", import.meta.url), "utf8");
-  assert.ok(route.includes("/^loop-refund:rfnd_[A-Za-z0-9]+(?::(?:requested|failed|partial))?$/.test(eventKey)"));
+  assert.match(handler, /\^loop-refund:rfnd_\[A-Za-z0-9\]\+\(\?:\(\?:requested\|failed\|partial\)\)\?\$/);
   assert.match(route, /category: "loop_tvod_refund_notification"/);
 });
