@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { getSql } from "@/lib/db";
 import { bridgeEnv } from "@/lib/bridge/env";
 import { sendTransactionalEmail } from "@/lib/bridge/mail.server";
+import { isValidHostingerBearer } from "@/lib/bridge/hostinger-incoming";
 
 type OutboxMessage = {
   id: string;
@@ -19,7 +20,7 @@ export const Route = createFileRoute("/api/loop-refund-notification")({
         const secret = bridgeEnv.loopRefundMailSecret();
         const authorization = request.headers.get("authorization") ?? "";
         if (!secret) return Response.json({ error: "Refund mail dispatch is not configured" }, { status: 503 });
-        if (authorization !== `Bearer ${secret}`) return Response.json({ error: "Unauthorized" }, { status: 401 });
+        if (!isValidHostingerBearer(authorization, secret)) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
         let body: { eventKey?: unknown };
         try {
