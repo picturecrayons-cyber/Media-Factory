@@ -85,9 +85,10 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
   assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
   const [title] = await tx<{
     status: string;
+    language: string;
     master_key: string | null;
     poster_key: string | null;
-  }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
+  }>`select status,language,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
@@ -225,6 +226,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       status: string;
       territories: string[];
       languages: string[];
+      media: string[];
       window_start: string | Date;
       window_end: string | Date;
       exclusivity: string;
@@ -232,6 +234,8 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         agreementReference?: string;
         ownershipReference?: string;
         declarationReference?: string;
+        documentId?: string;
+        type?: string;
         verificationStatus?: string;
         type?: string;
         scope?: string;
@@ -241,7 +245,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         recorded_at?: string;
         commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number; exploitationModel?: string; agreementVersion?: string };
       }>;
-    }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
+    }>`select id,status,territories,languages,media,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
 
     const documents = canReadLegal ? await sql<{
       document_id: string;
@@ -253,15 +257,19 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       revoked_at: string | Date | null;
       checksum_sha256: string | null;
       legal_review_decision: string | null;
+      legal_reviewer_user_id: string | null;
+      owner_user_id: string | null;
+      created_by: string | null;
       legal_reviewed_at: string | Date | null;
     }>`select dl.document_id,dl.evidence_type,d.document_type,d.file_name,d.status,
         d.verified_at,d.revoked_at,null::text as checksum_sha256,
-        latest.decision as legal_review_decision,latest.reviewed_at as legal_reviewed_at
+        d.owner_user_id,d.created_by,
+        latest.decision as legal_review_decision,latest.reviewer_user_id as legal_reviewer_user_id,latest.reviewed_at as legal_reviewed_at
       from bridge_title_document_links dl
       join bridge_creator_documents d on d.id=dl.document_id
       left join lateral (
-        select decision,reviewed_at from bridge_legal_evidence_reviews
-        where title_id=dl.title_id and document_id=dl.document_id
+        select decision,reviewer_user_id,reviewed_at from bridge_legal_evidence_reviews
+        where title_id=dl.title_id and document_id=dl.document_id and source_kind='creator_document'
         order by reviewed_at desc limit 1
       ) latest on true
       where dl.title_id=${data.titleId}
@@ -281,6 +289,16 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     // reviewer identity or internal review timestamps.
     const qcStatus = canReadQc ? [] : await sql<{ status: string }>`select status from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
 
+    const rightsAssessments = canReadLegal ? grants.map((grant) => {
+      const assessment = assessRightsGrantApproval({
+        titleLanguage: title.language,
+        grant: grant as RightsGrantSnapshot,
+        documents: documents as RightsEvidenceDocument[],
+        siblingGrants: grants.filter((other) => other.id !== grant.id) as RightsGrantSnapshot[],
+      });
+      return { grantId: grant.id, ...assessment };
+    }) : [];
+
     const legal = canReadLegal ? await sql<{
       status: string;
       reviewed_at: string | Date;
@@ -299,6 +317,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         window_start: safeIsoDate(g.window_start),
         window_end: safeIsoDate(g.window_end),
       })),
+      rightsAssessments,
       documents: documents.map((document) => ({
         ...document,
         verified_at: document.verified_at ? safeIsoDate(document.verified_at) : null,
