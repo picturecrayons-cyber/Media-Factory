@@ -592,3 +592,21 @@ export const updateInvestorProjectInterest = createServerFn({ method: "POST" })
       metadata:{decision:data.decision,note:data.note,binding:false,investmentCreated:false,ownershipGranted:false}});
     return {interestId:data.interestId,status:data.decision,binding:false as const};
   });
+
+
+/** Investor can review only their own non-binding expressions of interest. */
+export const listMyInvestorProjectInterests = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({context}) => {
+    assertNotDevUser(context.userId);
+    const actor=await requireVerifiedActor(context.userId);
+    if(actor.accountType!=="investor") throw new Error("A verified Investor account is required.");
+    const sql=await getSql();
+    return await sql`select i.id::text,i.message,i.interest_status,i.created_at,
+      f.headline,t.name as title_name
+      from bridge_investor_project_interests i
+      join bridge_creator_film_listings f on f.id=i.film_listing_id
+      join bridge_titles t on t.id=f.title_id
+      where i.investor_user_id=${actor.userId}
+      order by i.created_at desc limit 200`;
+  });
