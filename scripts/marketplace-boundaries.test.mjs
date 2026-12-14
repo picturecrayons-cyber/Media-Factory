@@ -11,6 +11,7 @@ const shell = read("../src/components/bridge/shell.tsx");
 test("Creator listings remain separate from the canonical title submission workflow", () => {
   assert.match(marketplace, /owner_user_id = \$\{actor\.userId\}/);
   assert.match(marketplace, /requireCreator\(actor\.accountType\)/);
+  assert.match(marketplace, /bridge_organization_memberships/);
   assert.match(shell, /creator-marketplace/);
   assert.match(read("../src/routes/creator-marketplace.tsx"), /href="\/submit-film"/);
 });
