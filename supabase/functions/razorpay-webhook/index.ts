@@ -328,8 +328,12 @@ Deno.serve(async (req: Request) => {
       }
       const payment: any = await razorpayGet(`/payments/${encodeURIComponent(paymentId)}`);
       const orderId = String(payment?.order_id ?? "");
-      if (!orderId || String(payment?.currency ?? "").toUpperCase() !== "INR") {
-        return await failEvent(supabase, id, "Refund lifecycle payment identity or currency is invalid");
+      if (!orderId || !Number.isSafeInteger(Number(payment?.amount)) ||
+          String(payment?.currency ?? "").toUpperCase() !== "INR" ||
+          !Number.isSafeInteger(Number(refund?.amount)) || Number(refund.amount) <= 0 ||
+          Number(refund.amount) > Number(payment.amount) ||
+          String(refund?.currency ?? payment.currency ?? "").toUpperCase() !== "INR") {
+        return await failEvent(supabase, id, "Refund lifecycle payment/refund amount or currency is invalid");
       }
       const { data: loopOrder, error: orderError } = await supabase.from("loop_tvod_orders")
         .select("id,user_id,amount_paise,currency,razorpay_payment_id")
