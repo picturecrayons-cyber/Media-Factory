@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS public.bridge_creator_film_listings (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (title_id, creator_user_id)
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_creator_film_listings_one_offer_per_title
+  ON public.bridge_creator_film_listings(title_id);
 CREATE INDEX IF NOT EXISTS idx_creator_film_listings_creator
   ON public.bridge_creator_film_listings(creator_user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_creator_film_listings_public
