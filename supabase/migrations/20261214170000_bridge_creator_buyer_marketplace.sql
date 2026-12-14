@@ -108,6 +108,12 @@ BEGIN
   END LOOP;
 END $$;
 
+
+GRANT ALL ON TABLE public.bridge_creator_film_listings, public.bridge_creator_service_listings,
+  public.bridge_marketplace_enquiries, public.bridge_marketplace_quotations,
+  public.bridge_marketplace_deal_events TO service_role;
+GRANT USAGE, SELECT ON SEQUENCE public.bridge_marketplace_deal_events_id_seq TO service_role;
+
 COMMENT ON TABLE public.bridge_creator_film_listings IS
   'Creator marketplace offers for existing Bridge titles. Approval is not a rights grant, license, buyer access, or Loop publication.';
 COMMENT ON TABLE public.bridge_creator_service_listings IS
