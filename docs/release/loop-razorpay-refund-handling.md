@@ -26,10 +26,10 @@ Do not put any SMTP or Razorpay secret in client-side variables. Do not commit s
 
 ## Processing rules
 
-- Only `refund.processed` can change a Loop order or entitlement.
-- `refund.created` and `refund.failed` are acknowledged without revoking access.
+- Only a fully reconciled `refund.processed` can change a Loop order or entitlement.
+- `refund.created`, `refund.failed`, partial `refund.processed`, and full `refund.processed` queue distinct customer notices; requested/failed/partial notices do not revoke access.
 - The handler verifies the signed Razorpay webhook, fetches the payment and refund list from Razorpay, and correlates the payment's order ID to exactly one persisted Loop TVOD order.
-- A partial refund is audited but does not revoke the rental. The rental is revoked only when the cumulative processed refund amount equals the original payment amount.
+- A partial refund is audited and a customer notice is queued but does not revoke the rental. The rental is revoked only when the cumulative processed refund amount equals the original payment amount.
 - The existing `loop_refund_captured_rental` RPC handles captured refunds and refund-before-capture tombstones. Retries skip an already-recorded refunded event, so a failed later order/mail step does not re-enter the tombstone RPC.
 - Customer notification is sent only to the customer's confirmed Supabase Auth email. The sender is the Hostinger mailbox `abijithasokan@crayonspictures.com`; the founder mailbox is not used as the recipient.
 - Mail is written to the durable `bridge_notification_outbox` first. If the dispatch endpoint or shared secret is not configured, the refund remains recorded and the notification stays pending for later dispatch.
