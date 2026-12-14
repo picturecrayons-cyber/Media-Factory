@@ -21,7 +21,7 @@ CREATE INDEX IF NOT EXISTS idx_investor_project_interest_listing
   ON public.bridge_investor_project_interests(film_listing_id, created_at DESC);
 
 ALTER TABLE public.bridge_investor_project_interests ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE public.bridge_investor_project_interests FROM anon, authenticated;
+REVOKE ALL ON TABLE public.bridge_investor_project_interests FROM public, anon, authenticated;
 
 COMMENT ON TABLE public.bridge_investor_project_interests IS
   'Non-binding investor expressions of interest in approved creator film listings. Not an offer, investment commitment, payment, ownership interest, investor mapping, or license.';
