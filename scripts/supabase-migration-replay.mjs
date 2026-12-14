@@ -414,7 +414,9 @@ try {
             on public.bridge_delivery_jobs (title_id);
           alter table public.bridge_delivery_jobs enable row level security;
           revoke all on table public.bridge_delivery_jobs from public;
-          grant all on table public.bridge_delivery_jobs to authenticated, postgres, service_role;
+          grant select, insert, update, delete
+            on table public.bridge_delivery_jobs to authenticated;
+          grant all on table public.bridge_delivery_jobs to postgres, service_role;
           create policy bridge_delivery_jobs_internal_only
             on public.bridge_delivery_jobs
             for all to authenticated
@@ -882,6 +884,10 @@ try {
       has_table_privilege('anon', c.oid, 'INSERT') as anon_insert,
       has_table_privilege('anon', c.oid, 'UPDATE') as anon_update,
       has_table_privilege('anon', c.oid, 'DELETE') as anon_delete,
+      has_table_privilege('anon', c.oid, 'TRUNCATE') as anon_truncate,
+      has_table_privilege('anon', c.oid, 'REFERENCES') as anon_references,
+      has_table_privilege('anon', c.oid, 'TRIGGER') as anon_trigger,
+      has_table_privilege('anon', c.oid, 'MAINTAIN') as anon_maintain,
       has_table_privilege('authenticated', c.oid, 'SELECT') as auth_select,
       has_table_privilege('authenticated', c.oid, 'INSERT') as auth_insert,
       has_table_privilege('authenticated', c.oid, 'UPDATE') as auth_update,
@@ -889,6 +895,7 @@ try {
       has_table_privilege('authenticated', c.oid, 'TRUNCATE') as auth_truncate,
       has_table_privilege('authenticated', c.oid, 'REFERENCES') as auth_references,
       has_table_privilege('authenticated', c.oid, 'TRIGGER') as auth_trigger,
+      has_table_privilege('authenticated', c.oid, 'MAINTAIN') as auth_maintain,
       (select count(*)::int from pg_policies p where p.schemaname='public' and p.tablename=c.relname) as policy_count
     from pg_class c
     join pg_namespace n on n.oid=c.relnamespace
@@ -902,18 +909,21 @@ try {
     "bridge_story_concept_submissions",
   ]]);
   const privilegeExpectations = {
-    bridge_buyer_prospects: { anon: [false,false,false,false], auth: [true,true,true,false,false,false,false], policies: 3 },
-    bridge_production_assets: { anon: [false,false,false,false], auth: [true,true,true,true,false,false,false], policies: 4 },
-    bridge_delivery_jobs: { anon: [false,false,false,false], auth: [true,true,true,false,false,false,false], policies: 1 },
-    bridge_story_concept_submissions: { anon: [false,false,false,false], auth: [true,true,true,true,false,false,false], policies: 2 },
+    bridge_buyer_prospects: { anon: Array(8).fill(false), auth: [true,true,true,false,false,false,false,false], policies: 3 },
+    bridge_production_assets: { anon: Array(8).fill(false), auth: [true,true,true,true,false,false,false,false], policies: 4 },
+    bridge_delivery_jobs: { anon: Array(8).fill(false), auth: [true,true,true,false,false,false,false,false], policies: 1 },
+    bridge_story_concept_submissions: { anon: Array(8).fill(false), auth: [true,true,true,true,false,false,false,false], policies: 2 },
   };
   if (targetedPrivilegeChecks.rows.length !== 4 || targetedPrivilegeChecks.rows.some((row) => {
     const expected = privilegeExpectations[row.relname];
     if (!expected) return true;
-    const anon = [row.anon_select,row.anon_insert,row.anon_update,row.anon_delete];
+    const anon = [
+      row.anon_select,row.anon_insert,row.anon_update,row.anon_delete,
+      row.anon_truncate,row.anon_references,row.anon_trigger,row.anon_maintain,
+    ];
     const auth = [
       row.auth_select,row.auth_insert,row.auth_update,row.auth_delete,
-      row.auth_truncate,row.auth_references,row.auth_trigger,
+      row.auth_truncate,row.auth_references,row.auth_trigger,row.auth_maintain,
     ];
     return anon.some((value,i) => value !== expected.anon[i])
       || auth.some((value,i) => value !== expected.auth[i])
