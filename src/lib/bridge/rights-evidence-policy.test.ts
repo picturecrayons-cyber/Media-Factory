@@ -61,6 +61,18 @@ test("rejects overlapping grants with conflicting commercial terms even when ref
   assert.ok(result.blockers.some((item) => item.includes("overlapping title/territory")));
 });
 
+test("keeps Aha-specific digital rights separate from the Crayons Loop destination", () => {
+  const ahaGrant = {
+    ...grant, id: "grant-aha", media: ["DIGITAL", "AHA", "TVOD"],
+    evidence: [
+      { agreementReference: "AHA-AGREEMENT" },
+      { commercialTerms: { rightsOwnerSharePct: 79, distributorSharePct: 21, exploitationModel: "TVOD", agreementVersion: "aha-v1" } },
+    ],
+  };
+  const result = assessRightsGrantApproval({ titleLanguage: "Telugu", grant, documents: docs, siblingGrants: [ahaGrant], now });
+  assert.deepEqual(result.blockers, []);
+});
+
 test("does not treat separate TVOD and SVOD grants as overlapping exploitation rights", () => {
   const sibling = {
     ...grant, id: "grant-svod", media: ["CRAYONS_LOOP", "SVOD"],
