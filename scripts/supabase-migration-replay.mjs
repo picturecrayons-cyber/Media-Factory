@@ -559,6 +559,14 @@ try {
         select 1 from pg_proc p
         join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'public'
+          and p.proname = 'bridge_enforce_legal_case_reviewer_independence'
+          and position('legal_reviewer' in pg_get_functiondef(p.oid)) > 0
+          and position('reviewed_by' in pg_get_functiondef(p.oid)) > 0
+      ) as legal_case_reviewer_only,
+      exists (
+        select 1 from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public'
           and p.proname = 'bridge_enforce_separate_super_admin_license_approval'
           and position('super_admin' in pg_get_functiondef(p.oid)) > 0
           and position('legal_reviewer' in pg_get_functiondef(p.oid)) > 0
@@ -568,6 +576,7 @@ try {
         position('approver.internal_role' in pg_get_functiondef('public.public_loop_catalog()'::regprocedure)) > 0
         and position('reviewer.internal_role' in pg_get_functiondef('public.public_loop_catalog()'::regprocedure)) > 0
         and position('reviewer_user_id' in pg_get_functiondef('public.public_loop_catalog()'::regprocedure)) > 0
+        and position('legal_reviewer' in pg_get_functiondef('public.public_loop_catalog()'::regprocedure)) > 0
       ) as public_catalog_enforces_independent_approval,
       exists (
         select 1 from pg_trigger t
@@ -578,18 +587,28 @@ try {
           and t.tgname = 'bridge_title_license_separate_super_admin_approval'
           and not t.tgisinternal
           and t.tgenabled = 'O'
-      ) as final_approval_trigger_enabled
+      ) as final_approval_trigger_enabled,
+      exists (
+        select 1 from pg_trigger t
+        join pg_class c on c.oid = t.tgrelid
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public'
+          and c.relname = 'bridge_legal_cases'
+          and t.tgname = 'bridge_legal_case_reviewer_independence'
+          and not t.tgisinternal
+          and t.tgenabled = 'O'
+      ) as legal_case_reviewer_trigger_enabled
   `);
   const legalGate = legalApprovalGate.rows[0];
-  if (!legalGate?.legal_reviewer_only || !legalGate?.separate_super_admin_approval ||
-      !legalGate?.public_catalog_enforces_independent_approval ||
-      !legalGate?.final_approval_trigger_enabled) {
+  if (!legalGate?.legal_reviewer_only || !legalGate?.legal_case_reviewer_only ||
+      !legalGate?.separate_super_admin_approval || !legalGate?.public_catalog_enforces_independent_approval ||
+      !legalGate?.final_approval_trigger_enabled || !legalGate?.legal_case_reviewer_trigger_enabled) {
     throw new Error(
       "Independent Legal / separate Super Admin approval migration postcondition failed: " +
       JSON.stringify(legalGate),
     );
   }
-  console.log("[migration-replay] verified Legal Reviewer-only evidence acceptance, distinct Super Admin final approval, and public catalogue enforcement");
+  console.log("[migration-replay] verified Legal Reviewer-only case/evidence decisions, distinct Super Admin final approval, and public catalogue enforcement");
 
   // Production's current Bridge Data API security baseline is not fully
   // represented by the 69-row migration ledger. Recreate it locally after
