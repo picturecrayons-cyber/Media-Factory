@@ -51,6 +51,7 @@ export type BridgeTitle = {
   status: TitleStatus;
   synopsis: string;
   language: string;
+  originalLanguage?: string | null;
   masterLanguage?: MasterLanguage | null;
   year: number | null;
   runtimeMinutes: number | null;
