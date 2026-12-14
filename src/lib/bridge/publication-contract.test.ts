@@ -71,7 +71,7 @@ function harness(
     if (query.includes("from bridge_title_licenses"))
       return licenseAvailable ? [license] : [];
     if (query.includes("select id from bridge_qc_cases")) return [{ id: "qc-1" }];
-    if (query.includes("select id from bridge_legal_cases")) return [{ id: "legal-1" }];
+    if (query.includes("select lc.id from bridge_legal_cases lc")) return [{ id: "legal-1" }];
     if (query.includes("from bridge_legal_cases lc")) return [{
       status: "APPROVED",
       evidence: [{ grantId: "grant-1" }],
