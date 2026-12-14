@@ -86,9 +86,10 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
   const [title] = await tx<{
     status: string;
     language: string;
+    owner_user_id: string;
     master_key: string | null;
     poster_key: string | null;
-  }>`select status,language,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
+  }>`select status,language,owner_user_id,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
@@ -111,8 +112,8 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     const [grant] = await tx<RightsGrantSnapshot & { created_by: string }>`select id,status,territories,languages,media,window_start,window_end,exclusivity,evidence,created_by
       from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (grant.created_by === actor.userId)
-      throw new Error("The grant author cannot independently approve their own rights grant");
+    if (grant.created_by === actor.userId || title.owner_user_id === actor.userId)
+      throw new Error("The title owner or grant author cannot independently approve this rights grant");
     if (data.decision === "APPROVE") {
       const documents = await tx<RightsEvidenceDocument>`select dl.document_id,dl.evidence_type,d.document_type,d.status,d.verified_at,d.revoked_at,
           d.owner_user_id,d.created_by,latest.decision as legal_review_decision,
