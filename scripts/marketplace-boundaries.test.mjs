@@ -49,8 +49,10 @@ test("Marketplace tables are server-only with RLS enabled and browser grants rev
   ]) assert.ok(coreMigration.includes(table), `missing table: ${table}`);
   assert.match(coreMigration, /ENABLE ROW LEVEL SECURITY/);
   assert.match(coreMigration, /REVOKE ALL ON TABLE public\.%I FROM public, anon, authenticated/);
+  assert.match(coreMigration, /TO service_role/);
   assert.match(investorMigration, /ENABLE ROW LEVEL SECURITY/);
   assert.match(investorMigration, /REVOKE ALL ON TABLE public\.bridge_investor_project_interests FROM public, anon, authenticated/);
+  assert.match(investorMigration, /TO service_role/);
 });
 
 test("quotation response is negotiation only and does not issue license or payment", () => {
