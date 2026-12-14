@@ -248,7 +248,7 @@ Deno.serve(async (req: Request) => {
       if (!refundsComplete) {
         return await failEvent(supabase, id, "Razorpay refund history exceeds the reconciliation safety limit");
       }
-      const refundReconciliation = reconcileProcessedRefunds(refundItems, refundId, Number(payment.amount));
+      const refundReconciliation = reconcileProcessedRefunds(refundItems, refundId, Number(refund.amount), Number(payment.amount));
       if (!refundReconciliation.valid) {
         return await failEvent(supabase, id, `Razorpay refund reconciliation failed: ${refundReconciliation.reason ?? "invalid"}`);
       }
