@@ -24,7 +24,7 @@ const finance = actor("finance1", "independent_creator", "finance");
 describe("organization-scoped Studio membership RBAC", () => {
   it("fails closed when a Studio profile has no active membership role", () => {
     const unassigned = actor("studio-unassigned", "studio");
-    for (const permission of ["title.create", "title.read_own", "asset.sign_upload", "studio.finance.read"] as const) {
+    for (const permission of ["title.create", "title.read_own", "asset.sign_upload", "studio.finance.read", "studio.production.read", "studio.services.read"] as const) {
       assert.equal(hasPermission(unassigned, permission), false);
     }
     assert.equal(canAccessTitleWorkspace(unassigned), false);
